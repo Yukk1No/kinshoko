@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -119,8 +119,11 @@ pub struct DeviceLibraries {
     device: DeviceRegistry,
     current: Option<Arc<Library>>,
     tasks: HashMap<String, OwnedImport>,
-    /// Writable providers are reused without changing current or last-opened state.
+    /// Explicit writers retained for move checks and connection-local import receipts.
     writers: HashMap<String, Arc<Library>>,
+    /// A fixed save or import may still own another copy of the same library.
+    /// Index those owners without keeping their databases open.
+    live_writers: HashMap<String, HashMap<PathBuf, Weak<Library>>>,
     finished: Arc<FinishSignal>,
     /// 本设备的安全模式范围（#223）：设给每个开着的句柄和之后打开的句柄。
     safe_mode_scope: SafeModeScope,
@@ -135,6 +138,7 @@ impl DeviceLibraries {
             current: None,
             tasks: HashMap::new(),
             writers: HashMap::new(),
+            live_writers: HashMap::new(),
             finished: Arc::default(),
             safe_mode_scope: SafeModeScope::default(),
         })
@@ -175,19 +179,21 @@ impl DeviceLibraries {
                 || matches!((info.root.canonicalize(), root.canonicalize()), (Ok(a), Ok(b)) if a == b))
     }
 
+    fn remember_writer(&mut self, writer: &Arc<Library>) {
+        let info = writer.info();
+        let copies = self.live_writers.entry(info.id).or_default();
+        copies.retain(|_, handle| handle.strong_count() > 0);
+        copies.insert(info.root, Arc::downgrade(writer));
+    }
+
     fn writer_at(&self, id: &str, root: &Path) -> Option<Arc<Library>> {
-        // A registration-only change can leave the old copy active even
-        // after write() has cached a handle at the new location.
-        let cached = self.writers.get(id);
-        let current = self
-            .current
-            .as_ref()
-            .filter(|current| cached.is_none_or(|writer| !Arc::ptr_eq(current, writer)));
-        cached
-            .into_iter()
-            .chain(current)
-            .find(|library| Self::matches_location(&library.info(), id, root))
-            .cloned()
+        let copies = self.live_writers.get(id)?;
+        copies.get(root).and_then(Weak::upgrade).or_else(|| {
+            copies
+                .values()
+                .filter_map(Weak::upgrade)
+                .find(|library| Self::matches_location(&library.info(), id, root))
+        })
     }
 
     fn is_current(&self, writer: &Arc<Library>) -> bool {
@@ -196,22 +202,25 @@ impl DeviceLibraries {
             .is_some_and(|current| Arc::ptr_eq(current, writer))
     }
 
-    // Activation alone must not pin a database after the caller releases it.
-    // Keep explicit writers, except a displaced copy of the selected library.
     fn make_current(&mut self, library: &Arc<Library>) {
         self.current = Some(library.clone());
+        self.remember_writer(library);
+        // Once a task finishes, its receipt has only a weak reference to the
+        // writer whose SQLite TEMP tables hold the undo evidence.
         let id = library.info().id;
         self.writers.retain(|key, writer| {
-            Arc::strong_count(writer) > 1 && (key != &id || Arc::ptr_eq(writer, library))
+            (Arc::strong_count(writer) > 1 && (key != &id || Arc::ptr_eq(writer, library)))
+                || self.tasks.values().any(|task| task.belongs_to(key))
         });
     }
 
-    fn open_writers(&self) -> impl Iterator<Item = &Arc<Library>> {
-        self.current.iter().chain(
-            self.writers
-                .values()
-                .filter(|writer| !self.is_current(writer)),
-        )
+    fn open_writers(&self) -> impl Iterator<Item = Arc<Library>> + '_ {
+        let others = self
+            .live_writers
+            .values()
+            .flat_map(|copies| copies.values().filter_map(Weak::upgrade))
+            .filter(|writer| !self.is_current(writer));
+        self.current.iter().cloned().chain(others)
     }
 
     /// Check the supplied handle under the registration lock. The caller must
@@ -273,7 +282,7 @@ impl DeviceLibraries {
         self.safe_mode_scope = scope;
         let mut first = Ok(());
         for library in self.open_writers() {
-            let result = match self.require_registered_writer(library) {
+            let result = match self.require_registered_writer(&library) {
                 Ok(()) => library
                     .set_safe_mode_scope(scope)
                     .map_err(DeviceLibraryError::Library),
@@ -325,6 +334,7 @@ impl DeviceLibraries {
     /// is never a replacement target. Reuse avoids reopening a provider with live work.
     pub fn write(&mut self, library_id: &str) -> Result<Arc<Library>, DeviceLibraryError> {
         let library = self.open_writer(self.registration(library_id)?)?;
+        self.remember_writer(&library);
         self.writers.insert(library_id.into(), library.clone());
         Ok(library)
     }
@@ -458,12 +468,10 @@ impl DeviceLibraries {
     pub fn unregister(&mut self, id: &str) -> Result<(), DeviceLibraryError> {
         self.close_import_preview(None);
         self.device.unregister(id)?;
-        if let Some(library) = self.writers.get(id).or_else(|| {
-            self.current
-                .as_ref()
-                .filter(|library| library.info().id == id)
-        }) {
-            library.revoke_save_destination();
+        if let Some(copies) = self.live_writers.remove(id) {
+            for library in copies.values().filter_map(Weak::upgrade) {
+                library.revoke_save_destination();
+            }
         }
         for task in self.tasks.values().filter(|task| task.belongs_to(id)) {
             task.cancel();

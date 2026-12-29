@@ -429,6 +429,326 @@ mod reregistration {
         (device, previous, image)
     }
 
+    mod live_writers {
+        use super::*;
+        use kinshoko_core::desktop::{CaptureHistory, CollectedItem, Screenshot};
+        use kinshoko_core::library::{
+            Error, ImageNotImported, ImportOptions, ImportSource, LibraryEvent, SaveDestination,
+            SubscriptionPage,
+        };
+        use kinshoko_core::reference_groups::ReferenceGroups;
+
+        // Keep the same owner as the publication worker. Pause the import
+        // after it has leased the folder, before it can publish the file.
+        fn import_file(
+            device: &mut DeviceLibraries,
+            dir: &Path,
+            during: impl FnOnce(&mut DeviceLibraries, &SaveDestination),
+        ) -> (String, String) {
+            let owner = device.current().unwrap();
+            let id = owner.info().id;
+            let folder = owner.create_folder("target", None).unwrap();
+            let destination = SaveDestination {
+                library_id: id.clone(),
+                folder_id: Some(folder.clone()),
+            };
+            let events = owner.events();
+            let gate = kinshoko_core::PublicationGate::default();
+            owner.use_package_publication_gate(gate.clone());
+            let closed = gate.lock();
+            let task = device
+                .start_import_to_with_publication(
+                    destination.clone(),
+                    ImportSource {
+                        paths: vec![support_library::write_png(&dir.join("file.png"), 6, 6, 7)],
+                    },
+                    ImportOptions::default(),
+                )
+                .unwrap();
+            let progress = events
+                .iter()
+                .find_map(|event| match event {
+                    LibraryEvent::TaskProgress {
+                        task_id, progress, ..
+                    } if task_id == task => Some(progress),
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!((progress.done, progress.total), (0, 1));
+            during(device, &destination);
+            drop(closed);
+            assert!(events.iter().any(|event| {
+                matches!(event, LibraryEvent::TaskFinished { task_id, .. } if task_id == task)
+            }));
+            assert!(
+                device
+                    .complete_import_publication(&id, &task, None)
+                    .unwrap()
+            );
+            // TaskFinished is sent just before the worker returns.
+            let report = loop {
+                let receipt = device.import_task(&task).unwrap();
+                assert_eq!(receipt.destination, destination);
+                assert!(!receipt.finishing);
+                if let Some(report) = receipt.report {
+                    break report;
+                }
+                std::thread::yield_now();
+            };
+            assert!(!report.cancelled);
+            assert_eq!(report.items.len(), 1);
+            let image = report.items[0].outcome.image_id().unwrap();
+            assert_eq!(owner.image(image).unwrap().folders[0].id, folder);
+            (id, task)
+        }
+
+        fn check_folder_lease(same_id: bool) {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let (mut device, moved, _) = moved_copy(root);
+            import_file(&mut device, root, |device, target| {
+                if same_id {
+                    device.register(&root.join("original")).unwrap();
+                } else {
+                    device.create(&root.join("other"), "other").unwrap();
+                }
+                device.register(&moved.info().root).unwrap();
+                let writer = organize(device, &target.library_id);
+                let folder = target.folder_id.as_deref().unwrap();
+                let result = writer.delete_folder(folder);
+                let present = writer
+                    .sidebar()
+                    .unwrap()
+                    .folders
+                    .iter()
+                    .any(|f| f.id == folder);
+                assert!(
+                    present && matches!(result, Err(Error::FolderReceivingImport)),
+                    "folder present = {present}, delete = {result:?}"
+                );
+                assert!(Arc::ptr_eq(&moved, &writer));
+            });
+        }
+
+        #[test]
+        fn returning_from_another_library_keeps_the_import_folder_leased() {
+            check_folder_lease(false);
+        }
+
+        #[test]
+        fn returning_from_the_other_copy_keeps_the_import_folder_leased() {
+            check_folder_lease(true);
+        }
+
+        fn check_undo(switch_during_import: bool) {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let app = root.join("app");
+            let mut device = DeviceLibraries::open(&app).unwrap();
+            device.create(&root.join("a"), "A").unwrap();
+            let switch = |device: &mut DeviceLibraries| {
+                device.create(&root.join("c"), "C").unwrap();
+            };
+            let (id, task) = import_file(&mut device, root, |device, _| {
+                if switch_during_import {
+                    switch(device);
+                }
+            });
+            if !switch_during_import {
+                switch(&mut device);
+            }
+            assert_eq!(device.read(&id).unwrap().sidebar().unwrap().all, 1);
+            let result = Workspace::open(&app).unwrap().undo_import_batch(
+                &mut device,
+                &mut TagCatalog::open(&app).unwrap(),
+                true,
+                &id,
+                &task,
+                &ReferenceGroups::open(&root.join("groups")).unwrap(),
+            );
+            let a = device.read(&id).unwrap().sidebar().unwrap();
+            let c = device.current().unwrap().sidebar().unwrap();
+            assert_eq!(
+                (a.all, a.trash, c.all, c.trash),
+                (0, 1, 0, 0),
+                "undo = {result:?}"
+            );
+            let result = result.unwrap();
+            assert_eq!((result.undone_count, result.skipped_count), (1, 0));
+        }
+
+        #[test]
+        fn switching_during_import_preserves_undo() {
+            check_undo(true);
+        }
+
+        #[test]
+        fn switching_after_import_preserves_undo() {
+            check_undo(false);
+        }
+
+        #[test]
+        fn unregister_revokes_a_fixed_direct_capture_on_the_previous_copy() {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let (mut device, moved, _) = moved_copy(root);
+            let mut history = CaptureHistory::open(&root.join("captures")).unwrap();
+            let capture = history
+                .add(&Screenshot {
+                    image: image::RgbaImage::from_pixel(8, 9, image::Rgba([7, 8, 9, 255])),
+                    icc: None,
+                })
+                .unwrap();
+            let fixed = device.capture_destination(None).unwrap();
+            let original = device.register(&root.join("original")).unwrap();
+            device.unregister(&fixed.destination.library_id).unwrap();
+            let collect =
+                |history: &mut CaptureHistory, fixed: &kinshoko_core::FixedCaptureDestination| {
+                    let (batch, early) =
+                        history.prepare_collect_batch(std::slice::from_ref(&capture.id));
+                    assert!(early.is_empty());
+                    batch
+                        .import(&fixed.library, &fixed.destination, "capture")
+                        .map(|batch| history.finish_collect_batch(batch))
+                };
+            let reject = |history: &mut CaptureHistory| {
+                let result = collect(history, &fixed);
+                assert_eq!(
+                    (
+                        moved.sidebar().unwrap().all,
+                        original.sidebar().unwrap().all,
+                        history.entry(&capture.id).unwrap().collected.len()
+                    ),
+                    (1, 1, 0),
+                    "capture = {result:?}"
+                );
+                assert!(matches!(result, Err(Error::DestinationRevoked)));
+            };
+            reject(&mut history);
+            device.register(&moved.info().root).unwrap();
+            reject(&mut history);
+            let retry = device.capture_destination(None).unwrap();
+            let (items, failure) = collect(&mut history, &retry).unwrap();
+            assert!(failure.is_none());
+            let [
+                CollectedItem::Collected {
+                    collected,
+                    created: true,
+                    ..
+                },
+            ] = items.as_slice()
+            else {
+                panic!("expected one successful capture, got {items:?}");
+            };
+            assert!(moved.image(&collected.image_id).is_ok());
+            assert!(original.image(&collected.image_id).is_err());
+            assert_eq!(
+                history.entry(&capture.id).unwrap().collected,
+                std::slice::from_ref(collected)
+            );
+            assert_eq!(
+                (
+                    moved.sidebar().unwrap().all,
+                    original.sidebar().unwrap().all
+                ),
+                (2, 1)
+            );
+        }
+
+        #[test]
+        fn unregister_revokes_both_subscription_targets_after_a_round_trip() {
+            check_subscription(false);
+        }
+
+        #[test]
+        fn reopening_each_copy_does_not_restore_revoked_subscription_targets() {
+            check_subscription(true);
+        }
+
+        fn check_subscription(reopen: bool) {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let (mut device, moved, _) = moved_copy(root);
+            let destination = SaveDestination {
+                library_id: moved.info().id,
+                folder_id: None,
+            };
+            let save = |library: &Library, seed: u8| {
+                let bytes = std::fs::read(support_library::write_png(
+                    &root.join("page.png"),
+                    8,
+                    8,
+                    seed,
+                ))
+                .unwrap();
+                library.import_from_subscription(
+                    SubscriptionPage {
+                        source: "pixiv".into(),
+                        work_id: seed.to_string(),
+                        page: 0,
+                        original_name: "page.png".into(),
+                        page_url: format!("https://example.invalid/{seed}"),
+                        author: None,
+                        tags: vec![],
+                        explicit: false,
+                        collected_at: 1,
+                    },
+                    &bytes,
+                )
+            };
+            let first = device.write(&destination.library_id).unwrap();
+            let a = first.for_destination(&destination).unwrap();
+            let original = device.register(&root.join("original")).unwrap();
+            let second = device.write(&destination.library_id).unwrap();
+            let b = second.for_destination(&destination).unwrap();
+            let counts = || {
+                (
+                    moved.sidebar().unwrap().all,
+                    original.sidebar().unwrap().all,
+                )
+            };
+            let image = save(&b, 2).unwrap();
+            assert!(original.image(&image).is_ok());
+            assert_eq!(counts(), (1, 2));
+            device.register(&moved.info().root).unwrap();
+            let image = save(&a, 3).unwrap();
+            assert!(moved.image(&image).is_ok());
+            assert_eq!(counts(), (2, 2));
+            device.unregister(&destination.library_id).unwrap();
+            let reject = || {
+                let results = [save(&a, 4), save(&b, 5)];
+                assert_eq!(counts(), (2, 2), "subscription = {results:?}");
+                for result in results {
+                    let Err(Error::SubscriptionImage(error)) = result else {
+                        panic!("expected revoked subscription target, got {result:?}");
+                    };
+                    let ImageNotImported::ReadFailed(failure) = *error else {
+                        panic!("expected a destination failure");
+                    };
+                    assert_eq!(
+                        failure.kind,
+                        ErrorKind::ImportTargetUnavailable {
+                            cause: Box::new(ErrorKind::DestinationRevoked)
+                        }
+                    );
+                }
+            };
+            if !reopen {
+                reject();
+                return;
+            }
+            device.register(&moved.info().root).unwrap();
+            reject();
+            device.register(&original.info().root).unwrap();
+            reject();
+            let fresh = device.write(&destination.library_id).unwrap();
+            let image = save(&fresh.for_destination(&destination).unwrap(), 6).unwrap();
+            assert!(original.image(&image).is_ok());
+            assert!(moved.image(&image).is_err());
+            assert_eq!(counts(), (2, 3));
+        }
+    }
+
     #[test]
     fn dropping_the_last_caller_after_switching_allows_the_library_to_disconnect() {
         let dir = tempfile::tempdir().unwrap();
