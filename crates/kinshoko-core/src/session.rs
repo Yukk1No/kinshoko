@@ -17,11 +17,16 @@ mod image_read;
 mod import_preview;
 mod lens;
 pub(crate) mod order;
+mod palettes;
 mod permit;
 
 pub use image_read::ImageAccess;
 pub use import_preview::IMPORT_PREVIEW_CHUNK_BYTES;
 pub use lens::WorkspaceLensError;
+pub use palettes::{
+    PALETTE_FILL_BATCH, PaletteAccessError, PaletteFailure, PaletteFillEnd, PaletteFillProgress,
+    PaletteFillReport, PaletteReadiness, PaletteView,
+};
 pub use permit::{Grant, PublicationGate, PublicationGuard, VisibilityPermit};
 
 use std::convert::Infallible;
