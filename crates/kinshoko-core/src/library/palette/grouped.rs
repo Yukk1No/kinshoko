@@ -1,4 +1,5 @@
 //! 分组查询用原始 OKLab 明度 L。取色与旧距离用的 L_r 会改变十格的边界。
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use super::super::{SLOTS, WHOLE};
@@ -6,16 +7,26 @@ use super::{ColorTolerance, CompactPaletteRow};
 
 const GREY: f64 = 0.03;
 const MUTED: f64 = 0.066;
+const VIVID_MIN: f64 = 0.056;
+const MUTED_END: f64 = 0.082;
+
+// 批扫每槽共 12 位提示。十个灰阶，或三段色度各 80 格色相，另用面积的空余 4 位记明度。
+// 色度分界与色框完全一致。只有色相、明度的边界格需要回到原色精算。
+const HUES: usize = 80;
+const DEGREES: f64 = 360.0 / HUES as f64;
+const LIGHTS: usize = 16;
+const BINS: usize = 10 + 3 * HUES;
 pub(super) const UNBINNED: u8 = 255;
 
-// 0..=9 是灰阶，其余 240 格每格 1.5 度。只用来排除，不用格心判定命中。
-pub(super) fn bin(rgb: [u8; 3]) -> u8 {
+pub(super) fn bin(rgb: [u8; 3], area: u16) -> (u8, u16) {
     let on = Lch::from_rgb(rgb);
     if on.c < GREY {
-        on.step()
-    } else {
-        10 + (on.h / 1.5) as u8
+        return (on.step(), area);
     }
+    let band = usize::from(on.c >= VIVID_MIN) + usize::from(on.c >= MUTED_END);
+    let hue = ((on.h / DEGREES) as usize).min(HUES - 1);
+    let light = ((on.l * LIGHTS as f64) as u16).min(LIGHTS as u16 - 1);
+    ((10 + band * HUES + hue) as u8, area | (light << 12))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -56,13 +67,33 @@ impl Lch {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+// 两个方向都完全落在框内才能直接命中。有一个方向在框外就能排除。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Coverage {
+    Outside,
+    Edge,
+    Inside,
+}
+
+fn coverage(gap: f64, limit: f64, half_bin: f64) -> Coverage {
+    if gap > limit + half_bin {
+        Coverage::Outside
+    } else if gap + half_bin <= limit {
+        Coverage::Inside
+    } else {
+        Coverage::Edge
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Reach {
     centre: Lch,
     dh: f64,
     dl: f64,
-    steps: u8,
+    chroma: Range<f64>,
     least: u16,
+    colours: [Coverage; BINS],
+    lights: [Coverage; LIGHTS],
 }
 
 impl Reach {
@@ -73,50 +104,74 @@ impl Reach {
             ColorTolerance::Medium => (26.0, 0.17, 1),
             ColorTolerance::Broad => (38.0, 1.0, 3),
         };
-        let least = if centre.c < GREY {
-            287
+        // 各自向上取整到 1/4095，不能先把一槽的占比四舍五入成百分数。
+        let (least, dh) = if centre.c < GREY {
+            (287, 0.0) // 7%
         } else if centre.c < MUTED {
-            144
+            (144, dh * 1.3) // 3.5%
         } else {
-            50
+            (50, dh) // 1.2%
         };
-        let dh = if centre.c < MUTED { dh * 1.3 } else { dh };
-        Self {
+        let chroma = if tolerance == ColorTolerance::Broad {
+            GREY..f64::INFINITY
+        } else if centre.c < MUTED {
+            GREY..MUTED_END
+        } else {
+            VIVID_MIN..f64::INFINITY
+        };
+        let mut reach = Self {
             centre,
             dh,
             dl,
-            steps,
             least,
+            chroma,
+            colours: [Coverage::Outside; BINS],
+            lights: [Coverage::Inside; LIGHTS],
+        };
+        if centre.c < GREY {
+            for step in 0..10_u8 {
+                if centre.step().abs_diff(step) <= steps {
+                    reach.colours[usize::from(step)] = Coverage::Inside;
+                }
+            }
+        } else {
+            for (band, c) in [GREY, VIVID_MIN, MUTED_END].into_iter().enumerate() {
+                for i in 0..HUES {
+                    let h = (i as f64 + 0.5) * DEGREES;
+                    reach.colours[10 + band * HUES + i] = reach.hue(h, c, DEGREES / 2.0);
+                }
+            }
+            reach.lights = std::array::from_fn(|i| {
+                let mid = (i as f64 + 0.5) / LIGHTS as f64;
+                coverage((centre.l - mid).abs(), dl, 0.5 / LIGHTS as f64)
+            });
         }
+        reach
     }
 
-    fn possible(&self, bin: u8) -> bool {
-        if bin == UNBINNED {
-            return true;
+    fn hue(&self, h: f64, c: f64, half_bin: f64) -> Coverage {
+        if !self.chroma.contains(&c) {
+            return Coverage::Outside;
         }
-        if bin < 10 {
-            return self.centre.c < GREY;
-        }
-        let d = (f64::from(bin - 10) * 1.5 + 0.75 - self.centre.h).abs();
-        self.centre.c >= GREY && d.min(360.0 - d) <= self.dh + 0.75
+        let d = (h - self.centre.h).abs();
+        coverage(d.min(360.0 - d), self.dh, half_bin)
     }
 
-    fn contains(&self, on: Lch) -> bool {
-        if self.centre.c < GREY {
-            return on.c < GREY && on.step().abs_diff(self.centre.step()) <= self.steps;
+    fn matches(&self, bin: u8, light: usize, exact: impl FnOnce() -> Lch) -> bool {
+        if bin != UNBINNED {
+            match self.colours[usize::from(bin)].min(self.lights[light]) {
+                Coverage::Outside => return false,
+                Coverage::Inside => return true,
+                Coverage::Edge => (),
+            }
         }
-        if on.c < GREY
-            || (self.dl < 1.0
-                && if self.centre.c < MUTED {
-                    on.c >= 0.082
-                } else {
-                    on.c < 0.056
-                })
-        {
-            return false;
+        let on = exact();
+        if on.c < GREY {
+            return self.colours[usize::from(on.step())] == Coverage::Inside;
         }
-        let d = (on.h - self.centre.h).abs();
-        d.min(360.0 - d) <= self.dh && (on.l - self.centre.l).abs() <= self.dl
+        self.centre.c >= GREY
+            && (on.l - self.centre.l).abs() <= self.dl
+            && self.hue(on.h, on.c, 0.0) == Coverage::Inside
     }
 }
 
@@ -133,12 +188,13 @@ pub(super) fn score(ranges: &[Reach], all: usize, row: &CompactPaletteRow) -> Op
             continue;
         }
         let mut on = None;
-        let area = row.area[i];
+        let area = row.area_light[i] & WHOLE;
+        let light = usize::from(row.area_light[i] >> 12);
         let mut eligible = 0_usize;
         for (j, range) in ranges.iter().enumerate() {
-            if !range.possible(row.bins[i])
-                || !range.contains(*on.get_or_insert_with(|| Lch::from_rgb(rgb)))
-            {
+            if !range.matches(row.bins[i], light, || {
+                *on.get_or_insert_with(|| Lch::from_rgb(rgb))
+            }) {
                 continue;
             }
             if all > 1 && j < all {
@@ -177,5 +233,6 @@ pub(super) fn score(ranges: &[Reach], all: usize, row: &CompactPaletteRow) -> Op
     } else {
         (all..ranges.len()).filter_map(amount).max()?
     };
+    // 两个开方因子的乘积。按整数面积算到最后，保证相同的量不受累加顺序影响。
     Some(((f64::from(must) * f64::from(either)).sqrt() / f64::from(WHOLE)) as f32)
 }

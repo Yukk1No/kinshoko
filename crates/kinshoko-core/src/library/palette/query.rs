@@ -250,20 +250,20 @@ impl ColorQuery {
 }
 
 fn distance_score(targets: &[Target], row: &CompactPaletteRow) -> Option<f32> {
-    let labs = row
-        .rgb
-        .map(|rgb| Oklab::from_fixed(Oklab::from_rgb(rgb).fixed()));
+    if (row.searchable.count_ones() as usize) < targets.len() {
+        return None;
+    }
+    let labs: [_; SLOTS] = std::array::from_fn(|i| {
+        (row.searchable & (1 << i) != 0)
+            .then(|| Oklab::from_fixed(Oklab::from_rgb(row.rgb[i]).fixed()))
+    });
     // 每种颜色先整行算完；大多数图在第一种颜色就落空，到不了后面的分配。
     let mut worths = [[0f32; SLOTS]; SLOTS];
     for (target, worths) in targets.iter().zip(&mut worths) {
         for (i, worth) in worths.iter_mut().enumerate() {
-            let slot = labs[i];
-            let found = self::worth(target.fit(slot), row.weight[i]);
-            *worth = if row.searchable >> i & 1 == 1 {
-                found
-            } else {
-                0.0
-            };
+            if let Some(slot) = labs[i] {
+                *worth = self::worth(target.fit(slot), row.weight[i]);
+            }
         }
         if worths.iter().all(|&worth| worth == 0.0) {
             return None;
@@ -293,8 +293,9 @@ fn distance_score(targets: &[Target], row: &CompactPaletteRow) -> Option<f32> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompactPaletteRow {
     rgb: [[u8; 3]; SLOTS],
-    area: [u16; SLOTS],
-    /// 批量扫描用来排除框外的槽。单页直接用原色精算。
+    /// 低 12 位为面积，高 4 位为批扫用的明度格。
+    area_light: [u16; SLOTS],
+    /// 批量扫描用来判断色框。单页直接用原色精算。
     bins: [u8; SLOTS],
     weight: [u8; SLOTS],
     /// 第 i 位：第 i 槽有颜色并且参加查找。
@@ -306,7 +307,7 @@ impl From<&ImagePalette> for CompactPaletteRow {
         let mut row = Self::from_slots(palette);
         for i in 0..SLOTS {
             if row.searchable & (1 << i) != 0 {
-                row.bins[i] = grouped::bin(row.rgb[i]);
+                (row.bins[i], row.area_light[i]) = grouped::bin(row.rgb[i], row.area_light[i]);
             }
         }
         row
@@ -317,7 +318,7 @@ impl CompactPaletteRow {
     fn from_slots(palette: &ImagePalette) -> Self {
         let mut row = CompactPaletteRow {
             rgb: [[0; 3]; SLOTS],
-            area: [0; SLOTS],
+            area_light: [0; SLOTS],
             bins: [grouped::UNBINNED; SLOTS],
             weight: [0; SLOTS],
             searchable: 0,
@@ -325,7 +326,7 @@ impl CompactPaletteRow {
         for (i, slot) in palette.slots.iter().enumerate() {
             if let Some(slot) = slot {
                 row.rgb[i] = slot.rgb;
-                row.area[i] = slot.area;
+                row.area_light[i] = slot.area;
                 row.weight[i] = slot.weight;
                 row.searchable |= u8::from(slot.searchable) << i;
             }
