@@ -96,10 +96,16 @@
   background: var(--ink);
   color: var(--bg);
 }
-.welcome-choice .k-list-desc {
-  display: block;
+/* 新建提示留在本行箭头左边，不盖上方的恢复错误和下方的打开入口。8px 是 Tip 与按钮的间距。 */
+.k-tip[data-side="top"]:has(> .welcome-create-hint) {
+  translate: -44px calc(50% + var(--anchor-height) / 2 + 8px);
 }
-.welcome-choice b {
+.k-tip[data-side="bottom"]:has(> .welcome-create-hint) {
+  translate: -44px calc(-50% - var(--anchor-height) / 2 - 8px);
+}
+.welcome-choice > b {
+  flex: 1;
+  min-width: 0;
   font-weight: 600;
   overflow-wrap: anywhere;
 }

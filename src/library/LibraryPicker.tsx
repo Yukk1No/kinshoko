@@ -46,29 +46,33 @@ function WelcomeChoice({
   disabled: boolean;
   onClick: () => void;
 }) {
-  return (
+  const button = (
     <button
       type="button"
       className={`welcome-choice${main ? " is-main" : ""}`}
       disabled={disabled}
       aria-labelledby={`welcome-${id}`}
-      aria-describedby={hint ? `welcome-${id}-hint` : undefined}
+      aria-description={hint}
       onClick={onClick}
       data-kubai-trigger
     >
       <span className="welcome-choice-tile" aria-hidden="true">
         <Icon size={20} trigger="parent" strokeWidth={1.75} />
       </span>
-      <span className="k-list-text">
-        <b id={`welcome-${id}`}>{label}</b>
-        {hint && (
-          <span className="k-list-desc" id={`welcome-${id}-hint`}>
-            {hint}
-          </span>
-        )}
-      </span>
+      <b id={`welcome-${id}`}>{label}</b>
       <ChevronRight size={13} aria-hidden="true" className="welcome-choice-chev" trigger="none" strokeWidth={2} />
     </button>
+  );
+  if (!hint) return button;
+  const help = (
+    <span className="welcome-create-hint" aria-hidden="true">
+      {hint}
+    </span>
+  );
+  return (
+    <Tip label={help} side="top" align="end" hoverable={false}>
+      {button}
+    </Tip>
   );
 }
 
@@ -165,13 +169,7 @@ export function LibraryPicker({
 
   const welcomeChoices = [
     { id: "create", icon: FolderPlus, label: t("welcome.create"), hint: t("welcome.createHint"), onClick: onCreate },
-    {
-      id: "open",
-      icon: FolderOpen,
-      label: t("welcome.open"),
-      hint: t("welcome.openHint"),
-      onClick: () => void register(),
-    },
+    { id: "open", icon: FolderOpen, label: t("welcome.open"), onClick: () => void register() },
     { id: "restore", icon: RotateCcw, label: t("welcome.restore"), onClick: () => void run(chooseBackupFile) },
     { id: "import-share", icon: Library, label: t("welcome.importShare"), onClick: () => void run(chooseSharePackage) },
   ];
