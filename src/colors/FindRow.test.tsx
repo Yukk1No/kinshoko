@@ -1,4 +1,4 @@
-// 详情色卡：点颜料只复制色号，点下面的索引只按这种颜色找；两样互不牵连。张数写到 999+，准确的在尺寸行里。
+// 详情色卡：平时只有颜料；指着一段，底下才写“找同色”。点颜料只复制色号，点这句话只按这种颜色找，两样互不牵连。
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { useMemo, useState } from "react";
@@ -95,10 +95,19 @@ async function card(scope: WorkspaceQuery["scope"] = ALL) {
   const images = stubOffscreenImages(FIVE);
   render(<Card scope={scope} />);
   await images.load(0);
+  // 主色读完了，后面的画布不真画。
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   await waitFor(() => expect(row()[0].getAttribute("aria-label")).toMatch(/\d/));
 }
 const row = () => [...document.querySelectorAll<HTMLElement>(".find-row > button")];
 const paint = (i: number) => within(screen.getByRole("group", { name: "这张图的颜色" })).getAllByRole("button")[i];
+/** 底下此刻写着的那一句；平时一句也没有。 */
+const line = () => {
+  const shown = document.querySelectorAll(".find-row > button[data-shown] .find-label");
+  expect(shown.length).toBeLessThanOrEqual(1);
+  return shown[0] ? [...shown[0].querySelectorAll("span, b")].map((part) => part.textContent).join(" ") : null;
+};
+const inked = () => row().map((b) => b.getAttribute("aria-pressed") === "true");
 const reading = () => document.querySelector(".insp-reading")!.textContent!;
 const alone = (hex: string) => countOf({ all: [toRgb(hex)], any: [], tolerance: "medium" });
 const hover = async (i: number) => {
@@ -106,7 +115,7 @@ const hover = async (i: number) => {
   await act(() => new Promise<void>((done) => setTimeout(done, 20)));
 };
 
-describe("点颜料与点索引", () => {
+describe("点颜料与点找同色", () => {
   it("点颜料只复制，正在找的颜色不变", async () => {
     await card();
     fireEvent.click(paint(2));
@@ -119,13 +128,12 @@ describe("点颜料与点索引", () => {
     expect(search.list.map((c) => c.hex)).toEqual([HEXES[0]]);
   });
 
-  it("点索引只找，不动剪贴板；连着点叠加，再点一次取消", async () => {
+  it("点找同色只找，不动剪贴板；连着点叠加，再点一次取消", async () => {
     await card();
     fireEvent.click(row()[0]);
     fireEvent.click(row()[3]);
     expect(search.list.map((c) => c.hex)).toEqual([HEXES[0], HEXES[3]]);
-    expect(row().map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "true", "false"]);
-    expect(row()[0].querySelectorAll("svg")).toHaveLength(1);
+    expect(inked()).toEqual([true, false, false, true, false]);
     fireEvent.click(row()[0]);
     expect(search.list.map((c) => c.hex)).toEqual([HEXES[3]]);
     expect(written).toEqual([]);
@@ -143,29 +151,36 @@ describe("张数", () => {
     });
   });
 
-  it("一千张起写 999+，指着时尺寸行写准确的张数，读屏也念准确的", async () => {
+  it("路过颜料时一千张起写 999+，指到那句话上写准确的，读屏也念准确的", async () => {
     const counts = [1284, 999, 1000, 16, 0];
     backend.on("color_counts", ({ filters }: { filters: ColorFilter[] }) => ({
       counts: filters.map((f) => counts[HEXES.findIndex((hex) => toRgb(hex).join() === f.all[0]?.join())]),
       palettes: { ready: 1, pending: 0, version: 4 },
     }));
     await card();
-    expect(row().map((b) => b.textContent!.replace(/[^\d+]/g, ""))).toEqual(["999+", "999", "999+", "16", "0"]);
+    const said = HEXES.map((_, i) => {
+      fireEvent.pointerEnter(paint(i));
+      const text = line();
+      fireEvent.pointerLeave(paint(i));
+      return text;
+    });
+    expect(said).toEqual(["找同色 999+ 张", "找同色 999 张", "找同色 999+ 张", "找同色 16 张", "找同色 0 张"]);
     await hover(0);
-    expect(reading()).toContain("库里有 1,284 张");
+    expect(line()).toBe("找同色 1,284 张");
     expect(row()[2].getAttribute("aria-label")).toContain("1,000");
   });
 
-  it("指着时预告点了剩几张，点下去的条件就是预告的那组", async () => {
+  it("预告点了剩几张，点下去的条件就是预告的那组；尺寸行不动", async () => {
     await card();
     await hover(0);
-    expect(reading()).toBe(`库里有 ${alone(HEXES[0])} 张`);
+    expect(line()).toBe(`找同色 ${alone(HEXES[0])} 张`);
     fireEvent.click(row()[0]);
-    await waitFor(() => expect(reading()).toContain("再点取消"));
+    await waitFor(() => expect(line()).toBe(`同色 ${alone(HEXES[0])} 张 再点取消`));
     fireEvent.pointerLeave(row()[0]);
     await hover(3);
-    await waitFor(() => expect(reading()).toMatch(/点了剩 \d+ 张/));
-    const promised = Number(/点了剩 (\d+) 张/.exec(reading())![1]);
+    await waitFor(() => expect(line()).toMatch(/点了剩 \d+ 张/));
+    expect(reading()).toBe("");
+    const promised = Number(/点了剩 (\d+) 张/.exec(line()!)![1]);
     fireEvent.click(row()[3]);
     expect(countOf(colorFilter(search.list, search.tolerance)!)).toBe(promised);
   });
@@ -173,16 +188,42 @@ describe("张数", () => {
   it("在文件夹里时另写这里有几张", async () => {
     await card(FOLDER);
     await hover(1);
-    await waitFor(() => expect(reading()).toContain(`这里有 ${alone(HEXES[1])} 张`));
+    await waitFor(() => expect(line()).toContain(`这里有 ${alone(HEXES[1])} 张`));
   });
 });
 
-it("看明度时这一行让给明度尺", async () => {
+describe("什么时候写字", () => {
+  it("平时一个字也没有；指着一段只写那一段的，离开就收走，选中的只留墨", async () => {
+    await card();
+    expect(line()).toBeNull();
+    fireEvent.pointerEnter(paint(2));
+    expect(line()).toMatch(/^找同色/);
+    expect(document.querySelector("[data-shown]")).toBe(row()[2]);
+    expect(reading()).toContain("#C4473A");
+    fireEvent.pointerLeave(paint(2));
+    expect(line()).toBeNull();
+    fireEvent.pointerEnter(row()[2]);
+    fireEvent.click(row()[2]);
+    fireEvent.pointerLeave(row()[2]);
+    expect(line()).toBeNull();
+    expect(inked()).toEqual([false, false, true, false, false]);
+  });
+
+  it("用键盘走到时同样写出来", async () => {
+    await card();
+    act(() => row()[4].focus());
+    expect(line()).toMatch(/^找同色/);
+    act(() => row()[4].blur());
+    expect(line()).toBeNull();
+  });
+});
+
+it("看明度时墨和字都让给明度尺", async () => {
   await card();
   const stroke = document.querySelector(".insp-stroke")!;
   expect(stroke.hasAttribute("data-values")).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: /明度/ }));
   expect(document.querySelector(".insp-stroke")!.hasAttribute("data-values")).toBe(true);
-  // 样式按这个次序藏起索引，位置留着。
+  // 样式按这个次序藏起它们，位置留着（真排版在 scripts/colorSearch.rendered.test.mjs 里量）。
   expect(document.querySelector(".insp-stroke[data-values] + .find-row")).not.toBeNull();
 });

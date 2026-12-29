@@ -65,7 +65,7 @@ type Props = {
   values?: boolean;
   onActive: (change: (now: number) => number) => void;
   onCopy: (color: string) => void;
-  /** 颜料下面的一行，按每段颜料的左右边界排（末尾多一个右边界）。看明度时让给明度尺。 */
+  /** 颜料底下的找同色，按每段颜料的左右边界排（末尾多一个右边界）。看明度时让给明度尺。 */
   below?: (hits: number[]) => ReactNode;
 };
 
@@ -151,7 +151,7 @@ export function ColorStroke({ imageId, colors, loading, active, values = false, 
       {colors.length > 0 && <Ruler colors={colors} active={active} />}
     </div>
   );
-  // 颜色还没读到、宽度还没量好时先占着这一行，下面的标签不跳。
+  // 颜色还没读到、宽度还没量好时先占着这点高度，下面的标签不跳。
   const row = below && (colors.length > 0 && width > 0 ? below(hits) : null);
   return (
     <>

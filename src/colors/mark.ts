@@ -362,3 +362,30 @@ export function above(canvas: HTMLCanvasElement, w: number, h: number, e: Drawn)
     stamp(c, speck(o.dot[0], o.dot[1], r, pale ? INK.day : POWDER, o.seed, pale ? 0 : 0.34, scale), PAD, scale);
   }
 }
+
+/** 详情色卡的墨画在多高的一条画布上，四边各留多少给笔锋。 */
+export const UNDER = { height: 12, pad: 4 } as const;
+
+/**
+ * 详情色卡下面的记号，和色谱上同一支笔：横是已经在找的，点是指着、还没定的。
+ * 只画在纸上，不碰颜料，纯白和纯黑底下也看得清。
+ */
+export function underline(
+  canvas: HTMLCanvasElement,
+  width: number,
+  { kind, seed, night, scale }: { kind: "on" | "ghost"; seed: number; night: boolean; scale: number },
+) {
+  const { height, pad } = UNDER;
+  canvas.width = Math.round((width + pad * 2) * scale);
+  canvas.height = Math.round(height * scale);
+  const c = canvas.getContext("2d");
+  if (!c) return;
+  const y = height / 2;
+  if (kind === "on") {
+    const stroke = dash(0, width, y, seed, { night, open: [false, false], host: width, scale });
+    c.drawImage(canvasOf(stroke.image), Math.round((stroke.x + pad) * scale), Math.round(stroke.y * scale));
+    return;
+  }
+  c.translate((pad - PAD) * scale, -PAD * scale);
+  dots(c, [1, y, width - 1, y], night ? INK.night : INK.day, scale, { alpha: 0.85, r: 0.85, gap: 4.8 });
+}

@@ -3,7 +3,7 @@ import { Check, Contrast, Copy, LayoutDashboard, Pin } from "kubai-icons-react/l
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type ColorFind, ColorFindContext } from "../colors/colorFind";
-import { FindReading, FindRow } from "../colors/FindRow";
+import { FindRow } from "../colors/FindRow";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import { errorText } from "../ipc/commandError";
 import { thumbnailUrl } from "../ipc/tagsAndSearch";
@@ -120,7 +120,7 @@ function useCopied() {
 /**
  * 画幅与配色（“标本卡”的一笔色卡），图库单图与订阅作品共用：一行尺寸，下面一笔颜料（`ColorStroke`）。每种颜色是一个按钮，
  * 悬停或聚焦时色值与占比写在尺寸行的空处，点一下复制，“已复制”写在色值旁边；行尾是看明度和复制整组。读不到颜色时只有尺寸。
- * `find` 是图库里的图才有的找同色：颜料下面多一行张数。
+ * `find` 是图库里的图才有的找同色：指着哪一段，那一段底下写“找同色”；平时只有颜料。
  * `paging` 是订阅作品有几页或第几页：平时写在尺寸行的空处，看颜色时让给色值。
  * 调用处按图片给 `key`：换一张图就回到平常的颜色，也不留上一张的“已复制”。
  */
@@ -145,7 +145,7 @@ export function PictureLook({
   const toast = useOptionalToast();
   const colors = useMemo(() => arrange(palette ?? []), [palette]);
   const [active, setActive] = useState(-1);
-  /** 指着下面索引的第几格。 */
+  /** 指着第几段底下的“找同色”。 */
   const [hot, setHot] = useState(-1);
   const [values, setValues] = useState(false);
   const [copied, beginCopy] = useCopied();
@@ -164,15 +164,13 @@ export function PictureLook({
   };
   const copyAll = () =>
     copy((palette ?? []).map(({ hex }) => hex.toUpperCase()).join(" "), t("hero.copiedAll", { count: colors.length }));
-  // 指着索引时尺寸行写张数；刚复制完的那一会儿先写“已复制”。
-  const counting = find && !copied && !looking && colors[hot] ? find : null;
-  const reading = Boolean(looking || copied || counting);
+  const reading = Boolean(looking || copied);
 
   return (
     <>
       <InspectorSize width={width} height={height} estimated={estimated}>
         <span
-          className={counting ? "insp-reading is-find" : "insp-reading"}
+          className="insp-reading"
           data-reading={reading || undefined}
           aria-hidden={reading || !paging ? "true" : undefined}
         >
@@ -191,7 +189,6 @@ export function PictureLook({
             )
           )}
           {hex && <b>{hex}</b>}
-          {counting && <FindReading find={counting} colors={colors} hot={hot} />}
           {!reading && paging && (
             <span className="pw-insp-paging" data-long={paging.length >= LONG_PAGING || undefined}>
               {paging}
@@ -239,7 +236,9 @@ export function PictureLook({
           onActive={setActive}
           onCopy={(color) => copy(color, t("hero.copied", { color }), color)}
           below={
-            find ? (hits) => <FindRow find={find} colors={colors} hits={hits} hot={hot} onHot={setHot} /> : undefined
+            find
+              ? (hits) => <FindRow find={find} colors={colors} hits={hits} active={active} hot={hot} onHot={setHot} />
+              : undefined
           }
         />
       )}

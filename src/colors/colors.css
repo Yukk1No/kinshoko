@@ -355,20 +355,20 @@
   width: 14px;
 }
 
-/* ---- 找同色：详情色卡下面一行索引，像色样册每条色样底下的编号。细线对着自己那一段，数字是库里有几张。
-   字是墨色写在纸上，颜料是纯白、纯黑还是鲜红都不影响看清 ---- */
+/* ---- 找同色：平时色卡下面什么也不写。指着哪一段颜料，那一段底下才浮出一句“找同色”；
+   选中的一段底下留一道墨，和色谱上是同一支笔（mark.ts）。都写在纸上，颜料是纯白、纯黑还是鲜红都不影响看清。
+   这一行只占 8 px，字浮在色卡与标签之间的留白里，出来和收走都不推动下面的标签 ---- */
 .find-row {
   position: relative;
-  height: 26px;
-  margin-top: 1px;
+  height: 8px;
 }
+/* 每段颜料底下整段都能点，往上接到颜料的下沿，指针从颜料挪下来不会落空。 */
 .find-row > button {
   position: absolute;
-  top: 0;
-  height: 26px;
+  top: -4px;
+  height: 27px;
   padding: 0;
   border: 0;
-  border-radius: var(--r-xs);
   background: none;
   color: var(--ink-2);
   font-size: 12px;
@@ -377,61 +377,85 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.find-row > button::before {
-  content: "";
+.find-row > button:focus-visible {
+  outline: none;
+}
+/* 浮出来的字常比自己那一段宽，盖在隔壁上面时仍算自己的，顺着字挪过去不会换成隔壁。 */
+.find-row > button[data-shown] {
+  z-index: 1;
+}
+.find-row > button[data-hot] {
+  color: var(--ink);
+}
+.find-ink {
   position: absolute;
-  inset: 0 3px auto;
-  height: 1px;
-  background: var(--hair);
-  transition:
-    height var(--t-fast) var(--ease),
-    background var(--t-fast) var(--ease);
+  top: -1px;
+  pointer-events: none;
 }
-.find-row > button > span {
-  display: inline-flex;
+/* 点下去，墨从左写到右；取消时很快收回。 */
+.find-ink.is-on {
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path var(--t-fast) var(--ease);
+}
+.find-row > button[aria-pressed="true"] > .find-ink.is-on {
+  clip-path: inset(0);
+  transition-duration: calc(var(--t) * 1.3);
+}
+/* 字从自己那一段的左边写起；右边写不下时，前面的空当先让，整句仍在面板里。 */
+.find-line {
+  position: absolute;
+  top: 10px;
+  display: flex;
+  pointer-events: none;
+}
+.find-line > i {
+  flex: 0 1 auto;
+}
+.find-label {
+  flex: none;
+  display: flex;
   align-items: center;
-  gap: 3px;
-  height: 20px;
-  margin-top: 5px;
-  padding: 0 5px;
-  border-radius: var(--r-ctl-in);
+  gap: 4px;
+  height: 16px;
+  /* 左右让出一点给焦点环，字仍对着自己那一段 */
+  margin-inline: -4px;
+  padding-inline: 4px;
+  border-radius: var(--r-xs);
+  pointer-events: auto;
 }
-.find-row > button[data-tight] > span {
-  gap: 1px;
-  padding: 0 2px;
+.find-after {
+  margin-left: 4px;
 }
-.find-row > button:is(:hover, [data-hot]) {
-  color: var(--ink);
-}
-.find-row > button:is(:hover, [data-hot])::before {
-  height: 2px;
-  background: var(--ink-3);
-}
-.find-row > button:is(:hover, [data-hot]) > span {
-  background: var(--hover);
-}
-.find-row > button[aria-pressed="true"] {
-  color: var(--ink);
+b.find-after {
   font-weight: 600;
 }
-.find-row > button[aria-pressed="true"]::before {
-  height: 2.5px;
-  background: var(--stroke-mark);
+.find-label > svg {
+  flex: none;
 }
-.find-row > button:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-inset);
-}
-/* 看明度时这一行让给明度尺，两样不叠在一起；位置留着，下面的标签不动。 */
-.insp-stroke[data-values] + .find-row {
+.find-row > button:not([data-shown]) > .find-line {
   visibility: hidden;
 }
-.insp-reading.is-find > span {
-  color: var(--ink-2);
+.find-row > button[data-shown] > .find-line {
+  animation: find-in var(--t-fast) var(--ease);
 }
-.insp-size:has(.is-find) > .insp-frame,
-.insp-size:has(.is-find > [data-long]) > :is(.insp-dims, .insp-ratio) {
-  display: none;
+@keyframes find-in {
+  from {
+    opacity: 0;
+  }
+}
+.find-row > button:focus-visible .find-label {
+  outline: var(--focus-ring);
+  outline-offset: 0;
+}
+/* 面板最窄时只写点了剩几张；整个图库有几张，指着颜料时已经写过。 */
+@container insp-selection (width < 230px) {
+  .find-label:has(> b) > span {
+    display: none;
+  }
+}
+/* 看明度时这一层让给明度尺，墨和字都收起，两样不叠在一起；位置留着，下面的标签不动。 */
+.insp-stroke[data-values] + .find-row {
+  visibility: hidden;
 }
 
 /* ---- 看图取色：跟着指针的小牌，点一下停住后是一张色样纸 ---- */

@@ -65,7 +65,7 @@ const ALLOWED: Record<string, string> = {
   ".tray-take": "选色区里换托盘的按钮",
   ".lane-names": "色谱左边的行名",
   ".preset": "常用色下面的颜色名，是按钮",
-  ".find-row > button": "详情色卡下面的同色张数，是按钮",
+  ".find-row > button": "详情色卡底下的“找同色”，是按钮",
   ".drop-name, .drop-n": "看图取色的颜色名与张数读数",
   ".color-badge": "顶栏上“N 种颜色”的角标，是按钮",
   ".strip-words em": "窄窗口那一行颜色之间的连词",

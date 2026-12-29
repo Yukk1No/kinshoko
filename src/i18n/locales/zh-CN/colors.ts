@@ -140,12 +140,11 @@ export default {
   },
   /** 详情色卡下面一行同色张数。 */
   card: {
-    same: "同色 {{count}} 张",
-    count: "{{count}} 张",
-    find_other: "找{{name}}的图，库里有 {{count, number}} 张",
-    findPending: "找{{name}}的图",
-    inLibrary_other: "库里有 {{count, number}} 张",
-    noneInLibrary: "库里没有",
+    seek: "找同色",
+    find: "找同色 {{count}} 张",
+    found: "同色 {{count}} 张",
+    label_other: "找{{name}}的图，库里有 {{count, number}} 张",
+    labelPending: "找{{name}}的图",
     undo: "再点取消",
     left_other: "点了剩 {{count, number}} 张",
     here_other: "这里有 {{count, number}} 张",

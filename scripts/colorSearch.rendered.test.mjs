@@ -1,10 +1,12 @@
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { createElement as h } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ColorZone } from "../src/colors/ColorZone";
 import { colorReplies, presetHex, stubRulerLayout } from "../src/colors/colors.fixtures";
 import { NO_COLORS } from "../src/colors/colorSearch";
+import { INK } from "../src/colors/mark";
 import { i18n } from "../src/i18n";
+import { PictureLook } from "../src/library/ImageLook";
 import { fakeBackend } from "../src/test/backend";
 import { appStyles, browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
 
@@ -102,8 +104,70 @@ function measure() {
   });
 }
 
-/** 详情色卡下面那一行：字与墨线落在详情面板的纸上，对比够不够。颜料是什么颜色都一样，纯白、纯黑也看得清。 */
-function measureContrast() {
+/** 详情面板三种宽度下内容有多宽：默认、最窄、窄窗口里浮起时最窄。 */
+const PANELS = [320, 280, 200];
+/** 纯白打头、鲜红收尾，最窄的一段只有几个字宽。 */
+const HARD = ["#ffffff", "#9a8cab", "#000000", "#cac7d4", "#fe3c4e"].map((hex, i) => ({
+  hex,
+  share: [0.55, 0.24, 0.09, 0.08, 0.04][i],
+}));
+
+/**
+ * 详情色卡的每种样子各取一份标记：平时、指着最后一段颜料、指着它底下的字、第一段已在找、看明度时又指着。
+ * 张数放得很大，字最长。
+ */
+async function cards(width, lang) {
+  await i18n.changeLanguage(lang);
+  fakeBackend({
+    color_counts: ({ filters }) => ({
+      counts: filters.map(() => 12840),
+      palettes: { ready: 1, pending: 0, version: 4 },
+    }),
+  });
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(width - 32);
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  const source = { here: {}, safe: false, version: 4, ready: true, adopt: () => {}, onError: () => {} };
+  const look = (list, painted = false) =>
+    h(PictureLook, {
+      imageId: "a",
+      width: 2480,
+      height: 3508,
+      palette: list,
+      find: {
+        search: painted ? { ...NO_COLORS, cur: 0, list: [{ hex: HARD[0].hex, any: false }] } : NO_COLORS,
+        toggle: () => {},
+        source,
+        narrowed: painted,
+        findEverywhere: () => {},
+      },
+    });
+  const html = {};
+  const view = render(look(null));
+  const keep = async (name) => {
+    await act(() => new Promise((done) => setTimeout(done, 10)));
+    html[name] = view.container.innerHTML;
+  };
+  const last = (selector) => [...view.container.querySelectorAll(selector)].at(-1);
+  await keep("loading");
+  view.rerender(look(HARD));
+  await keep("rest");
+  fireEvent.pointerEnter(last(".insp-stroke > button"));
+  await keep("paint");
+  fireEvent.pointerLeave(last(".insp-stroke > button"));
+  view.rerender(look(HARD, true));
+  await keep("picked");
+  fireEvent.pointerEnter(last(".find-row > button"));
+  await keep("hot");
+  fireEvent.click(view.container.querySelector(".insp-values"));
+  await keep("values");
+  view.unmount();
+  vi.restoreAllMocks();
+  await i18n.changeLanguage("zh-CN");
+  return html;
+}
+
+/** 色卡底下写着什么、伸没伸出去、压没压到标签和明度尺，字与墨落在详情面板的纸上够不够清楚。 */
+function measureCards() {
   const board = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   const paint = (...layers) => {
     board.clearRect(0, 0, 1, 1);
@@ -122,12 +186,34 @@ function measureContrast() {
       const [high, low] = [paint(paper, css), paint(paper)].sort((a, b) => b - a);
       return (high + 0.05) / (low + 0.05);
     };
-    const [rest, on] = panel.querySelectorAll(".find-row > button");
+    const look = panel.querySelector(".insp-look").getBoundingClientRect();
+    const tags = panel.querySelector(".below").getBoundingClientRect();
+    // 选着的那一道墨，`clip-path` 收住的不算。
+    const inks = [...panel.querySelectorAll(".find-ink")].filter(
+      (node) =>
+        node.checkVisibility({ visibilityProperty: true }) &&
+        getComputedStyle(node).clipPath !== "inset(0px 100% 0px 0px)",
+    );
+    const inkBoxes = inks.map((node) => node.getBoundingClientRect());
+    const labels = [...panel.querySelectorAll(".find-label")].filter((node) =>
+      node.checkVisibility({ visibilityProperty: true }),
+    );
+    const parts = labels
+      .flatMap((label) => [...label.children])
+      .filter((node) => node.checkVisibility())
+      .map((node) => node.getBoundingClientRect());
     return {
-      theme: panel.dataset.name,
-      rest: ratio(getComputedStyle(rest).color),
-      on: ratio(getComputedStyle(on, "::before").backgroundColor),
-      line: Number.parseFloat(getComputedStyle(on, "::before").height),
+      name: panel.dataset.name,
+      words: labels.map((node) => node.innerText.replace(/\s+/g, " ").trim()),
+      inks: inks.length,
+      inside: parts.every((box) => box.left >= look.left - 0.5 && box.right <= look.right + 0.5),
+      clear: [...parts, ...inkBoxes].every((box) => box.bottom <= tags.top),
+      // 墨在字的上面，两样不叠。
+      apart: inkBoxes.every((ink) => parts.every((box) => box.top >= ink.top + ink.height / 2 + 2)),
+      tagsAt: Math.round(tags.top - look.top),
+      ruler: getComputedStyle(panel.querySelector(".insp-ruler") ?? panel).opacity,
+      text: labels.map((node) => ratio(getComputedStyle(node).color)),
+      ink: ratio(panel.dataset.ink),
     };
   });
 }
@@ -181,15 +267,42 @@ describe.runIf(browserAvailable())("colour search rendered geometry", () => {
     expect(of("576 six strip")).toMatchObject({ strip: 40, bits: 6 });
   });
 
-  it("keeps the find row readable on the panel, day and night", { timeout: 60000 }, async () => {
-    const row = `<aside class="inspector" data-name="x" style="--inspector-width:320px"><div class="insp-body"><div class="find-row">
-      <button type="button" style="left:0;width:90px"><span>16 张</span></button>
-      <button type="button" aria-pressed="true" style="left:90px;width:90px"><span>8</span></button></div></div></aside>`;
-    for (const theme of ["light", "dark"]) {
-      const [seen] = await run(row, measureContrast, theme);
-      expect(seen.rest, theme).toBeGreaterThanOrEqual(4.5);
-      expect(seen.on, theme).toBeGreaterThanOrEqual(3);
-      expect(seen.line).toBeGreaterThanOrEqual(2);
+  it("writes nothing under the colour card until it is pointed at", { timeout: 60000 }, async () => {
+    const kept = [];
+    for (const lang of ["zh-CN", "en"])
+      for (const width of PANELS)
+        for (const [state, html] of Object.entries(await cards(width, lang)))
+          for (const tight of [false, true])
+            kept.push({ name: `${lang} ${width} ${tight} ${state}`, width, html, tight });
+    const looks = (ink) =>
+      kept
+        .map(
+          ({ name, width, html, tight }) => `<aside class="inspector" data-name="${name}" data-ink="rgb(${ink})"
+            style="position:relative;width:${width}px;--inspector-width:${width}px"><div class="insp-body" style="padding:16px">
+            <div class="selection is-specimen"${tight ? ' style="gap:16px"' : ""}><div class="insp-look">${html}</div>
+            <div class="below">标签</div></div></div></aside>`,
+        )
+        .join("");
+    const [day, night] = await Promise.all([
+      run(looks(INK.day), measureCards, "light"),
+      run(looks(INK.night), measureCards, "dark"),
+    ]);
+    for (const seen of [...day, ...night]) {
+      const { name, words, inks } = seen;
+      const state = name.split(" ").at(-1);
+      expect(seen, name).toMatchObject({ inside: true, clear: true, apart: true });
+      // 每种样子下标签都在同一处。
+      const rest = day.find((one) => one.name === name.replace(/\w+$/, "rest"));
+      expect(seen.tagsAt, name).toBe(rest.tagsAt);
+      const said = { paint: 1, hot: 1 }[state] ?? 0;
+      expect({ words: words.length, inks }, name).toEqual({ words: said, inks: { picked: 1, hot: 2 }[state] ?? 0 });
+      expect(seen.ruler, name).toBe(state === "values" ? "1" : state === "loading" ? seen.ruler : "0");
+      for (const ratio of seen.text) expect(ratio, name).toBeGreaterThanOrEqual(4.5);
+      expect(seen.ink, name).toBeGreaterThanOrEqual(3);
     }
+    const said = (name) => day.find((one) => one.name === name).words[0];
+    expect(said("zh-CN 320 false paint")).toBe("找同色 999+ 张");
+    expect(said("zh-CN 280 false hot")).toBe("找同色 12,840 张 点了剩 12,840 张");
+    expect(said("zh-CN 200 false hot")).toBe("点了剩 12,840 张");
   });
 });
