@@ -114,7 +114,6 @@ button:focus-visible,
   max-width: none;
   pointer-events: none;
 }
-.frame-at,
 .lens,
 .drop-at {
   corner-shape: round;
