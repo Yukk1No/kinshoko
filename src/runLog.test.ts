@@ -57,7 +57,7 @@ it("界面无从提示的失败记一条警告：命令失败只记错误代码�
   ]);
 });
 
-it("各渲染区域独立去重，所有未知区域只记一次固定事件", () => {
+it("渲染日志只接受已有区域，未知值每次都降级为固定事件", () => {
   const calls = backend();
   const surfaces = [
     "window:main",
@@ -73,16 +73,19 @@ it("各渲染区域独立去重，所有未知区域只记一次固定事件", (
     "settings-dialog",
     "legacy-name-wizard",
   ] as const;
-  for (const surface of surfaces) {
-    logRenderError(surface);
-    logRenderError(surface);
-  }
-  for (const value of ["__proto__", "window:main ", "settings-dialog: libraryNotOpen", Object.create(null)]) {
+  for (const surface of surfaces) logRenderError(surface);
+  const unknownSurfaces: unknown[] = [
+    "__proto__",
+    "window:main ",
+    "settings-dialog: libraryNotOpen",
+    Object.create(null),
+  ];
+  for (const value of unknownSurfaces) {
     logRenderError(value as RenderSurface);
   }
   expect(calls()).toEqual([
     ...surfaces.map((surface) => ({ level: "error", message: `render:${surface}` })),
-    { level: "error", message: "render" },
+    ...unknownSurfaces.map(() => ({ level: "error", message: "render" })),
   ]);
 });
 
@@ -121,14 +124,18 @@ it("错误原文里带路径、网址或文件名时整句不记，只留错误�
 it("渲染错误与没接住的错误合起来最多 100 条", async () => {
   const calls = backend();
   stop = recordUncaughtErrors(window);
-  for (let i = 0; i < 99; i++) window.dispatchEvent(new ErrorEvent("error"));
+  for (let i = 0; i < 98; i++) window.dispatchEvent(new ErrorEvent("error"));
+  logRenderError("window:main");
   logRenderError("window:main");
   logRenderError("library-viewer");
   window.dispatchEvent(new ErrorEvent("error"));
   await Promise.resolve();
 
   expect(calls()).toHaveLength(100);
-  expect(calls().at(-1)).toEqual({ level: "error", message: "render:window:main" });
+  expect(calls().slice(-2)).toEqual([
+    { level: "error", message: "render:window:main" },
+    { level: "error", message: "render:window:main" },
+  ]);
 });
 
 it("无扩展名的姓名、标签、自定义错误名与长扩展名都不进入未捕获错误日志", async () => {

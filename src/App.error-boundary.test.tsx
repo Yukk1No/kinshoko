@@ -280,8 +280,11 @@ describe("两层错误边界集成", () => {
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(await wall()).toBeTruthy();
-    // 同一个错误反复出现只记一次。
-    expect(reports().filter((line) => line.startsWith("render:library-viewer"))).toEqual(["render:library-viewer"]);
+    // 关闭后重新打开是两次独立的查看器故障。
+    expect(reports().filter((line) => line.startsWith("render:library-viewer"))).toEqual([
+      "render:library-viewer",
+      "render:library-viewer",
+    ]);
   });
 
   it("设置出错：恢复界面是共用对话框，Esc 能关，关掉后能再打开", async () => {

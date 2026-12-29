@@ -22,21 +22,30 @@ type Props = {
  */
 export class ErrorBoundary extends Component<Props, { failed: boolean }> {
   override state = { failed: false };
+  // 一次切换可能触发多次捕获。只合并本次故障的日志，每次捕获仍通知调用方。
+  private reported = false;
 
   static getDerivedStateFromError() {
     return { failed: true };
   }
 
   override componentDidCatch(): void {
-    logRenderError(this.props.surface);
+    if (!this.reported) {
+      this.reported = true;
+      logRenderError(this.props.surface);
+    }
     this.props.onCatch?.();
   }
 
   override componentDidUpdate(prev: Props): void {
-    if (this.state.failed && !Object.is(prev.resetKey, this.props.resetKey)) this.retry();
+    if (!this.state.failed) this.reported = false;
+    else if (!Object.is(prev.resetKey, this.props.resetKey)) this.retry();
   }
 
-  private readonly retry = () => this.setState({ failed: false });
+  private readonly retry = () => {
+    this.reported = false;
+    this.setState({ failed: false });
+  };
 
   override render(): ReactNode {
     return this.state.failed ? this.props.fallback({ retry: this.retry }) : this.props.children;

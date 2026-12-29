@@ -7,8 +7,6 @@ const LIMIT = 100;
 const MAX_DETAIL = 240;
 
 let errorCount = 0;
-/** 每个渲染区域只记一次，未知区域共用一条。 */
-const renderErrors = new Set<string>();
 
 /** 没接住的错误与渲染错误共用一个上限。 */
 function takeErrorSlot(): boolean {
@@ -62,11 +60,10 @@ const renderSurfaces = [
 ] as const;
 export type RenderSurface = (typeof renderSurfaces)[number];
 
-/** 只传固定事件和已知区域。运行时也核对，未知值不进入消息或去重键。 */
+/** 由错误边界在捕获时记录，不跨故障记住区域。未知区域只传固定事件。 */
 export function logRenderError(surface: RenderSurface): void {
   const message = renderSurfaces.includes(surface) ? `render:${surface}` : "render";
-  if (renderErrors.has(message) || !takeErrorSlot()) return;
-  renderErrors.add(message);
+  if (!takeErrorSlot()) return;
   try {
     // 忽略失败：直接调用日志命令，避免拒绝时转为 CommandFailure 又上报诊断。
     void tauriInvoke("log_frontend", { level: "error", message }).catch(() => {});
@@ -78,7 +75,6 @@ export function logRenderError(surface: RenderSurface): void {
 /** 测试用：回到页面刚加载时。 */
 export function resetErrorLogForTest(): void {
   errorCount = 0;
-  renderErrors.clear();
 }
 
 /**
