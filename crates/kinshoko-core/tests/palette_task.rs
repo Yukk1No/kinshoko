@@ -290,3 +290,42 @@ fn a_job_that_never_runs_does_not_stay_running() {
     drop(f.session.start_palette_fill(true, &everywhere()).unwrap());
     assert_eq!(f.step().0, PaletteFillState::Cancelled);
 }
+
+/// 应用里每一批各有一条线程：旧的还在解码时，新的已经起跑。
+#[test]
+fn a_batch_started_while_the_old_thread_still_works_runs_to_the_end() {
+    for restart_same_place in [false, true] {
+        let f = Fixture::new();
+        // 只有一个图库：两个位置要补的图完全相同。
+        let (library, _) = f.library("a", 0..40);
+        let place = if restart_same_place {
+            everywhere()
+        } else {
+            only(&library)
+        };
+        let old = f.session.start_palette_fill(true, &everywhere());
+        let old = old.unwrap().unwrap();
+        let new_thread = RefCell::new(None);
+        f.session.run_palette_fill(old, || {
+            if f.status().filled != 16 || new_thread.borrow().is_some() {
+                return;
+            }
+            if restart_same_place {
+                f.session.cancel_palette_fill();
+            }
+            let new = f.session.start_palette_fill(true, &place).unwrap().unwrap();
+            let session = f.session.clone();
+            let (running, started) = std::sync::mpsc::channel();
+            *new_thread.borrow_mut() = Some(std::thread::spawn(move || {
+                running.send(()).unwrap();
+                session.run_palette_fill(new, || {});
+            }));
+            started.recv().unwrap();
+            // 让新线程真的排到旧的一批后面。
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        });
+        new_thread.into_inner().unwrap().join().unwrap();
+        assert_eq!(f.step(), (PaletteFillState::Completed, 24, 0, 0));
+        assert_eq!(f.pending(), 0);
+    }
+}
