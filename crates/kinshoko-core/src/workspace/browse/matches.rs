@@ -177,7 +177,7 @@ impl Workspace {
         if let Some(filter) = &query.colors
             && let Some(colors) = color_query(filter)?
         {
-            return self.colored_rows(device, catalog, snapshot, query, filter, &colors, safe);
+            return self.colored_rows(device, catalog, snapshot, query, &colors, safe);
         }
         let Place {
             query,

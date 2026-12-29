@@ -285,7 +285,8 @@ const MIXED: &[Bands<'static>] = &[
 ];
 
 fn conditions() -> Vec<ColorFilter> {
-    let groups: [(&[[u8; 3]], &[[u8; 3]]); 8] = [
+    type Colors<'a> = &'a [[u8; 3]];
+    let groups: [(Colors<'_>, Colors<'_>); 8] = [
         (&[RED], &[]),
         (&[], &[RED]),
         (&[RED, BLUE], &[]),

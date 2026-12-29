@@ -139,7 +139,15 @@ impl Workspace {
         safe: bool,
     ) -> Result<Vec<PaletteKey>, CatalogError> {
         let snapshot = self.snapshot(device, catalog)?;
-        let (_, _, base) = self.color_place(device, catalog, &snapshot, query, safe)?;
+        let (_, key, base) = self.color_place(device, catalog, &snapshot, query, safe)?;
+        // 建成过色卡池，说明每一张都查过；查过的不会忘。指针移动时每次都走这里，不再逐张核对。
+        if self
+            .colors
+            .get(&key)
+            .is_some_and(|place| place.pool.is_some())
+        {
+            return Ok(Vec::new());
+        }
         let table = self.colors.table.lock();
         let keys: HashSet<_> = base
             .contents()
@@ -171,7 +179,6 @@ impl Workspace {
         catalog: &mut TagCatalog,
         snapshot: &Arc<Snapshot>,
         query: &WorkspaceQuery,
-        filter: &ColorFilter,
         colors: &ColorQuery,
         safe: bool,
     ) -> Result<Matches, CatalogError> {
@@ -192,11 +199,12 @@ impl Workspace {
         let (filters, place, base) = self.color_place(device, catalog, snapshot, query, safe)?;
         let pool = self.pool_at(&place, base, version)?;
         let stacked = query.stack_sets && query.scope != WorkspaceScope::Trash;
+        let filter = query.colors.clone().unwrap_or_default();
         let key = digest(&serde_json::to_vec(&(
             place,
             pool.version,
-            sorted(&filter.all),
-            sorted(&filter.any),
+            sorted(filter.all),
+            sorted(filter.any),
             filter.tolerance,
             stacked,
         ))?);
@@ -301,8 +309,7 @@ impl Workspace {
     }
 }
 
-fn sorted(colors: &[[u8; 3]]) -> Vec<[u8; 3]> {
-    let mut colors = colors.to_vec();
+fn sorted(mut colors: Vec<[u8; 3]>) -> Vec<[u8; 3]> {
     colors.sort_unstable();
     colors
 }
