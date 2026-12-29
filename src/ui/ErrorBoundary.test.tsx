@@ -80,10 +80,11 @@ it("无法转成字符串的异常也能通知调用方并重试", () => {
   expect(screen.getByText("healthy content")).toBeTruthy();
 });
 
-it("日志传输拒绝不回灌诊断，也不影响恢复和复位", async () => {
-  const fake = fakeBackend.typed({
-    log_frontend: () => Promise.reject({ code: "system", detail: "synthetic transport detail" }),
-  });
+it.each([
+  ["结构化", { code: "system", detail: "synthetic transport detail" }],
+  ["字符串", "synthetic transport failure"],
+] as const)("日志传输收到%s拒绝时只发送一次，不影响恢复和复位", async (_, reason) => {
+  const fake = fakeBackend.typed({ log_frontend: () => Promise.reject(reason) });
   const onCatch = vi.fn();
   const { rerender } = render(boundary("boom", 1, onCatch));
   await act(async () => {});
@@ -94,7 +95,7 @@ it("日志传输拒绝不回灌诊断，也不影响恢复和复位", async () =
   expect(fake.calls()).toEqual([{ command: "log_frontend", args: { level: "error", message: "render:window:main" } }]);
 });
 
-it("日志传输同步抛错也能恢复", () => {
+it("日志传输同步抛错也只发送一次，恢复和复位照常", async () => {
   const send = vi
     .mocked(tauri.invoke)
     .mockClear()
@@ -106,9 +107,10 @@ it("日志传输同步抛错也能恢复", () => {
     const { rerender } = render(boundary("boom", 1, onCatch));
     expect(onCatch).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert")).toBeTruthy();
-    expect(send.mock.calls).toEqual([["log_frontend", { level: "error", message: "render:window:main" }]]);
     rerender(boundary(null, 2));
     expect(screen.getByText("healthy content")).toBeTruthy();
+    await act(async () => {});
+    expect(send.mock.calls).toEqual([["log_frontend", { level: "error", message: "render:window:main" }]]);
   } finally {
     send.mockRestore();
   }

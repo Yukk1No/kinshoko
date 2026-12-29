@@ -1,5 +1,4 @@
-import { invoke as tauriInvoke } from "@tauri-apps/api/core";
-import { invoke } from "./ipc/invoke";
+import { invoke, type RenderSurface, sendRenderError } from "./ipc/invoke";
 import { CommandFailure } from "./ipc/commandError";
 
 /** 每次界面加载最多记这么多条，出错循环时不挤掉别的日志。 */
@@ -44,32 +43,11 @@ function describe(reason: unknown, text = reason instanceof Error ? reason.messa
   return safe.length > MAX_DETAIL ? `${safe.slice(0, MAX_DETAIL)}...` : safe;
 }
 
-const renderSurfaces = [
-  "window:main",
-  "window:capture",
-  "window:desktop-menu",
-  "window:fidelity-gate",
-  "desktop-menu",
-  "library-workspace",
-  "library-viewer",
-  "subscriptions",
-  "empty-workspace",
-  "create-library-dialog",
-  "settings-dialog",
-  "legacy-name-wizard",
-] as const;
-export type RenderSurface = (typeof renderSurfaces)[number];
+export type { RenderSurface };
 
 /** 由错误边界在捕获时记录，不跨故障记住区域。未知区域只传固定事件。 */
 export function logRenderError(surface: RenderSurface): void {
-  const message = renderSurfaces.includes(surface) ? `render:${surface}` : "render";
-  if (!takeErrorSlot()) return;
-  try {
-    // 忽略失败：直接调用日志命令，避免拒绝时转为 CommandFailure 又上报诊断。
-    void tauriInvoke("log_frontend", { level: "error", message }).catch(() => {});
-  } catch {
-    // 忽略失败：日志传输同步抛错也不能阻断界面恢复。
-  }
+  if (takeErrorSlot()) void sendRenderError(surface);
 }
 
 /** 测试用：回到页面刚加载时。 */

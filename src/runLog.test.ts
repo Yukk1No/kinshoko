@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import { logFailure, logRenderError, type RenderSurface, recordUncaughtErrors, resetErrorLogForTest } from "./runLog";
+import runLogSource from "./runLog.ts?raw";
 import { CommandFailure } from "./ipc/commandError";
 import { fakeBackend } from "./test/backend";
 
@@ -9,6 +10,10 @@ afterEach(() => {
   stop?.();
   stop = null;
   resetErrorLogForTest();
+});
+
+it("运行日志通过 IPC 模块发送，不直接调用 Tauri", () => {
+  expect(runLogSource.match(/@tauri-apps\/api\/core/g) ?? []).toEqual([]);
 });
 
 /** 记进运行日志的每一条。 */
@@ -78,6 +83,7 @@ it("渲染日志只接受已有区域，未知值每次都降级为固定事件"
     "__proto__",
     "window:main ",
     "settings-dialog: libraryNotOpen",
+    { command: "synthetic", level: "warn", message: "private" },
     Object.create(null),
   ];
   for (const value of unknownSurfaces) {
