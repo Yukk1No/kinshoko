@@ -1,0 +1,27 @@
+{
+  "key": "main",
+  "scene": "folder",
+  "point": [
+    594,
+    382
+  ],
+  "hits": [
+    [
+      594,
+      382,
+      "k-toast-action is-icon",
+      "撤销",
+      true
+    ],
+    [
+      594,
+      382,
+      "k-toast-action is-icon",
+      "撤销",
+      true
+    ]
+  ],
+  "count": 2,
+  "identical": true,
+  "issues": []
+}

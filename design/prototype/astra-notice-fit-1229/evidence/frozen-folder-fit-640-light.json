@@ -1,0 +1,162 @@
+{
+  "id": "frozen-folder-fit-640-light",
+  "version": "156.0.8078.79",
+  "scale": 2,
+  "issues": [],
+  "rest": [
+    {
+      "tone": "success",
+      "text": "已加入「树林 / 逆光」 512 张",
+      "box": [
+        391,
+        334,
+        225,
+        54
+      ],
+      "opacity": 1,
+      "clip": 0,
+      "top": true
+    },
+    {
+      "tone": "error",
+      "text": "没有整理完：图库正在使用中，请稍后再试",
+      "box": [
+        328,
+        270,
+        288,
+        56
+      ],
+      "opacity": 1,
+      "clip": 0,
+      "top": true
+    }
+  ],
+  "anchor": [
+    "24px",
+    "92px",
+    "288px",
+    "126px"
+  ],
+  "writes": [
+    {
+      "libraryId": "L1",
+      "safeMode": true,
+      "folderId": "F2",
+      "from": null,
+      "n": 512,
+      "first": {
+        "contentId": "p1-900x1200",
+        "imageId": "p1-900x1200",
+        "libraryId": "L1"
+      },
+      "last": {
+        "contentId": "p512-900x1200",
+        "imageId": "p512-900x1200",
+        "libraryId": "L1"
+      }
+    },
+    {
+      "libraryId": "L1",
+      "safeMode": true,
+      "folderId": "F2",
+      "from": null,
+      "n": 2,
+      "first": {
+        "contentId": "p513-2700x4800",
+        "imageId": "p513-2700x4800",
+        "libraryId": "L1"
+      },
+      "last": {
+        "contentId": "p514-1200x1500",
+        "imageId": "p514-1200x1500",
+        "libraryId": "L1"
+      }
+    }
+  ],
+  "chunks": [
+    {
+      "handle": "1",
+      "cursor": null,
+      "limit": 512,
+      "safeMode": true
+    },
+    {
+      "handle": "1",
+      "cursor": "512",
+      "limit": 512,
+      "safeMode": true
+    }
+  ],
+  "undoHit": [
+    594,
+    361,
+    "k-toast-action is-icon",
+    "撤销",
+    true
+  ],
+  "undo": {
+    "libraryId": "L1",
+    "safeMode": true,
+    "count": 512,
+    "first": {
+      "imageId": "p1-900x1200",
+      "before": []
+    },
+    "last": {
+      "imageId": "p512-900x1200",
+      "before": []
+    }
+  },
+  "after": [
+    {
+      "tone": "error",
+      "text": "没有整理完：图库正在使用中，请稍后再试",
+      "box": [
+        328,
+        332,
+        288,
+        56
+      ],
+      "opacity": 1,
+      "clip": 0,
+      "top": true
+    }
+  ],
+  "hits": [
+    [
+      470,
+      270,
+      "card",
+      "",
+      true
+    ],
+    [
+      474,
+      428,
+      "k-dock-item",
+      "加入文件夹",
+      true
+    ],
+    [
+      475,
+      372,
+      "k-picker-row is-hoverable",
+      "逆光2",
+      true
+    ],
+    [
+      594,
+      361,
+      "k-toast-action is-icon",
+      "撤销",
+      true
+    ],
+    [
+      332,
+      336,
+      "k-toast-close",
+      "知道了",
+      true
+    ]
+  ]
+}

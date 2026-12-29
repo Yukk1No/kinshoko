@@ -1,0 +1,138 @@
+{
+  "id": "folder-main-1280-dark",
+  "version": "156.0.8078.79",
+  "scale": 2,
+  "issues": [],
+  "rest": [
+    {
+      "tone": "success",
+      "text": "已移到「逆光」",
+      "box": [
+        1028,
+        676,
+        220,
+        44
+      ],
+      "opacity": 1,
+      "clip": 0,
+      "top": true
+    }
+  ],
+  "anchor": [
+    "32px",
+    "80px",
+    "340px",
+    "52px"
+  ],
+  "writes": [
+    {
+      "libraryId": "L1",
+      "safeMode": true,
+      "folderId": "F2",
+      "from": "F1",
+      "n": 1,
+      "first": {
+        "libraryId": "L1",
+        "imageId": "p1-900x1200",
+        "contentId": "p1-900x1200"
+      },
+      "last": {
+        "libraryId": "L1",
+        "imageId": "p1-900x1200",
+        "contentId": "p1-900x1200"
+      }
+    }
+  ],
+  "keys": [
+    [
+      "F6",
+      "k-toasts"
+    ],
+    [
+      "Tab",
+      "k-toast"
+    ],
+    [
+      "Tab",
+      "k-toast-action is-icon"
+    ]
+  ],
+  "expanded": [
+    {
+      "tone": "success",
+      "text": "已移到「逆光」",
+      "box": [
+        1028,
+        676,
+        220,
+        44
+      ],
+      "opacity": 1,
+      "clip": 0,
+      "top": true
+    }
+  ],
+  "undo": {
+    "libraryId": "L1",
+    "safeMode": true,
+    "count": 1,
+    "first": {
+      "imageId": "p1-900x1200",
+      "before": [
+        {
+          "folderId": "F1",
+          "addedAt": 123,
+          "decided": true
+        }
+      ]
+    },
+    "last": {
+      "imageId": "p1-900x1200",
+      "before": [
+        {
+          "folderId": "F1",
+          "addedAt": 123,
+          "decided": true
+        }
+      ]
+    }
+  },
+  "after": [],
+  "hits": [
+    [
+      73,
+      126,
+      "workspace-expand",
+      "展开工作参考",
+      true
+    ],
+    [
+      176,
+      192,
+      "sidebar-item k-row",
+      "人物（2 张）",
+      true
+    ],
+    [
+      550,
+      374,
+      "k-item ",
+      "移到文件夹…",
+      true
+    ],
+    [
+      542,
+      377,
+      "k-picker-row is-hoverable",
+      "逆光2",
+      true
+    ],
+    [
+      0,
+      0,
+      "k-toast-action is-icon",
+      "撤销",
+      true
+    ]
+  ]
+}

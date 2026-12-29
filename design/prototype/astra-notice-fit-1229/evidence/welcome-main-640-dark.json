@@ -1,0 +1,209 @@
+{
+  "id": "welcome-main-640-dark",
+  "version": "156.0.8078.79",
+  "scale": 2,
+  "issues": [],
+  "rest": [
+    {
+      "tone": "error",
+      "text": "There's no Kinshoko library here. To organize existing images, create a library first, then import the folder. New library",
+      "box": [
+        282,
+        366,
+        340,
+        96
+      ],
+      "opacity": 1,
+      "clip": 0,
+      "top": true
+    }
+  ],
+  "anchor": [
+    "",
+    "",
+    "",
+    "104px"
+  ],
+  "register": [
+    {
+      "root": "SYNTHETIC/Loose"
+    }
+  ],
+  "rows": [
+    [
+      "New library",
+      114,
+      198,
+      460,
+      64,
+      "hit"
+    ],
+    [
+      "Open library",
+      114,
+      262,
+      460,
+      64,
+      "hit"
+    ],
+    [
+      "Restore from backup",
+      114,
+      326,
+      460,
+      64,
+      "hit"
+    ],
+    [
+      "Import library file",
+      114,
+      390,
+      460,
+      64,
+      "k-toast"
+    ],
+    [
+      "New library",
+      528,
+      400,
+      86,
+      28,
+      "hit"
+    ],
+    [
+      "",
+      276,
+      360,
+      20,
+      20,
+      "hit"
+    ]
+  ],
+  "rowHit": [
+    344,
+    422,
+    "k-toast",
+    "There's no Kinshoko library here. To org",
+    true
+  ],
+  "pickers": 0,
+  "repeat": [
+    {
+      "tone": "error",
+      "text": "There's no Kinshoko library here. To organize existing images, create a library first, then import the folder. New library",
+      "box": [
+        282,
+        366,
+        340,
+        96
+      ],
+      "opacity": 1,
+      "clip": 0,
+      "top": true
+    },
+    {
+      "tone": "error",
+      "text": "There's no Kinshoko library here. To organize existing images, create a library first, then import the folder. New library",
+      "box": [
+        291,
+        358,
+        323,
+        91
+      ],
+      "opacity": 0,
+      "clip": 0,
+      "top": false
+    }
+  ],
+  "keys": [
+    [
+      "F6",
+      "k-toasts"
+    ],
+    [
+      "Tab",
+      "k-toast"
+    ],
+    [
+      "Tab",
+      "k-toast-action"
+    ]
+  ],
+  "expanded": [
+    {
+      "tone": "error",
+      "text": "There's no Kinshoko library here. To organize existing images, create a library first, then import the folder. New library",
+      "box": [
+        282,
+        366,
+        340,
+        96
+      ],
+      "opacity": 1,
+      "clip": 0,
+      "top": true
+    },
+    {
+      "tone": "error",
+      "text": "There's no Kinshoko library here. To organize existing images, create a library first, then import the folder. New library",
+      "box": [
+        282,
+        262,
+        340,
+        96
+      ],
+      "opacity": 1,
+      "clip": 0,
+      "top": true
+    }
+  ],
+  "afterEsc": [
+    "k-toast",
+    1
+  ],
+  "form": 1,
+  "hits": [
+    [
+      357,
+      294,
+      "welcome-choice",
+      "Open library",
+      true
+    ],
+    [
+      344,
+      422,
+      "k-toast",
+      "There's no Kinshoko library here. To org",
+      true
+    ],
+    [
+      357,
+      294,
+      "welcome-choice",
+      "Open library",
+      true
+    ],
+    [
+      286,
+      370,
+      "k-toast-close",
+      "Got it",
+      true
+    ],
+    [
+      357,
+      294,
+      "welcome-choice",
+      "Open library",
+      true
+    ],
+    [
+      571,
+      414,
+      "k-toast-action",
+      "New library",
+      true
+    ]
+  ]
+}

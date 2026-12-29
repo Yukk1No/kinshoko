@@ -1,0 +1,27 @@
+{
+  "key": "latest-fit",
+  "scene": "folder",
+  "point": [
+    594,
+    382
+  ],
+  "hits": [
+    [
+      320,
+      420,
+      "k-picker-row is-hoverable",
+      "逆光2",
+      true
+    ],
+    [
+      594,
+      382,
+      "k-toast-action is-icon",
+      "撤销",
+      true
+    ]
+  ],
+  "count": 1,
+  "identical": true,
+  "issues": []
+}
