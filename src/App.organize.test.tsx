@@ -98,6 +98,47 @@ describe("整理", () => {
     expect(sent("workspace_move_to_folder")).toMatchObject([{ libraryId: "L1", folderId: "F2", from: null }]);
   });
 
+  it("图库与上级文件夹同名，顶层和下层的两笔加入仍能分清", async () => {
+    const folders = [node("top", "逆光"), node("parent", library.name, [node("child", "逆光")])];
+    backend(library, clean, { workspace_sidebar: { ...side, folders } });
+    render(<App />);
+    await screen.findAllByRole("img");
+    for (const title of ["逆光", "工作参考 / 逆光"]) {
+      fireEvent.contextMenu(card("a"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "加入文件夹…" }));
+      fireEvent.click(await screen.findByTitle(title));
+    }
+    await waitFor(() => expect(screen.getAllByText(/^已加入「/)).toHaveLength(2));
+    expect(sent("workspace_move_to_folder")).toMatchObject([
+      { libraryId: "L1", folderId: "top" },
+      { libraryId: "L1", folderId: "child" },
+    ]);
+    const titles = screen.getAllByText(/^已加入「/).map((el) => el.textContent);
+    expect(titles).toEqual(
+      expect.arrayContaining(["已加入「工作参考 / 逆光」", "已加入「工作参考 / 工作参考 / 逆光」"]),
+    );
+  });
+
+  it.each(["树林", "街景"])("两个同名图库只用可见名称确认目的地，另一库上级为%s", async (parent) => {
+    const other = { ...library, id: "L2", root: "SYNTHETIC-B" };
+    const current = { ...library, root: "SYNTHETIC-A" };
+    backend(current, clean, {
+      registered_libraries: () => [current, other].map((library) => ({ library, unavailable: null })),
+      workspace_sidebar: ({ libraryId }: Args) => ({
+        ...side,
+        folders: [node("F1", libraryId === "L1" ? "街景" : parent, [node("F2", "逆光")])],
+      }),
+    });
+    render(<App />);
+    await screen.findAllByRole("img");
+    fireEvent.contextMenu(card("a"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "加入文件夹…" }));
+    fireEvent.click(await screen.findByTitle("街景 / 逆光"));
+    const title = await screen.findByText(/^已加入「/);
+    expect(sent("workspace_move_to_folder")).toMatchObject([{ libraryId: "L1", folderId: "F2" }]);
+    expect(title.textContent).toBe("已加入「工作参考 / 街景 / 逆光」");
+  });
+
   it("核对文件夹成员期间改为单选另一张，旧悬浮栏不能再移出或清空选择", async () => {
     const items = [...page.cards, { ...page.cards[0], id: "c" }];
     const fake = backend(library, clean, {
