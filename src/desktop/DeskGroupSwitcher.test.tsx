@@ -1,6 +1,18 @@
 import { act, fireEvent, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { group, hair, lists, openSwitcher, pane, press, settle, setupPanel, show } from "./DeskGroupsPanel.fixtures";
+import {
+  changed,
+  group,
+  hair,
+  ipc,
+  lists,
+  openSwitcher,
+  pane,
+  press,
+  settle,
+  setupPanel,
+  show,
+} from "./DeskGroupsPanel.fixtures";
 
 vi.mock("../ipc", async () => (await import("./DeskGroupsPanel.fixtures")).ipcModule);
 setupPanel();
@@ -43,4 +55,93 @@ it.each([
   fireEvent.keyDown(toggle, { key: "Escape" });
   await settle();
   expect(document.activeElement).toBe(title);
+});
+
+const coat = group("o1", "衣纹");
+const at = { clientX: 160, clientY: 316 };
+
+async function pickCoat() {
+  await show(lists({ older: [coat] }));
+  const popup = await openSwitcher();
+  await press(within(popup).getByRole("button", { name: /^更早/ }));
+  fireEvent.click(within(popup).getByRole("button", { name: coat.name }), { ...at, detail: 1 });
+  await settle();
+  expect(ipc.switchTo).toHaveBeenCalledExactlyOnceWith(coat.id);
+}
+
+it.each([false, true])("名单收起后的第二击不能移出底下的图（切组已回执 %s）", async (switched) => {
+  await pickCoat();
+  if (switched) await changed(lists({ onDesk: coat.id, recent: [coat] }));
+  const remove = pane().querySelector<HTMLButtonElement>(".desk-plate .is-remove")!;
+  const second = { ...at, detail: 2 };
+  fireEvent.mouseDown(remove, second);
+  fireEvent.click(remove, second);
+  expect(ipc.removeMember).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(pane().querySelector(".desk-title"));
+
+  fireEvent.mouseDown(remove, { ...at, detail: 1 });
+  fireEvent.click(remove, { ...at, detail: 1 });
+  await settle();
+  expect(ipc.removeMember).toHaveBeenCalledExactlyOnceWith(switched ? coat.id : hair.id, "m1");
+});
+
+it("同处续击即使重新计数也不移出，拖走未点成后允许下一次单击", async () => {
+  await pickCoat();
+  const remove = pane().querySelector<HTMLButtonElement>(".is-remove")!;
+  const press = { ...at, detail: 1 };
+  expect(fireEvent.mouseDown(remove, press)).toBe(false);
+  fireEvent.mouseUp(pane(), press);
+  fireEvent.mouseDown(remove, press);
+  fireEvent.click(remove, press);
+  await settle();
+  expect(ipc.removeMember).toHaveBeenCalledExactlyOnceWith(hair.id, "m1");
+});
+
+it("换组后在别处主动单击仍可移出", async () => {
+  await pickCoat();
+  const remove = pane().querySelector<HTMLButtonElement>(".is-remove")!;
+  const elsewhere = { clientX: 270, clientY: 150, detail: 1 };
+  fireEvent.mouseDown(remove, elsewhere);
+  fireEvent.click(remove, elsewhere);
+  await settle();
+  expect(ipc.removeMember).toHaveBeenCalledExactlyOnceWith(hair.id, "m1");
+});
+
+it("缩矮名单时让键盘所在的末行完整可见，不改焦点", async () => {
+  const resize = new Set<() => void>();
+  vi.spyOn(globalThis, "ResizeObserver").mockImplementation(
+    class {
+      callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+      }
+      observe(target: Element) {
+        if (target.matches(".desk-switcher-list")) {
+          resize.add(() => this.callback([{ target } as ResizeObserverEntry], this));
+        }
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const last = group("empty", "留白");
+  await show(lists({ older: [coat, last] }));
+  const popup = await openSwitcher();
+  await press(within(popup).getByRole("button", { name: /^更早/ }));
+  const lane = popup.querySelector<HTMLElement>(".desk-switcher-list")!;
+  const row = within(popup).getByRole("button", { name: last.name });
+  fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+  row.focus();
+  fireEvent.keyUp(row, { key: "Tab" });
+  expect(document.activeElement).toBe(row);
+  vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(71, 442, 240, 44));
+  const bounds = vi.spyOn(lane, "getBoundingClientRect");
+  bounds.mockReturnValue(new DOMRect(71, 65, 240, 421));
+  lane.scrollTop = 63;
+  for (const notify of resize) notify();
+  expect(lane.scrollTop).toBe(63);
+  bounds.mockReturnValue(new DOMRect(71, 65, 240, 376));
+  for (const notify of resize) notify();
+  expect(lane.scrollTop).toBe(108);
+  expect(document.activeElement).toBe(row);
 });
