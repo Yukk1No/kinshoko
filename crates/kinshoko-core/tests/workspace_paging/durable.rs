@@ -155,22 +155,22 @@ fn a_reopened_source_can_seal_the_wall_when_another_library_changes() {
     reopen_rated_copy(true);
 }
 
+// The list counter is internal. Only observe it, never reset either revision.
+fn revisions(library: &Library) -> (i64, i64) {
+    let db = rusqlite::Connection::open_with_flags(
+        library.info().root.join("library.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let list = db
+        .query_row("SELECT value FROM list_revision", [], |r| r.get(0))
+        .unwrap();
+    (list, library.vocabulary_revision().unwrap())
+}
+
 fn reopen_rated_copy(change_a: bool) {
     use kinshoko_core::library::Error;
     use kinshoko_core::tag_catalog::CatalogError;
-
-    // The list counter is internal. Only observe it, never reset either revision.
-    fn revisions(library: &Library) -> (i64, i64) {
-        let db = rusqlite::Connection::open_with_flags(
-            library.info().root.join("library.sqlite"),
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .unwrap();
-        let list = db
-            .query_row("SELECT value FROM list_revision", [], |r| r.get(0))
-            .unwrap();
-        (list, library.vocabulary_revision().unwrap())
-    }
 
     let dir = tempfile::tempdir().unwrap();
     let app = dir.path().join("app");
@@ -295,6 +295,137 @@ fn reopen_rated_copy(change_a: bool) {
     let restored = wall.browse(&device, &mut catalog, &q, true).unwrap();
     assert_eq!(restored.cards, warm.cards);
     assert!(matches!(access(&shared[0]), Some(Ok(_))));
+}
+
+#[test]
+fn a_late_folder_page_cannot_replace_newer_results_after_reopening_the_same_library() {
+    use kinshoko_core::WorkspaceSession;
+    use kinshoko_core::library::{SafeMode, TagTranslations};
+    use kinshoko_core::search::CatalogSearch;
+    use kinshoko_core::session::WorkspaceLensError;
+    use kinshoko_core::workspace::PendingPage;
+    use kinshoko_core::workspace::selection::SelectionSeed;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let app = root.join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let library = device.create(&root.join("lib"), "L").unwrap();
+    let ids = [11, 22, 33, 44, 55, 66].map(|v| files(root, &[&library], v).remove(0));
+    let index = |id: &str| ids.iter().position(|i| i == id).unwrap();
+    let x = library.create_folder("X", None).unwrap();
+    let y = library.create_folder("Y", None).unwrap();
+    let source = device.libraries()[0].clone();
+    drop(library);
+
+    // Both copies have the same ordered originals. Only folder membership differs.
+    let staged = device
+        .plan_move(&source, root, "copy")
+        .unwrap()
+        .stage(None, |_, _| true)
+        .unwrap();
+    let moved = device.commit_move(staged).unwrap();
+    assert_eq!(moved.id, source.id);
+    let seed = |library: &Library, start: usize| {
+        for (folder_id, i) in [(x.clone(), start), (y.clone(), 2 - start)] {
+            let edit = ImageEdit::AddToFolder { folder_id };
+            library.edit(&ids[i..i + 2], &[edit]).unwrap();
+        }
+        revisions(library)
+    };
+    let rev = seed(&device.switch(&moved.id).unwrap(), 2);
+    assert_eq!(seed(&device.register(&source.root).unwrap(), 0), rev);
+    assert!(device.libraries().contains(&source));
+    drop(device);
+
+    let open = || {
+        let search = CatalogSearch::new(
+            app.clone(),
+            TagTranslations::default(),
+            BuiltinApproxTable::bundled(),
+        );
+        let safe = SafeMode::new(true, Default::default());
+        WorkspaceSession::new(app.clone(), safe, search)
+    };
+    let folder = |id| WorkspaceQuery {
+        scope: WorkspaceScope::Library {
+            library_id: source.id.clone(),
+            scope: BrowseScope::FolderTree { id },
+        },
+        ..query()
+    };
+    let (x, y) = (folder(x), folder(y));
+    let session = open();
+    let read = |q: &WorkspaceQuery| {
+        session
+            .browse(true, q, PendingPage::fill_placeholders)
+            .unwrap()
+    };
+    let first = read(&x);
+    assert_eq!(index(&first.cards[0].image_id), 1);
+    let mut old_x = x.clone();
+    old_x.cursor = Some(first.next_cursor.unwrap());
+
+    // Pause the old Y outside the locks. Simulate a drive swap, then publish
+    // both new folders before the older request gets to confirm its page.
+    let mut attempts = 0;
+    let mut newer = None;
+    let late = session
+        .browse(true, &y, |pending, gate| {
+            pending.fill_placeholders(gate);
+            attempts += 1;
+            if attempts == 1 {
+                session.release_readers();
+                std::fs::rename(&source.root, root.join("away")).unwrap();
+                std::fs::rename(&moved.root, &source.root).unwrap();
+                assert_eq!(index(&read(&x).cards[0].image_id), 3);
+                assert_eq!(index(&read(&y).cards[0].image_id), 1);
+                newer = Some(session.browse_packed(true, &y).unwrap());
+            }
+        })
+        .unwrap();
+
+    assert_eq!(late.total, 2);
+    let mut next = y.clone();
+    next.cursor = Some(late.next_cursor.unwrap());
+    let grant = session.grant();
+    let selection = session
+        .freeze_selection_from(grant, &next, SelectionSeed::All)
+        .unwrap();
+    let frozen = session
+        .resolve_for_action(grant, selection.handle, None, 10, |chunk| {
+            chunk
+                .targets
+                .iter()
+                .map(|target| index(&target.image_id))
+                .collect::<Vec<_>>()
+        })
+        .unwrap();
+    let pages = [
+        index(&late.cards[0].image_id),
+        index(&read(&next).cards[0].image_id),
+    ];
+    let json: serde_json::Value =
+        serde_json::from_str(&session.browse_json(true, &y).unwrap().1).unwrap();
+    let hot = index(json["cards"][0]["imageId"].as_str().unwrap());
+    let packed_ok = session.browse_packed(true, &y).unwrap() == newer.unwrap();
+    let expired = matches!(
+        session.browse(true, &old_x, PendingPage::fill_placeholders),
+        Err(WorkspaceLensError::CursorExpired)
+    );
+
+    // A fresh session may update durable facts. Consult it after all warm reads.
+    let all_y = WorkspaceQuery { limit: 2, ..y };
+    let fresh = open()
+        .browse(true, &all_y, PendingPage::fill_placeholders)
+        .unwrap();
+    let expected: Vec<_> = fresh.cards.iter().map(|c| index(&c.image_id)).collect();
+    assert_eq!(expected, [1, 0]);
+    assert_eq!(
+        (attempts, pages, frozen, hot, packed_ok, expired),
+        (2, [1, 0], expected, 1, true, true),
+        "rev={rev:?}: attempts, Y pages, frozen targets, JSON first, packed unchanged, old X expired"
+    );
 }
 
 #[test]
