@@ -93,6 +93,41 @@ const NAME_TAIL = /^(.{6,}?)((?:_p\d{1,5}|.{3})\.[A-Za-z0-9]{2,5})$/su;
 /** 调用方知道要留住哪一段时直接分开传，普通文件名由顶行拆分。 */
 export type ViewerName = string | { head: string; tail: string } | null;
 
+/** 末页提示的宽度会变。按实际字宽整段取舍，不能把 1002 裁成 100。 */
+function fitPage(tail: HTMLSpanElement | null) {
+  if (!tail) return;
+  const title = tail.parentElement!;
+  const digits = tail.querySelector(".viewer-page-number")!;
+  const fit = () => {
+    const room = title.getBoundingClientRect().width;
+    const width = tail.getBoundingClientRect().width;
+    // 作品名至少要放得下一个字和省略号。
+    tail.toggleAttribute("data-page-only", room - width < 2 * Number.parseFloat(getComputedStyle(title).fontSize));
+    if (width <= room) delete tail.dataset.compact;
+    else tail.dataset.compact = digits.getBoundingClientRect().width <= room ? digits.textContent! : "";
+  };
+  const observer = new ResizeObserver(fit);
+  observer.observe(title);
+  observer.observe(tail);
+  fit();
+  return () => observer.disconnect();
+}
+
+function PageTail({ label }: { label: string }) {
+  const parts = /^(\P{Nd}*)(\p{Nd}+)(\P{Nd}*)$/u.exec(label);
+  if (!parts) return <span className="viewer-title-tail">{label}</span>;
+  const [, prefix, digits, suffix] = parts;
+  return (
+    <span className="viewer-title-tail" ref={fitPage}>
+      <span>
+        {prefix}
+        <span className="viewer-page-number">{digits}</span>
+        {suffix}
+      </span>
+    </span>
+  );
+}
+
 type Props = {
   name: ViewerName;
   position?: { index: number; total: number };
@@ -213,7 +248,12 @@ export function ViewerBar({
             data-file-tail={typeof name === "string" && tail ? "" : undefined}
           >
             <span className="viewer-title-head">{head}</span>
-            {tail && <span className="viewer-title-tail">{tail}</span>}
+            {tail &&
+              (typeof name === "string" ? (
+                <span className="viewer-title-tail">{tail}</span>
+              ) : (
+                <PageTail key={tail} label={tail} />
+              ))}
           </span>
         </Tip>
         {end && (

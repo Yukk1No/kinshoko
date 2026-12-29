@@ -400,6 +400,21 @@
 .viewer-title-tail {
   flex: none;
 }
+.viewer-caption:has(.viewer-boundary) .viewer-title-head:has(+ [data-page-only]) {
+  width: 0;
+}
+/* 保留整段译文供读屏和测宽。缩写不参与布局，也不重复朗读。 */
+.viewer-title-tail[data-compact] {
+  position: relative;
+}
+.viewer-title-tail[data-compact] > span {
+  opacity: 0;
+}
+.viewer-title-tail[data-compact]::after {
+  position: absolute;
+  left: 0;
+  content: attr(data-compact) / "";
+}
 .viewer-boundary {
   flex: none;
   margin-left: auto;

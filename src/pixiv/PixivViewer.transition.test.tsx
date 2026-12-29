@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PixivWork } from "../bindings/PixivWork";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { status } from "../subscriptions/subscriptions.fixtures";
+import { resize } from "../test/platform";
 import { ToastProvider } from "../ui/Toast";
 import { card, db, prepare, setup, work } from "./PixivCollect.fixtures";
 import { PixivHome } from "./PixivHome";
@@ -275,6 +276,35 @@ describe("多页作品", () => {
     fireEvent.keyDown(viewer(), { key: "ArrowRight" });
     expect(suffix()).toBe("第 12 页");
     expect(viewerTitle()).toBe(`${title}，第 12 页`);
+  });
+
+  it("页码放不下时只显示完整数字，再窄就整段收起，变宽后恢复", async () => {
+    works[2].pageCount = 1002;
+    works[2].pages[2].sourcePage = 1001;
+    renderHome();
+    await enter("作品1，画师");
+    for (let i = 0; i < 4; i++) fireEvent.keyDown(viewer(), { key: "ArrowRight" });
+    const title = viewer().querySelector<HTMLElement>(".viewer-title")!;
+    const tail = title.querySelector<HTMLElement>(".viewer-title-tail")!;
+    expect(viewerTitle()).toBe("作品5，第 1002 页");
+    const setWidth = (width: number) => {
+      title.getBoundingClientRect = () => new DOMRect(0, 0, width, 20);
+      resize(title);
+    };
+    tail.getBoundingClientRect = () => new DOMRect(0, 0, 64, 20);
+    const digits = tail.querySelector(".viewer-page-number")!;
+    digits.getBoundingClientRect = () => new DOMRect(0, 0, 31, 20);
+    setWidth(59);
+    expect(tail.dataset.compact).toBe("1002");
+    setWidth(19);
+    expect(tail.dataset.compact).toBe("");
+    expect(viewerTitle()).toBe("作品5，第 1002 页");
+    title.style.fontSize = "13px";
+    setWidth(70);
+    expect(tail.dataset.compact).toBeUndefined();
+    expect(tail.hasAttribute("data-page-only")).toBe(true);
+    setWidth(100);
+    expect(tail.hasAttribute("data-page-only")).toBe(false);
   });
 
   it("托盘第 2 页打开、翻到第 3 页关上：飞回第 3 页，焦点落在它上面", async () => {
