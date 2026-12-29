@@ -159,7 +159,7 @@ fn recover_in_place(
         return Ok(false);
     }
     let mut previous = read(&path).map_err(|e| SettingsBackupError::RestorePending(Box::new(e)))?;
-    settings.preserve_tagging_choice(&mut previous.settings)?;
+    settings.preserve_tagging_choice(&mut previous.settings);
     catalog.replace_settings_snapshot(&previous.catalog)?;
     settings.replace(&previous.settings)?;
     fs::remove_file(&path)?;
@@ -576,6 +576,86 @@ mod tests {
         let raw: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
         assert_eq!(raw["taggingModel"], legacy);
         assert!(raw["taggingDevice"].is_null());
+    }
+
+    #[test]
+    fn failed_first_writes_do_not_let_defaults_override_the_journal() {
+        for damaged in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let path = root.join("settings.json");
+            let mut catalog = TagCatalog::open(root).unwrap();
+            let mut original = AppSettings::open(root).unwrap();
+            let cpu = Some(Device::Cpu);
+            original.set_tagging_device(cpu).unwrap();
+            leave_journal(&original, &catalog);
+            if damaged {
+                fs::write(&path, "{").unwrap();
+            } else {
+                fs::remove_file(&path).unwrap();
+            }
+            let mut settings = AppSettings::open(root).unwrap();
+            let blocked = root.join("settings.json.tmp");
+            fs::create_dir(&blocked).unwrap();
+            assert!(matches!(
+                settings.set_tagging_device(Some(Device::DirectMl)),
+                Err(SettingsError::Io(_))
+            ));
+            if damaged {
+                settings.remember_update_channel().unwrap();
+                assert_eq!(fs::read_to_string(&path).unwrap(), "{");
+            } else {
+                assert!(matches!(
+                    settings.remember_update_channel(),
+                    Err(SettingsError::Io(_))
+                ));
+                assert!(!path.exists());
+            }
+            assert!(matches!(
+                recover_in_place(&mut settings, &mut catalog),
+                Err(SettingsBackupError::Settings(SettingsError::Io(_)))
+            ));
+            assert_eq!(settings.tagging_device(), None);
+            assert!(root.join(JOURNAL).is_file());
+
+            fs::remove_dir(blocked).unwrap();
+            assert!(recover_in_place(&mut settings, &mut catalog).unwrap());
+            assert_eq!(settings.tagging_device(), cpu);
+            assert_eq!(AppSettings::open(root).unwrap().tagging_device(), cpu);
+            let default = settings.update_channel();
+            settings.remember_update_channel().unwrap();
+            let raw: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+            assert_eq!(raw["updateChannel"], serde_json::json!(default));
+        }
+    }
+
+    #[test]
+    fn a_failed_change_keeps_the_choice_saved_after_damage() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let path = root.join("settings.json");
+        let mut catalog = TagCatalog::open(root).unwrap();
+        leave_journal(&AppSettings::open(root).unwrap(), &catalog);
+        fs::write(&path, "{").unwrap();
+        let mut settings = AppSettings::open(root).unwrap();
+        let cpu = Some(Device::Cpu);
+        settings.set_tagging_device(cpu).unwrap();
+        fs::rename(&path, root.join("moved.json")).unwrap();
+
+        let blocked = root.join("settings.json.tmp");
+        fs::create_dir(&blocked).unwrap();
+        assert!(matches!(
+            settings.set_tagging_device(None),
+            Err(SettingsError::Io(_))
+        ));
+        assert_eq!(settings.tagging_device(), cpu);
+        fs::remove_dir(blocked).unwrap();
+        assert!(recover_in_place(&mut settings, &mut catalog).unwrap());
+        assert_eq!(settings.tagging_device(), cpu);
+        assert_eq!(AppSettings::open(root).unwrap().tagging_device(), cpu);
+
+        settings.set_tagging_device(None).unwrap();
+        assert_eq!(AppSettings::open(root).unwrap().tagging_device(), None);
     }
 
     #[test]
