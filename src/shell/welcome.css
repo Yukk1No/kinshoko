@@ -96,12 +96,14 @@
   background: var(--ink);
   color: var(--bg);
 }
-/* 只移动新建提示的定位层，避开上下两行。向内让出箭头和两侧间距，纵向扣除 Tip 的 8px 间隔。 */
-.k-positioner[data-side="top"]:has(.welcome-create-hint) {
-  translate: -44px calc(50% + var(--anchor-height) / 2 + 8px);
+/* 392px 可并排放下图标、英文标题、提示和箭头。更窄时 round 向下取到 0，提示留在行外。
+   44px 让出箭头和两侧间距，8px 抵消 Tip 的默认间隔。 */
+.k-positioner:has(.welcome-create-hint) {
+  --welcome-hint-inset: min(round(down, var(--anchor-width), 392px), 50% + var(--anchor-height) / 2);
+  translate: -44px calc(8px + var(--welcome-hint-inset));
 }
 .k-positioner[data-side="bottom"]:has(.welcome-create-hint) {
-  translate: -44px calc(-50% - var(--anchor-height) / 2 - 8px);
+  translate: -44px calc(-8px - var(--welcome-hint-inset));
 }
 .welcome-choice > b {
   flex: 1;
