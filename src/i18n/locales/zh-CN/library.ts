@@ -5,7 +5,7 @@ export default {
     create: "新建图库",
     createHint: "建好后可导入图片或文件夹",
     open: "打开 Kinshoko 图库",
-    importShare: "导入图库文件（.ksk）",
+    importShare: "导入 .ksk 文件",
     restore: "从备份恢复",
   },
   create: {

@@ -96,11 +96,11 @@
   background: var(--ink);
   color: var(--bg);
 }
-/* 新建提示留在本行箭头左边，不盖上方的恢复错误和下方的打开入口。8px 是 Tip 与按钮的间距。 */
-.k-tip[data-side="top"]:has(> .welcome-create-hint) {
+/* 只移动新建提示的定位层，避开上下两行。向内让出箭头和两侧间距，纵向扣除 Tip 的 8px 间隔。 */
+.k-positioner[data-side="top"]:has(.welcome-create-hint) {
   translate: -44px calc(50% + var(--anchor-height) / 2 + 8px);
 }
-.k-tip[data-side="bottom"]:has(> .welcome-create-hint) {
+.k-positioner[data-side="bottom"]:has(.welcome-create-hint) {
   translate: -44px calc(-50% - var(--anchor-height) / 2 - 8px);
 }
 .welcome-choice > b {

@@ -296,7 +296,7 @@ describe("主窗口", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "程序设置" })).toBeNull());
   });
 
-  it("欢迎页用名称区分图库和图库文件，图片文件夹的导入说明在聚焦时出现", async () => {
+  it("欢迎页用名称区分图库和 .ksk 文件，图片文件夹的导入说明在聚焦时出现", async () => {
     backend(null);
     render(<App />);
     const welcome = within(await screen.findByRole("region", { name: "欢迎使用 Kinshoko" }));
@@ -304,7 +304,7 @@ describe("主窗口", () => {
       "新建图库",
       "打开 Kinshoko 图库",
       "从备份恢复",
-      "导入图库文件（.ksk）",
+      "导入 .ksk 文件",
     ]);
     const create = welcome.getByRole("button", { name: "新建图库" });
     const open = welcome.getByRole("button", { name: "打开 Kinshoko 图库" });

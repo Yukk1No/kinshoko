@@ -7,7 +7,7 @@ const library: Translation<typeof zh> = {
     create: "New library",
     createHint: "Import images or folders later",
     open: "Open Kinshoko library",
-    importShare: "Import library file (.ksk)",
+    importShare: "Import .ksk file",
     restore: "Restore from backup",
   },
   create: {
