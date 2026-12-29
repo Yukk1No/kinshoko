@@ -169,7 +169,7 @@ describe("看图取色", () => {
     await open();
     press("c");
     await waitFor(() => expect(written).toEqual([HEX]));
-    expect(within(paper()!).getByText("已复制")).toBeTruthy();
+    expect(await within(paper()!).findByText("已复制")).toBeTruthy();
     expect(onFindColor).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
