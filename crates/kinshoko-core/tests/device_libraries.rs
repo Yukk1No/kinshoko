@@ -430,6 +430,29 @@ mod reregistration {
     }
 
     #[test]
+    fn dropping_the_last_caller_after_switching_allows_the_library_to_disconnect() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut device = DeviceLibraries::open(&dir.path().join("app")).unwrap();
+        let root = dir.path().join("a");
+        let a = device.create(&root, "A").unwrap();
+        let id = a.info().id;
+        let b = device.create(&dir.path().join("b"), "B").unwrap();
+        drop(a);
+
+        // Windows won't move a directory with an open database. On Unix,
+        // resolving after the move also catches a writer kept alive by the cache.
+        let away = dir.path().join("away");
+        std::fs::rename(&root, &away).unwrap();
+        assert!(matches!(
+            device.resolve(&id, true),
+            Err(DeviceLibraryError::Unavailable { .. })
+        ));
+        std::fs::rename(&away, &root).unwrap();
+        assert_eq!(device.resolve(&id, true).unwrap().info().id, id);
+        assert!(Arc::ptr_eq(&device.current().unwrap(), &b));
+    }
+
+    #[test]
     fn inactive_reads_follow_the_reopened_location() {
         let dir = tempfile::tempdir().unwrap();
         let (mut device, previous, image) = reopen_original(dir.path());

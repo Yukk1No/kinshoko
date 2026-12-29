@@ -196,13 +196,14 @@ impl DeviceLibraries {
             .is_some_and(|current| Arc::ptr_eq(current, writer))
     }
 
-    // Replace the previous location only once registration has succeeded.
-    // Drop the old active reference before pruning writers still held by callers.
+    // Activation alone must not pin a database after the caller releases it.
+    // Keep explicit writers, except a displaced copy of the selected library.
     fn make_current(&mut self, library: &Arc<Library>) {
         self.current = Some(library.clone());
-        self.writers.insert(library.info().id, library.clone());
-        self.writers
-            .retain(|_, writer| Arc::strong_count(writer) > 1);
+        let id = library.info().id;
+        self.writers.retain(|key, writer| {
+            Arc::strong_count(writer) > 1 && (key != &id || Arc::ptr_eq(writer, library))
+        });
     }
 
     fn open_writers(&self) -> impl Iterator<Item = &Arc<Library>> {
@@ -383,6 +384,8 @@ impl DeviceLibraries {
             }));
         }
         let library = self.open_writer(&registration)?;
+        // A caller can keep this writer across a switch even if it was already active.
+        self.writers.insert(registration.id, library.clone());
         let switched = !self.is_current(&library);
         if switched {
             self.make_current(&library);
