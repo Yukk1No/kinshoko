@@ -179,9 +179,7 @@ describe("两层错误边界集成", () => {
     expect(within(card).queryByRole("button", { name: "显示全部图片" })).toBeNull();
   });
 
-  it("去订阅页时图片页的恢复界面跟着藏起，不和订阅页并排", async () => {
-    start();
-    const main = breakableMain();
+  function stubSubscriptionPage() {
     const page = vi.spyOn(subscriptionModule, "useSubscriptionSection");
     const real = page.getMockImplementation();
     expect(real).toBeUndefined();
@@ -193,6 +191,12 @@ describe("两层错误边界集成", () => {
       rail: { newCount: 0 } as never,
       settings: null,
     }));
+  }
+
+  it("去订阅页时图片页的恢复界面跟着藏起，不和订阅页并排", async () => {
+    start();
+    const main = breakableMain();
+    stubSubscriptionPage();
     vi.spyOn(subscriptionModule, "SubscriptionSection").mockImplementation(({ subscriptions }) =>
       subscriptions.page ? <div>订阅页</div> : null,
     );
@@ -207,20 +211,38 @@ describe("两层错误边界集成", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("订阅页持续失败时重试不重报，切回图片页恢复后再出错才重报", async () => {
+    start();
+    stubSubscriptionPage();
+    const failure = new Error("synthetic subscription failure");
+    const section = vi.spyOn(subscriptionModule, "SubscriptionSection").mockImplementation(({ subscriptions }) => {
+      if (subscriptions.page) throw failure;
+      return null;
+    });
+    const events = () => reports().filter((line) => line.startsWith("render:subscriptions"));
+    render(<App />);
+    await screen.findAllByRole("img");
+    fireEvent.click(screen.getByRole("button", { name: /^订阅/ }));
+    const card = await recovery();
+    expect(events()).toEqual(["render:subscriptions"]);
+
+    const attempts = section.mock.calls.length;
+    fireEvent.click(within(card).getByRole("button", { name: "重试" }));
+    expect(await recovery()).toBeTruthy();
+    expect(section.mock.calls.length).toBeGreaterThan(attempts);
+    expect(events()).toEqual(["render:subscriptions"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "图片与文件夹" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(await wall()).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^订阅/ }));
+    expect(await recovery()).toBeTruthy();
+    expect(events()).toEqual(["render:subscriptions", "render:subscriptions"]);
+  });
+
   it("订阅页出错只在订阅页显示恢复界面；在图片页时不占位置", async () => {
     start();
-    let page = false;
-    vi.spyOn(subscriptionModule, "useSubscriptionSection").mockImplementation((section) => {
-      page = section === "subscriptions";
-      return {
-        status: null,
-        setStatus: () => {},
-        onRef: { current: true },
-        page: page ? ({ enabled: true } as never) : null,
-        rail: { newCount: 0 } as never,
-        settings: null,
-      };
-    });
+    stubSubscriptionPage();
     vi.spyOn(subscriptionModule, "SubscriptionSection").mockImplementation(() => {
       throw new Error("subscriptions render failed");
     });
@@ -301,6 +323,16 @@ describe("两层错误边界集成", () => {
     expect(dialog.classList.contains("k-dialog")).toBe(true);
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     expect(within(dialog).getByRole("button", { name: "重试" })).toBeTruthy();
+
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "无法显示内容" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const reopened = await screen.findByRole("dialog", { name: "无法显示内容" });
+    await waitFor(() => expect(reopened.contains(document.activeElement)).toBe(true));
+    expect(reports().filter((line) => line.startsWith("render:settings-dialog"))).toEqual([
+      "render:settings-dialog",
+      "render:settings-dialog",
+    ]);
 
     failSettings = false;
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });

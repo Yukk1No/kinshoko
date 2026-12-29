@@ -177,6 +177,11 @@ it.each(["开启", "清除"])("%s日志后不回放旧故障，恢复后同区�
 
   if (action === "开启") enabled = true;
   else retained.length = 0;
+  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  expect(onCatch).toHaveBeenCalledTimes(2);
+  expect(fake.calls()).toEqual([event]);
+  expect(retained).toEqual([]);
+
   rerender(settings(null));
   expect(screen.getByRole("alert")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "重试" }));
@@ -185,27 +190,39 @@ it.each(["开启", "清除"])("%s日志后不回放旧故障，恢复后同区�
   expect(retained).toEqual([]);
 
   rerender(settings("second"));
-  expect(onCatch).toHaveBeenCalledTimes(2);
+  expect(onCatch).toHaveBeenCalledTimes(3);
   expect(screen.getByRole("alert")).toBeTruthy();
   expect({ sent: fake.calls(), retained }).toEqual({ sent: [event, event], retained: ["render:settings-dialog"] });
 });
 
-it("恢复界面持续展示时不重复，重试或复位后再次捕获才再报", () => {
+it("持续失败时手动重试和自动复位都通知调用方，日志只记一次", () => {
   const fake = fakeBackend.typed({ log_frontend: null });
-  const event = { command: "log_frontend", args: { level: "error", message: "render:window:main" } };
   const onCatch = vi.fn();
   const { rerender } = render(boundary("boom", 1, onCatch));
   rerender(boundary("boom", 1, onCatch));
-  rerender(boundary("another", 1, onCatch));
   expect(onCatch).toHaveBeenCalledTimes(1);
-  expect(fake.calls()).toEqual([event]);
 
-  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  expect(onCatch).toHaveBeenCalledTimes(4);
+  rerender(boundary("another", 2, onCatch));
+  expect(onCatch).toHaveBeenCalledTimes(5);
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(fake.calls()).toEqual([{ command: "log_frontend", args: { level: "error", message: "render:window:main" } }]);
+});
+
+it.each(["手动重试", "自动复位"])("%s成功后再抛同一异常也算新故障", (action) => {
+  const fake = fakeBackend.typed({ log_frontend: null });
+  const failure = new Error("synthetic failure");
+  const event = { command: "log_frontend", args: { level: "error", message: "render:window:main" } };
+  const { rerender } = render(boundary(failure, 1));
+  const next = action === "自动复位" ? 2 : 1;
+  rerender(boundary(null, next));
+  if (action === "手动重试") fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  expect(screen.getByText("healthy content")).toBeTruthy();
+  expect(fake.calls()).toEqual([event]);
+  rerender(boundary(failure, next));
   expect(screen.getByRole("alert")).toBeTruthy();
   expect(fake.calls()).toEqual([event, event]);
-  rerender(boundary("another", 2, onCatch));
-  expect(onCatch).toHaveBeenCalledTimes(3);
-  expect(fake.calls()).toEqual([event, event, event]);
 });
 
 it("从正常页面切换到出错的页面只报一次", () => {
