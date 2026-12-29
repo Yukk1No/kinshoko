@@ -31,7 +31,15 @@ export function DeskGroupSwitcher({
         <ChevronDown className="desk-title-chevron" size={13} strokeWidth={2} trigger="none" aria-hidden="true" />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner className="k-positioner" side="bottom" align="start" sideOffset={6} collisionPadding={12}>
+        {/* 展开“更早”时只让名单滚动，浮层换到侧面会让指针落在背后的成员图上。 */}
+        <Popover.Positioner
+          className="k-positioner"
+          side="bottom"
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+          collisionAvoidance={{ fallbackAxisSide: "none" }}
+        >
           <Popover.Popup
             className="k-popup desk-switcher"
             aria-label={t("groups.label")}
