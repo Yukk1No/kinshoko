@@ -112,6 +112,8 @@ pub struct WorkspaceSession {
     gate: Arc<ImageGate>,
     /// 导入预览的授权代次：每次作废都前进，进行中的预览读取在下一块前停下。
     import_preview: AtomicU64,
+    /// 色卡缓存的连接，与正在后台补色的那一批。
+    palettes: palettes::Palettes,
 }
 
 /// 持有切换锁，见 [`WorkspaceSession::transition`]。
@@ -158,6 +160,7 @@ impl WorkspaceSession {
             workspace: Mutex::default(),
             gate: Arc::default(),
             import_preview: AtomicU64::new(0),
+            palettes: palettes::Palettes::default(),
         }
     }
 

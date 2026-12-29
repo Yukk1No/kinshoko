@@ -1,7 +1,43 @@
 //! 工作区图片访问授权：按快照判定字节身份与安全封印，并发放长期只读句柄。
 use super::*;
+use crate::palette_cache::PaletteKey;
+
+/// 一个可见来源此刻登记的原图，见 [`Workspace::visible_originals`]。
+pub(crate) struct VisibleOriginal {
+    /// 登记的内容；登记的不是有效的 SHA-256 时为 `None`。
+    pub(crate) key: Option<PaletteKey>,
+    /// 登记的仍是请求里的那份内容。
+    pub(crate) as_requested: bool,
+}
 
 impl Workspace {
+    /// 在同一份快照上核对这些来源，顺序同 `targets`。没登记、断开、没有这张图、被封印（含别的
+    /// 资料库里同一文件的分级）都是 `None`，不说明是哪一种。
+    pub(crate) fn visible_originals(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        targets: &[WorkspaceSourceTarget],
+        safe: bool,
+    ) -> Result<Vec<Option<VisibleOriginal>>, CatalogError> {
+        let snapshot = self.settled_snapshot(device, catalog)?;
+        Ok(targets
+            .iter()
+            .map(|target| {
+                let provider = snapshot
+                    .providers
+                    .iter()
+                    .find(|p| p.registration.library.id == target.library_id)
+                    .filter(|p| p.registration.unavailable.is_none())?;
+                let image = provider.images.by_id(&target.image_id)?;
+                (!safe || !snapshot.adult.contains(&image.sha256)).then(|| VisibleOriginal {
+                    key: PaletteKey::from_sha256(&image.sha256),
+                    as_requested: target.matches_image(image),
+                })
+            })
+            .collect())
+    }
+
     /// Authorize one image read for a thumbnail or display request (#123) and return its provider
     /// reader: the slow path behind [`ImageGate::authorize`]. Same checks as `contains` bracketed by
     /// an unchanged revision; the snapshot it takes is published to the gate, so the next requests

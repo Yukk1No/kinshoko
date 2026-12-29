@@ -16,7 +16,7 @@ use kinshoko_core::palette_cache::{PaletteCache, PaletteKey, PaletteState};
 use kinshoko_core::search::CatalogSearch;
 use kinshoko_core::session::{
     PALETTE_FILL_BATCH, PaletteAccessError, PaletteFillEnd, PaletteFillProgress, PaletteFillReport,
-    PaletteReadiness, PaletteView, WorkspaceLensError,
+    PaletteReadiness, PaletteView, VisibilityPermit, WorkspaceLensError,
 };
 use kinshoko_core::workspace::WorkspaceSourceTarget;
 use kinshoko_core::{Library, WorkspaceSession};
@@ -572,27 +572,71 @@ fn a_safe_mode_commit_stops_the_fill_and_clears_its_report() {
     assert_eq!(f.counts(&sources), (PALETTE_FILL_BATCH - 1, 3));
 }
 
+/// 拿着可见性许可起一次补色，等它算完这一批、停在门外，再做 `change`，然后放它进门。
+fn while_a_batch_waits(
+    f: &Fixture,
+    sources: &[WorkspaceSourceTarget],
+    change: impl FnOnce(&VisibilityPermit<'_>),
+) -> PaletteFillReport {
+    let permit = f.session.visibility();
+    let (started_tx, started) = mpsc::channel();
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(move || {
+            f.fill_with(sources, &Arc::default(), |_| {
+                let _ = started_tx.send(());
+            })
+        });
+        started.recv().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        change(&permit);
+        drop(permit);
+        worker.join().unwrap()
+    })
+}
+
 #[test]
-fn a_batch_waiting_for_the_permit_is_dropped_when_safe_mode_tightens() {
+fn a_waiting_batch_is_checked_again_before_it_is_written() {
     let f = Fixture::new(false);
     let library = f.library("a");
     let sources = f.import(&library, 0..3);
     rate(&library, &sources[1].image_id, ContentRating::Explicit);
     f.read(&sources);
-    let permit = f.session.visibility();
-    let (started_tx, started) = mpsc::channel();
-    let report = std::thread::scope(|scope| {
-        let worker = scope
-            .spawn(|| f.fill_with(&sources, &Arc::default(), |_| started_tx.send(()).unwrap()));
-        started.recv().unwrap();
-        std::thread::sleep(Duration::from_millis(200));
+    let report = while_a_batch_waits(&f, &sources, |permit| {
         permit
             .try_commit_safe_mode(|mode| mode.on = true, |_| Ok::<_, ()>(()))
             .unwrap();
-        drop(permit);
-        worker.join().unwrap()
     });
     assert_eq!(report.end, PaletteFillEnd::VisibilityChanged);
+    assert_eq!(f.cached(&sources), [false; 3]);
+
+    let report = while_a_batch_waits(&f, &sources, |_| {
+        rate(&library, &sources[0].image_id, ContentRating::Explicit);
+    });
+    assert_eq!((report.end, report.filled), (PaletteFillEnd::Completed, 1));
+    assert_eq!(f.cached(&sources), [false, false, true]);
+
+    let f = Fixture::new(true);
+    let library = f.library("a");
+    let sources = f.import(&library, 0..3);
+    f.read(&sources);
+    // 重复提交成同一值也作废进行中的授权。
+    let report = while_a_batch_waits(&f, &sources, |permit| {
+        permit
+            .try_commit_safe_mode(|mode| mode.on = true, |_| Ok::<_, ()>(()))
+            .unwrap();
+    });
+    assert_eq!(report.end, PaletteFillEnd::VisibilityChanged);
+    assert_eq!(f.cached(&sources), [false; 3]);
+
+    let report = while_a_batch_waits(&f, &sources, |_| {
+        f.session
+            .with_libraries(|device| device.unregister(&sources[0].library_id))
+            .unwrap();
+    });
+    assert_eq!(
+        (report.end, report.filled),
+        (PaletteFillEnd::LibrariesChanged, 0)
+    );
     assert_eq!(f.cached(&sources), [false; 3]);
 }
 

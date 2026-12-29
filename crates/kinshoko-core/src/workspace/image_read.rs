@@ -295,23 +295,32 @@ impl Workspace {
         Ok(previews)
     }
 
-    fn snapshot_for_library(
+    /// 取快照，提供方正在变时重取几次（[`SNAPSHOT_ATTEMPTS`]）。
+    pub(super) fn settled_snapshot(
         &mut self,
         device: &DeviceLibraries,
         catalog: &mut TagCatalog,
-        library_id: &str,
     ) -> Result<std::sync::Arc<Snapshot>, CatalogError> {
         let mut attempts = 1;
-        let snapshot = loop {
+        loop {
             match self.snapshot(device, catalog) {
                 Err(CatalogError::Library(Error::CursorExpired))
                     if attempts < SNAPSHOT_ATTEMPTS =>
                 {
                     attempts += 1;
                 }
-                result => break result?,
+                result => return result,
             }
-        };
+        }
+    }
+
+    fn snapshot_for_library(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        library_id: &str,
+    ) -> Result<std::sync::Arc<Snapshot>, CatalogError> {
+        let snapshot = self.settled_snapshot(device, catalog)?;
         let provider = snapshot
             .providers
             .iter()
