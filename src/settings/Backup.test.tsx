@@ -8,6 +8,7 @@ import type { RestoreReport } from "../bindings/RestoreReport";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
 import type { UnreadableSnapshot } from "../bindings/UnreadableSnapshot";
 import { BackupReminder, BackupSettings } from "./Backup";
+import { BackupCards } from "../library/ImportCards";
 import { RestoreProgress } from "../backup/RestoreProgress";
 import { BackupFileSettings } from "./BackupFileSettings";
 import { at, backend, empty, listed, narrowed, withTarget } from "./Backup.fixtures";
@@ -876,5 +877,274 @@ describe("备份提醒", () => {
     render(<BackupReminder />);
     await waitFor(() => expect(fake.calls("backup_status").length > 0).toBe(true));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("设置恢复回执", () => {
+  const source = "E:/备份";
+  const invalid = `${source}/kinshoko-backup`;
+  const into = "F:/恢复";
+  const point: SnapshotSummary = {
+    id: "older",
+    createdAt: at,
+    libraries: [{ id: "A", name: "主库" }],
+    groups: [],
+    skipped: [],
+  };
+  const latest = { ...point, id: "newer", createdAt: { ...at, unixMs: at.unixMs + 86_400_000 } };
+  const dates = listed([latest, point]);
+  const checked = { checked: 1, problems: [] };
+  const report: RestoreReport = {
+    snapshotId: point.id,
+    libraries: [{ oldId: "A", library: { id: "A2", name: "主库（恢复）", root: `${into}/主库（恢复）` } }],
+    groups: [],
+    check: { originals: checked, curation: checked, groups: { checked: 0, problems: [] } },
+    unregistered: null,
+  };
+  const oldDate = /^恢复 .*10月5日 08:00 的备份$/;
+  const restored = /^恢复自 .*10月5日 08:00 的备份$/;
+  const status = {
+    ...withTarget,
+    plan: { ...withTarget.plan, target: source, lastSuccess: latest.createdAt, lastSnapshot: latest.id },
+  };
+
+  function chooseFolder(picks: string[]) {
+    window.__KINSHOKO_TEST_PICKS__ = picks;
+    const page = render(
+      <ToastProvider>
+        <BackupFileSettings />
+      </ToastProvider>,
+    );
+    const choose = screen.getByRole("button", { name: "选文件夹" });
+    fireEvent.click(choose);
+    return { page, choose };
+  }
+
+  it.each(["选文件夹", "历史"])("%s：同一天改选位置恢复成功后，收起上次的位置错误", async (entry) => {
+    const folder = entry === "选文件夹";
+    const restore = async ({ into: target }: { into: string }) => {
+      if (target === invalid) throw { code: "restoreIntoBackup" };
+      if (target === "G:/离线") throw { code: "backupIo", detail: "G:/离线/diagnostic" };
+      return report;
+    };
+    const fake = backend({
+      backup_status: status,
+      backup_preview: narrowed,
+      backup_snapshots: dates,
+      backup_source_snapshots: dates,
+      restore_backup: restore,
+      restore_backup_source: restore,
+      start_backup: () => Promise.reject({ code: "backupTargetDiskFull" }),
+    });
+    window.__KINSHOKO_TEST_PICKS__ = [...(folder ? [source] : []), invalid, null, "G:/离线", into];
+    render(<ToastProvider>{folder ? <BackupFileSettings /> : <BackupSettings />}</ToastProvider>);
+    if (!folder) {
+      fireEvent.click(await screen.findByRole("button", { name: "备份" }));
+      await screen.findByText("备份磁盘空间不足");
+    }
+    fireEvent.click(await screen.findByRole("button", { name: entry }));
+    const date = await screen.findByRole("button", { name: oldDate });
+    fireEvent.click(date);
+    const message = errorText({ code: "restoreIntoBackup" });
+    await screen.findByText(message);
+    const requests = () => fake.calls(folder ? "restore_backup_source" : "restore_backup").map((c) => c.args);
+    await act(async () => fireEvent.click(date));
+    expect(requests()).toHaveLength(1);
+    expect(screen.queryByText(message)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^恢复 .*10月6日 08:00 的备份$/ }));
+    await screen.findByText("无法读写备份");
+    expect(document.body.textContent).not.toContain("G:/离线");
+    expect(screen.queryByText(/^恢复自/)).toBeNull();
+    fireEvent.click(date);
+    await screen.findByText("已恢复 1 个图库");
+    const extra = folder ? { source } : {};
+    expect(requests()).toEqual([
+      { ...extra, snapshotId: point.id, into: invalid },
+      { ...extra, snapshotId: latest.id, into: "G:/离线" },
+      { ...extra, snapshotId: point.id, into },
+    ]);
+    expect(screen.queryByText("无法读写备份")).toBeNull();
+    expect(screen.getByText(restored)).toBeTruthy();
+    if (!folder) expect(screen.getByText("备份磁盘空间不足")).toBeTruthy();
+  });
+
+  it.each([
+    { reason: "回执是另一份", list: dates, id: latest.id },
+    { reason: "回执未列出", list: dates, id: "unknown" },
+    { reason: "编号缺失", list: listed([{ ...point, id: "" }]), id: "" },
+    { reason: "时间异常", list: listed([{ ...point, createdAt: { ...at, unixMs: 1e18 } }]), id: point.id },
+    { reason: "时区异常", list: listed([{ ...point, createdAt: { ...at, offsetMinutes: 9999 } }]), id: point.id },
+    {
+      reason: "同一编号还有损坏记录",
+      list: {
+        snapshots: [point],
+        unreadable: [
+          { id: point.id, createdAt: latest.createdAt, reason: { code: "snapshotManifestMismatch" } as const },
+        ],
+      },
+      id: point.id,
+    },
+  ])("$reason 时保留恢复结果，不猜日期", async ({ list, id }) => {
+    backend({
+      backup_status: empty,
+      backup_source_snapshots: list,
+      restore_backup_source: { ...report, snapshotId: id },
+    });
+    chooseFolder([source, into]);
+    if (list.snapshots.length + list.unreadable.length > 1)
+      fireEvent.click(await screen.findByRole("button", { name: oldDate }));
+    await screen.findByText("已恢复 1 个图库");
+    expect(screen.getByRole("region", { name: "恢复结果" }).textContent).toContain("主库（恢复）");
+    expect(screen.queryByText(/^恢复自/)).toBeNull();
+  });
+
+  it("换来源时旧读取失败迟到，不冲掉新来源同编号的正确日期", async () => {
+    const pending = Promise.withResolvers<typeof dates>();
+    const fake = backend({
+      backup_status: empty,
+      backup_source_snapshots: ({ source: path }) => (path === source ? pending.promise : listed([point])),
+      restore_backup_source: report,
+    });
+    const { choose } = chooseFolder([source, "H:/新来源", into]);
+    await waitFor(() => expect(fake.calls("backup_source_snapshots")).toHaveLength(1));
+    fireEvent.click(choose);
+    await screen.findByText("已恢复 1 个图库");
+    await act(async () => pending.reject({ code: "backupFolderRequired" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText(restored)).toBeTruthy();
+    expect(fake.calls("restore_backup_source").map((c) => c.args)).toEqual([
+      { source: "H:/新来源", snapshotId: point.id, into },
+    ]);
+  });
+
+  it.each(["成功", "失败"])("历史切换位置后，旧恢复的%s回执不留在新位置", async (outcome) => {
+    const pending = Promise.withResolvers<RestoreReport>();
+    const fake = backend({
+      backup_status: status,
+      backup_preview: narrowed,
+      backup_snapshots: dates,
+      restore_backup: () => pending.promise,
+    });
+    window.__KINSHOKO_TEST_PICKS__ = [into];
+    render(<BackupSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "历史" }));
+    fireEvent.click(await screen.findByRole("button", { name: oldDate }));
+    await waitFor(() => expect(fake.calls("restore_backup")).toHaveLength(1));
+    await act(() => emit("backup-status", { ...status, plan: { ...status.plan, target: "H:/新来源" } }));
+    await act(async () =>
+      outcome === "成功" ? pending.resolve(report) : pending.reject({ code: "restoreIntoBackup" }),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/^(已恢复|恢复自)/)).toBeNull();
+    expect(screen.getByRole("listitem", { name: "备份位置" }).textContent).toContain("H:/新来源");
+  });
+
+  it("退出设置再从导入卡恢复，旧设置读取失败不影响导入卡自己的通知", async () => {
+    const pending = Promise.withResolvers<typeof dates>();
+    const fake = backend({
+      backup_status: empty,
+      backup_source_snapshots: ({ source: path }) => (path === source ? pending.promise : listed([point])),
+      restore_backup_source: report,
+    });
+    const done = vi.fn();
+    const { page } = chooseFolder([source, into]);
+    await waitFor(() => expect(fake.calls("backup_source_snapshots")).toHaveLength(1));
+    page.rerender(
+      <ToastProvider>
+        <BackupCards paths={["H:/导入卡"]} onDone={done} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "恢复…" }));
+    await screen.findByText(/已恢复为新图库/);
+    await act(async () => pending.reject({ code: "restoreIntoBackup" }));
+    expect(done).toHaveBeenCalledWith("H:/导入卡");
+    expect(screen.queryByText(/恢复自|请选择自动备份文件夹/)).toBeNull();
+    expect(fake.calls("restore_backup_source").map((c) => c.args)).toEqual([
+      { source: "H:/导入卡", snapshotId: point.id, into },
+    ]);
+  });
+
+  it.each([
+    { code: "backupTargetUnavailable", path: source },
+    { code: "message", message: source + "/diagnostic" },
+  ] satisfies CommandError[])("读取来源失败（$code）不外露路径，重新选择后收起错误", async (problem) => {
+    const fake = backend({
+      backup_status: empty,
+      backup_source_snapshots: () => Promise.reject(problem),
+    });
+    const { choose } = chooseFolder([source, "H:/其他"]);
+    const warning = await screen.findByRole("alert");
+    expect(warning.textContent).not.toContain(source);
+    fake.on("backup_source_snapshots", dates);
+    fireEvent.click(choose);
+    await screen.findByRole("button", { name: oldDate });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("目标被占用且回退未完成时保留两个原因，省略路径和诊断", async () => {
+    const error: CommandError = {
+      code: "snapshotIncomplete",
+      cause: {
+        code: "restoreRollbackIncomplete",
+        cause: { code: "notEmpty", path: into },
+        rollback: { code: "backupIo", detail: "synthetic diagnostic" },
+      },
+    };
+    backend({
+      backup_status: empty,
+      backup_source_snapshots: listed([point]),
+      restore_backup_source: () => Promise.reject(error),
+    });
+    chooseFolder([source, into]);
+    const warning = (await screen.findByRole("alert")).textContent;
+    expect(warning).toContain("所选位置不是空文件夹");
+    expect(warning).toContain("未能完全撤销");
+    expect(warning).toContain("无法读写备份");
+    expect(warning).not.toContain(into);
+    expect(warning).not.toContain("synthetic diagnostic");
+  });
+
+  it("恢复后补登记只加入列表，保留备份时间和新图库位置", async () => {
+    const library = report.libraries[0].library;
+    const unregistered = {
+      restoreId: "r1",
+      libraries: [{ ...library, reason: { code: "backupTargetDiskFull" } as const }],
+    };
+    const fake = backend({
+      backup_status: empty,
+      backup_source_snapshots: listed([point]),
+      restore_backup_source: { ...report, unregistered },
+      retry_restore_registration: null,
+    });
+    chooseFolder([source, into]);
+    await screen.findByText("未加入列表");
+    expect(screen.getByText(restored)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "加入列表" }));
+    await screen.findByText("已加入列表");
+    expect(screen.getByText(restored)).toBeTruthy();
+    expect(screen.getByRole("region", { name: "恢复结果" }).textContent).toContain(library.root);
+    expect(fake.calls("restore_backup_source")).toHaveLength(1);
+    expect(fake.calls("retry_restore_registration")).toHaveLength(1);
+  });
+
+  it("写入可以取消，取消请求的迟到错误不覆盖已完成的回执", async () => {
+    const running = Promise.withResolvers<RestoreReport>();
+    const cancel = Promise.withResolvers<null>();
+    const fake = backend({
+      backup_status: empty,
+      backup_source_snapshots: listed([point]),
+      restore_backup_source: () => running.promise,
+      cancel_restore: () => cancel.promise,
+    });
+    chooseFolder([source, into]);
+    await waitFor(() => expect(fake.calls("restore_backup_source")).toHaveLength(1));
+    await act(() => emit("backup-status", { ...empty, restoring: { doneBytes: 1, totalBytes: 2 } }));
+    fireEvent.click(await screen.findByRole("button", { name: "取消" }));
+    await waitFor(() => expect(fake.calls("cancel_restore")).toHaveLength(1));
+    await act(async () => running.resolve(report));
+    await screen.findByText(restored);
+    await act(async () => cancel.reject({ code: "system", detail: "diagnostic" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("已恢复 1 个图库")).toBeTruthy();
   });
 });

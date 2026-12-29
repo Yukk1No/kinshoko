@@ -800,11 +800,16 @@ section + section:has(> .k-set-group > .k-section-label) {
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: max-content max-content;
+  grid-template-columns: minmax(0, max-content) max-content;
   gap: 4px 16px;
+  align-items: baseline;
 }
 .k-settings .backup-points li {
   display: contents;
+}
+.k-settings .backup-points li > :first-child,
+.k-settings .backup-snapshots li {
+  overflow-wrap: anywhere;
 }
 .k-settings .backup-skipped {
   color: var(--warn);
