@@ -5,13 +5,14 @@ import { useTranslation } from "react-i18next";
 import type { Condition } from "../bindings/Condition";
 import type { ConditionTree } from "../bindings/ConditionTree";
 import type { SearchInput } from "../bindings/SearchInput";
+import type { TagLabel } from "../bindings/TagLabel";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { i18n, useUiLang } from "../i18n";
 import { errorText, isLensChanged, thumbnailUrl } from "../ipc";
 import type { MirrorSnapshot } from "../ipc/backendMirror";
 import { useBackendMirror, useBackendMirrors, useMirrorErrorReport } from "../ipc/useBackendMirror";
-import { ratingName } from "../search/tagLabel";
+import { ratingName, tagName } from "../search/tagLabel";
 import { resolvedTerm } from "../search/termResolution";
 import {
   commonTagsKey,
@@ -42,12 +43,27 @@ export function useHeld<T>(value: T | null, keep: boolean, lens: string): T | nu
   return last.current.value;
 }
 
+// 只在同名标签跨类别时沿用条件框的类别前缀。同类同名仍按各自的 id 选择。
+function tagNames(tags: TagLabel[]) {
+  const byName = Map.groupBy(tags, (tag) => tag.name);
+  return (tag: TagLabel) =>
+    byName.get(tag.name)?.some((other) => other.namespace !== tag.namespace) ? tagName(tag) : tag.name;
+}
+
 /** 一个条件写成名称：标签、文字、分级照原样，几项任一用顿号隔开；文件夹、日期这类项写不成时为 null。 */
 export function conditionName(input: SearchInput["conditions"][number], resolved: Condition | undefined) {
+  return conditionText(input, resolved, (tag) => tag.name);
+}
+
+function conditionText(
+  input: SearchInput["conditions"][number],
+  resolved: Condition | undefined,
+  label: typeof tagName,
+) {
   const names = input.any.flatMap((item) => {
     if (item.kind === "text") return [item.text];
     const term = resolved && resolvedTerm(resolved, item);
-    if (term?.kind === "tag") return [term.tag.name];
+    if (term?.kind === "tag") return [label(term.tag)];
     if (term?.kind === "rating") return [ratingName(term.rating)];
     return [];
   });
@@ -104,12 +120,15 @@ function Removals({
   const told = useRef<unknown>(null);
   if (!failures.includes(told.current)) told.current = failures[0] ?? null;
   useMirrorErrorReport(told.current, onError);
+  const label = tagNames(
+    tree.conditions.flatMap(({ any }) => any.flatMap((term) => (term.kind === "tag" ? [term.tag] : []))),
+  );
   return (
-    <>
+    <div className="smart-folder-removals">
       {found.map(({ value }, at) => {
         const condition = input.conditions[at];
         if (!value?.total || !condition) return null;
-        const name = conditionName(condition, tree.conditions[at]);
+        const name = conditionText(condition, tree.conditions[at], label);
         return (
           <button key={keys[at]} type="button" className="k-btn is-quiet is-sm" onClick={() => onRemove(at)}>
             <span className="k-label">
@@ -120,7 +139,7 @@ function Removals({
           </button>
         );
       })}
-    </>
+    </div>
   );
 }
 
@@ -149,6 +168,7 @@ function CommonTags({
   const { value: tags, error } = useBackendMirror(commonTagsMirror, key, enabled);
   useMirrorErrorReport(error, onError, isLensChanged);
   if (error || !tags?.length) return <section className="smart-folder-outcome" data-none={tags ? "" : undefined} />;
+  const label = tagNames(tags.map(({ tag }) => tag));
   return (
     <section className="smart-folder-outcome">
       <h3 className="k-section-label smart-folder-heading">
@@ -164,7 +184,7 @@ function CommonTags({
                   <Thumb key={card.id} card={card} px={128} />
                 ))}
               </span>
-              <span className="smart-folder-tag-name">{tag.name}</span>{" "}
+              <span className="smart-folder-tag-name">{label(tag)}</span>{" "}
               <span className="k-description smart-folder-tag-count">{t("tagCount", { count })}</span>
             </button>
           </li>
@@ -309,7 +329,7 @@ export function SmartFolderOutcome({
         </p>
       )}
       {count === 0 ? (
-        <div className="smart-folder-removals">
+        <>
           {whole && tree.value !== null && (
             <Rescue
               scope={whole.scope}
@@ -331,7 +351,7 @@ export function SmartFolderOutcome({
               onError={onError}
             />
           )}
-        </div>
+        </>
       ) : (
         <div className="smart-folder-cards" aria-hidden="true">
           {shown.map((card, at) => (
