@@ -64,12 +64,12 @@ pub(crate) fn update_channel_failed(error: &SettingsError) {
     });
 }
 
-/// 诊断传来的设置可能来自回退重读，日志只用资料库插件首次取得的偏好。
+/// 从应用壳拿到可信设置起记录，包含已有的回退读取。之前的事件不补记。
 // 不上界面：panic 写进运行日志
-pub fn start<R: tauri::Runtime>(app: &AppHandle<R>, _settings: &AppSettings) {
+pub fn start<R: tauri::Runtime>(app: &AppHandle<R>, settings: &AppSettings) {
     static START: Once = Once::new();
     START.call_once(|| {
-        open(app, crate::library::boot_run_log_enabled(app));
+        open(app, settings.startup_run_log() == Some(true));
         kinshoko_core::diagnostics::set_timing_sink(record);
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
@@ -316,12 +316,13 @@ mod startup_log {
         let path = root.join("settings.json");
         let builder = mock_builder().manage(crate::data_dirs::AppData::for_test(root));
         let settings = match case {
-            "off" => r#"{"runLog":false,"usageLog":true}"#,
+            "off" | "retry_off" => r#"{"runLog":false,"usageLog":true}"#,
             "legacy" => r#"{"usageLog":true}"#,
-            "damaged" => r#"{"version":"bad","runLog":true}"#,
+            "damaged" | "retry_damaged" => r#"{"version":"bad","runLog":true}"#,
             _ => r#"{"runLog":true}"#,
         };
-        if case == "unreadable" {
+        let retry = matches!(case, "retry_on" | "retry_off" | "retry_damaged");
+        if retry || case == "retry_failed" {
             fs::create_dir(&path).unwrap();
         } else {
             fs::write(&path, settings).unwrap();
@@ -332,8 +333,8 @@ mod startup_log {
             builder.plugin(crate::library::init())
         };
         let app = builder.build(mock_context(noop_assets())).unwrap();
-        if case == "unreadable" {
-            // Even a successful shell fallback must not authorize startup logging.
+        if retry {
+            // Only the shell's existing fallback can see this file.
             fs::remove_dir(&path).unwrap();
             fs::write(&path, settings).unwrap();
         }
@@ -381,10 +382,10 @@ mod startup_log {
         events
     }
 
-    fn check_fault(root: &Path, case: &str, expected: &[Value]) {
+    fn check_log(root: &Path, case: &str, enabled: bool, expected: &[Value]) {
         match case {
             "blocked" => assert_eq!(fs::read(root.join("logs")).unwrap(), b"occupied"),
-            "on" | "legacy" => {
+            _ if enabled => {
                 assert_eq!(events(root), expected);
                 log()
                     .unwrap()
@@ -396,13 +397,7 @@ mod startup_log {
     }
 
     const CASES: &[&str] = &[
-        "on",
-        "legacy",
-        "off",
-        "unknown",
-        "unreadable",
-        "damaged",
-        "blocked",
+        "on", "legacy", "off", "unknown", "retry_on", "damaged", "blocked",
     ];
 
     #[test]
@@ -420,9 +415,10 @@ mod startup_log {
             assert_eq!(fs::read(path).unwrap(), bytes);
             kinshoko_core::diagnostics::took("probe", Instant::now(), None);
             assert!(std::panic::catch_unwind(|| panic!("hook probe")).is_err());
-            check_fault(
+            check_log(
                 root,
                 case,
+                matches!(case, "on" | "legacy"),
                 &[json!({"event":"problem","level":"error","detail":"groupIo"})],
             );
         });
@@ -441,15 +437,74 @@ mod startup_log {
             })
             .unwrap();
             assert_eq!(fs::read(path).unwrap(), before);
-            if matches!(case, "unknown" | "unreadable") {
+            if matches!(case, "unknown" | "retry_on") {
                 assert!(settings.run_log());
             }
-            check_fault(
+            check_log(
                 root,
                 case,
+                matches!(case, "on" | "legacy" | "unknown" | "retry_on"),
                 &[
                     json!({"event":"appStarted","level":"info"}),
                     json!({"event":"problem","level":"warn","detail":"settingsIo"}),
+                ],
+            );
+        });
+    }
+
+    #[test]
+    fn trusted_retry() {
+        use kinshoko_core::{GlobalShortcuts, HotkeyFailure, HotkeyRegistrar, ShortcutAction};
+
+        struct NoHotkeys;
+        impl HotkeyRegistrar for NoHotkeys {
+            fn register(&mut self, _: ShortcutAction, _: &str) -> Result<(), HotkeyFailure> {
+                Ok(())
+            }
+            fn unregister(&mut self, _: &str) {}
+        }
+
+        let cases = &["retry_on", "retry_off", "retry_damaged", "retry_failed"];
+        isolated("trusted_retry", cases, |root, case| {
+            let app = boot(root, case);
+            let handle = app.handle();
+            assert!(!crate::library::boot_run_log_enabled(handle));
+            desk(handle).unwrap();
+            record(LogEvent::PinsHidden);
+            assert!(!root.join("logs").exists());
+
+            let settings = crate::shell::startup_settings(handle, |settings| {
+                start(handle, settings);
+                Ok(())
+            });
+            if case == "retry_failed" {
+                assert!(settings.is_err());
+                assert!(log().is_none());
+                assert!(!root.join("logs").exists());
+                return;
+            }
+            let settings = settings.unwrap();
+            let view = GlobalShortcuts::start(NoHotkeys, &settings).settings_view(&settings);
+            let enabled = case == "retry_on";
+            if case == "retry_damaged" {
+                assert_eq!(settings.startup_run_log(), None);
+                assert_eq!(
+                    view.run_log,
+                    kinshoko_core::diagnostics::run_log_default_for_version(
+                        &kinshoko_core::app_info().version
+                    )
+                );
+            } else {
+                assert_eq!(view.run_log, enabled);
+            }
+            record(LogEvent::CaptureStarted);
+            check_log(
+                root,
+                case,
+                enabled,
+                &[
+                    json!({"event":"appStarted","level":"info"}),
+                    json!({"event":"captureStarted","level":"info"}),
                 ],
             );
         });

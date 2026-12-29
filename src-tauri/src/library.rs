@@ -302,7 +302,7 @@ struct BootSettings {
 
 impl BootSettings {
     fn new(settings: Option<AppSettings>) -> Self {
-        // 只认首次读取的偏好。应用壳取走设置或读失败后重试，都不能改变启动日志的授权。
+        // 桌面插件启动时只能用这次读取的偏好，应用壳稍后才有机会重试。
         let run_log = settings.as_ref().and_then(AppSettings::startup_run_log) == Some(true);
         Self {
             settings: Mutex::new(settings),
