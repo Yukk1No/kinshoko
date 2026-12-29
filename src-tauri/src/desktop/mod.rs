@@ -249,6 +249,15 @@ pub(crate) fn add_reference_batch<R: tauri::Runtime>(
     Some(result.map_err(CommandError::from))
 }
 
+pub(crate) fn open_desk<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    groups: ReferenceGroups,
+    history: &mut CaptureHistory,
+) -> Result<Desk, kinshoko_core::reference_groups::GroupError> {
+    Desk::open(crate::data_dirs::app_data(app).device(), groups, history)
+        .inspect_err(|e| crate::run_log::desk_open_failed(app, e))
+}
+
 pub fn init() -> TauriPlugin<Wry> {
     Builder::new("desktop")
         .invoke_handler(command_registry!(desktop, command_handler))
@@ -259,10 +268,9 @@ pub fn init() -> TauriPlugin<Wry> {
             let groups = ReferenceGroups::open(&dir.join(GROUPS_DIR))?;
             // 桌面上的参考组（#588）。第一次打开时迁移：旧参考组都算收藏，`pins.json` 的钉图成为一个
             // 没有名称的参考组摆在桌面上。打不开时不启动（Lou 2026-11-22，#632）：说明原因，文件原样留着。
-            let desk = match Desk::open(&dir, groups.clone(), &mut history) {
+            let desk = match open_desk(app, groups.clone(), &mut history) {
                 Ok(desk) => desk,
                 Err(e) => {
-                    crate::run_log::error("无法打开桌面上的参考组", &e);
                     let message = crate::ui_text::fill(
                         crate::ui_text::Text::DeskUnreadable,
                         &[

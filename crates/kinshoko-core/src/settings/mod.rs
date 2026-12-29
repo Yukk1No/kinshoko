@@ -127,11 +127,18 @@ pub struct AppSettings {
     path: PathBuf,
     file: SettingsSnapshot,
     origin: SnapshotOrigin,
+    // 记住通道或写回其他设置会改变 origin，不能据此追认启动时的日志偏好。
+    startup_run_log: Option<bool>,
     /// 打开设置时的“强制 sRGB”：本次运行的 WebView2 按它启动，改设置不影响。
     force_srgb_in_effect: bool,
 }
 
 impl SettingsSnapshot {
+    fn run_log(&self) -> bool {
+        self.run_log
+            .unwrap_or_else(|| self.usage_log || run_log_default_for_version(&app_info().version))
+    }
+
     fn recover_switches(bytes: &[u8]) -> Self {
         // Decode independently so an invalid or duplicate key cannot enable that
         // switch or prevent recovery of the other. Reject positional arrays.
@@ -245,9 +252,15 @@ impl AppSettings {
             }
             Err(e) => return Err(e.into()),
         };
+        let startup_run_log = match origin {
+            SnapshotOrigin::Missing => Some(run_log_default_for_version(&app_info().version)),
+            SnapshotOrigin::Damaged => None,
+            SnapshotOrigin::Committed => Some(file.run_log()),
+        };
         Ok(AppSettings {
             path,
             origin,
+            startup_run_log,
             force_srgb_in_effect: file.force_srgb,
             file,
         })
@@ -351,9 +364,12 @@ impl AppSettings {
     /// 是否记录运行日志。画师选过就按画师的；开过旧版使用日志的算开启；
     /// 都没有时见 [`run_log_default_for_version`]。
     pub fn run_log(&self) -> bool {
-        self.file.run_log.unwrap_or_else(|| {
-            self.file.usage_log || run_log_default_for_version(&app_info().version)
-        })
+        self.file.run_log()
+    }
+
+    /// 打开设置时的运行日志策略。新安装按版本默认值，损坏恢复时无法确定。
+    pub fn startup_run_log(&self) -> Option<bool> {
+        self.startup_run_log
     }
 
     pub fn set_run_log(&mut self, on: bool) -> Result<(), SettingsError> {
@@ -503,5 +519,72 @@ impl AppSettings {
         self.file = next;
         self.origin = SnapshotOrigin::Committed;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod startup_run_log_tests {
+    use super::*;
+
+    #[test]
+    fn damage_cannot_authorize_logging_even_when_defaults_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let damaged = r#"{"version":"bad","autostart":true,"subscriptions":true,"runLog":false}"#;
+        fs::write(&path, damaged).unwrap();
+        let recovered = AppSettings::open(dir.path()).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), damaged);
+        fs::write(&path, "{}").unwrap();
+        let valid = AppSettings::open(dir.path()).unwrap();
+        assert_eq!(valid.origin, SnapshotOrigin::Committed);
+        assert_eq!(recovered.origin, SnapshotOrigin::Damaged);
+        assert_eq!(
+            serde_json::to_value(valid.snapshot()).unwrap(),
+            serde_json::to_value(recovered.snapshot()).unwrap()
+        );
+        assert_eq!(valid.run_log(), recovered.run_log());
+        assert_eq!(
+            valid.startup_run_log(),
+            Some(run_log_default_for_version(&app_info().version))
+        );
+        assert_eq!(recovered.startup_run_log(), None);
+    }
+
+    #[test]
+    fn startup_decision_survives_channel_persistence_and_later_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let default = run_log_default_for_version(&app_info().version);
+        let mut fresh = AppSettings::open(dir.path()).unwrap();
+        assert_eq!(fresh.origin, SnapshotOrigin::Missing);
+        assert_eq!(fresh.startup_run_log(), Some(default));
+        fresh.remember_update_channel().unwrap();
+        assert_eq!(fresh.origin, SnapshotOrigin::Committed);
+        assert_eq!(fresh.startup_run_log(), Some(default));
+
+        fs::write(dir.path().join(FILE_NAME), "{").unwrap();
+        let mut damaged = AppSettings::open(dir.path()).unwrap();
+        damaged.remember_update_channel().unwrap();
+        assert_eq!(damaged.origin, SnapshotOrigin::Damaged);
+        assert_eq!(damaged.startup_run_log(), None);
+        damaged.set_autostart(true).unwrap();
+        assert_eq!(damaged.origin, SnapshotOrigin::Committed);
+        assert_eq!(damaged.startup_run_log(), None);
+    }
+
+    #[test]
+    fn startup_respects_explicit_choices_and_legacy() {
+        let dir = tempfile::tempdir().unwrap();
+        for (json, enabled) in [
+            (r#"{"runLog":true}"#, true),
+            (r#"{"usageLog":true}"#, true),
+            (r#"{"runLog":false,"usageLog":true}"#, false),
+        ] {
+            fs::write(dir.path().join(FILE_NAME), json).unwrap();
+            let mut settings = AppSettings::open(dir.path()).unwrap();
+            assert_eq!(settings.origin, SnapshotOrigin::Committed);
+            assert_eq!(settings.startup_run_log(), Some(enabled));
+            settings.remember_update_channel().unwrap();
+            assert_eq!(settings.startup_run_log(), Some(enabled));
+        }
     }
 }
