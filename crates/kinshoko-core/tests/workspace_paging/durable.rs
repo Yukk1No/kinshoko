@@ -409,10 +409,13 @@ fn a_late_folder_page_cannot_replace_newer_results_after_reopening_the_same_libr
         serde_json::from_str(&session.browse_json(true, &y).unwrap().1).unwrap();
     let hot = index(json["cards"][0]["imageId"].as_str().unwrap());
     let packed_ok = session.browse_packed(true, &y).unwrap() == newer.unwrap();
-    let expired = matches!(
-        session.browse(true, &old_x, PendingPage::fill_placeholders),
-        Err(WorkspaceLensError::CursorExpired)
-    );
+    let expired = |q: &WorkspaceQuery| {
+        matches!(
+            session.browse(true, q, PendingPage::fill_placeholders),
+            Err(WorkspaceLensError::CursorExpired)
+        )
+    };
+    let old_x_expired = expired(&old_x);
 
     // A fresh session may update durable facts. Consult it after all warm reads.
     let all_y = WorkspaceQuery { limit: 2, ..y };
@@ -421,10 +424,19 @@ fn a_late_folder_page_cannot_replace_newer_results_after_reopening_the_same_libr
         .unwrap();
     let expected: Vec<_> = fresh.cards.iter().map(|c| index(&c.image_id)).collect();
     assert_eq!(expected, [1, 0]);
+
+    // Another workspace publishing must not invalidate this reader's continuation.
+    assert_eq!(index(&read(&next).cards[0].image_id), pages[1]);
+    // Returning to the original copy must not resurrect its old cursor.
+    session.release_readers();
+    std::fs::rename(&source.root, &moved.root).unwrap();
+    std::fs::rename(root.join("away"), &source.root).unwrap();
+    assert_eq!(read(&x).cards[0].image_id, ids[1]);
+    let stale = (old_x_expired, expired(&old_x), expired(&next));
     assert_eq!(
-        (attempts, pages, frozen, hot, packed_ok, expired),
-        (2, [1, 0], expected, 1, true, true),
-        "rev={rev:?}: attempts, Y pages, frozen targets, JSON first, packed unchanged, old X expired"
+        (attempts, pages, frozen, hot, packed_ok, stale),
+        (2, [1, 0], expected, 1, true, (true, true, true)),
+        "rev={rev:?}: attempts, Y pages, frozen targets, JSON first, packed unchanged, expired (X on B, X on A again, Y on A)"
     );
 }
 

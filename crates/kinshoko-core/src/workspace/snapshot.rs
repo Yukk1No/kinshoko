@@ -389,7 +389,14 @@ impl Workspace {
             .map(|p| (&p.registration.library.id, &p.registration))
             .collect();
         let status = WorkspaceStatus {
-            revision: digest(&serde_json::to_vec(&(&wall_proof, &registration_order))?),
+            // A reopened copy can have the same wall order and different folder members.
+            // Bind pending pages and cursors to this snapshot, keeping the durable order reusable.
+            revision: digest(&serde_json::to_vec(&(
+                &wall_proof,
+                &registration_order,
+                &generation.store,
+                generation.seq,
+            ))?),
             libraries: registration_order
                 .iter()
                 .map(|id| registrations[*id].clone())
