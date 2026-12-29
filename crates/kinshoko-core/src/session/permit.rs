@@ -107,6 +107,17 @@ impl<'a> VisibilityPermit<'a> {
         }
     }
 
+    /// 同 [`Self::enter`]，等门时检查取消标记；已取消时不进门。
+    pub(super) fn enter_unless_cancelled(
+        session: &'a WorkspaceSession,
+        cancel: &AtomicBool,
+    ) -> Option<Self> {
+        Some(Self {
+            _guard: session.visibility.lock_unless_cancelled(cancel)?,
+            session,
+        })
+    }
+
     /// 此刻的安全模式代次。
     pub fn generation(&self) -> SafeModeSnapshot {
         self.session.safe_mode.snapshot()

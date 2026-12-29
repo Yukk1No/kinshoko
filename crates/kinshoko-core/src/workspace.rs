@@ -25,6 +25,7 @@ pub use types::*;
 mod catalog_views;
 mod directories;
 mod image_access;
+pub(crate) use image_access::VisibleOriginal;
 mod search_index;
 mod smart_folders;
 mod vocabulary;

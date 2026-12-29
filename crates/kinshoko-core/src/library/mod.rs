@@ -77,6 +77,7 @@ pub(crate) mod tag_definitions;
 mod tagging_state;
 mod tags;
 mod thumbnail;
+pub(crate) use thumbnail::VerifiedSource;
 mod types;
 mod write;
 

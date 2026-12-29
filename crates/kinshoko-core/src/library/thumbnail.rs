@@ -159,6 +159,7 @@ impl Derivative {
 
 #[path = "thumbnail/derivative.rs"]
 mod derivative;
+pub(crate) use derivative::VerifiedSource;
 pub(super) use derivative::{exact, full_size, grid_tier, store_imported};
 
 /// 占位图长边（像素）。
