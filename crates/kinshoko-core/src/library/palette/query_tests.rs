@@ -386,7 +386,7 @@ fn grouped(all: &[[u8; 3]], any: &[[u8; 3]], tolerance: ColorTolerance) -> Color
     ColorQuery::grouped(all, any, tolerance).unwrap()
 }
 
-// Areas are independent of the adjusted shares and the old search weights.
+// 固定配色比例和原评分权重，只改变画面上的面积。
 fn areas(parts: &[([u8; 3], u16)]) -> ImagePalette {
     let mut on = card(&parts.iter().map(|p| p.0).collect::<Vec<_>>());
     on.slots[0].as_mut().unwrap().share += WHOLE % parts.len() as u16;
@@ -457,7 +457,7 @@ fn grouped_greys_use_ten_lightness_steps_and_exclude_tints() {
 
 #[test]
 fn grouped_rectangles_wrap_hue_and_keep_the_lightness_corners() {
-    // RGB pairs on opposite sides of each hue and lightness boundary.
+    // 每对 RGB 分别紧挨原型色相或明度框的内外两侧。
     for (level, inside, outside) in [
         (Tight, [170, 88, 102], [212, 18, 86]),
         (Medium, [182, 88, 8], [236, 72, 140]),
@@ -526,7 +526,7 @@ fn grouped_all_needs_distinct_slots_above_each_colours_minimum() {
 
 #[test]
 fn grouped_all_reassigns_a_shared_slot_and_scores_the_best_feasible_minimum() {
-    let a = [170, 88, 102]; // h=10.340245; RED (25.340240) is just inside.
+    let a = [170, 88, 102]; // h=10.340245，红色 25.340240 刚好在框内。
     let only_a = [192, 60, 117]; // h=357.873
     let q = grouped(&[a, RED], &[], Tight);
     for units in [41, 49, 50, 700] {
@@ -541,4 +541,155 @@ fn grouped_all_reassigns_a_shared_slot_and_scores_the_best_feasible_minimum() {
         score(&both, &better),
         Some(((800.0_f64 / 4095.0).sqrt() * (2438.0_f64 / 4095.0).sqrt()) as f32)
     );
+}
+
+#[test]
+fn grouped_scores_match_every_assignment_on_small_grey_cards() {
+    // 手算过的明度格。按查找颜色逐项枚举不同槽，不使用生产的位集或色带判断。
+    const GREYS: [(u8, u8); 4] = [(86, 3), (110, 4), (128, 5), (180, 7)];
+    fn enumerate(wanted: &[u8], free: &[(u8, u16)], width: u8) -> Option<u16> {
+        let Some((&step, rest)) = wanted.split_first() else {
+            return Some(4095);
+        };
+        let mut best = None;
+        for (i, &(on, area)) in free.iter().enumerate() {
+            if step.abs_diff(on) > width || area < 287 {
+                continue;
+            }
+            let mut other = free.to_vec();
+            other.remove(i);
+            if let Some(next) = enumerate(rest, &other, width) {
+                best = best.max(Some(next.min(area)));
+            }
+        }
+        best
+    }
+    for units in [
+        [286, 287, 1000, 2522],
+        [1200, 700, 1700, 495],
+        [800, 595, 200, 2500],
+    ] {
+        let parts = std::array::from_fn::<_, 4, _>(|i| ([GREYS[i].0; 3], units[i]));
+        let on = areas(&parts);
+        let slots = std::array::from_fn::<_, 4, _>(|i| (GREYS[i].1, units[i]));
+        for n in 2..=4 {
+            for mut pattern in 0..4_usize.pow(n) {
+                let picks: Vec<_> = (0..n)
+                    .map(|_| {
+                        let choice = GREYS[pattern % 4];
+                        pattern /= 4;
+                        choice
+                    })
+                    .collect();
+                let rgb: Vec<_> = picks.iter().map(|&(v, _)| [v; 3]).collect();
+                let steps: Vec<_> = picks.iter().map(|&(_, s)| s).collect();
+                for (level, width) in [(Tight, 0), (Medium, 1), (Broad, 3)] {
+                    let expected = enumerate(&steps, &slots, width)
+                        .map(|u| (f64::from(u) / 4095.0).sqrt() as f32);
+                    assert_eq!(
+                        score(&grouped(&rgb, &[], level), &on),
+                        expected,
+                        "{steps:?} {units:?} {level:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn grouped_scan_keeps_page_identity_and_stable_ties() {
+    let q = grouped(&[RED, NAVY], &[], Medium);
+    let tied = areas(&[(RED, 700), (NAVY, 500), (WHITE, 2895)]);
+    let cards = [
+        card(&[RED]),
+        tied,
+        card(&[NAVY]),
+        card(&[RED, NAVY]),
+        areas(&[(NAVY, 500), (RED, 1200), (WHITE, 2395)]),
+    ];
+    let rows = cards.each_ref().map(CompactPaletteRow::from);
+    let mut hits: Vec<_> = q.scan(&rows).collect();
+    assert_eq!(hits.iter().map(|p| p.0).collect::<Vec<_>>(), [1, 3, 4]);
+    assert_eq!(hits[0].1.to_bits(), hits[2].1.to_bits());
+    assert_eq!(hits, q.scan(&rows).collect::<Vec<_>>());
+    hits.sort_by(|a, b| b.1.total_cmp(&a.1));
+    assert_eq!(hits.iter().map(|p| p.0).collect::<Vec<_>>(), [3, 1, 4]);
+}
+
+#[test]
+fn grouped_uses_the_sixth_accent_only_if_it_meets_its_own_floor() {
+    let rgb = [BLACK, WHITE, [128; 3], NAVY, [30, 160, 60], RED];
+    let q = grouped(&rgb, &[], Tight);
+    for accent in [49, 50] {
+        let mut on = areas(&[
+            (BLACK, 1645 - accent),
+            (WHITE, 900),
+            ([128; 3], 700),
+            (NAVY, 500),
+            ([30, 160, 60], 350),
+            (RED, accent),
+        ]);
+        on.slots[5].as_mut().unwrap().kind = SlotKind::Accent;
+        let restored = ImagePalette::decode(&on.encode()).unwrap();
+        assert_eq!(
+            score(&q, &restored),
+            (accent == 50).then_some((50.0_f64 / 4095.0).sqrt() as f32)
+        );
+    }
+}
+
+#[test]
+fn grouped_scan_agrees_with_exact_scores_across_rgb_and_area_boundaries() {
+    let mut random = Random(0xe531_648f);
+    let mut rgb = || std::array::from_fn(|_| random.next(256) as u8);
+    let cards: Vec<_> = (0..600)
+        .map(|i| {
+            let mut on = areas(&[(rgb(), 50), (rgb(), 144), (rgb(), 287), (rgb(), 3614)]);
+            on.slots[i % 4].as_mut().unwrap().searchable = false;
+            on
+        })
+        .collect();
+    let rows: Vec<_> = cards.iter().map(CompactPaletteRow::from).collect();
+    for level in LEVELS {
+        for wanted in [
+            RED,
+            MUTED_PINK,
+            [128; 3],
+            NAVY,
+            [230, 62, 136],
+            rgb(),
+            rgb(),
+        ] {
+            let q = grouped(&[wanted], &[], level);
+            let expected: Vec<_> = cards
+                .iter()
+                .enumerate()
+                .filter_map(|(i, on)| Some((i, q.score(on)?.to_bits())))
+                .collect();
+            let got: Vec<_> = q.scan(&rows).map(|(i, s)| (i, s.to_bits())).collect();
+            assert_eq!(got, expected);
+        }
+    }
+}
+
+#[test]
+fn grouped_family_keeps_each_query_floor_when_bands_overlap() {
+    // 同色系的两槽都在两个框里，灰调那一项依然要独占至少 144。
+    let q = grouped(&[RED, MUTED_PINK], &[], Broad);
+    for amount in [143, 144] {
+        let on = areas(&[
+            (RED, amount),
+            (MUTED_PINK, 50),
+            (WHITE, WHOLE - amount - 50),
+        ]);
+        assert_eq!(
+            score(&q, &on),
+            (amount == 144).then_some((50.0_f64 / 4095.0).sqrt() as f32)
+        );
+        assert_eq!(
+            score(&grouped(&[], &[MUTED_PINK], Broad), &on),
+            Some((f64::from(amount + 50) / 4095.0).sqrt() as f32)
+        );
+    }
 }
