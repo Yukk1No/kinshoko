@@ -1,0 +1,198 @@
+diff --git a/src/App.libraries.test.tsx b/src/App.libraries.test.tsx
+index ed12596033bac0abf24faea24509ddef0b9442b7..74c6902a9ec7850b320a8340942fa01d6aeb4f1b 100644
+--- a/src/App.libraries.test.tsx
++++ b/src/App.libraries.test.tsx
+@@ -25,7 +25,7 @@ describe("主窗口", () => {
+     });
+     render(<App />);
+     window.__KINSHOKO_TEST_PICKS__ = [root];
+-    fireEvent.click(await screen.findByRole("button", { name: "打开图库" }));
++    fireEvent.click(await screen.findByRole("button", { name: "打开 Kinshoko 图库" }));
+     const hint = await screen.findByText("这里没有 Kinshoko 图库。要整理已有图片，请先新建图库，再导入文件夹。");
+     expect(screen.queryByText(/请确认移动盘/)).toBeNull();
+     fireEvent.click(within(hint.closest<HTMLElement>(".k-toast")!).getByText("新建图库", { selector: "button" }));
+@@ -41,7 +41,7 @@ describe("主窗口", () => {
+     });
+     render(<App />);
+     window.__KINSHOKO_TEST_PICKS__ = [root];
+-    fireEvent.click(await screen.findByRole("button", { name: "打开图库" }));
++    fireEvent.click(await screen.findByRole("button", { name: "打开 Kinshoko 图库" }));
+     expect(await screen.findByText(/请确认移动盘/)).toBeTruthy();
+   });
+ 
+@@ -296,6 +296,28 @@ describe("主窗口", () => {
+     await waitFor(() => expect(screen.queryByRole("dialog", { name: "程序设置" })).toBeNull());
+   });
+ 
++  it("欢迎页用名称区分图库和 .ksk 文件，图片文件夹的导入说明在聚焦时出现", async () => {
++    backend(null);
++    render(<App />);
++    const welcome = within(await screen.findByRole("region", { name: "欢迎使用 Kinshoko" }));
++    expect(welcome.getAllByRole("button").map((button) => button.textContent)).toEqual([
++      "新建图库",
++      "打开 Kinshoko 图库",
++      "从备份恢复",
++      "导入 .ksk 文件",
++    ]);
++    const create = welcome.getByRole("button", { name: "新建图库" });
++    const open = welcome.getByRole("button", { name: "打开 Kinshoko 图库" });
++    const help = "建好后可导入图片或文件夹";
++    expect(create.getAttribute("aria-description")).toBe(help);
++    expect(open.hasAttribute("aria-description")).toBe(false);
++    expect(screen.queryByText(help)).toBeNull();
++    act(() => create.focus());
++    expect(await screen.findByText(help)).toBeTruthy();
++    act(() => open.focus());
++    await waitFor(() => expect(screen.queryByText(help)).toBeNull());
++  });
++
+   it("没有资料库时引导建库：选新建，选择存放位置后在那里新建并打开", async () => {
+     backend(null);
+     render(<App />);
+@@ -388,7 +410,7 @@ describe("主窗口", () => {
+     expect(screen.queryByRole("button", { name: "返回图库" })).toBeNull();
+     fireEvent.click(screen.getByRole("button", { name: "返回" }));
+     window.__KINSHOKO_TEST_PICKS__ = ["E:\\私人收藏"];
+-    fireEvent.click(await screen.findByRole("button", { name: "打开图库" }));
++    fireEvent.click(await screen.findByRole("button", { name: "打开 Kinshoko 图库" }));
+     await waitFor(() => expect(sent("register_library")).toEqual([{ root: "E:\\私人收藏" }]));
+   });
+ 
+diff --git a/src/App.viewer.test.tsx b/src/App.viewer.test.tsx
+index b26e9bc0470459f2e4b976669c0e263dc3caeca5..0edfccd4d173a4cf46e53407f6da1389e8dc78ef 100644
+--- a/src/App.viewer.test.tsx
++++ b/src/App.viewer.test.tsx
+@@ -456,6 +456,6 @@ describe("主窗口", () => {
+     await waitFor(() => expect(sent("unregister_library")).toEqual([{ libraryId: "L2" }]));
+     fireEvent.click(screen.getByRole("button", { name: "完成" }));
+     expect(await screen.findByRole("button", { name: "新建图库" })).toBeTruthy();
+-    expect(screen.getByRole("button", { name: "打开图库" })).toBeTruthy();
++    expect(screen.getByRole("button", { name: "打开 Kinshoko 图库" })).toBeTruthy();
+   });
+ });
+diff --git a/src/i18n/locales/en/library.ts b/src/i18n/locales/en/library.ts
+index f029b9a20054f76d3bfc1cee69c6bb446e7a557e..dc9bb6e21740599bfaeac646a303a35f5f306335 100644
+--- a/src/i18n/locales/en/library.ts
++++ b/src/i18n/locales/en/library.ts
+@@ -5,8 +5,9 @@ const library: Translation<typeof zh> = {
+   welcome: {
+     title: "Welcome to Kinshoko",
+     create: "New library",
+-    open: "Open library",
+-    importShare: "Import library file",
++    createHint: "Import images or folders later",
++    open: "Open Kinshoko library",
++    importShare: "Import .ksk file",
+     restore: "Restore from backup",
+   },
+   create: {
+diff --git a/src/i18n/locales/zh-CN/library.ts b/src/i18n/locales/zh-CN/library.ts
+index d4334a3e4eaeed1e0ea41192bf8e544e3448d601..c6002823f369f93c23579634b0a8a1574ae900f4 100644
+--- a/src/i18n/locales/zh-CN/library.ts
++++ b/src/i18n/locales/zh-CN/library.ts
+@@ -3,8 +3,9 @@ export default {
+   welcome: {
+     title: "欢迎使用 Kinshoko",
+     create: "新建图库",
+-    open: "打开图库",
+-    importShare: "导入图库文件",
++    createHint: "建好后可导入图片或文件夹",
++    open: "打开 Kinshoko 图库",
++    importShare: "导入 .ksk 文件",
+     restore: "从备份恢复",
+   },
+   create: {
+diff --git a/src/library/LibraryPicker.tsx b/src/library/LibraryPicker.tsx
+index 21ae1683417d0a7537ada98d8100b0dfdb9fd733..6c241a320b7fd9dbc6ec011799c0f1fa87580111 100644
+--- a/src/library/LibraryPicker.tsx
++++ b/src/library/LibraryPicker.tsx
+@@ -33,6 +33,7 @@ function WelcomeChoice({
+   id,
+   icon: Icon,
+   label,
++  hint,
+   main,
+   disabled,
+   onClick,
+@@ -40,16 +41,18 @@ function WelcomeChoice({
+   id: string;
+   icon: ComponentType<{ size: number; trigger: "parent"; strokeWidth: number }>;
+   label: string;
++  hint?: string;
+   main: boolean;
+   disabled: boolean;
+   onClick: () => void;
+ }) {
+-  return (
++  const button = (
+     <button
+       type="button"
+       className={`welcome-choice${main ? " is-main" : ""}`}
+       disabled={disabled}
+       aria-labelledby={`welcome-${id}`}
++      aria-description={hint}
+       onClick={onClick}
+       data-kubai-trigger
+     >
+@@ -60,6 +63,17 @@ function WelcomeChoice({
+       <ChevronRight size={13} aria-hidden="true" className="welcome-choice-chev" trigger="none" strokeWidth={2} />
+     </button>
+   );
++  if (!hint) return button;
++  const help = (
++    <span className="welcome-create-hint" aria-hidden="true">
++      {hint}
++    </span>
++  );
++  return (
++    <Tip label={help} side="top" align="end" hoverable={false}>
++      {button}
++    </Tip>
++  );
+ }
+ 
+ /**
+@@ -154,7 +168,7 @@ export function LibraryPicker({
+   );
+ 
+   const welcomeChoices = [
+-    { id: "create", icon: FolderPlus, label: t("welcome.create"), onClick: onCreate },
++    { id: "create", icon: FolderPlus, label: t("welcome.create"), hint: t("welcome.createHint"), onClick: onCreate },
+     { id: "open", icon: FolderOpen, label: t("welcome.open"), onClick: () => void register() },
+     { id: "restore", icon: RotateCcw, label: t("welcome.restore"), onClick: () => void run(chooseBackupFile) },
+     { id: "import-share", icon: Library, label: t("welcome.importShare"), onClick: () => void run(chooseSharePackage) },
+@@ -172,12 +186,13 @@ export function LibraryPicker({
+           </div>
+           <WaitingLibraries layout="welcome" onError={(error) => fail(errorText(error))} />
+           <div className="welcome-choices k-tray">
+-            {welcomeChoices.map(({ id, icon, label, onClick }, index) => (
++            {welcomeChoices.map(({ id, icon, label, hint, onClick }, index) => (
+               <WelcomeChoice
+                 key={id}
+                 id={id}
+                 icon={icon}
+                 label={label}
++                hint={hint}
+                 main={index === 0}
+                 disabled={disabled}
+                 onClick={onClick}
+diff --git a/src/shell/welcome.css b/src/shell/welcome.css
+index 9ec1bf4ec7af9c3c0c6aa118490a933928383169..e8299b1eb4db1111bf0762e3b1ac106e7f7cef2d 100644
+--- a/src/shell/welcome.css
++++ b/src/shell/welcome.css
+@@ -96,6 +96,15 @@
+   background: var(--ink);
+   color: var(--bg);
+ }
++/* 392px 可并排放下图标、英文标题、提示和箭头。更窄时 round 向下取到 0，提示留在行外。
++   44px 让出箭头和两侧间距，8px 抵消 Tip 的默认间隔。 */
++.k-positioner:has(.welcome-create-hint) {
++  --welcome-hint-inset: min(round(down, var(--anchor-width), 392px), 50% + var(--anchor-height) / 2);
++  translate: -44px calc(8px + var(--welcome-hint-inset));
++}
++.k-positioner[data-side="bottom"]:has(.welcome-create-hint) {
++  translate: -44px calc(-8px - var(--welcome-hint-inset));
++}
+ .welcome-choice > b {
+   flex: 1;
+   min-width: 0;
