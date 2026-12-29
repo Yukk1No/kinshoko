@@ -8,6 +8,8 @@ const FOLD_BELOW = 300;
 const FOLD_SLACK = 40;
 /** 查找钮连同它前面的间距：没有条件时只有放大镜，有条件时多出个数。 */
 const findButton = (count: number) => (count ? 64 + 8 * String(count).length : 48);
+/** 按颜色找的那颗钮，连同它前面的间距。 */
+const COLOR_BUTTON = 50;
 
 /** 纸签在查找框外面至少是 40 px 见方的一颗图标（--h-lg）。 */
 const LEAD_BARE = 40;
@@ -95,7 +97,7 @@ export function useFoldedSearch(bar: RefObject<HTMLElement | null>, field: RefOb
     button,
     /** 查找框收成钮时，前面的纸签最多占多宽。连一颗图标都放不下时是 0：整段让开，拖窗的空白不变窄。 */
     leadRoom: (count: number) => {
-      const room = fold.room - findButton(count);
+      const room = fold.room - findButton(count) - COLOR_BUTTON;
       return room < LEAD_BARE ? 0 : room;
     },
     /** Ctrl+F、/ 与查找钮：收着就先展开，再把焦点放进输入框。 */

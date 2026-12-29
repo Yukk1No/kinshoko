@@ -61,6 +61,14 @@ const ALLOWED: Record<string, string> = {
   ".smart-folder-trigger-count": "收图范围胶囊里的张数读数",
   ".search-lead-saved": "查找框前的纸签上，跟在名字后面的收图范围与条件",
   ".search-lead-card-count": "纸签的卡片里跟在名字后面的张数",
+  ".tray-name, .trays em": "选色区条件那句话里的“同时有”“任选其一”和连词",
+  ".tray-take": "选色区里换托盘的按钮",
+  ".lane-names": "色谱左边的行名",
+  ".preset": "常用色下面的颜色名，是按钮",
+  ".find-row > button": "详情色卡下面的同色张数，是按钮",
+  ".drop-name, .drop-n": "看图取色的颜色名与张数读数",
+  ".color-badge": "顶栏上“N 种颜色”的角标，是按钮",
+  ".strip-words em": "窄窗口那一行颜色之间的连词",
 };
 
 function typeRoleRules(css: string): string[] {

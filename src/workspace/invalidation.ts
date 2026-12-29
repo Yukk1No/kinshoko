@@ -44,6 +44,8 @@ export type InvalidationEvent =
   | { kind: "scopeChanged" }
   /** 换了查找条件（搜索框、标签分组、打开回收站）。 */
   | { kind: "conditionsChanged" }
+  /** 换了临时的颜色条件：选着的那一张留着，色卡上接着点别的颜色还能叠加。 */
+  | { kind: "colorsChanged" }
   /**
    * 一页结果已经就绪；`ready` 为张数已知。外部调用方不直接报它：浏览结果模块在原子交付一页时，
    * 内部把它与这页带回的状态合成同一步（#742），因此不存在“先报修订、再交卡片”的顺序契约。
@@ -146,6 +148,8 @@ export function decide(state: InvalidationState, event: InvalidationEvent): Outc
       return act(state, { clearSelection: true, clearSources: true, closeViewer: true });
     case "conditionsChanged":
       return act(state, { clearSelection: true, closeViewer: true });
+    case "colorsChanged":
+      return act(state, { closeViewer: true });
     case "pageAccepted":
       if (state.prune === "reset" && !event.ready) return keep({ ...state, prune: "loading" });
       if (state.prune === "idle" || !event.ready) return keep(state);

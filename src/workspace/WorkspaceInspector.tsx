@@ -17,6 +17,7 @@ import { InspectorAcross } from "./InspectorAcross";
 import { InspectorIdle, type InspectorIdleProps } from "./InspectorIdle";
 import { type InspectorActions, InspectorActionsContext } from "../library/inspectorActions";
 import { FolderJumpContext, type FolderJump } from "../library/FolderDirectory";
+import { type ColorFind, ColorFindContext } from "../colors/colorFind";
 import { TagSearchContext, type TagSearch } from "../library/tagSearch";
 import { createInspectorNoteDrafts, InspectorNoteDraftsContext } from "../library/inspectorNoteDrafts";
 import { DEFAULT_SAFE_MODE_SCOPE } from "../shell/safeLens";
@@ -44,6 +45,7 @@ export function WorkspaceInspector({
   viewerId,
   folderJump,
   tagSearch,
+  colorFind,
   wallActions,
   onPickGroup,
   locate,
@@ -56,6 +58,7 @@ export function WorkspaceInspector({
   viewerId?: string;
   folderJump: FolderJump;
   tagSearch: TagSearch;
+  colorFind: ColorFind;
   wallActions: InspectorActions["wall"];
   onPickGroup: InspectorActions["onPickGroup"];
 }) {
@@ -86,21 +89,23 @@ export function WorkspaceInspector({
   const actions = card ? { card, viewing: viewerId !== undefined, wall: wallActions, onPickGroup } : null;
   return (
     <FolderJumpContext value={folderJump}>
-      <TagSearchContext value={tagSearch}>
-        <InspectorNoteDraftsContext value={noteContext}>
-          <ArtistOrigin value={inspectorOpen ? origin : null}>
-            <InspectorActionsContext value={actions}>
-              <WorkspaceInspectorPanel
-                {...props}
-                picked={choice?.source}
-                pick={(source) => {
-                  if (inspected) setChoice({ cardId: inspected.id, source });
-                }}
-              />
-            </InspectorActionsContext>
-          </ArtistOrigin>
-        </InspectorNoteDraftsContext>
-      </TagSearchContext>
+      <ColorFindContext value={colorFind}>
+        <TagSearchContext value={tagSearch}>
+          <InspectorNoteDraftsContext value={noteContext}>
+            <ArtistOrigin value={inspectorOpen ? origin : null}>
+              <InspectorActionsContext value={actions}>
+                <WorkspaceInspectorPanel
+                  {...props}
+                  picked={choice?.source}
+                  pick={(source) => {
+                    if (inspected) setChoice({ cardId: inspected.id, source });
+                  }}
+                />
+              </InspectorActionsContext>
+            </ArtistOrigin>
+          </InspectorNoteDraftsContext>
+        </TagSearchContext>
+      </ColorFindContext>
     </FolderJumpContext>
   );
 }

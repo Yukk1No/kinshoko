@@ -68,6 +68,7 @@ const EXPECTED: Record<string, string> = {
   "./ui/dialogs-tasks.css": "feature",
   "./search/search-bar.css": "feature",
   "./search/search-lead.css": "feature",
+  "./colors/colors.css": "feature",
   "./subscriptions/subscriptions.css": "feature",
 };
 

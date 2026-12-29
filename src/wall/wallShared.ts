@@ -3,6 +3,7 @@ import { isTrashScope } from "../library/trashScope";
 import type { ReactNode, Ref } from "react";
 import type { WallMenuTarget } from "./WallMenu";
 import type { BrowseScope } from "../bindings/BrowseScope";
+import type { ColorFilter } from "../bindings/ColorFilter";
 import type { ConditionTree } from "../bindings/ConditionTree";
 import type { ImageCard } from "../bindings/ImageCard";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
@@ -135,6 +136,10 @@ export type WallProps = {
   scope: BrowseScope;
   /** Search 给出的条件树；没有条件时是范围内的全部。条件变化时由调用方换 key 重建，从顶部看起。 */
   conditions?: ConditionTree;
+  /** 临时的颜色条件，和查找条件一起决定墙上有哪些图；条件变化时同样换 key 重建。 */
+  colors?: ColorFilter;
+  /** 只用到这一批为止的色卡；null 时用最新的一批。换它不重读，只在下一次读取时带上。 */
+  paletteVersion?: number | null;
   /** 资料库报告列表过期时递增：重新浏览，保持正在看的位置。 */
   reloadKey: number;
   safeMode?: boolean;

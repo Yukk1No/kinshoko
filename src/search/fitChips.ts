@@ -53,12 +53,42 @@ const HINT: Record<UiLang, number> = { "zh-CN": 94, en: 122 };
 /** 最前面写着文件夹、又已经有条件时，提示文字不写，没在打字的输入框先让到这么宽。 */
 const INPUT_IDLE = 48;
 
+/**
+ * 顶栏上的颜色占多宽，连它前面的间距。写全的几块与角标都量得到（没用上的那一样只占位不显示）：
+ * 写全放不下就换成角标，条件标签再照剩下的宽度排。
+ */
+export function colorRoom(search: HTMLElement | null, conditions: number): { brief: boolean; taken: number } {
+  const list = search?.querySelector<HTMLElement>(":scope > .search-chips");
+  const badge = list?.querySelector<HTMLElement>(":scope > .color-sum");
+  if (!search || !list || !badge || search.clientWidth === 0) return { brief: false, taken: 0 };
+  const px = (v: string) => parseFloat(v) || 0;
+  const gap = px(getComputedStyle(list).columnGap);
+  const full = [...list.querySelectorAll<HTMLElement>(":scope > .color-chip")].reduce(
+    (sum, li) => sum + li.offsetWidth + gap,
+    0,
+  );
+  const outer = (selector: string) => search.querySelector<HTMLElement>(selector)?.offsetWidth ?? 0;
+  const style = getComputedStyle(search);
+  const room =
+    search.clientWidth -
+    px(style.paddingLeft) -
+    px(style.paddingRight) -
+    outer(":scope > .search-extras") -
+    outer(":scope > .k-exact") -
+    (search.querySelector(":scope > .search-lead") ? LEAD_MIN + LEAD_ICON : 0) -
+    (conditions ? MORE_WIDTH + gap : 0) -
+    INPUT_IDLE -
+    px(style.columnGap) * 4;
+  const brief = full === 0 || full > room;
+  return { brief, taken: brief ? badge.offsetWidth + gap : full };
+}
+
 /** 输入框留多宽：正在打字，或最前面没有那一段、还没有条件时，照旧 80 px。 */
 const inputRoom = (lead: boolean, chips: number, typing: boolean) =>
   lead && chips > 0 && !typing ? INPUT_IDLE : INPUT_MIN;
 
 /** 最前面那一段（文件夹的名字、智能文件夹的纸签）最多占多宽；还没排版时不限。 */
-export function leadRoom(search: HTMLElement | null, typing = false, lang: UiLang = "zh-CN"): number {
+export function leadRoom(search: HTMLElement | null, typing = false, lang: UiLang = "zh-CN", colors = 0): number {
   if (!search || search.clientWidth === 0) return Infinity;
   const px = (v: string) => parseFloat(v) || 0;
   const style = getComputedStyle(search);
@@ -74,9 +104,11 @@ export function leadRoom(search: HTMLElement | null, typing = false, lang: UiLan
     width(":scope > .k-exact") -
     (extras ? extras + gap : 0) -
     LEAD_ICON -
-    inputRoom(true, chips.length, typing) -
+    colors -
+    inputRoom(true, chips.length + (colors ? 1 : 0), typing) -
     // 没有条件时条件那一排不占间距（search-bar.css）。
     gap * (chips.length ? 4 : 3);
+  if (colors && chips.length === 0) return Math.max(free, LEAD_BARE);
   if (!list || chips.length === 0)
     return Math.max(free - (HINT[lang] - INPUT_MIN), Math.min(free, LEAD_MIN), LEAD_BARE);
   const wanted = chips.reduce((sum, w) => sum + w, 0) + px(getComputedStyle(list).columnGap) * (chips.length - 1);
@@ -88,7 +120,7 @@ export function leadRoom(search: HTMLElement | null, typing = false, lang: UiLan
 }
 
 /** 查找框里末尾放得下几个条件标签；还没排版（宽度为 0）时全部显示。 */
-export function chipsThatFit(search: HTMLElement | null, more = MORE_WIDTH, typing = false): number {
+export function chipsThatFit(search: HTMLElement | null, more = MORE_WIDTH, typing = false, colors = 0): number {
   if (!search || search.clientWidth === 0) return Infinity;
   const px = (v: string) => parseFloat(v) || 0;
   const style = getComputedStyle(search);
@@ -102,6 +134,7 @@ export function chipsThatFit(search: HTMLElement | null, more = MORE_WIDTH, typi
   if (!list) return Infinity;
   const widths = [...list.querySelectorAll<HTMLElement>(":scope > .k-token.is-condition")].map(restWidth);
   const input = inputRoom(!!lead, widths.length, typing);
-  const room = search.clientWidth - px(style.paddingLeft) - px(style.paddingRight) - exact - tail - input - gap * 2;
+  const room =
+    search.clientWidth - px(style.paddingLeft) - px(style.paddingRight) - exact - tail - colors - input - gap * 2;
   return fitChips(widths, room, { gap: px(getComputedStyle(list).columnGap), more });
 }

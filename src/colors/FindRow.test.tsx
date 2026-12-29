@@ -1,0 +1,188 @@
+// 详情色卡：点颜料只复制色号，点下面的索引只按这种颜色找；两样互不牵连。张数写到 999+，准确的在尺寸行里。
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
+import { useMemo, useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ColorFilter } from "../bindings/ColorFilter";
+import type { ImageDetail } from "../bindings/ImageDetail";
+import type { WorkspaceQuery } from "../bindings/WorkspaceQuery";
+import { ImageLook } from "../library/ImageLook";
+import { fakeBackend } from "../test/backend";
+import { pixelsOf, stubOffscreenImages } from "../test/offscreenImage";
+import { ColorFindContext } from "./colorFind";
+import { colorReplies, countOf } from "./colors.fixtures";
+import { type ColorSearch, colorFilter, NO_COLORS, toggleColor } from "./colorSearch";
+import { toRgb } from "./oklab";
+import type { ColorSource } from "./useColorCounts";
+
+const detail = (id: string): ImageDetail => ({
+  id,
+  originalName: "a.png",
+  width: 2480,
+  height: 3508,
+  folders: [],
+  note: { manual: null, sources: [] },
+  deletedAt: null,
+  collectedAt: 0,
+  sourceLinks: [],
+  versions: { previous: null, newer: [] },
+  taggingFailure: null,
+  rating: { imageId: id, suggested: null, manual: null, effective: null },
+});
+const FIVE = pixelsOf(
+  [[56, 72, 106], 50],
+  [[138, 107, 90], 20],
+  [[196, 71, 58], 15],
+  [[111, 154, 91], 10],
+  [[16, 200, 220], 5],
+);
+const HEXES = ["#38486a", "#8a6b5a", "#c4473a", "#6f9a5b", "#10c8dc"];
+
+const source = (scope: WorkspaceQuery["scope"]): ColorSource => ({
+  here: { scope, conditions: { conditions: [] }, cursor: null, limit: 1, knownPlaceholders: [], stackSets: false },
+  safe: false,
+  version: 4,
+  ready: true,
+  adopt: () => {},
+  onError: () => {},
+});
+
+let written: string[];
+/** 颜色按图记着，每个用例换一张。 */
+let opened = 0;
+let search: ColorSearch;
+let backend: ReturnType<typeof fakeBackend>;
+beforeEach(() => {
+  mockConvertFileSrc("windows");
+  written = [];
+  opened++;
+  vi.stubGlobal("navigator", {
+    ...navigator,
+    clipboard: { writeText: async (text: string) => void written.push(text) },
+  });
+  // 颜料下面的一行要知道每段多宽。
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 280 });
+  backend = fakeBackend(colorReplies);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function Card({ scope }: { scope: WorkspaceQuery["scope"] }) {
+  const [now, setNow] = useState(NO_COLORS);
+  search = now;
+  const find = useMemo(
+    () => ({
+      search: now,
+      toggle: (hex: string) => setNow((s) => toggleColor(s, hex)!),
+      source: source(scope),
+      narrowed: scope.kind !== "all" || now.list.length > 0,
+      findEverywhere: () => {},
+    }),
+    [now, scope],
+  );
+  return (
+    <ColorFindContext value={find}>
+      <ImageLook libraryId="L1" detail={detail(`a${opened}`)} />
+    </ColorFindContext>
+  );
+}
+const ALL = { kind: "all" } as const;
+const FOLDER = { kind: "library", libraryId: "L1", scope: { kind: "unfiled" } } as unknown as WorkspaceQuery["scope"];
+
+async function card(scope: WorkspaceQuery["scope"] = ALL) {
+  const images = stubOffscreenImages(FIVE);
+  render(<Card scope={scope} />);
+  await images.load(0);
+  await waitFor(() => expect(row()[0].getAttribute("aria-label")).toMatch(/\d/));
+}
+const row = () => [...document.querySelectorAll<HTMLElement>(".find-row > button")];
+const paint = (i: number) => within(screen.getByRole("group", { name: "这张图的颜色" })).getAllByRole("button")[i];
+const reading = () => document.querySelector(".insp-reading")!.textContent!;
+const alone = (hex: string) => countOf({ all: [toRgb(hex)], any: [], tolerance: "medium" });
+const hover = async (i: number) => {
+  fireEvent.pointerEnter(row()[i]);
+  await act(() => new Promise<void>((done) => setTimeout(done, 20)));
+};
+
+describe("点颜料与点索引", () => {
+  it("点颜料只复制，正在找的颜色不变", async () => {
+    await card();
+    fireEvent.click(paint(2));
+    await waitFor(() => expect(written).toEqual(["#C4473A"]));
+    expect(reading()).toMatch(/已复制\s*#C4473A/);
+    expect(search.list).toEqual([]);
+    fireEvent.click(row()[0]);
+    fireEvent.click(paint(1));
+    await waitFor(() => expect(written).toEqual(["#C4473A", "#8A6B5A"]));
+    expect(search.list.map((c) => c.hex)).toEqual([HEXES[0]]);
+  });
+
+  it("点索引只找，不动剪贴板；连着点叠加，再点一次取消", async () => {
+    await card();
+    fireEvent.click(row()[0]);
+    fireEvent.click(row()[3]);
+    expect(search.list.map((c) => c.hex)).toEqual([HEXES[0], HEXES[3]]);
+    expect(row().map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "true", "false"]);
+    expect(row()[0].querySelectorAll("svg")).toHaveLength(1);
+    fireEvent.click(row()[0]);
+    expect(search.list.map((c) => c.hex)).toEqual([HEXES[3]]);
+    expect(written).toEqual([]);
+  });
+});
+
+describe("张数", () => {
+  it("五种颜色一次问完，数的是整个图库", async () => {
+    await card(FOLDER);
+    const calls = backend.calls("color_counts").filter((c) => (c.args.filters as unknown[]).length === 5);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].args).toMatchObject({
+      query: { scope: { kind: "all" }, paletteVersion: 4 },
+      filters: HEXES.map((hex) => ({ all: [toRgb(hex)], any: [], tolerance: "medium" })),
+    });
+  });
+
+  it("一千张起写 999+，指着时尺寸行写准确的张数，读屏也念准确的", async () => {
+    const counts = [1284, 999, 1000, 16, 0];
+    backend.on("color_counts", ({ filters }: { filters: ColorFilter[] }) => ({
+      counts: filters.map((f) => counts[HEXES.findIndex((hex) => toRgb(hex).join() === f.all[0]?.join())]),
+      palettes: { ready: 1, pending: 0, version: 4 },
+    }));
+    await card();
+    expect(row().map((b) => b.textContent!.replace(/[^\d+]/g, ""))).toEqual(["999+", "999", "999+", "16", "0"]);
+    await hover(0);
+    expect(reading()).toContain("库里有 1,284 张");
+    expect(row()[2].getAttribute("aria-label")).toContain("1,000");
+  });
+
+  it("指着时预告点了剩几张，点下去的条件就是预告的那组", async () => {
+    await card();
+    await hover(0);
+    expect(reading()).toBe(`库里有 ${alone(HEXES[0])} 张`);
+    fireEvent.click(row()[0]);
+    await waitFor(() => expect(reading()).toContain("再点取消"));
+    fireEvent.pointerLeave(row()[0]);
+    await hover(3);
+    await waitFor(() => expect(reading()).toMatch(/点了剩 \d+ 张/));
+    const promised = Number(/点了剩 (\d+) 张/.exec(reading())![1]);
+    fireEvent.click(row()[3]);
+    expect(countOf(colorFilter(search.list, search.tolerance)!)).toBe(promised);
+  });
+
+  it("在文件夹里时另写这里有几张", async () => {
+    await card(FOLDER);
+    await hover(1);
+    await waitFor(() => expect(reading()).toContain(`这里有 ${alone(HEXES[1])} 张`));
+  });
+});
+
+it("看明度时这一行让给明度尺", async () => {
+  await card();
+  const stroke = document.querySelector(".insp-stroke")!;
+  expect(stroke.hasAttribute("data-values")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: /明度/ }));
+  expect(document.querySelector(".insp-stroke")!.hasAttribute("data-values")).toBe(true);
+  // 样式按这个次序藏起索引，位置留着。
+  expect(document.querySelector(".insp-stroke[data-values] + .find-row")).not.toBeNull();
+});

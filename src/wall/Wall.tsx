@@ -31,7 +31,7 @@ import { cardInset, TRAY_PAD, stackHolding, storableAnchor } from "./imageSets";
 import { createWallCardAdapter, type WallCardItem } from "./wallCardAdapter";
 import { useTrayGhosts } from "./useTrayGhosts";
 import { useWallHandle } from "./useWallHandle";
-import { useWallPages } from "./useWallPages";
+import { colorQueryOf, useWallPages } from "./useWallPages";
 import { WallReadNotice } from "./WallReadNotice";
 import { useWallResults } from "./wallResults";
 import { useReleaseLanding, useSealRelease } from "./useSealRelease";
@@ -74,6 +74,8 @@ export function Wall({
   onError,
   scope,
   conditions = NO_CONDITIONS,
+  colors,
+  paletteVersion = null,
   reloadKey,
   safeMode = true,
   holdReflow = false,
@@ -99,7 +101,7 @@ export function Wall({
   onPutBack,
 }: WallProps & { hidden?: boolean; covered?: boolean }) {
   const viewerOpen = !!viewer;
-  const searching = conditions.conditions.length > 0;
+  const searching = conditions.conditions.length > 0 || colors !== undefined;
   const storeKey = searching ? null : wallAnchorKey(workspaceScope);
   const coreRef = useRef<MasonryWallHandle>(null);
 
@@ -115,9 +117,10 @@ export function Wall({
   // Search and safe mode can hide a valid target. Explicit jumps own their temporary storage and rollback.
   const [rollbackKey] = useState(() => pendingJump.get(pager));
   const cleanupKey = safeMode || hidden || reveal || rollbackKey === storeKey ? null : storeKey;
-  const view = useRef({ conditions, workspaceScope, safeMode, cleanupKey });
-  view.current = { conditions, workspaceScope, safeMode, cleanupKey };
-  const lens = `${JSON.stringify(conditions)}\n${safeMode}\n${JSON.stringify(workspaceScope)}`;
+  const colorQuery = colorQueryOf(colors, paletteVersion);
+  const view = useRef({ conditions, colorQuery, workspaceScope, safeMode, cleanupKey });
+  view.current = { conditions, colorQuery, workspaceScope, safeMode, cleanupKey };
+  const lens = `${JSON.stringify(conditions)}\n${JSON.stringify(colors)}\n${safeMode}\n${JSON.stringify(workspaceScope)}`;
   const prevLens = useRef(lens);
   useLayoutEffect(() => {
     if (prevLens.current === lens) return;
@@ -136,7 +139,7 @@ export function Wall({
   selectedRef.current = selected;
   const selection = useWallSelectAll({
     total: count,
-    query: { scope: workspaceScope, conditions, cursor, stackSets },
+    query: { scope: workspaceScope, conditions, cursor, stackSets, ...colorQuery },
     safeMode,
     pager,
     selected,
