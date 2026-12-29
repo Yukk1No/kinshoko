@@ -6,6 +6,8 @@
 //! 只刷新外观的帧（`geometry` 为假：遮蔽、设置、改引用）不碰几何：应用壳那边的保存（这边拖动、
 //! 缩放、按键之后）可能还没落地，几何以这边为准。
 
+use std::sync::Weak;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use kinshoko_core::desktop::frame::{SLIDE_MS, ZOOM_MS, source_size};
@@ -168,6 +170,12 @@ struct VisibleFrame<'a> {
 }
 
 impl Live {
+    fn layout_frame(&self, dest: &SavedPin) -> Frame {
+        let mut pin = self.pin.clone();
+        pin.placement = dest.placement;
+        Frame::at_home(pin, self.look.clone())
+    }
+
     fn visible_frame(&self, at: f64) -> Option<VisibleFrame<'_>> {
         let window = self.window?;
         if self.closing {
@@ -218,21 +226,22 @@ pub struct View {
 }
 
 impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
-    #[cfg(windows)]
-    pub fn layout_owner(
-        &self,
-        id: &str,
-        owner: &std::sync::Weak<std::sync::atomic::AtomicBool>,
-    ) -> bool {
+    pub fn layout_owner(&self, id: &str, owner: &Weak<AtomicBool>) -> bool {
         self.owners.get(id).is_some_and(|live| live.ptr_eq(owner))
             && owner
                 .upgrade()
-                .is_some_and(|cancel| !cancel.load(std::sync::atomic::Ordering::Acquire))
+                .is_some_and(|cancel| !cancel.load(Ordering::Acquire))
     }
 
     /// Check the entire batch before moving any window. A queued gesture can
     /// have changed the native pin before its writeback reaches the desk.
-    pub fn place_layout(&mut self, before: &[SavedPin], next: &[SavedPin], now: Instant) -> bool {
+    pub fn place_layout(
+        &mut self,
+        token: uuid::Uuid,
+        before: &[SavedPin],
+        next: &[SavedPin],
+        now: Instant,
+    ) -> bool {
         let at = self.ms(now);
         if before.len() != next.len()
             || !before.iter().zip(next).all(|(from, to)| {
@@ -245,32 +254,51 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
         {
             return false;
         }
-        self.recover_layout(before, next, now);
+        for target in next {
+            let live = self
+                .id_of(&target.id)
+                .and_then(|id| self.live(id))
+                .expect("checked the entire batch above");
+            live.layout_offer = Some(token);
+            let frame = live.layout_frame(target);
+            self.frame(frame, now);
+        }
         true
     }
 
-    /// Roll back each still-owned target independently. A manual change, a
-    /// disappearing window or an in-progress drag always wins. Keep the current
-    /// appearance, including any veil added since this operation began.
-    pub fn recover_layout(&mut self, from: &[SavedPin], to: &[SavedPin], now: Instant) {
-        for (expected, dest) in from.iter().zip(to) {
-            let Some(id) = self.id_of(&expected.id) else {
+    /// A failed redraw still needs compensation. Only the matching offer may
+    /// consume it, even when a later layout chose the very same target.
+    pub fn recover_layout(
+        &mut self,
+        token: uuid::Uuid,
+        before: &[SavedPin],
+        next: &[SavedPin],
+        owners: &[Weak<AtomicBool>],
+        now: Instant,
+    ) {
+        for ((original, target), owner) in before.iter().zip(next).zip(owners) {
+            if !self.layout_owner(&target.id, owner) {
+                continue;
+            }
+            let Some(id) = self.id_of(&target.id) else {
                 continue;
             };
             let Some(live) = self.live(id) else { continue };
-            if live.pin != *expected
+            if live.layout_offer != Some(token) {
+                continue;
+            }
+            live.layout_offer = None;
+            if live.pin != *target
                 || live.gesture.is_some()
                 || live.gesture_until.is_some()
                 || live.tucked
                 || live.click_through
                 || live.pin.locked
-                || dest.id != expected.id
+                || original.id != target.id
             {
                 continue;
             }
-            let mut pin = live.pin.clone();
-            pin.placement = dest.placement;
-            let frame = Frame::at_home(pin, live.look.clone());
+            let frame = live.layout_frame(original);
             self.frame(frame, now);
         }
     }

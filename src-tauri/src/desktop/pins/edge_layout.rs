@@ -13,6 +13,7 @@ use kinshoko_core::session::Grant;
 use tauri::AppHandle;
 
 use super::super::{desk_commands::with_desk_only, groups::changed};
+use super::native::LayoutStep;
 use super::{lock, native, state};
 use crate::blocking;
 use crate::command_error::CommandError;
@@ -25,7 +26,7 @@ pub(in crate::desktop) struct LayoutState {
 }
 
 struct Offer {
-    token: String,
+    token: uuid::Uuid,
     layout: EdgeLayout,
     grant: Grant,
     owners: Vec<Weak<AtomicBool>>,
@@ -133,7 +134,7 @@ fn read_offer(app: &AppHandle, group_id: &str) -> Option<Offer> {
         layout,
         grant,
         owners,
-        token: uuid::Uuid::new_v4().to_string(),
+        token: uuid::Uuid::new_v4(),
     })
 }
 
@@ -161,9 +162,9 @@ pub async fn preview_desk_layout(
                 && old.grant == offer.grant
                 && old.same_owners(&offer.owners)
             {
-                offer.token.clone_from(&old.token);
+                offer.token = old.token;
             }
-            let preview = offer.layout.preview(offer.token.clone());
+            let preview = offer.layout.preview(offer.token.to_string());
             *held = Some(offer);
             Some(preview)
         });
@@ -192,7 +193,7 @@ pub async fn place_desk_layout(
         let service = &state(&app).layout;
         let one = lock(&service.placing);
         let offer = lock(&service.offer)
-            .take_if(|it| it.token == token && it.layout.group_id() == group_id);
+            .take_if(|it| it.token.to_string() == token && it.layout.group_id() == group_id);
         let Some(offer) = offer else {
             return Ok(DeskLayoutResult::Stale);
         };
@@ -223,6 +224,16 @@ fn place(
     {
         return Ok(DeskLayoutResult::Stale);
     }
+    let queue = |step, targets| {
+        native::queue_layout(
+            app,
+            offer.token,
+            before.to_vec(),
+            targets,
+            offer.owners.clone(),
+            step,
+        )
+    };
     let session = workspace_session(app);
     let queued = session.with_visibility(|permit| {
         if permit.confirm(&offer.grant).is_err()
@@ -236,13 +247,7 @@ fn place(
         {
             return None;
         }
-        Some(native::queue_layout(
-            app,
-            before.to_vec(),
-            next.clone(),
-            offer.owners.clone(),
-            Some(offer.grant),
-        ))
+        Some(queue(LayoutStep::Place(offer.grant), next.clone()))
     });
     let Some(receipt) = queued else {
         return Ok(DeskLayoutResult::Stale);
@@ -286,11 +291,32 @@ fn place(
     }
     // An error or a stale write never leaves an unconditional array of old
     // positions to apply later. A changed live pin is skipped independently.
-    let recovery = native::queue_layout(app, next, before.to_vec(), offer.owners.clone(), None);
+    let recovery = queue(LayoutStep::Recover, next);
     let _ = recovery.recv_timeout(READY_TIMEOUT);
-    let positions = unconfirmed(before);
+    recovery_result(result, unconfirmed(before))
+}
+
+fn recovery_result(
+    result: Result<bool, CommandError>,
+    positions: Vec<u32>,
+) -> Result<DeskLayoutResult, CommandError> {
     if !positions.is_empty() {
         return Ok(DeskLayoutResult::Unconfirmed { positions });
     }
     result.map(|_| DeskLayoutResult::Reverted)
+}
+
+#[test]
+fn edge_layout_recovery_reports_missing_positions_before_reversion() {
+    assert_eq!(
+        recovery_result(Ok(false), vec![1]).unwrap(),
+        DeskLayoutResult::Unconfirmed { positions: vec![1] }
+    );
+    assert_eq!(
+        recovery_result(Ok(false), vec![]).unwrap(),
+        DeskLayoutResult::Reverted
+    );
+    let error = CommandError::system("write");
+    let failed = recovery_result(Err(error.clone()), vec![]).unwrap_err();
+    assert_eq!(failed.kind(), error.kind());
 }
