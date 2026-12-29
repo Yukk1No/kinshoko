@@ -10,18 +10,36 @@ use crate::library::{
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
+use std::path::Path;
 
 const BATCH: usize = 512;
-const FILE: &str = "palettes-v1.sqlite";
+// Separate namespace: never open or convert an earlier WAL database.
+const FILE: &str = "palettes-v2.sqlite";
+const SPARE: &str = "palettes-v2-spare.sqlite";
+
+fn occupied(path: &Path) -> std::io::Result<bool> {
+    match path.symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
 
 // Check before creating even a missing device directory. Resolve existing
 // ancestors so a link to a library cannot put a new database in it.
 fn cache_path(dirs: &DataDirs) -> std::io::Result<std::path::PathBuf> {
     let root = std::path::absolute(dirs.device())?;
+    if dirs.device().as_os_str().is_empty()
+        || root
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+    {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
     for parent in root.ancestors() {
-        if parent.try_exists()? {
+        if occupied(parent)? {
             for dir in parent.canonicalize()?.ancestors() {
-                if dir.join(DB_FILE).try_exists()? {
+                if occupied(&dir.join(DB_FILE))? {
                     return Err(std::io::ErrorKind::InvalidInput.into());
                 }
             }
@@ -114,16 +132,90 @@ pub enum CacheError {
 
 // This layout is published as a complete database. An empty schema can
 // also be a different database whose tables are still in its own WAL.
-const APPLICATION_ID: i32 = 0x4b504c31; // KPL1
+const APPLICATION_ID: i32 = 0x4b504c32; // KPL2, in-memory rollback journal
 const TABLE: &str = "CREATE TABLE palette (
     sha BLOB PRIMARY KEY, card BLOB NOT NULL, proof BLOB NOT NULL, written_ms INTEGER NOT NULL
 ) WITHOUT ROWID";
 const EXPIRY: &str = "CREATE INDEX palette_expiry ON palette(written_ms)";
 
-fn publish_empty(path: &std::path::Path) -> std::io::Result<()> {
+// A valid main database cannot vouch for a pre-existing WAL, shared
+// memory file or rollback journal. Never claim one, even on cold start.
+fn has_sidecar(path: &Path) -> std::io::Result<bool> {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        if occupied(Path::new(&name))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+// On Unix, closing *any* descriptor releases this process's SQLite locks on
+// the inode. Share one header reader for the lifetime of all live handles,
+// following the cache pack's weak lease pattern. Never probe hard-link aliases.
+#[cfg(unix)]
+fn header_reader(path: &Path) -> std::io::Result<std::sync::Arc<std::fs::File>> {
+    use std::os::unix::fs::MetadataExt;
+    use std::sync::{Arc, Mutex, Weak};
+    type Reader = ((u64, u64), Weak<std::fs::File>);
+    static ACTIVE: Mutex<Vec<Reader>> = Mutex::new(Vec::new());
+    let meta = path.symlink_metadata()?;
+    let id = (meta.dev(), meta.ino());
+    let mut active = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+    active.retain(|(_, file)| file.strong_count() != 0);
+    if let Some(file) = active
+        .iter()
+        .find(|(key, _)| *key == id)
+        .and_then(|(_, f)| f.upgrade())
+    {
+        return Ok(file);
+    }
+    let file = Arc::new(std::fs::File::open(path)?);
+    active.push((id, Arc::downgrade(&file)));
+    Ok(file)
+}
+
+// A normal SQLite open can recover journals or create WAL sidecars even
+// before the first query. Check both format bytes and our id first.
+fn rollback_header(file: &std::fs::File) -> std::io::Result<bool> {
+    let mut header = [0; 72];
+    #[cfg(unix)]
+    let result = std::os::unix::fs::FileExt::read_exact_at(file, &mut header, 0);
+    #[cfg(not(unix))]
+    let result = {
+        let mut reader = file;
+        std::io::Read::read_exact(&mut reader, &mut header)
+    };
+    match result {
+        Ok(()) => Ok(&header[..16] == b"SQLite format 3\0"
+            && header[18..20] == [1, 1]
+            && header[68..] == APPLICATION_ID.to_be_bytes()),
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+// SQLite still locks across processes. Keep the rollback journal off disk
+// for this disposable cache only. A crash may require discarding the cache.
+fn memory_journal(db: &Connection) -> rusqlite::Result<()> {
+    db.pragma_update(None, "cache_spill", false)?;
+    let mode: String = db.query_row("PRAGMA journal_mode=MEMORY", [], |r| r.get(0))?;
+    if mode != "memory" {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    Ok(())
+}
+
+fn publish_empty(path: &Path) -> std::io::Result<()> {
     let temp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?.into_temp_path();
     {
-        let db = crate::sqlite::open(sqlite_path(&temp)?).map_err(std::io::Error::other)?;
+        let db = Connection::open_with_flags(
+            sqlite_path(&temp)?,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .map_err(std::io::Error::other)?;
+        memory_journal(&db).map_err(std::io::Error::other)?;
         db.execute_batch(TABLE).map_err(std::io::Error::other)?;
         db.execute_batch(EXPIRY).map_err(std::io::Error::other)?;
         db.pragma_update(None, "application_id", APPLICATION_ID)
@@ -151,65 +243,86 @@ fn verify(db: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-// An ordinary read-only WAL connection can itself create sidecars. Inspect
-// only the published main file before opening the live database.
-fn check_main(path: &std::path::Path) -> Result<(), CacheError> {
-    let name = path
-        .to_str()
-        .ok_or(CacheError::Open)?
-        .replace('%', "%25")
-        .replace('?', "%3F")
-        .replace('#', "%23");
-    let db = Connection::open_with_flags(
-        format!("file:{name}?immutable=1"),
-        OpenFlags::SQLITE_OPEN_READ_ONLY
-            | OpenFlags::SQLITE_OPEN_URI
-            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )
-    .map_err(|_| CacheError::Open)?;
-    verify(&db).map_err(|_| CacheError::Open)
+/// Reuse a connection on a background worker.
+pub struct PaletteCache {
+    db: Connection,
+    #[cfg(unix)]
+    _header: std::sync::Arc<std::fs::File>,
 }
 
-/// Reuse a connection on a background worker.
-pub struct PaletteCache(Connection);
-
 impl PaletteCache {
+    /// Work off workspace locks. Only a definite collision or corruption
+    /// permits the single spare. Busy and I/O errors stay on the chosen file.
     pub fn open(dirs: &DataDirs) -> Result<Self, CacheError> {
         let path = cache_path(dirs).map_err(|_| CacheError::Open)?;
-        // Check companions first. A concurrent publisher always installs the
-        // complete main file before its first reader can create a WAL.
-        let mut companions = false;
-        for suffix in ["-wal", "-shm", "-journal"] {
-            match path
-                .with_file_name(format!("{FILE}{suffix}"))
-                .symlink_metadata()
-            {
-                Ok(meta) if meta.is_file() => companions = true,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                _ => return Err(CacheError::Open),
-            }
+        if let Some(cache) = Self::open_at(&path)? {
+            return Ok(cache);
+        }
+        Self::open_at(&path.with_file_name(SPARE))?.ok_or(CacheError::Open)
+    }
+
+    fn open_at(path: &Path) -> Result<Option<Self>, CacheError> {
+        if has_sidecar(path).map_err(|_| CacheError::Open)? {
+            return Ok(None);
         }
         match path.symlink_metadata() {
+            #[cfg(unix)]
+            Ok(meta) if std::os::unix::fs::MetadataExt::nlink(&meta) > 1 => return Ok(None),
             Ok(meta) if meta.is_file() => {}
-            Err(e) if !companions && e.kind() == std::io::ErrorKind::NotFound => {
-                publish_empty(&path).map_err(|_| CacheError::Open)?;
+            Ok(_) => return Ok(None),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                publish_empty(path).map_err(|_| CacheError::Open)?;
             }
-            _ => return Err(CacheError::Open),
+            Err(_) => return Err(CacheError::Open),
         }
-        check_main(&path)?;
+        #[cfg(unix)]
+        let header = header_reader(path).map_err(|_| CacheError::Open)?;
+        #[cfg(not(unix))]
+        let header = std::fs::File::open(path).map_err(|_| CacheError::Open)?;
+        if !rollback_header(&header).map_err(|_| CacheError::Open)? {
+            return Ok(None);
+        }
         let db = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )
         .map_err(|_| CacheError::Open)?;
-        verify(&db).map_err(|_| CacheError::Open)?;
-        Ok(Self(db))
+        db.busy_timeout(std::time::Duration::from_millis(100))
+            .map_err(|_| CacheError::Open)?;
+        match verify(&db)
+            .and_then(|()| db.query_row("PRAGMA quick_check(1)", [], |row| row.get::<_, String>(0)))
+        {
+            Ok(status) if status == "ok" => {}
+            Ok(_) | Err(rusqlite::Error::InvalidQuery) => return Ok(None),
+            Err(e)
+                if matches!(
+                    e.sqlite_error_code(),
+                    Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
+                ) =>
+            {
+                return Ok(None);
+            }
+            Err(_) => return Err(CacheError::Open),
+        }
+        memory_journal(&db).map_err(|_| CacheError::Open)?;
+        Ok(Some(Self {
+            db,
+            #[cfg(unix)]
+            _header: header,
+        }))
     }
 
     // Inspect the live schema in the same snapshot as the operation. Writers
     // take the write reservation first, avoiding a read-to-write upgrade race.
     fn transaction(&mut self, behavior: TransactionBehavior) -> rusqlite::Result<Transaction<'_>> {
-        let tx = self.0.transaction_with_behavior(behavior)?;
+        if self
+            .db
+            .path()
+            .is_none_or(|name| has_sidecar(Path::new(name)).unwrap_or(true))
+        {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        let tx = self.db.transaction_with_behavior(behavior)?;
         verify(&tx)?;
         Ok(tx)
     }
