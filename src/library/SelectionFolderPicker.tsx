@@ -36,12 +36,25 @@ function* pathsNamed(nodes: FolderNode[], name: string, parent: string[] = []): 
 }
 
 // 窄窗叠放两条提示时，保留区分去处的那一级，只缩短后面相同的长名字。
-function compactPath(parts: string[]) {
+function compactPath(parts: string[], items: PickerItem[]) {
   if (parts.length < 2 || parts.join(" / ").length <= 40) return parts;
   const segmenter = new Intl.Segmenter();
   const shorten = (name: string) => {
     const chars = Array.from(segmenter.segment(name), ({ segment }) => segment);
-    return chars.length <= 9 ? name : `${chars.slice(0, 4).join("")}…${chars.slice(-4).join("")}`;
+    if (chars.length <= 9) return name;
+    const head = chars.slice(0, 4).join("");
+    const tail = chars.slice(-4).join("");
+    const similar = items.filter(({ label }) => label !== name && label.startsWith(head) && label.endsWith(tail));
+    if (!similar.length) return `${head}…${tail}`;
+    // 首尾相同时，保留别的名字里没有的一段。找不到这样的片段就用原名。
+    const middle = chars.slice(4, -4);
+    for (let i = 0; i < middle.length; i += 4) {
+      const part = middle.slice(i, i + 4).join("");
+      if (similar.every(({ label }) => !label.includes(part))) {
+        return `${head}${i ? "…" : ""}${part}${i + 4 < middle.length ? "…" : ""}${tail}`;
+      }
+    }
+    return name;
   };
   if (parts.length > 3) return [parts[0], "…", shorten(parts[parts.length - 1])];
   return [parts[0], ...parts.slice(1).map(shorten)];
@@ -107,7 +120,7 @@ export function SelectionFolderPicker({
       depth++;
     }
     if (matches.some((other) => other.length !== path.length)) showLibrary = true;
-    const parts = compactPath(path.slice(-depth));
+    const parts = compactPath(path.slice(-depth), items);
     const folderName = parts.join(" / ");
     if (showLibrary && library) parts.unshift(library);
     const name = parts.join(" / ");

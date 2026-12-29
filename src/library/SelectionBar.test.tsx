@@ -150,6 +150,21 @@ describe("多选加入文件夹", () => {
     expect(edits[0]).toMatchObject({ folderId, name: `${shore} / 清晨薄雾…外景写生 / 水面微光…分镜终稿` });
   });
 
+  it.each(["one", "two"])("长名首尾相同，提示仍能看出中间的 %s", async (word) => {
+    const branches = ["A", "B"].map((parent) =>
+      node(
+        parent,
+        parent,
+        ["one", "two"].map((part) => node(parent + part, "HEAD" + part.repeat(20) + "TAIL")),
+      ),
+    );
+    const { input, edits } = await openPicker([...destinations, ...branches]);
+    fireEvent.change(input, { target: { value: "A / HEAD" + word } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(edits[0]).toMatchObject({ folderId: "A" + word, name: expect.stringContaining(word) });
+    expect(edits[0].name).toMatch(/^A \/ HEAD.*TAIL$/);
+  });
+
   it.each([
     ["Home", "literal", "写生 / 四季"],
     ["End", "nested", "写生 › 四季"],
