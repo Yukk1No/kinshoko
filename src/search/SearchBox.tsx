@@ -315,7 +315,7 @@ export const SearchBox = memo(function SearchBox({
         {lead ? (
           <span className="search-condition-lead">
             {lead}
-            {scope && <span className="search-condition-scope"> {scope}</span>}
+            {scope && <span className="k-description search-condition-scope"> {scope}</span>}
           </span>
         ) : (
           c.negate && <span className="search-condition-not">{t("not")}</span>

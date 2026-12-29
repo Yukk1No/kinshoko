@@ -260,8 +260,6 @@
 }
 .search-more-pop .search-condition-scope {
   margin-inline-start: 4px;
-  color: var(--ink-2);
-  font-size: 12px;
   font-weight: 400;
 }
 .search-more-pop .search-condition-lead ~ .search-term + .is-condition-action {
