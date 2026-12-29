@@ -220,13 +220,17 @@ fn a_cold_cache_fills_in_batches_and_is_never_recomputed() {
 
 #[test]
 fn filling_only_touches_the_device_cache() {
+    /// 资料库里的每个文件与内容。锁文件只看在不在：Windows 上被占着时读不出内容。
     fn files(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
         let mut found = Vec::new();
         for entry in std::fs::read_dir(root).unwrap() {
             let path = entry.unwrap().path();
+            let name = path.to_string_lossy();
             if path.is_dir() {
                 found.extend(files(&path));
-            } else if !path.to_string_lossy().ends_with("-shm") {
+            } else if name.ends_with(".lock") {
+                found.push((path, Vec::new()));
+            } else if !name.ends_with("-shm") {
                 let digest = Sha256::digest(std::fs::read(&path).unwrap()).to_vec();
                 found.push((path, digest));
             }
@@ -679,6 +683,17 @@ fn an_image_sealed_during_the_fill_is_dropped_without_a_trace() {
     assert_eq!(report.failures, []);
     assert!(!f.cached(&sources)[17]);
     assert_eq!(f.counts(&sources), (19, 0));
+
+    // 前一批已经记下的失败，之后被封印也不留在报告里。
+    let sources = f.import(&library, 100..120);
+    std::fs::remove_file(original(&library, &sources[0])).unwrap();
+    let report = f.fill_with(&sources, &Arc::default(), |step| {
+        if step.failed == 1 && step.remaining > 0 {
+            rate(&library, &sources[0].image_id, ContentRating::Explicit);
+        }
+    });
+    assert_eq!((report.end, report.filled), (PaletteFillEnd::Completed, 19));
+    assert_eq!(report.failures, []);
 }
 
 #[test]

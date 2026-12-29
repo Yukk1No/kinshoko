@@ -534,7 +534,22 @@ impl WorkspaceSession {
             Err(Halt::End(end)) => report.end = end,
             Err(Halt::Fail(error)) => return Err(error),
         }
-        // 失败里点名了来源：不论因为什么停下，视角变过就都不给。
+        // 失败里点名了来源：前几批记下之后才被封印或移除的也去掉；不论因为什么停下，视角变过
+        // 就都不给。
+        if !report.failures.is_empty() {
+            let named: Vec<_> = report.failures.iter().map(|f| f.source.clone()).collect();
+            match self.palette_originals(safe, &named) {
+                Ok(visible) => {
+                    let mut visible = visible.iter();
+                    report
+                        .failures
+                        .retain(|_| visible.next().is_some_and(Option::is_some));
+                }
+                // 下面按视角变过处理。
+                Err(WorkspaceLensError::LensStale(_)) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
         if !self.is_grant_current(&grant) {
             report = PaletteFillReport {
                 end: PaletteFillEnd::VisibilityChanged,
