@@ -5,7 +5,17 @@ import { lineY, openEnds } from "./mark";
 import { PRESETS } from "./naming";
 import { apart } from "./oklab";
 import { TOLERANCES } from "./reach";
-import { colorAt, drawing, lapsOf, nudged, place, type RulerLayout, tipLeft, toleranceAt, wetness } from "./ruler";
+import {
+  colorAt,
+  drawing,
+  lapsOf,
+  nudged,
+  place,
+  type RulerLayout,
+  tipLeft,
+  toleranceAt,
+  wetness,
+} from "./rulerLayout";
 import { GREYS } from "./wash";
 
 const layout: RulerLayout = {

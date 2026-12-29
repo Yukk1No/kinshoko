@@ -5,7 +5,7 @@ import { dash, lineY, type Mark, openEnds, soak } from "./mark";
 import { PRESETS } from "./naming";
 import { lch, toHex } from "./oklab";
 import type { Pixels } from "./pixels";
-import { colorAt, drawing, type RulerLayout } from "./ruler";
+import { colorAt, drawing, type RulerLayout } from "./rulerLayout";
 import { BLEED, inks, spectrum, washHex } from "./wash";
 
 const W = 360;

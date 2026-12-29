@@ -30,7 +30,7 @@ import {
   tipLeft,
   toleranceAt,
   wetness,
-} from "./ruler";
+} from "./rulerLayout";
 import { compose, type Counts, inks, type Sheet, spectrum, type Strip, washScale } from "./wash";
 
 /** 宽度停下来这么久才重画两张色谱；拖动窗口边时把画好的那幅拉宽或压窄。 */

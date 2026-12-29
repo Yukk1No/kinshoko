@@ -10,7 +10,7 @@ import { useColorName } from "./names";
 import { PRESETS } from "./naming";
 import { TOLERANCES } from "./reach";
 import { Ruler } from "./Ruler";
-import type { Peek } from "./ruler";
+import type { Peek } from "./rulerLayout";
 import { Trays } from "./Trays";
 import { type ColorSource, useColorCounts, useColorSpread, useSettled } from "./useColorCounts";
 import { useDraft } from "./useDraft";
