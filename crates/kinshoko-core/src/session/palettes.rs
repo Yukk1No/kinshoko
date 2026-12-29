@@ -1,4 +1,4 @@
-//! 按颜色找图要用的色卡：读这一批原图已经算好的，在后台分批补齐缺少的（v1.3.1，还没有接到界面）。
+//! 按颜色找图要用的色卡：读这一批原图已经算好的，在后台分批补齐缺少的（v1.3.1）。
 //!
 //! 色卡只存在本设备的可重建缓存（[`crate::palette_cache`]）里，按原图内容对应，不写资料库。给出
 //! 和写入都经可见性许可：锁外准备（读缓存、读原图、取色），进门复核，门内按此刻的工作区快照重新
@@ -20,6 +20,7 @@ use crate::library::{Error, ImagePalette, VerifiedSource};
 use crate::palette_cache::{
     CacheError, PaletteCache, PaletteKey, PaletteState, PrepareError, PreparedPalette,
 };
+use crate::palette_table::PaletteTable;
 use crate::safe_mode::LensStale;
 use crate::tag_catalog::CatalogError;
 use crate::workspace::{VisibleOriginal, WorkspaceSourceTarget};
@@ -28,7 +29,7 @@ use crate::workspace::{VisibleOriginal, WorkspaceSourceTarget};
 pub const PALETTE_FILL_BATCH: usize = 16;
 
 /// 缓存正忙、或快照与登记的内容正在变时，连同第一次一共试几次。
-const ATTEMPTS: u32 = 3;
+pub(super) const ATTEMPTS: u32 = 3;
 
 /// 一张可见原图的色卡。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,12 +111,11 @@ impl From<CacheError> for PaletteAccessError {
     }
 }
 
-// 不上界面：还没有接到入口，Display 只进日志；接入时投影成错误代码（error_projection）
 impl fmt::Display for PaletteAccessError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Workspace(error) => error.fmt(f),
-            Self::Cache(error) => write!(f, "色卡缓存不可用：{error:?}"),
+            Self::Cache(error) => error.fmt(f),
         }
     }
 }
@@ -124,7 +124,7 @@ impl std::error::Error for PaletteAccessError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Workspace(error) => Some(error),
-            Self::Cache(_) => None,
+            Self::Cache(error) => Some(error),
         }
     }
 }
@@ -134,6 +134,8 @@ impl std::error::Error for PaletteAccessError {
 pub(super) struct Palettes {
     /// 第一次用到时打开；读写失败后关掉，下次重新打开。
     cache: Mutex<Option<PaletteCache>>,
+    /// 从缓存读到过、或写进过缓存的，供成批扫描；与工作区共用。
+    pub(super) table: Arc<PaletteTable>,
     slot: Mutex<Slot>,
     /// 正在补的一批让出了位置。
     freed: Condvar,
@@ -416,8 +418,18 @@ impl Fill<'_> {
             }
             // 一批在一个事务里写完，取消不会留下半批。
             cache.write(&cards, || false)?;
+            let written: Vec<_> = cards.iter().filter_map(PreparedPalette::card).collect();
+            let table = &self.session.palettes.table;
+            table.learn(written.iter().map(|(key, card)| (*key, Some(card))));
             Ok(kept)
         })
+    }
+}
+
+fn ready(state: &PaletteState) -> Option<&ImagePalette> {
+    match state {
+        PaletteState::Ready(card) => Some(card),
+        PaletteState::Pending | PaletteState::Invalid => None,
     }
 }
 
@@ -576,21 +588,33 @@ impl WorkspaceSession {
         &self,
         keys: &[PaletteKey],
     ) -> Result<HashMap<PaletteKey, ImagePalette>, CacheError> {
-        let mut attempt = 1;
-        let states = loop {
-            match self.with_palette_cache(|cache| cache.read(keys, || false)) {
-                Err(_) if attempt < ATTEMPTS => attempt += 1,
-                result => break result?,
-            }
-        };
+        let states = self.learn_palettes(keys)?;
         Ok(keys
             .iter()
             .zip(states)
-            .filter_map(|(key, state)| match state {
-                PaletteState::Ready(card) => Some((*key, card)),
-                PaletteState::Pending | PaletteState::Invalid => None,
-            })
+            .filter_map(|(key, state)| Some((*key, ready(&state)?.to_owned())))
             .collect())
+    }
+
+    /// 从缓存读这些内容，顺带记进内存里的色卡。读与记在同一次持有里：同时在写的一批不会让
+    /// 刚读到的“没有”盖过它。
+    pub(super) fn learn_palettes(
+        &self,
+        keys: &[PaletteKey],
+    ) -> Result<Vec<PaletteState>, CacheError> {
+        let mut attempt = 1;
+        loop {
+            let read = self.with_palette_cache(|cache| {
+                let states = cache.read(keys, || false)?;
+                let found = keys.iter().copied().zip(states.iter().map(ready));
+                self.palettes.table.learn(found);
+                Ok::<_, CacheError>(states)
+            });
+            match read {
+                Err(_) if attempt < ATTEMPTS => attempt += 1,
+                read => return read,
+            }
+        }
     }
 
     /// 拿着缓存连接调用 `f`；失败后关掉连接，下次重新打开。不能在会话的锁里调用。

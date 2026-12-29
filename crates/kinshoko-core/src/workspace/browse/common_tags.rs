@@ -73,6 +73,7 @@ impl Workspace {
                         limit: PICTURES,
                         known_placeholders: vec![],
                         stack_sets: false,
+                        ..Default::default()
                     },
                     safe,
                 )?
@@ -93,7 +94,7 @@ impl Workspace {
     fn ranked_tags(
         &mut self,
         device: &DeviceLibraries,
-        catalog: &TagCatalog,
+        catalog: &mut TagCatalog,
         snapshot: &std::sync::Arc<Snapshot>,
         scope: &WorkspaceScope,
         safe: bool,
@@ -110,6 +111,7 @@ impl Workspace {
             limit: 1,
             known_placeholders: vec![],
             stack_sets: false,
+            ..Default::default()
         };
         let revision = snapshot.status(safe).revision;
         let shown = self

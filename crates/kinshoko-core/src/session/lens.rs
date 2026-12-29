@@ -6,6 +6,7 @@ use std::panic::Location;
 use super::{Hold, WorkspaceSession, lock, order};
 use crate::diagnostics::HeldLock;
 use crate::library::Error;
+use crate::palette_cache::CacheError;
 use crate::safe_mode::LensStale;
 use crate::tag_catalog::{CatalogError, TagCatalog};
 use crate::workspace::Workspace;
@@ -17,11 +18,19 @@ pub enum WorkspaceLensError {
     CursorExpired,
     Device(DeviceLibraryError),
     Catalog(CatalogError),
+    /// 按颜色找图要的色卡读不出来。
+    Palettes(CacheError),
 }
 
 impl From<LensStale> for WorkspaceLensError {
     fn from(stale: LensStale) -> Self {
         Self::LensStale(stale)
+    }
+}
+
+impl From<CacheError> for WorkspaceLensError {
+    fn from(error: CacheError) -> Self {
+        Self::Palettes(error)
     }
 }
 
@@ -41,6 +50,7 @@ impl fmt::Display for WorkspaceLensError {
             Self::CursorExpired => Error::CursorExpired.fmt(f),
             Self::Device(error) => error.fmt(f),
             Self::Catalog(error) => error.fmt(f),
+            Self::Palettes(error) => error.fmt(f),
         }
     }
 }
@@ -50,6 +60,7 @@ impl std::error::Error for WorkspaceLensError {
         match self {
             Self::Device(error) => Some(error),
             Self::Catalog(error) => Some(error),
+            Self::Palettes(error) => Some(error),
             Self::LensStale(_) | Self::CursorExpired => None,
         }
     }
@@ -105,6 +116,7 @@ impl WorkspaceSession {
                     let mut workspace =
                         Workspace::open_with_gate(&self.device_dir, self.gate.clone())?;
                     workspace.use_smart_folder_approx(self.search.builtin_approx().clone());
+                    workspace.use_palettes(self.palettes.table.clone());
                     *slot = Some(workspace);
                 }
                 // 不上界面：这是工作区已经打开的内部断言

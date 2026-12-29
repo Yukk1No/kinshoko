@@ -317,6 +317,7 @@ mod tests {
                         limit: 10,
                         known_placeholders: Vec::new(),
                         stack_sets: false,
+                        ..Default::default()
                     },
                     true,
                 )

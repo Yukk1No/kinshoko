@@ -77,6 +77,11 @@ pub struct PreparedPalette {
 }
 
 impl PreparedPalette {
+    /// 刚算好的色卡与它属于哪份内容。编码由本机刚写出，解不开只会是程序错误，按没有算。
+    pub(crate) fn card(&self) -> Option<(PaletteKey, ImagePalette)> {
+        Some((self.key, ImagePalette::decode(&self.card).ok()?))
+    }
+
     /// The caller obtains a collected original under its current source lease.
     /// Verify and sample the same borrowed bytes, never a preview or metadata.
     /// Run off the workspace lock. An in-flight decode cannot be cancelled.
@@ -129,6 +134,15 @@ pub enum CacheError {
     Cancelled { committed: usize },
     Write { committed: usize },
 }
+
+// 不上界面：只进日志，界面按错误代码显示（error_projection）
+impl std::fmt::Display for CacheError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "色卡缓存不可用：{self:?}")
+    }
+}
+
+impl std::error::Error for CacheError {}
 
 // This layout is published as a complete database. An empty schema can
 // also be a different database whose tables are still in its own WAL.
@@ -379,8 +393,10 @@ impl PaletteCache {
     }
 
     /// Supply only authorized keys. One SQLite snapshot, in input order with
-    /// duplicates. On error discard the entire read. Keep the returned rows for
-    /// this view only and release them on a visibility or source change.
+    /// duplicates. On error discard the entire read. The session remembers the
+    /// colours by content hash ([`crate::palette_table`]), which says nothing
+    /// about an image being visible: whatever leaves the session is taken
+    /// through a snapshot confirmed against the current visibility.
     pub fn read(
         &mut self,
         keys: &[PaletteKey],

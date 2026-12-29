@@ -165,6 +165,8 @@ const checks: Record<string, Record<string, Guard<unknown>>> = {
   fileDamaged: detail,
   fileNoSpace: { missing: numeric },
   fileSizeLimit: { limit: numeric },
+  tooManyColors: { limit: numeric },
+  palettesUnavailable: detail,
   fileWriteFailed: detail,
   restoreGroupNeedsLibrary: { group: text, library: text },
   restoreLibraryNameTaken: { name: text },

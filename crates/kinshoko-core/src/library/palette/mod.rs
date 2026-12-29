@@ -7,12 +7,13 @@
 //! ColorQuery::new(颜色, 容差)           → 原有的近色去重、色差与权重评分
 //!   .score(&ImagePalette)              → 一张图的评分
 //!   .scan(&[CompactPaletteRow])        → 成批扫描，评分与上面逐位相同
+//! PaletteSpread::count(成批的行)        → 各色相与黑白灰各有多少张
 //! ```
 //!
 //! 颜色一律由 Kinshoko 从像素算出，不读 Eagle 的 `palettes`（`docs/discovery/roadmap.md` 按颜色找图）：
 //! 迁入的图与新收的图用同一套算法，才能放在一起比。
 //!
-//! 这里只算，不碰资料库、缩略图缓存和界面；还没有接到任何入口。
+//! 这里只算，不碰资料库、缩略图缓存和界面。工作区按颜色找图时用 [`ColorQuery::grouped`]。
 
 mod codec;
 mod extract;
@@ -27,7 +28,10 @@ use crate::fidelity::render::colour_sample;
 use oklab::Oklab;
 
 pub use codec::{ENCODED_PALETTE_LEN, PaletteDecodeError};
-pub use query::{ColorQuery, ColorQueryError, ColorTolerance, CompactPaletteRow};
+pub use query::{
+    ColorQuery, ColorQueryError, ColorTolerance, CompactPaletteRow, PaletteSpread, SPREAD_GREYS,
+    SPREAD_HUES,
+};
 
 /// 取色时把图缩到最长边这么多像素：细的领带和勾线还分得出。改动它要提升 [`codec`] 的版本。
 const SAMPLE: u32 = 192;
@@ -139,7 +143,7 @@ pub enum PaletteError {
     Undecodable(String),
 }
 
-// 不上界面：还没有接到入口；接入时投影成错误代码（error_projection），Display 只进日志
+// 不上界面：补色失败按错误代码记下（session/palettes.rs），Display 只进日志
 impl fmt::Display for PaletteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

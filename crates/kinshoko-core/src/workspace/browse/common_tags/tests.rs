@@ -182,6 +182,7 @@ impl Fixture {
                     limit: PICTURES,
                     known_placeholders: vec![],
                     stack_sets: false,
+                    ..Default::default()
                 },
                 safe,
             )
@@ -412,6 +413,7 @@ fn reading_suggestions_leaves_the_walls_results_cached() {
         limit: 2,
         known_placeholders: vec![],
         stack_sets: false,
+        ..Default::default()
     };
     let first = f
         .workspace

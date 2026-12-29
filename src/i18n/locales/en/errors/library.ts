@@ -27,6 +27,8 @@ export default {
   invalidCursor: "Invalid browsing position",
   cursorExpired: "The results have changed. Browse again from the start",
   invalidDisplaySize: "The display size must be greater than zero",
+  tooManyColors: "You can look for up to {{limit}} colors at once",
+  palettesUnavailable: "Can't search by color right now. Try again",
   unknownTag: "This tag isn't in the library",
   unknownTagGroup: "This tag group isn't in the library",
   invalidTagName: "The tag name can't be empty",

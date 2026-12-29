@@ -2,6 +2,7 @@
 import { app, type AppCommands } from "./app";
 import { backup, type BackupCommands } from "./backup";
 import { capture, type CaptureCommands } from "./capture";
+import { colors, type ColorsCommands } from "./colors";
 import { desktop, type DesktopCommands } from "./desktop";
 import { diagnostics, type DiagnosticsCommands } from "./diagnostics";
 import { fidelityGate, type FidelityGateCommands } from "./fidelityGate";
@@ -24,6 +25,7 @@ export type CommandMap =
   AppCommands &
   BackupCommands &
   CaptureCommands &
+  ColorsCommands &
   DesktopCommands &
   DiagnosticsCommands &
   FidelityGateCommands &
@@ -42,4 +44,4 @@ export type CommandMap =
   UpdaterCommands &
   WorkspaceCommands;
 
-export const commands = { app, backup, capture, desktop, diagnostics, fidelityGate, groups, imports, library, maintenance, organize, pins, settingsBackup, sharePackage, smartFolders, subscription, tagging, tags, updater, workspace };
+export const commands = { app, backup, capture, colors, desktop, diagnostics, fidelityGate, groups, imports, library, maintenance, organize, pins, settingsBackup, sharePackage, smartFolders, subscription, tagging, tags, updater, workspace };

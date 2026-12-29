@@ -45,6 +45,8 @@ pub(crate) enum AppNotice {
     /// 在后台注册快捷键后，哪些键没注册上与之前不同（ADR 0027）。
     ShortcutProblemsChanged,
     UpdateProgress(UpdateProgress),
+    /// 后台补色有进展或停下了：失效通知，不带张数（张数按读取时的安全模式给）。
+    PaletteFillChanged,
 }
 
 pub(crate) struct VocabularyRevision {
