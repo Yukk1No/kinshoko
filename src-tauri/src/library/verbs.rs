@@ -25,9 +25,22 @@ pub(super) async fn organize<R: Runtime, T: Send + 'static, E: Into<CommandError
 ) -> Result<T, CommandError> {
     blocking::command(move || {
         let library = writable(&app, &library_id)?;
-        action(&library).map_err(Into::into)
+        commit_organize(&app.state::<LibraryState>().session, &library, action)
     })
     .await
+}
+
+fn commit_organize<T, E: Into<CommandError>>(
+    session: &kinshoko_core::WorkspaceSession,
+    writer: &Library,
+    action: impl FnOnce(&Library) -> Result<T, E>,
+) -> Result<T, CommandError> {
+    // Waiting for a writer must stay outside this lock. Registration changes
+    // take the same transition lock, so release the registry before a smart
+    // folder action takes the catalog, but exclude switches through commit.
+    let _transition = session.transition();
+    session.with_libraries(|device| device.require_registered_writer(writer))?;
+    action(writer).map_err(Into::into)
 }
 
 /// Read from the named library using its visibility settings.
@@ -206,6 +219,94 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use syn::visit::{self, Visit};
+
+    #[test]
+    fn organize_rejects_a_displaced_writer_before_deleting_a_folder() {
+        use std::convert::Infallible;
+
+        use kinshoko_core::error_projection::ErrorKind;
+        use tauri::Manager;
+
+        use crate::library::tests::{command_fixture, run};
+
+        let fixture = command_fixture(false, &[1]);
+        let app = fixture.handle();
+        let state = app.state::<super::LibraryState>();
+        let session = &state.session;
+        let folder = fixture.writer().create_folder("keep", None).unwrap();
+        let (original, plan) = session
+            .with_libraries(|device| {
+                let entry = device.libraries()[0].clone();
+                let plan = device.plan_move(&entry, fixture._dir.path(), "moved")?;
+                Ok((entry.root, plan))
+            })
+            .unwrap();
+        let staged = plan.stage(None, |_, _| true).unwrap();
+        let moved = session
+            .with_transition_commit(|device| device.commit_move(staged), Ok::<_, Infallible>)
+            .unwrap();
+        let register = |root: &Path| {
+            session
+                .with_transition_commit(|device| device.register(root), Ok::<_, Infallible>)
+                .unwrap()
+        };
+        register(&moved.root);
+        let previous = super::writable(&app, &fixture.library_id).unwrap();
+        let reopened = register(&original);
+        assert_eq!(previous.sidebar().unwrap().folders[0].id, folder);
+        assert_eq!(reopened.sidebar().unwrap().folders[0].id, folder);
+
+        let mut called = false;
+        let result = super::commit_organize(session, &previous, |library| {
+            called = true;
+            library.delete_folder(&folder)
+        });
+        assert_eq!(reopened.sidebar().unwrap().folders.len(), 1);
+        assert_eq!(previous.sidebar().unwrap().folders.len(), 1);
+        assert!(!called);
+        assert_eq!(result.unwrap_err().kind(), &ErrorKind::StaleLibrary);
+
+        run(crate::library::organize_commands::delete_folder(
+            fixture.handle(),
+            fixture.library_id.clone(),
+            folder.clone(),
+        ))
+        .unwrap();
+        assert!(reopened.sidebar().unwrap().folders.is_empty());
+        assert_eq!(previous.sidebar().unwrap().folders[0].id, folder);
+    }
+
+    #[test]
+    fn organize_can_take_the_catalog_after_releasing_the_registry() {
+        use kinshoko_core::library::{SmartFolderEdit, SmartFolderScope};
+        use tauri::Manager;
+
+        use crate::library::tests::{command_fixture, run};
+
+        let fixture = command_fixture(false, &[1]);
+        let app = fixture.handle();
+        let id = run(super::organize(
+            fixture.handle(),
+            fixture.library_id.clone(),
+            move |library| {
+                let state = app.state::<super::LibraryState>();
+                let session = &state.session;
+                assert!(session.try_with_libraries(|_| ()).is_some());
+                session.with_catalog(|catalog| {
+                    let edit = SmartFolderEdit {
+                        name: "query".into(),
+                        parent: None,
+                        containing_folder_id: None,
+                        scope: SmartFolderScope::Library,
+                        query: Default::default(),
+                    };
+                    Ok(library.create_smart_folder(edit, catalog.synchronize(library)?)?)
+                })
+            },
+        ))
+        .unwrap();
+        assert_eq!(fixture.writer().smart_folders().unwrap()[0].id, id);
+    }
 
     fn collect_rs_files(dir: &Path, files: &mut Vec<PathBuf>) {
         for entry in fs::read_dir(dir).expect("read src directory") {

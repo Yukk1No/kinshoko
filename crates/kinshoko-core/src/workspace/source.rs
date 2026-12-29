@@ -234,6 +234,7 @@ impl Workspace {
             return Err(Error::SourceChanged.into());
         }
         self.require_sources(device, catalog, targets, safe)?;
+        device.require_registered_writer(writer)?;
         writer.set_safe_mode(safe);
         let ids: Vec<String> = targets.iter().map(|t| t.image_id.clone()).collect();
         Ok(action(writer, &ids)?)

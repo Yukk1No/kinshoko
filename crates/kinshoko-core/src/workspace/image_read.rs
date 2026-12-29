@@ -199,6 +199,7 @@ impl Workspace {
     ) -> Result<T, CatalogError> {
         let safe = safe_mode.current().on;
         self.require_visible_images(device, catalog, &writer.info().id, image_ids, safe)?;
+        device.require_registered_writer(writer)?;
         writer.set_safe_mode(safe);
         Ok(action(writer)?)
     }
@@ -249,6 +250,7 @@ impl Workspace {
         let safe = safe_mode.current().on;
         let library_id = &library.info().id;
         let snapshot = self.snapshot_for_library(device, catalog, library_id)?;
+        device.require_registered_writer(library)?;
         let preview = snapshot.preview_trash(library, safe, groups)?;
         if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
             return Err(Error::CursorExpired.into());
