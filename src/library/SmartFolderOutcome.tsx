@@ -21,6 +21,7 @@ import {
   smartFolderPreviewMirror,
 } from "../state/smartFolders";
 import { useTaggingStatus } from "../tagging/useTaggingStatus";
+import { Name } from "../ui/Name";
 import { cardThumbnail } from "../wall/thumbnailTier";
 
 const NO_CONDITIONS: ConditionTree = { conditions: [] };
@@ -31,6 +32,8 @@ const GALLERY = 6;
 export type OutcomeRange = { kind: "library" | "folder" | "smartFolder"; name: string };
 /** 一张也没有时最多试着去掉几个条件。 */
 const MOST_REMOVALS = 6;
+// 先用占位符拆开译文，再放入用户的名字。张数在中文里靠后，在英文里靠前。
+const NAME_SLOT = "\uFFFC";
 
 /**
  * 新的一份还在路上时先留着上一份；`keep` 为假时放下。`lens` 是安全模式的视角：换了就立即放下，
@@ -129,12 +132,22 @@ function Removals({
         const condition = input.conditions[at];
         if (!value?.total || !condition) return null;
         const name = conditionText(condition, tree.conditions[at], label);
+        const [before, after] =
+          name === null
+            ? [t("withoutNth", { nth: at + 1, count: value.total }), ""]
+            : t("without", { name: NAME_SLOT, count: value.total }).split(NAME_SLOT);
         return (
-          <button key={keys[at]} type="button" className="k-btn is-quiet is-sm" onClick={() => onRemove(at)}>
+          <button
+            key={keys[at]}
+            type="button"
+            className="k-btn is-quiet is-sm"
+            aria-label={name === null ? undefined : `${before}${name}${after}`}
+            onClick={() => onRemove(at)}
+          >
             <span className="k-label">
-              {name === null
-                ? t("withoutNth", { nth: at + 1, count: value.total })
-                : t("without", { name, count: value.total })}
+              {before}
+              {name !== null && <Name>{name}</Name>}
+              {after}
             </span>
           </button>
         );

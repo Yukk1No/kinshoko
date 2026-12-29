@@ -104,3 +104,30 @@ it("英文也能按类别选择去掉哪个同名条件", async () => {
     await act(() => i18n.changeLanguage("zh-CN"));
   }
 });
+
+const longName = "千夏在海边车站等候最后一班电车时遇见夏日黄昏逆光下的白色飞鸟和远方的灯塔";
+
+it.each([
+  ["zh-CN", longName, "作者：", "去掉“", "”，有 4 张"],
+  ["en", longName.repeat(8).slice(0, 256), "Artist: ", "4 images without “", "”"],
+] as const)(
+  "长同名条件只缩名称，张数独立显示，点击作者仍只移除第二项（%s）",
+  async (lang, name, prefix, before, after) => {
+    await act(() => i18n.changeLanguage(lang));
+    try {
+      const remove = showRemovals([
+        { ...character, name },
+        { ...artist, name },
+      ]);
+      const label = prefix + name;
+      const button = await screen.findByRole("button", { name: before + label + after });
+      const title = screen.getByText(label);
+      expect(button.contains(title)).toBe(true);
+      expect(button.textContent).toBe(before + label + after);
+      fireEvent.click(title);
+      expect(remove).toHaveBeenCalledExactlyOnceWith(1);
+    } finally {
+      await act(() => i18n.changeLanguage("zh-CN"));
+    }
+  },
+);
