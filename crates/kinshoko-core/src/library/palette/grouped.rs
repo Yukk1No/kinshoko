@@ -169,9 +169,8 @@ pub(super) fn score(ranges: &[Reach], all: usize, row: &CompactPaletteRow) -> Op
         return None;
     }
     let mut amounts = [0_u16; SLOTS];
-    let mut best = [0_u16; 1 << SLOTS];
-    best[0] = WHOLE;
-    let full = (1 << all) - 1;
+    // 第 i 槽能占的必选色。只在必选色多于一项时使用。
+    let mut eligible = [0_u8; SLOTS];
     for (i, &rgb) in row.rgb.iter().enumerate() {
         if row.searchable & (1 << i) == 0 {
             continue;
@@ -179,7 +178,6 @@ pub(super) fn score(ranges: &[Reach], all: usize, row: &CompactPaletteRow) -> Op
         let mut on = None;
         let area = row.area_light[i] & WHOLE;
         let light = usize::from(row.area_light[i] >> 12);
-        let mut eligible = 0_usize;
         for (j, range) in ranges.iter().enumerate() {
             if !range.matches(row.bins[i], light, || {
                 *on.get_or_insert_with(|| Lch::from_rgb(rgb))
@@ -188,25 +186,10 @@ pub(super) fn score(ranges: &[Reach], all: usize, row: &CompactPaletteRow) -> Op
             }
             if all > 1 && j < all {
                 if area >= range.least {
-                    eligible |= 1 << j;
+                    eligible[i] |= 1 << j;
                 }
             } else {
                 amounts[j] += area;
-            }
-        }
-        if eligible != 0 {
-            // best[集合] 记录已处理的槽覆盖这组必选色时，最小面积的最大值。
-            // 倒序更新使当前槽只能用一次。保留所有可行子集，后来的槽仍能改变分法。
-            for used in (0..full).rev() {
-                if best[used] == 0 {
-                    continue;
-                }
-                let mut free = eligible & !used;
-                while free != 0 {
-                    let next = used | (1 << free.trailing_zeros());
-                    best[next] = best[next].max(best[used].min(area));
-                    free &= free - 1;
-                }
             }
         }
     }
@@ -214,8 +197,7 @@ pub(super) fn score(ranges: &[Reach], all: usize, row: &CompactPaletteRow) -> Op
     let must = match all {
         0 => WHOLE,
         1 => amount(0)?,
-        _ if best[full] == 0 => return None,
-        _ => best[full],
+        _ => assign(&eligible, all, row)?,
     };
     let either = if all == ranges.len() {
         WHOLE
@@ -224,4 +206,32 @@ pub(super) fn score(ranges: &[Reach], all: usize, row: &CompactPaletteRow) -> Op
     };
     // 两个开方因子的乘积。按整数面积算到最后，保证相同的量不受累加顺序影响。
     Some(((f64::from(must) * f64::from(either)).sqrt() / f64::from(WHOLE)) as f32)
+}
+
+/// 每项必选色各占一槽，返回所有完整分配中最大的最小面积。
+fn assign(eligible: &[u8; SLOTS], all: usize, row: &CompactPaletteRow) -> Option<u16> {
+    let full = (1_usize << all) - 1;
+    // 大多数页有一项必选色在哪一槽都不达标，不必试分法。
+    if usize::from(eligible.iter().fold(0, |any, on| any | on)) != full {
+        return None;
+    }
+    // best[集合] 记录已处理的槽覆盖这组必选色时，最小面积的最大值。
+    let mut best = [0_u16; 1 << SLOTS];
+    best[0] = WHOLE;
+    for (on, area_light) in eligible.iter().zip(row.area_light) {
+        let area = area_light & WHOLE;
+        // 倒序更新使当前槽只能用一次。保留所有可行子集，后来的槽仍能改变分法。
+        for used in (0..full).rev() {
+            if best[used] == 0 {
+                continue;
+            }
+            let mut free = usize::from(*on) & !used;
+            while free != 0 {
+                let next = used | (1 << free.trailing_zeros());
+                best[next] = best[next].max(best[used].min(area));
+                free &= free - 1;
+            }
+        }
+    }
+    (best[full] != 0).then_some(best[full])
 }

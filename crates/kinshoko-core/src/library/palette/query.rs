@@ -251,7 +251,11 @@ impl ColorQuery {
 
     /// 只评这一页，未命中返回 `None`。命中分在 (0, 1]，按分数稳定降序排列。
     pub fn score(&self, palette: &ImagePalette) -> Option<f32> {
-        self.score_row(&CompactPaletteRow::from_slots(palette))
+        let mut row = CompactPaletteRow::from_slots(palette);
+        if matches!(self.plan, Plan::Distance(_)) {
+            row.fill_lab();
+        }
+        self.score_row(&row)
     }
 
     /// 按输入次序给出命中行号与评分。评分与 [`ColorQuery::score`] 逐位相同。
@@ -276,19 +280,17 @@ fn distance_score(targets: &[Target], row: &CompactPaletteRow) -> Option<f32> {
     if (row.searchable.count_ones() as usize) < targets.len() {
         return None;
     }
-    let labs: [_; SLOTS] = std::array::from_fn(|i| {
-        (row.searchable & (1 << i) != 0).then(|| {
-            let linear = row.rgb[i].map(|v| LINEAR[usize::from(v)].distance);
-            Oklab::from_fixed(Oklab::from_linear(linear).fixed())
-        })
-    });
     // 每种颜色先整行算完；大多数图在第一种颜色就落空，到不了后面的分配。
     let mut worths = [[0f32; SLOTS]; SLOTS];
     for (target, worths) in targets.iter().zip(&mut worths) {
         for (i, worth) in worths.iter_mut().enumerate() {
-            if let Some(slot) = labs[i] {
-                *worth = self::worth(target.fit(slot), row.weight[i]);
-            }
+            let slot = Oklab::from_fixed([row.l[i], row.a[i], row.b[i]]);
+            let found = self::worth(target.fit(slot), row.weight[i]);
+            *worth = if row.searchable >> i & 1 == 1 {
+                found
+            } else {
+                0.0
+            };
         }
         if worths.iter().all(|&worth| worth == 0.0) {
             return None;
@@ -314,9 +316,14 @@ fn distance_score(targets: &[Target], row: &CompactPaletteRow) -> Option<f32> {
     (best > 0.0).then(|| best / targets.len() as f32)
 }
 
-/// 成批扫描用的一行：六槽的 sRGB、面积、权重与标志，44 字节。由色卡换算而来，不存盘。
+/// 成批扫描用的一行，80 字节，由色卡换算而来，不存盘。原有查询读定点 OKLab 与权重，
+/// 分组查询读面积与提示，只在色框边界上用 sRGB 精算。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompactPaletteRow {
+    /// 原有查询的定点 OKLab。逐行重算立方根会让批扫慢两到五倍，所以建行时算好。
+    l: [i16; SLOTS],
+    a: [i16; SLOTS],
+    b: [i16; SLOTS],
     rgb: [[u8; 3]; SLOTS],
     /// 低 12 位为面积，高 4 位为批扫用的明度格。
     area_light: [u16; SLOTS],
@@ -330,6 +337,7 @@ pub struct CompactPaletteRow {
 impl From<&ImagePalette> for CompactPaletteRow {
     fn from(palette: &ImagePalette) -> Self {
         let mut row = Self::from_slots(palette);
+        row.fill_lab();
         for i in 0..SLOTS {
             if row.searchable & (1 << i) != 0 {
                 (row.bins[i], row.area_light[i]) = grouped::bin(row.rgb[i], row.area_light[i]);
@@ -342,6 +350,9 @@ impl From<&ImagePalette> for CompactPaletteRow {
 impl CompactPaletteRow {
     fn from_slots(palette: &ImagePalette) -> Self {
         let mut row = CompactPaletteRow {
+            l: [0; SLOTS],
+            a: [0; SLOTS],
+            b: [0; SLOTS],
             rgb: [[0; 3]; SLOTS],
             area_light: [0; SLOTS],
             bins: [grouped::UNBINNED; SLOTS],
@@ -357,6 +368,15 @@ impl CompactPaletteRow {
             }
         }
         row
+    }
+
+    fn fill_lab(&mut self) {
+        for i in 0..SLOTS {
+            if self.searchable & (1 << i) != 0 {
+                let linear = self.rgb[i].map(|v| LINEAR[usize::from(v)].distance);
+                [self.l[i], self.a[i], self.b[i]] = Oklab::from_linear(linear).fixed();
+            }
+        }
     }
 }
 

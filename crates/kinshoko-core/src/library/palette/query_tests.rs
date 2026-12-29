@@ -8,30 +8,45 @@ const NAVY: [u8; 3] = [16, 24, 72];
 const WHITE: [u8; 3] = [255; 3];
 const LEVELS: [ColorTolerance; 3] = [Tight, Medium, Broad];
 
-/// 每种颜色一样多、权重相同的色卡。
+/// 每种颜色一样多、权重相同的色卡。除不尽的零头归第一槽，第六种颜色是点缀色。
 fn card(colors: &[[u8; 3]]) -> ImagePalette {
     let mut palette = ImagePalette::COLOURLESS;
     let part = WHOLE / colors.len() as u16;
-    for (place, &rgb) in palette.slots.iter_mut().zip(colors) {
+    let rest = WHOLE % colors.len() as u16;
+    for (i, (place, &rgb)) in palette.slots.iter_mut().zip(colors).enumerate() {
+        let part = if i == 0 { part + rest } else { part };
         *place = Some(PaletteSlot {
             rgb,
             area: part,
             share: part,
             weight: 200,
-            kind: SlotKind::Subject,
+            kind: if i == MAIN {
+                SlotKind::Accent
+            } else {
+                SlotKind::Subject
+            },
             searchable: true,
         });
     }
     palette
 }
 
+/// 经 48 字节存储往返一次。夹具不是合法色卡时在这里失败。
+#[track_caller]
+fn stored(palette: &ImagePalette) -> ImagePalette {
+    let restored = ImagePalette::decode(&palette.encode()).unwrap();
+    assert_eq!(restored, *palette);
+    restored
+}
+
 fn query(colors: &[[u8; 3]], tolerance: ColorTolerance) -> ColorQuery {
     ColorQuery::new(colors, tolerance).unwrap()
 }
 
-/// 单张评分，顺带核对成批扫描给出同样的结果。
+/// 色卡先经存储往返，再单张评分，顺带核对成批扫描给出同样的结果。
 #[track_caller]
 fn score(query: &ColorQuery, palette: &ImagePalette) -> Option<f32> {
+    let palette = &stored(palette);
     let single = query.score(palette);
     let scanned = query.scan(&[palette.into()]).next().map(|(_, s)| s);
     assert_eq!(
@@ -342,8 +357,8 @@ fn colours_around_the_edge_of_the_reach_agree_too() {
 }
 
 #[test]
-fn a_row_takes_44_bytes() {
-    assert_eq!(size_of::<CompactPaletteRow>(), 44);
+fn a_row_takes_80_bytes() {
+    assert_eq!(size_of::<CompactPaletteRow>(), 80);
 }
 
 #[test]
@@ -389,7 +404,6 @@ fn grouped(all: &[[u8; 3]], any: &[[u8; 3]], tolerance: ColorTolerance) -> Color
 // 固定配色比例和原评分权重，只改变画面上的面积。
 fn areas(parts: &[([u8; 3], u16)]) -> ImagePalette {
     let mut on = card(&parts.iter().map(|p| p.0).collect::<Vec<_>>());
-    on.slots[0].as_mut().unwrap().share += WHOLE % parts.len() as u16;
     for (slot, &(_, area)) in on.slots.iter_mut().flatten().zip(parts) {
         slot.area = area;
     }
@@ -476,6 +490,17 @@ fn grouped_rectangles_wrap_hue_and_keep_the_lightness_corners() {
 }
 
 #[test]
+fn grouped_hue_edges_need_the_full_channel_precision() {
+    // 两色色相差 15.0000018 度，刚过 Tight 的 15 度。降低换算的中间精度就会误命中。
+    let (a, b) = ([170, 88, 102], [176, 92, 86]);
+    assert!(!reaches(a, b, Tight));
+    assert!(!reaches(b, a, Tight));
+    // 14.9999945 度，仍在框内。
+    assert!(reaches(a, RED, Tight));
+    assert!(reaches(RED, a, Tight));
+}
+
+#[test]
 fn grouped_muted_ranges_expand_hue_but_keep_chroma_limits() {
     for (level, inside, outside) in [
         (Tight, [210, 156, 146], [190, 156, 170]),
@@ -494,22 +519,18 @@ fn grouped_muted_ranges_expand_hue_but_keep_chroma_limits() {
 #[test]
 fn grouped_any_uses_the_best_sum_and_can_share_with_all() {
     let on = areas(&[(RED, 30), ([190, 30, 45], 20), (NAVY, 400), (WHITE, 3645)]);
-    let checked = ImagePalette::decode(&on.encode()).unwrap();
     let any = grouped(&[], &[RED, NAVY, BLACK], Tight);
-    assert_eq!(score(&any, &checked), Some((400.0_f32 / 4095.0).sqrt()));
+    assert_eq!(score(&any, &on), Some((400.0_f32 / 4095.0).sqrt()));
     assert_eq!(
-        score(&grouped(&[WHITE], &[BLACK, RED], Tight), &checked),
+        score(&grouped(&[WHITE], &[BLACK, RED], Tight), &on),
         Some(((3645.0_f64 / 4095.0).sqrt() * (50.0_f64 / 4095.0).sqrt()) as f32)
     );
     assert_eq!(
-        score(&grouped(&[RED], &[RED], Tight), &checked),
+        score(&grouped(&[RED], &[RED], Tight), &on),
         Some(50.0 / 4095.0)
     );
-    assert_eq!(score(&grouped(&[WHITE], &[BLACK], Tight), &checked), None);
-    assert_eq!(
-        score(&grouped(&[BLACK], &[WHITE, NAVY], Tight), &checked),
-        None
-    );
+    assert_eq!(score(&grouped(&[WHITE], &[BLACK], Tight), &on), None);
+    assert_eq!(score(&grouped(&[BLACK], &[WHITE, NAVY], Tight), &on), None);
 }
 
 #[test]
@@ -607,7 +628,8 @@ fn grouped_scan_keeps_page_identity_and_stable_ties() {
         card(&[NAVY]),
         card(&[RED, NAVY]),
         areas(&[(NAVY, 500), (RED, 1200), (WHITE, 2395)]),
-    ];
+    ]
+    .map(|on| stored(&on));
     let rows = cards.each_ref().map(CompactPaletteRow::from);
     let mut hits: Vec<_> = q.scan(&rows).collect();
     assert_eq!(hits.iter().map(|p| p.0).collect::<Vec<_>>(), [1, 3, 4]);
@@ -622,7 +644,7 @@ fn grouped_uses_the_sixth_accent_only_if_it_meets_its_own_floor() {
     let rgb = [BLACK, WHITE, [128; 3], NAVY, [30, 160, 60], RED];
     let q = grouped(&rgb, &[], Tight);
     for accent in [49, 50] {
-        let mut on = areas(&[
+        let on = areas(&[
             (BLACK, 1645 - accent),
             (WHITE, 900),
             ([128; 3], 700),
@@ -630,10 +652,8 @@ fn grouped_uses_the_sixth_accent_only_if_it_meets_its_own_floor() {
             ([30, 160, 60], 350),
             (RED, accent),
         ]);
-        on.slots[5].as_mut().unwrap().kind = SlotKind::Accent;
-        let restored = ImagePalette::decode(&on.encode()).unwrap();
         assert_eq!(
-            score(&q, &restored),
+            score(&q, &on),
             (accent == 50).then_some((50.0_f64 / 4095.0).sqrt() as f32)
         );
     }
@@ -647,7 +667,7 @@ fn grouped_scan_agrees_with_exact_scores_across_rgb_and_area_boundaries() {
         .map(|i| {
             let mut on = areas(&[(rgb(), 50), (rgb(), 144), (rgb(), 287), (rgb(), 3614)]);
             on.slots[i % 4].as_mut().unwrap().searchable = false;
-            on
+            stored(&on)
         })
         .collect();
     let rows: Vec<_> = cards.iter().map(CompactPaletteRow::from).collect();
