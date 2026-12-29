@@ -5,7 +5,8 @@ use super::*;
 
 /// 假收藏夹：公开、非公开两条流，每条从最近的收藏往前，每页 `PAGE` 个。
 #[derive(Default)]
-struct FakeBookmarks {
+struct FakeBookmarks<'a> {
+    on_download: Option<&'a dyn Fn(&str)>,
     owner: u64,
     feeds: [Vec<Work>; 2],
     images: HashMap<String, Vec<u8>>,
@@ -17,7 +18,7 @@ struct FakeBookmarks {
 
 const PAGE: usize = 3;
 
-impl FakeBookmarks {
+impl FakeBookmarks<'_> {
     /// 在某条流里新收藏一个作品（排到最前）。
     fn bookmark(&mut self, feed: usize, work: Work) {
         for url in &work.pages {
@@ -34,7 +35,7 @@ impl FakeBookmarks {
     }
 }
 
-impl Source for FakeBookmarks {
+impl Source for FakeBookmarks<'_> {
     fn bookmark_owner(&mut self) -> Result<String, SourceError> {
         Ok(self.owner.to_string())
     }
@@ -71,6 +72,9 @@ impl Source for FakeBookmarks {
     }
 
     fn download(&mut self, url: &str) -> Result<Vec<u8>, SourceError> {
+        if let Some(callback) = self.on_download {
+            callback(url);
+        }
         self.downloads.push(url.to_owned());
         if let Some(error) = self.fail.get(url) {
             return Err(error.clone());
@@ -87,7 +91,7 @@ fn old(id: &str) -> Work {
 }
 
 /// 公开收藏 `public` 个、非公开 `private` 个（id 为 p0…、s0…，序号越小越近）。
-fn bookmarks(public: usize, private: usize) -> FakeBookmarks {
+fn bookmarks<'a>(public: usize, private: usize) -> FakeBookmarks<'a> {
     let mut source = FakeBookmarks::default();
     for i in (0..public).rev() {
         source.bookmark(0, old(&format!("p{i}")));
@@ -318,6 +322,401 @@ fn a_failed_bookmark_is_retried_even_after_newer_ones_are_listed() {
     assert_eq!(report.collected, PAGE as u32 + 1);
     assert_eq!(source.pages_read, 2);
     assert!(work_ids(&f).contains(&"flaky".to_owned()));
+
+    // Once the retry is consumed, the first page is enough again.
+    source.pages_read = 0;
+    source.downloads.clear();
+    assert_eq!(
+        check_bookmarks(&f, &sub, &mut source).unwrap(),
+        CheckReport::default()
+    );
+    assert_eq!(source.pages_read, 1);
+    assert!(source.downloads.is_empty());
+}
+
+fn recheck_without_import(
+    f: &Fixture,
+    sub: &Subscription,
+    source: &mut FakeBookmarks<'_>,
+) -> CheckReport {
+    struct NoReimport;
+    impl Destination for NoReimport {
+        fn import(&self, _: &str, page: SubscriptionPage, _: &[u8]) -> Result<String, String> {
+            panic!("already imported {} page {}", page.work_id, page.page);
+        }
+    }
+
+    check(
+        &f.store,
+        &f.store.get(&sub.id).unwrap(),
+        source,
+        &NoReimport,
+        &|| *f.clock.borrow() + 1,
+        &AtomicBool::new(false),
+    )
+    .unwrap()
+}
+
+fn with_second_library() -> Fixture {
+    let mut f = later();
+    let new = Library::create(&f._dir.path().join("second"), "second").unwrap();
+    new.set_safe_mode(false);
+    f.libraries.0.push(new);
+    f
+}
+
+fn move_old(f: &Fixture, sub: &Subscription) -> u32 {
+    kinshoko_core::subscription::relocate::move_old(
+        &f.store,
+        &f.libraries,
+        &super::relocate::Groups::default(),
+        std::slice::from_ref(&sub.id),
+    )
+    .unwrap()
+    .moved
+}
+
+fn retry_artist_after_bookmark_switch(move_first: bool) {
+    let f = with_second_library();
+    let sub = sync(&f, Backlog::NewOnly, true);
+    let mut source = bookmarks(1, 0);
+    check_bookmarks(&f, &sub, &mut source).unwrap();
+
+    let shared = work("shared", WorkKind::Illustration, false, 2);
+    let last = shared.pages[1].clone();
+    let mut artist = FakeSource::with(vec![shared.clone()]);
+    artist
+        .fail
+        .insert(last.clone(), SourceError::Status { status: 500 });
+    assert_eq!(f.check(&mut artist).unwrap().failed, 1);
+
+    // Oldest first: the rate limit stops the bookmark check before it reaches shared.
+    let limited = old("limited");
+    source
+        .fail
+        .insert(limited.pages[0].clone(), SourceError::RateLimited);
+    source.bookmark(0, limited.clone());
+    source.bookmark(0, shared);
+    assert_eq!(
+        check_bookmarks(&f, &sub, &mut source),
+        Err(SourceError::RateLimited)
+    );
+    assert_eq!(source.downloads, limited.pages);
+
+    f.store
+        .set_library(std::slice::from_ref(&sub.id), &f.libraries.0[1].info().id)
+        .unwrap();
+    let mut moved = 0;
+    if move_first {
+        moved = move_old(&f, &sub);
+    }
+    artist.fail.clear();
+    artist.downloads.clear();
+    let report = f.check(&mut artist).unwrap();
+    if !move_first {
+        moved = move_old(&f, &sub);
+    }
+    assert_eq!(artist.downloads, [last]);
+    assert_eq!((report.collected, moved), (1, 0));
+    assert_eq!(f.store.new_count(true).unwrap(), 2);
+    let recent = f.store.recent(10).unwrap();
+    assert_eq!(recent.len(), 2);
+    assert!(recent.iter().all(
+        |r| r.subscription_id == f.subscription.id && r.library_id == f.subscription.library_id
+    ));
+}
+
+#[test]
+fn bookmark_switch_before_artist_retry_does_not_claim_the_artists_page() {
+    retry_artist_after_bookmark_switch(false);
+}
+
+#[test]
+fn bookmark_switch_and_move_do_not_take_the_artists_page() {
+    retry_artist_after_bookmark_switch(true);
+}
+
+#[test]
+fn bookmark_switch_during_download_finishes_the_work_in_the_original_library() {
+    let f = with_second_library();
+    let sub = sync(&f, Backlog::NewOnly, true);
+    let mut source = bookmarks(1, 0);
+    check_bookmarks(&f, &sub, &mut source).unwrap();
+    let new = work("new", WorkKind::Illustration, false, 2);
+    let last = new.pages[1].clone();
+    source.bookmark(0, new);
+
+    // The first page is already committed when the second download starts.
+    let switch = |url: &str| {
+        if url == last {
+            f.store
+                .set_library(std::slice::from_ref(&sub.id), &f.libraries.0[1].info().id)
+                .unwrap();
+            move_old(&f, &sub);
+        }
+    };
+    source.on_download = Some(&switch);
+    assert_eq!(check_bookmarks(&f, &sub, &mut source).unwrap().collected, 2);
+    assert_eq!(
+        f.store.get(&sub.id).unwrap().library_id,
+        f.libraries.0[1].info().id
+    );
+    let recent = f.store.recent(10).unwrap();
+    assert_eq!(recent.len(), 2);
+    assert!(
+        recent
+            .iter()
+            .all(|r| r.library_id == sub.library_id && r.subscription_id == sub.id)
+    );
+    assert_eq!(f.store.new_count(true).unwrap(), 2);
+    assert_eq!(f.store.previews(1).unwrap()[0].received, 2);
+    source.downloads.clear();
+    assert_eq!(
+        recheck_without_import(&f, &sub, &mut source),
+        CheckReport::default()
+    );
+    assert!(source.downloads.is_empty());
+}
+
+#[test]
+fn artist_switch_after_a_real_interruption_moves_the_received_page() {
+    let f = with_second_library();
+    let mut artist = FakeSource::with(vec![work("partial", WorkKind::Illustration, false, 2)]);
+    artist
+        .fail
+        .insert(artist.works[0].pages[1].clone(), SourceError::RateLimited);
+    assert_eq!(f.check(&mut artist), Err(SourceError::RateLimited));
+    let new_id = &f.libraries.0[1].info().id;
+    f.store
+        .set_library(std::slice::from_ref(&f.subscription.id), new_id)
+        .unwrap();
+    assert_eq!(move_old(&f, &f.subscription), 1);
+    artist.fail.clear();
+    artist.downloads.clear();
+    assert_eq!(f.check(&mut artist).unwrap(), CheckReport::default());
+    assert!(artist.downloads.is_empty());
+    let recent = f.store.recent(10).unwrap();
+    assert_eq!(recent.len(), 1);
+    assert_eq!(&recent[0].library_id, new_id);
+    assert_eq!(f.store.new_count(true).unwrap(), 0);
+}
+
+#[test]
+fn first_all_registers_the_selection_before_downloading() {
+    let f = later();
+    let sub = sync(&f, Backlog::All, true);
+    let mut source = bookmarks(1, 0);
+    let db = rusqlite::Connection::open(f._dir.path().join("device/subscriptions.db")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER refuse_pending BEFORE INSERT ON failed_work
+         WHEN NEW.work_id = 'p0' BEGIN SELECT RAISE(ABORT, 'pending failed'); END;",
+    )
+    .unwrap();
+    assert_eq!(
+        check_bookmarks(&f, &sub, &mut source),
+        Err(SourceError::Store)
+    );
+    assert!(source.downloads.is_empty());
+    assert!(f.store.recent(10).unwrap().is_empty());
+    assert_eq!(
+        f.store.get(&sub.id).unwrap().last_error,
+        Some(SourceError::Store)
+    );
+    db.execute_batch("DROP TRIGGER refuse_pending").unwrap();
+    assert_eq!(check_bookmarks(&f, &sub, &mut source).unwrap().collected, 1);
+    assert_eq!(work_ids(&f), ["p0"]);
+    assert_eq!(f.store.get(&sub.id).unwrap().last_error, None);
+}
+
+#[test]
+fn selecting_a_failed_bookmark_again_does_not_reset_its_attempts() {
+    let f = later();
+    let sub = sync(&f, Backlog::NewOnly, true);
+    let mut source = bookmarks(1, 0);
+    check_bookmarks(&f, &sub, &mut source).unwrap();
+    let broken = old("broken");
+    source
+        .fail
+        .insert(broken.pages[0].clone(), SourceError::Status { status: 500 });
+    source.bookmark(0, broken);
+    for _ in 0..5 {
+        assert_eq!(check_bookmarks(&f, &sub, &mut source).unwrap().failed, 1);
+    }
+    source.fail.clear();
+    source.downloads.clear();
+    assert_eq!(
+        check_bookmarks(&f, &sub, &mut source).unwrap(),
+        CheckReport::default()
+    );
+    assert!(source.downloads.is_empty());
+    assert!(work_ids(&f).is_empty());
+}
+
+#[test]
+fn first_all_retires_filtered_bookmarks_and_skips_animations_once() {
+    let f = later();
+    let sub = sync(&f, Backlog::All, false);
+    let mut source = FakeBookmarks::default();
+    source.bookmark(0, work("explicit", WorkKind::Illustration, true, 1));
+    source.bookmark(0, work("manga", WorkKind::Manga, false, 1));
+    source.bookmark(0, work("animation", WorkKind::Animation, false, 1));
+    for i in 0..PAGE {
+        source.bookmark(0, old(&format!("safe{i}")));
+    }
+    let report = check_bookmarks(&f, &sub, &mut source).unwrap();
+    assert_eq!((report.collected, report.skipped, report.failed), (3, 1, 0));
+    assert_eq!(work_ids(&f), ["safe0", "safe1", "safe2"]);
+    source.pages_read = 0;
+    source.downloads.clear();
+    assert_eq!(
+        recheck_without_import(&f, &sub, &mut source),
+        CheckReport::default()
+    );
+    assert_eq!(source.pages_read, 1);
+    assert!(source.downloads.is_empty());
+    assert_eq!(f.store.get(&sub.id).unwrap().skipped, 1);
+}
+
+#[test]
+fn a_failed_work_receipt_retries_without_reimporting_pages() {
+    use kinshoko_core::subscription::WorkPages;
+
+    let mut f = later();
+    let sub = sync(&f, Backlog::NewOnly, true);
+    let mut source = bookmarks(2, 0);
+    check_bookmarks(&f, &sub, &mut source).unwrap();
+
+    // Two newer successes form a boundary. Only a pending retry can reach the older work.
+    let retry = work("retry", WorkKind::Illustration, false, 2);
+    let last_page = retry.pages[1].clone();
+    source.bookmark(0, retry);
+    source.bookmark(0, old("newer"));
+    source.bookmark(0, old("newest"));
+    source
+        .fail
+        .insert(last_page.clone(), SourceError::Status { status: 500 });
+    let report = check_bookmarks(&f, &sub, &mut source).unwrap();
+    assert_eq!((report.collected, report.failed), (2, 1));
+
+    // The last page reaches the library and the page ledger, then the work receipt fails.
+    let device = f._dir.path().join("device");
+    let db = rusqlite::Connection::open(device.join("subscriptions.db")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER refuse_receipt BEFORE INSERT ON received_work
+         WHEN NEW.work_id = 'retry' BEGIN SELECT RAISE(ABORT, 'receipt failed'); END;",
+    )
+    .unwrap();
+    source.fail.clear();
+    source.downloads.clear();
+    assert_eq!(
+        check_bookmarks(&f, &sub, &mut source),
+        Err(SourceError::Store)
+    );
+    assert_eq!(source.downloads, [last_page]);
+    db.execute_batch("DROP TRIGGER refuse_receipt").unwrap();
+    drop(db);
+    drop(f.store);
+    f.store = Store::open(&device).unwrap();
+
+    let work = WorkPages {
+        work_id: "retry".into(),
+        page_count: 2,
+    };
+    let receipts = f.store.collected(SourceId::Pixiv, &[work], &[]).unwrap();
+    assert_eq!(receipts[0].libraries[0].library_id, sub.library_id);
+    assert_eq!(receipts[0].libraries[0].pages, [0, 1]);
+    assert_eq!(f.store.previews(1).unwrap()[0].received, 2);
+    assert_eq!(f.store.new_count(true).unwrap(), 2);
+    assert_eq!(
+        f.store.get(&sub.id).unwrap().last_error,
+        Some(SourceError::Store)
+    );
+
+    source.downloads.clear();
+    assert_eq!(
+        recheck_without_import(&f, &sub, &mut source),
+        CheckReport::default()
+    );
+    assert!(source.downloads.is_empty());
+    assert_eq!(f.store.get(&sub.id).unwrap().last_error, None);
+    assert_eq!(f.store.previews(1).unwrap()[0].received, 4);
+    assert_eq!(f.store.new_count(true).unwrap(), 4);
+    assert_eq!(work_ids(&f), ["newer", "newest", "retry"]);
+    assert_eq!(library_images(&f).len(), 4);
+
+    let before = f.store.recent(10).unwrap();
+    assert_eq!(
+        recheck_without_import(&f, &sub, &mut source),
+        CheckReport::default()
+    );
+    assert!(source.downloads.is_empty());
+    assert_eq!(f.store.recent(10).unwrap(), before);
+}
+
+#[test]
+fn refusing_to_clear_a_pending_bookmark_rolls_back_its_work_receipt() {
+    let f = later();
+    let sub = sync(&f, Backlog::All, true);
+    let mut source = bookmarks(1, 0);
+    let db = rusqlite::Connection::open(f._dir.path().join("device/subscriptions.db")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER refuse_clear BEFORE DELETE ON failed_work
+         WHEN OLD.work_id = 'p0' AND EXISTS (
+             SELECT 1 FROM received_work WHERE subscription_id = OLD.subscription_id
+             AND source = OLD.source AND work_id = OLD.work_id
+         ) BEGIN SELECT RAISE(ABORT, 'clear failed'); END;",
+    )
+    .unwrap();
+
+    assert_eq!(
+        check_bookmarks(&f, &sub, &mut source),
+        Err(SourceError::Store)
+    );
+    let work = kinshoko_core::subscription::WorkPages {
+        work_id: "p0".into(),
+        page_count: 1,
+    };
+    let receipts = f.store.collected(SourceId::Pixiv, &[work], &[]).unwrap();
+    assert_eq!(receipts[0].libraries[0].pages, [0]);
+    assert!(work_ids(&f).is_empty());
+    assert_eq!(f.store.new_count(true).unwrap(), 0);
+
+    db.execute_batch("DROP TRIGGER refuse_clear").unwrap();
+    source.downloads.clear();
+    assert_eq!(
+        check_bookmarks(&f, &sub, &mut source).unwrap(),
+        CheckReport::default()
+    );
+    assert!(source.downloads.is_empty());
+    assert_eq!(work_ids(&f), ["p0"]);
+    assert_eq!(f.store.new_count(true).unwrap(), 1);
+    assert_eq!(library_images(&f).len(), 1);
+}
+
+#[test]
+fn collecting_a_bookmark_leaves_the_artists_retry_for_the_same_work() {
+    let f = later();
+    let sub = sync(&f, Backlog::All, true);
+    let shared = old("shared");
+    let mut artist = FakeSource::with(vec![shared.clone(), old("newer")]);
+    artist
+        .fail
+        .insert(shared.pages[0].clone(), SourceError::Status { status: 500 });
+    let report = f.check(&mut artist).unwrap();
+    assert_eq!((report.collected, report.failed), (1, 1));
+
+    let mut source = FakeBookmarks::default();
+    source.bookmark(0, shared);
+    assert_eq!(check_bookmarks(&f, &sub, &mut source).unwrap().collected, 1);
+
+    // The artist still looks past "newer", then deduplicates and retires its own retry.
+    artist.fail.clear();
+    artist.downloads.clear();
+    assert_eq!(f.check(&mut artist).unwrap(), CheckReport::default());
+    assert_eq!(artist.listed, 2);
+    assert!(artist.downloads.is_empty());
+    assert_eq!(f.check(&mut artist).unwrap(), CheckReport::default());
+    assert_eq!(artist.listed, 1);
 }
 
 #[test]
@@ -387,21 +786,29 @@ fn a_failed_bookmark_that_was_removed_stops_forcing_full_scans() {
     let mut source = bookmarks(PAGE * 3, 0);
     check_bookmarks(&f, &sub, &mut source).unwrap();
 
-    let flaky = old("flaky");
+    let flaky = work("flaky", WorkKind::Illustration, false, 2);
     source
         .fail
-        .insert(flaky.pages[0].clone(), SourceError::Status { status: 500 });
+        .insert(flaky.pages[1].clone(), SourceError::Status { status: 500 });
     source.bookmark(0, flaky);
     assert_eq!(check_bookmarks(&f, &sub, &mut source).unwrap().failed, 1);
 
     // 取消收藏后：这次翻到底确认它不在了，之后的检查只读第一页。
+    assert_eq!(source.downloads.len(), 2);
     source.unbookmark("flaky");
+    source.downloads.clear();
+    source.fail.clear();
     source.pages_read = 0;
-    check_bookmarks(&f, &sub, &mut source).unwrap();
+    assert_eq!(
+        recheck_without_import(&f, &sub, &mut source),
+        CheckReport::default()
+    );
     assert_eq!(source.pages_read, 3);
     source.pages_read = 0;
     check_bookmarks(&f, &sub, &mut source).unwrap();
     assert_eq!(source.pages_read, 1);
+    assert!(source.downloads.is_empty());
+    assert!(work_ids(&f).is_empty());
 }
 
 #[test]

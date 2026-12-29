@@ -113,17 +113,32 @@ impl Default for SettingsSnapshot {
     }
 }
 
+/// The in-memory snapshot remains committed even if the file is moved after a read or write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SnapshotOrigin {
+    Missing,
+    Damaged,
+    Committed,
+}
+
 /// 本设备的应用壳设置。每次修改都立即写回磁盘。
 #[derive(Debug, Clone)]
 pub struct AppSettings {
     path: PathBuf,
     file: SettingsSnapshot,
-    recovered_from_damage: bool,
+    origin: SnapshotOrigin,
+    // 记住通道或写回其他设置会改变 origin，不能据此追认启动时的日志偏好。
+    startup_run_log: Option<bool>,
     /// 打开设置时的“强制 sRGB”：本次运行的 WebView2 按它启动，改设置不影响。
     force_srgb_in_effect: bool,
 }
 
 impl SettingsSnapshot {
+    fn run_log(&self) -> bool {
+        self.run_log
+            .unwrap_or_else(|| self.usage_log || run_log_default_for_version(&app_info().version))
+    }
+
     fn recover_switches(bytes: &[u8]) -> Self {
         // Decode independently so an invalid or duplicate key cannot enable that
         // switch or prevent recovery of the other. Reject positional arrays.
@@ -223,20 +238,29 @@ impl AppSettings {
     /// 打开 `dir` 下的设置；目录或文件不存在时按新安装的默认值。
     pub fn open(dir: &Path) -> Result<Self, SettingsError> {
         let path = dir.join(FILE_NAME);
-        let (file, recovered_from_damage) = match fs::read(&path) {
+        let (file, origin) = match fs::read(&path) {
             Ok(bytes) => match serde_json::from_slice(&bytes) {
-                Ok(file) => (file, false),
+                Ok(file) => (file, SnapshotOrigin::Committed),
                 Err(_) => {
                     fs::write(dir.join(BROKEN_FILE_NAME), &bytes)?;
-                    (SettingsSnapshot::recover_switches(&bytes), true)
+                    let recovered = SettingsSnapshot::recover_switches(&bytes);
+                    (recovered, SnapshotOrigin::Damaged)
                 }
             },
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (SettingsSnapshot::default(), false),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                (SettingsSnapshot::default(), SnapshotOrigin::Missing)
+            }
             Err(e) => return Err(e.into()),
+        };
+        let startup_run_log = match origin {
+            SnapshotOrigin::Missing => Some(run_log_default_for_version(&app_info().version)),
+            SnapshotOrigin::Damaged => None,
+            SnapshotOrigin::Committed => Some(file.run_log()),
         };
         Ok(AppSettings {
             path,
-            recovered_from_damage,
+            origin,
+            startup_run_log,
             force_srgb_in_effect: file.force_srgb,
             file,
         })
@@ -340,14 +364,12 @@ impl AppSettings {
     /// 是否记录运行日志。画师选过就按画师的；开过旧版使用日志的算开启；
     /// 都没有时见 [`run_log_default_for_version`]。
     pub fn run_log(&self) -> bool {
-        self.file.run_log.unwrap_or_else(|| {
-            self.file.usage_log || run_log_default_for_version(&app_info().version)
-        })
+        self.file.run_log()
     }
 
-    /// 启动时只能信任正常读到的运行日志偏好。损坏恢复出的默认值不能证明画师未关闭日志。
+    /// 打开设置时的运行日志策略。新安装按版本默认值，损坏恢复时无法确定。
     pub fn startup_run_log(&self) -> Option<bool> {
-        (!self.recovered_from_damage).then(|| self.run_log())
+        self.startup_run_log
     }
 
     pub fn set_run_log(&mut self, on: bool) -> Result<(), SettingsError> {
@@ -425,10 +447,14 @@ impl AppSettings {
         self.update(|f| f.update_channel = Some(channel))
     }
 
+    fn recovered_from_damage(&self) -> bool {
+        self.origin == SnapshotOrigin::Damaged
+    }
+
     /// 启动时调用：没选过通道时按当前构建记下默认通道。测试版、候选版构建因此记下测试版通道，
     /// 从测试版通道装上正式版后，新版本读到的仍是测试版通道，不会按正式版的版本号改回正式版通道。
     pub fn remember_update_channel(&mut self) -> Result<(), SettingsError> {
-        if self.recovered_from_damage || self.file.update_channel.is_some() {
+        if self.recovered_from_damage() || self.file.update_channel.is_some() {
             return Ok(());
         }
         let channel = self.update_channel();
@@ -468,10 +494,19 @@ impl AppSettings {
         self.file.clone()
     }
 
+    /// A pending restore can predate a hardware choice, including an explicit return to auto.
+    /// Defaults from a missing or damaged file cannot override the journal.
+    pub(crate) fn preserve_tagging_choice(&self, previous: &mut SettingsSnapshot) {
+        if self.origin == SnapshotOrigin::Committed {
+            previous.tagging_model.clone_from(&self.file.tagging_model);
+            previous.tagging_device = self.file.tagging_device;
+        }
+    }
+
     pub fn replace(&mut self, snapshot: &SettingsSnapshot) -> Result<(), SettingsError> {
         crate::atomic_file::replace_json(&self.path, snapshot)?;
         self.file = snapshot.clone();
-        self.recovered_from_damage = false;
+        self.origin = SnapshotOrigin::Committed;
         Ok(())
     }
 
@@ -482,7 +517,7 @@ impl AppSettings {
         next.version = FORMAT_VERSION;
         crate::atomic_file::replace_json(&self.path, &next)?;
         self.file = next;
-        self.recovered_from_damage = false;
+        self.origin = SnapshotOrigin::Committed;
         Ok(())
     }
 }
@@ -501,6 +536,8 @@ mod startup_run_log_tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), damaged);
         fs::write(&path, "{}").unwrap();
         let valid = AppSettings::open(dir.path()).unwrap();
+        assert_eq!(valid.origin, SnapshotOrigin::Committed);
+        assert_eq!(recovered.origin, SnapshotOrigin::Damaged);
         assert_eq!(
             serde_json::to_value(valid.snapshot()).unwrap(),
             serde_json::to_value(recovered.snapshot()).unwrap()
@@ -514,20 +551,39 @@ mod startup_run_log_tests {
     }
 
     #[test]
-    fn startup_respects_explicit_choices_legacy_and_new_install_defaults() {
+    fn startup_decision_survives_channel_persistence_and_later_writes() {
         let dir = tempfile::tempdir().unwrap();
-        let settings = AppSettings::open(dir.path()).unwrap();
-        assert_eq!(
-            settings.startup_run_log(),
-            Some(run_log_default_for_version(&app_info().version))
-        );
+        let default = run_log_default_for_version(&app_info().version);
+        let mut fresh = AppSettings::open(dir.path()).unwrap();
+        assert_eq!(fresh.origin, SnapshotOrigin::Missing);
+        assert_eq!(fresh.startup_run_log(), Some(default));
+        fresh.remember_update_channel().unwrap();
+        assert_eq!(fresh.origin, SnapshotOrigin::Committed);
+        assert_eq!(fresh.startup_run_log(), Some(default));
+
+        fs::write(dir.path().join(FILE_NAME), "{").unwrap();
+        let mut damaged = AppSettings::open(dir.path()).unwrap();
+        damaged.remember_update_channel().unwrap();
+        assert_eq!(damaged.origin, SnapshotOrigin::Damaged);
+        assert_eq!(damaged.startup_run_log(), None);
+        damaged.set_autostart(true).unwrap();
+        assert_eq!(damaged.origin, SnapshotOrigin::Committed);
+        assert_eq!(damaged.startup_run_log(), None);
+    }
+
+    #[test]
+    fn startup_respects_explicit_choices_and_legacy() {
+        let dir = tempfile::tempdir().unwrap();
         for (json, enabled) in [
             (r#"{"runLog":true}"#, true),
             (r#"{"usageLog":true}"#, true),
             (r#"{"runLog":false,"usageLog":true}"#, false),
         ] {
             fs::write(dir.path().join(FILE_NAME), json).unwrap();
-            let settings = AppSettings::open(dir.path()).unwrap();
+            let mut settings = AppSettings::open(dir.path()).unwrap();
+            assert_eq!(settings.origin, SnapshotOrigin::Committed);
+            assert_eq!(settings.startup_run_log(), Some(enabled));
+            settings.remember_update_channel().unwrap();
             assert_eq!(settings.startup_run_log(), Some(enabled));
         }
     }
