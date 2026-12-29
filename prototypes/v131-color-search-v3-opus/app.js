@@ -69,6 +69,24 @@
     toastTimer = setTimeout(() => { st.toast = null; drawToast(); }, undo ? 6000 : 2600);
   };
 
+  // ---------------------------------------------------------------- 动效。只有一个主角：展开时三条笔触依次刮出来
+  const [EASE, SPRING] = ["cubic-bezier(0.2, 0.8, 0.2, 1)", "cubic-bezier(0.2, 0.9, 0.25, 1.05)"];
+  const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const play = (el, frames, duration, delay = 0, easing = EASE) => el?.animate(frames, { duration, delay, easing, fill: "backwards" });
+  /** 一笔从左往右刮出来。 */
+  A.sweep = (el, go = true, delay = 0) => { if (go && !still()) play(el, [{ clipPath: "inset(-8px 100% -8px 0)" }, { clipPath: "inset(-8px -8px -8px 0)" }], 360, delay); };
+  /** 选色尺开合：画作平着让开；颜色在顶栏和托盘之间只留一处。 */
+  const unfold = (from) => {
+    if (still()) return;
+    const sub = $(".sub");
+    play(sub, [{ height: `${from}px`, overflow: "clip" }, { height: `${sub.offsetHeight}px`, overflow: "clip" }], 260);
+    if (st.panel) {
+      $$(".hue > :is(.vivid, .muted), .grey > .steps").forEach((el, i) => A.sweep(el, true, 40 + i * 60));
+      for (const el of $$(".have, .frames")) play(el, [{ opacity: 0 }, { opacity: 1 }], 200, 260);
+      play($(".color-btn > .k-badge, .fold-find > .k-badge"), [{ scale: 0.4, opacity: 0 }, { scale: 1, opacity: 1 }], 220, 80, SPRING);
+    } else $$(".color-chip").forEach((el, i) => play(el, [{ opacity: 0, translate: "10px 0" }, { opacity: 1, translate: "0 0" }], 200, i * 30));
+  };
+
   // ---------------------------------------------------------------- 动作
   let copyTimer = 0;
   /** 整个原型里只有这一处写剪贴板。 */
@@ -84,8 +102,8 @@
   };
   const top = () => { $(".wall").scrollTop = 0; };
   const acts = {
-    panel() { st.panel = !st.panel; A.clearPeek(); },
-    chip(d) { st.cur = +d.i; st.panel = true; },
+    panel() { const from = $(".sub").offsetHeight; st.panel = !st.panel; A.clearPeek(); queueMicrotask(() => unfold(from)); },
+    chip(d) { st.cur = +d.i; if (!st.panel) acts.panel(); },
     cur(d) { st.cur = +d.i; },
     "color-x"(d) { A.drop(st.colors[+d.i]); A.clearPeek(); },
     "group-x"(d) { const c = st.colors[+d.i]; for (const o of c.any ? st.colors.filter((k) => k.any) : [c]) A.drop(o); },

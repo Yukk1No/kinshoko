@@ -16,11 +16,65 @@ const enc = (q) => encodeURI(q).replaceAll("+", "%2B").replaceAll("#", "%23");
     await page.waitForSelector("html[data-ready]");
     return page;
   };
+  /** 等开合的动效走完再量位置。 */
+  const settle = (p) => p.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
   const wrote = (p) => p.evaluate(() => window.wrote.join());
   const S = (p) => p.evaluate(() => { const { st, pool, results } = window.App; return { colors: st.colors.map((c) => `${c.any ? "+" : ""}${c.hex}`), tol: st.tol, scope: st.scope, view: !!st.view, drop: !!st.view?.drop, at: !!st.view?.at, panel: st.panel, zoom: st.view?.zoom, count: results().length, cards: document.querySelectorAll(".wall-area [data-id]").length }; });
   const num = (t, re) => +(re.exec(t.replace(/\s+/g, "")) ?? [])[1];
 
   const jobs = {
+    async 顶栏让出焦点() {
+      const p = await open("");
+      const look = () => p.evaluate(() => ({ chips: document.querySelectorAll(".topbar .color-chip").length, badge: document.querySelector(".color-btn > .k-badge")?.textContent ?? "", slips: document.querySelectorAll(".trays .slip").length }));
+      const open3 = await look();
+      ok("展开：顶栏没有颜色胶囊，只有数字 3，颜色都在托盘里", open3.chips === 0 && open3.badge === "3" && open3.slips === 3, JSON.stringify(open3));
+      await p.locator(".color-btn").click();
+      await settle(p);
+      const shut = await look();
+      ok("收起：胶囊回到顶栏，数字没了", shut.chips === 2 && shut.badge === "" && shut.slips === 0, JSON.stringify(shut));
+      ok("收起后的胶囊不变淡", await p.locator(".color-chip").first().evaluate((n) => +getComputedStyle(n).opacity === 1));
+      await p.locator(".chip-main").nth(1).click();
+      await settle(p);
+      const again = await look();
+      ok("点胶囊再展开：又只剩托盘", again.chips === 0 && again.badge === "3" && again.slips === 3, JSON.stringify(again));
+      await p.close();
+      const q = await open("tags=海");
+      ok("展开时标签胶囊照旧留在顶栏", (await q.locator(".topbar .k-token").count()) === 1);
+      await q.close();
+      for (const colors of ["灰紫,+樱粉,+暖黄", "灰紫,樱粉,灰粉,暖黄", "灰紫,樱粉,灰粉,暖黄,天蓝,蓝"])
+        for (const width of [860, 1000, 1440]) {
+          const r = await open(`insp=0&side=0&panel=0&colors=${colors}`, { width, height: 500 });
+          const over = await r.evaluate(() => { const edge = document.querySelector(".search").getBoundingClientRect().right; return [...document.querySelectorAll(".search button")].filter((b) => b.getBoundingClientRect().right > edge).length; });
+          ok(`收起时 ${colors.split(",").length} 种颜色、${width} 宽：图标都在查找框里`, over === 0, over);
+          await r.close();
+        }
+    },
+    async 画的和点的一样() {
+      const p = await open("scope=all&colors=");
+      const far = await p.evaluate(() => {
+        const { lch, bandOf } = window.Lib;
+        const out = { far: 0, band: 0 };
+        for (const [sel, band] of [[".vivid", "vivid"], [".muted", "muted"]]) {
+          const c = document.querySelector(`.hue ${sel}`);
+          const r = c.getBoundingClientRect();
+          for (let i = 1; i < 24; i++) for (const v of [0.12, 0.3, 0.5, 0.7, 0.88]) {
+            const u = i / 24;
+            const px = c.getContext("2d").getImageData(Math.floor(u * c.width) - 4, Math.floor(v * c.height) - 2, 8, 4).data;
+            if (px.some((a, k) => k % 4 === 3 && a < 255)) continue; // 毛边露出纸的地方不算
+            const mean = [0, 1, 2].map((k) => { let s = 0; for (let o = k; o < px.length; o += 4) s += px[o]; return Math.round(s / (px.length / 4)); });
+            const hex = window.App.colorAt("hue", document.querySelector(".hue").getBoundingClientRect(), r.left + u * r.width, r.top + v * r.height);
+            const lab = (h) => { const { L, C, h: a } = lch(h); return [L, C * Math.cos((a * Math.PI) / 180), C * Math.sin((a * Math.PI) / 180)]; };
+            const [a, b] = [lab(hex), lab(`#${mean.map((m) => m.toString(16).padStart(2, "0")).join("")}`)];
+            out.far = Math.max(out.far, Math.hypot(...a.map((x, k) => x - b[k])));
+            if (bandOf(hex) !== band) out.band++;
+          }
+        }
+        return out;
+      });
+      ok("笔触上看到的颜色，就是点下去的颜色", far.far < 0.09, far.far);
+      ok("点在鲜艳得到鲜艳，点在灰调得到灰调", far.band === 0, far.band);
+      await p.close();
+    },
     async 常用色() {
       const p = await open("scope=all&colors=");
       for (const name of ["灰粉", "樱粉"]) {
@@ -108,6 +162,7 @@ const enc = (q) => encodeURI(q).replaceAll("+", "%2B").replaceAll("#", "%23");
       const p = await open("scope=all&view=g01");
       const r = await p.locator(".drop-host, .viewer-stage, .board").first().boundingBox();
       await p.mouse.move(r.x + r.width * 0.55, r.y + r.height * 0.45, { steps: 3 });
+      await p.locator(".drop-live").waitFor(); // 像素要先载入，等牌子出来再数
       ok("移动时只有小牌子", (await p.locator(".drop-live").count()) === 1 && (await p.locator(".drop-card").count()) === 0);
       const z = (await S(p)).zoom;
       await p.mouse.down(); await p.mouse.up();
@@ -140,6 +195,7 @@ const enc = (q) => encodeURI(q).replaceAll("+", "%2B").replaceAll("#", "%23");
       await p.locator(".strip .k-token-action").nth(1).click();
       ok("点叉：只去掉这一种", (await S(p)).colors.length === 5);
       await p.locator(".strip-open").click();
+      await settle(p);
       ok("微调：展开选色尺", (await p.locator(".ruler-panel").count()) === 1);
       const panel = await p.locator(".ruler-panel").boundingBox();
       const wall = await p.locator(".stage").first().boundingBox();
@@ -147,6 +203,10 @@ const enc = (q) => encodeURI(q).replaceAll("+", "%2B").replaceAll("#", "%23");
       await p.getByRole("button", { name: "清空" }).first().click();
       ok("清空：一种不留", (await S(p)).colors.length === 0);
       await p.close();
+      const q = await open("insp=0&side=0", { width: 640, height: 480 });
+      const left = (await q.locator(".stage").first().boundingBox()).height;
+      ok("选三种颜色展开以后，画作还露出至少 200 像素", left >= 200, left);
+      await q.close();
     },
     async 不遮挡() {
       const p = await open("");

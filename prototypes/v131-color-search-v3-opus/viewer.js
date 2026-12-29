@@ -1,6 +1,6 @@
 // 查看器：顶行照应用里的样子。吸管指到哪里，旁边就写色号和张数；点一下停住，可以复制或去找同色。
 (() => {
-  const { nameOf, IMAGES } = window.Lib;
+  const { nameOf, IMAGES, paint } = window.Lib;
   const { st, $, icon, tip, byId, clamp, alone, pip } = window.App;
 
   // ---- 读像素。双击打开网页时浏览器不让读旁边的图片文件，所以读 vendor/px 里的一份
@@ -83,6 +83,8 @@
     const rest = list.length - show.length;
     return show.length ? `<div class="drop-thumbs">${show.map((a, i) => `<span style="background-image:url(art/${a.id}.webp)">${rest > 0 && i === show.length - 1 ? `<b>+${rest}</b>` : ""}</span>`).join("")}</div>` : "";
   };
+  /** 跟着指针的小纸条：左边放大的一小块，挨着一格吸到的颜色，右边色号和张数。 */
+  const slip = (hex, n) => `<div class="drop-live"><span class="lens" style="--own:${hex}"><canvas></canvas><i></i></span><div class="drop-words"><b class="drop-hex">${hex.toUpperCase()}</b><p>${nameOf(hex)}<span>${n ? `${n} 张同色` : "没有同色图"}</span></p></div></div>`;
   /** 一直跟着的是小条，点一下停住后长成小卡片；两样都放在取色点旁边，不盖住它。 */
   const drops = async () => {
     const v = st.view;
@@ -98,30 +100,31 @@
     const f = fit();
     const [px, py] = [f.x + u * f.w, f.y + y * f.h];
     const HEX = hex.toUpperCase();
-    const n = same.length ? `库里有 ${same.length} 张同色图` : "库里没有同色图";
     const key = `${v.at ? "card" : "live"}/${hex}/${st.copied === HEX}`;
     if (host.dataset.key !== key || !host.firstChild) {
       host.dataset.key = key;
-      const lens = `<span class="lens" style="--own:${hex}"><canvas></canvas><i></i></span>`;
-      const head = `<div class="drop-head">${lens}<div><b class="drop-hex">${HEX}</b><span class="drop-name">${nameOf(hex)}</span><p>${v.at ? n : same.length ? `${same.length} 张同色` : "没有同色图"}</p></div></div>`;
       host.innerHTML = `<i class="drop-line"></i><i class="drop-at" style="--own:${hex}"></i>` + (v.at
-        ? `<div class="drop-card" role="dialog" aria-label="取到的颜色">${head}${thumbs(same)}<div class="drop-acts"><button class="k-btn" data-act="copy" data-hex="${hex}" data-from="drop">${st.copied === HEX ? `${icon("Check", 14, 2)}已复制` : `${icon("Copy", 14)}复制色号`}<kbd>C</kbd></button><button class="k-btn is-main" data-act="view-find" data-hex="${hex}" ${same.length ? "" : "disabled"}>${icon("Search", 14)}找同色<kbd>Enter</kbd></button></div></div>`
-        : `<div class="drop-live">${head}</div>`);
+        ? `<div class="drop-card" role="dialog" aria-label="取到的颜色"><div class="drop-stroke"><canvas></canvas></div><div class="drop-read"><b class="drop-hex">${HEX}</b><span class="drop-name">${nameOf(hex)}</span><span class="drop-n">${same.length ? `库里有 ${same.length} 张` : "库里没有同色图"}</span></div>${thumbs(same)}<div class="drop-acts"><button class="k-btn" data-act="copy" data-hex="${hex}" data-from="drop">${st.copied === HEX ? `${icon("Check", 14, 2)}已复制` : `${icon("Copy", 14)}复制色号`}<kbd>C</kbd></button><button class="k-btn is-primary" data-act="view-find" data-hex="${hex}" ${same.length ? "" : "disabled"}>${icon("Search", 14)}找同色<kbd>Enter</kbd></button></div></div>`
+        : slip(hex, same.length));
+      // 吸到什么颜色，就在卡片上刮一笔；和详情里的色卡同一把刀
+      if (v.at) window.App.sweep($(".drop-stroke", host), host.dataset.hex !== hex);
+      host.dataset.hex = v.at ? hex : "";
+      if (v.at) paint($(".drop-stroke > canvas", host), { id: v.id, medium: "knife", colors: [{ hex, share: 1 }], width: $(".drop-stroke", host).clientWidth, height: 44 });
     }
-    zoomPaint($(".lens > canvas", host), b, u, y);
+    if (!v.at) zoomPaint($(".lens > canvas", host), b, u, y);
     // 往画面外侧放，少挡中间的画；那边放不下就换一边，上下都收在舞台里
     const card = $(".drop-card, .drop-live", host);
     const [w, h] = [card.offsetWidth, card.offsetHeight];
-    const away = v.at ? 34 : 22;
+    const away = v.at ? 34 : 28;
     const roomR = px + away + w + 12 <= f.W;
     const roomL = px - away - w >= 12;
     const right = roomR && (px >= f.W / 2 || !roomL);
     const left = right ? px + away : px - away - w;
     const fits = left >= 8;
-    const top = fits ? clamp(py - (v.at ? 46 : h / 2), 12, f.H - h - 12) : py + away + h + 12 <= f.H ? py + away : py - away - h;
+    const top = fits ? clamp(py - (v.at ? 36 : h / 2), 12, f.H - h - 12) : py + away + h + 12 <= f.H ? py + away : py - away - h;
     Object.assign(card.style, { left: `${clamp(left, 8, f.W - w - 8)}px`, top: `${top}px` });
     Object.assign($(".drop-at", host).style, { left: `${px}px`, top: `${py}px` });
-    Object.assign($(".drop-line", host).style, { display: v.at && fits ? "" : "none", left: `${right ? px + 11 : px - away}px`, top: `${py}px`, width: `${away - 11}px` });
+    Object.assign($(".drop-line", host).style, { display: v.at && fits ? "" : "none", left: `${right ? px + 9 : px - away}px`, top: `${py}px`, width: `${away - 9}px` });
   };
   const viewerMove = (e) => {
     if (!st.view?.drop || st.view.at || window.App.dragging) return;
@@ -166,7 +169,7 @@
     const hex = colorAt(b, ...at);
     const n = alone(hex).length;
     host.hidden = false;
-    host.innerHTML = `<div class="drop-live"><div class="drop-head"><span class="lens" style="--own:${hex}"><canvas></canvas><i></i></span><div><b class="drop-hex">${hex.toUpperCase()}</b><span class="drop-name">${nameOf(hex)}</span><p>${n ? `${n} 张同色` : "没有同色图"}</p></div></div></div>`;
+    host.innerHTML = slip(hex, n);
     zoomPaint($(".lens > canvas", host), b, ...at);
     const main = $(".app-main").getBoundingClientRect();
     const [w, h] = [host.offsetWidth, host.offsetHeight];

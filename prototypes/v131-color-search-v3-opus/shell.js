@@ -1,7 +1,7 @@
 // 应用外壳：图标轨、侧栏、顶栏、图片墙、详情面板。结构照 main 上的界面，样式来自 vendor/app-styles.css。
 (() => {
   const { nameOf, IMAGES, FOLDERS, SMART, TOL, paint } = window.Lib;
-  const { st, $, $$, esc, icon, tip, pip, byId, clamp, groups, groupName, alone, together, narrowed } = window.App;
+  const { st, $, $$, esc, icon, tip, pip, dab, byId, clamp, groups, groupName, alone, together, narrowed } = window.App;
 
   const railIcon = (body) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
   const rail = () => `<nav class="rail" aria-label="主导航"><div class="brand"><svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><path class="brand-mark" fill-rule="evenodd" d="M12 6 H20 A2 2 0 0 1 22 8 V27 L16 22.5 L10 27 V8 A2 2 0 0 1 12 6 Z M14.8 15.75 A3 3 0 1 1 17.2 15.75 L18 19.5 H14 Z"/></svg></div>
@@ -29,17 +29,27 @@
       return `<button class="search-lead" aria-label="${SMART.name} ${SMART.scope}"><span class="search-lead-icon">${icon("FolderSearch", 14)}</span><span class="search-lead-text"><span class="search-lead-name"><span class="k-name">${SMART.name}</span></span></span><span class="search-lead-chevron-box">${icon("ChevronDown", 12, 2)}</span></button>`;
     return `<span class="search-lead is-place"><span class="search-lead-icon">${icon("Folder", 14)}</span><span class="k-name">${st.scope}</span></span>`;
   };
+  const colorChip = (list, name, go, off, i, drop = `去掉${name}`) => `<li class="k-token is-condition is-topbar is-28 color-chip"><button class="chip-main" data-act="${go}" data-i="${i}" ${tip(`颜色：${name}`)}><span class="pip-row">${list.map((c) => dab(c.hex, 18)).join("")}</span><span>${name}</span></button><button class="k-token-action is-20" data-act="${off}" data-i="${i}" ${tip(drop)}>${icon("X", 12)}</button></li>`;
+  /** 最多三枚胶囊；再多就并成一枚，查找框里的图标不会被挤出去。 */
+  const colorChips = () => {
+    const all = groups();
+    if (all.length > 3) return colorChip(st.colors, `${st.colors.length} 种颜色`, "panel", "colors-clear", 0, "清空颜色");
+    return all.map((g) => colorChip(g, groupName(g), "chip", "group-x", st.colors.indexOf(g[0]))).join("");
+  };
   const chips = () =>
     st.tags.map((t) => `<li class="k-token is-condition is-topbar is-28"><span class="k-token-name">${esc(t)}</span><button class="k-token-action is-20" data-act="tag" data-v="${esc(t)}" ${tip(`去掉${t}`)}>${icon("X", 12)}</button></li>`).join("") +
-    groups().map((g) => `<li class="k-token is-condition is-topbar is-28 color-chip"><button class="chip-main" data-act="chip" data-i="${st.colors.indexOf(g[0])}" aria-label="颜色：${groupName(g)}"><span class="pip-row">${g.map((c) => pip(c.hex)).join("")}</span><span>${groupName(g)}</span></button><button class="k-token-action is-20" data-act="group-x" data-i="${st.colors.indexOf(g[0])}" ${tip(`去掉${groupName(g)}`)}>${icon("X", 12)}</button></li>`).join("");
+    // 选色尺展开时，颜色只在托盘里说一遍，顶栏收成调色板图标上的一个数字
+    (st.panel ? "" : colorChips());
   const winButtons = () => `<div class="k-win-ctrls"><span class="k-win-div"></span><button class="k-win-btn" ${tip("最小化")}>${icon("Minus", 12)}</button><button class="k-win-btn" ${tip("最大化")}>${icon("Square", 10)}</button><button class="k-win-btn is-close" ${tip("关闭")}>${icon("X", 12)}</button></div>`;
   const tools = () => `<div class="topbar-tools"><button class="k-import" ${tip("导入")}>${icon("Download", 18)}${icon("ChevronDown", 12)}</button>${st.insp ? "" : `<button class="k-icon-btn" data-act="insp" ${tip("展开详情")}>${icon("PanelRight")}</button>${winButtons()}`}</div>`;
-  const colorButton = () => `<button class="k-groups-btn color-btn" data-act="panel" ${st.panel ? "data-popup-open" : ""} aria-expanded="${st.panel}" ${tip("按颜色找")}>${icon("Palette", 17)}</button>`;
+  /** 汇总角标：选了几种颜色。用应用里现成的墨色数字角标。 */
+  const tally = () => (st.panel && st.colors.length ? `<span class="k-badge" aria-label="选了 ${st.colors.length} 种颜色">${st.colors.length}</span>` : "");
+  const colorButton = () => `<button class="k-groups-btn color-btn" data-act="panel" ${st.panel ? "data-popup-open" : ""} aria-expanded="${st.panel}" ${tip("按颜色找")}>${icon("Palette", 17)}${tally()}</button>`;
   const topbar = (count) => {
     const some = st.tags.length + st.colors.length;
-    if (st.fold) return `${st.side ? "" : ""}${lead()}<button class="fold-find" aria-label="查找，${some} 个条件">${icon("Search")}${st.tags.length ? `<b>${st.tags.length}</b>` : ""}</button><button class="fold-find is-color" data-act="panel" ${st.panel ? "data-on" : ""} aria-expanded="${st.panel}" ${tip("按颜色找")}>${icon("Palette", 17)}</button><span class="topbar-gap"></span>${tools()}`;
+    if (st.fold) return `${st.side ? "" : ""}${lead()}<button class="fold-find" aria-label="查找，${some} 个条件">${icon("Search")}${st.tags.length ? `<b>${st.tags.length}</b>` : ""}</button><button class="fold-find is-color" data-act="panel" ${st.panel ? "data-on" : ""} aria-expanded="${st.panel}" ${tip("按颜色找")}>${icon("Palette", 17)}${tally()}</button>${st.panel && st.colors.length ? `<span class="cond-count">${count} 张</span><button class="k-btn is-quiet is-sm" data-act="colors-clear">清空</button>` : ""}<span class="topbar-gap"></span>${tools()}`;
     return `<div class="search">${lead()}<span class="search-icon">${icon("Search")}</span><ul class="search-chips" aria-label="查找条件">${chips()}</ul>
-      <div class="search-field"><input aria-label="查找参考图" placeholder="${some ? "" : "查找标签或文字"}" data-role="input"></div>
+      <div class="search-field"><input aria-label="查找参考图" placeholder="${st.tags.length || (st.colors.length && !st.panel) ? "" : "查找标签或文字"}" data-role="input"></div>
       <div class="search-extras">${some ? `<button class="k-icon-btn search-clear" data-act="clear" ${tip("清除查找条件")}>${icon("X", 14)}</button><span class="result-count">${count} 张</span>` : ""}${colorButton()}<button class="k-groups-btn" ${tip("标签分组")}>${icon("Tag", 17)}</button></div>
       <button class="k-exact" ${tip("精确查找")}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 6.4c1.8-1.9 3.6-1.9 5.5-.4s3.700 1.500 5.500-.4M2.500 10.800c1.800-1.900 3.600-1.900 5.500-.4s3.700 1.500 5.500-.4"/></svg></button></div>${tools()}`;
   };
@@ -118,12 +128,13 @@
     const size = 30;
     // 圆点尽量对着自己那一段颜料；挨得太近时依次让开
     const at = colors.map((_, i) => (hits[i] + hits[i + 1]) / 2 - size / 2);
-    for (let i = 0; i < at.length; i++) at[i] = Math.max(i ? at[i - 1] + size : -5, at[i]);
+    for (let i = 0; i < at.length; i++) at[i] = Math.max(i ? at[i - 1] + size : 10, at[i]);
     for (let i = at.length - 1, max = W - size + 5; i >= 0; i--, max = at[i + 1] - size) at[i] = Math.min(max, at[i]);
-    $(".find-row").innerHTML = colors.map((c, i) => {
+    $(".find-row").innerHTML = `<span class="find-mark" aria-hidden="true">${icon("Search", 14, 1.75)}</span>` + colors.map((c, i) => {
       const on = finding(c.hex);
-      return `<button data-act="find" data-hex="${c.hex}" data-i="${i}" aria-pressed="${!!on}" ${st.dot === i ? "data-hot" : ""} aria-label="找${nameOf(c.hex)}的图，库里有 ${alone(c.hex, IMAGES).length} 张" style="left:${at[i].toFixed(1)}px"><i class="dot" style="--own:${c.hex}">${on ? icon("Check", 12, 2.6) : icon("Search", 11, 2.4)}</i></button>`;
+      return `<button data-act="find" data-hex="${c.hex}" data-i="${i}" aria-pressed="${!!on}" ${st.dot === i ? "data-hot" : ""} aria-label="找${nameOf(c.hex)}的图，库里有 ${alone(c.hex, IMAGES).length} 张" style="left:${at[i].toFixed(1)}px"><i class="dot" style="--own:${c.hex}">${on ? icon("Check", 11, 2.6) : icon("Search", 11, 2.4)}</i></button>`;
     }).join("") + (st.dot >= 0 && colors[st.dot] ? `<div class="dot-tip" role="tooltip" style="--at:${(at[st.dot] + size / 2).toFixed(1)}px">${dotTip(colors[st.dot].hex)}</div>` : "");
+    $(".find-row").style.setProperty("--tail", `${W - at.at(-1) - size / 2}px`);
     const bubble = $(".dot-tip");
     if (bubble) {
       const x = at[st.dot] + size / 2;

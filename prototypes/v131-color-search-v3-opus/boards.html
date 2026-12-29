@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <title>按颜色找图第二轮，截图拼版</title>
+    <title>按颜色找图第三轮，截图拼版</title>
     <link rel="stylesheet" href="vendor/app-styles.css" />
     <style>
       html, body { height: auto; overflow: visible; margin: 0; }
@@ -21,7 +21,12 @@
       section > div:first-child { margin-bottom: 14px; }
       .cut { overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 1px rgba(43, 39, 71, 0.18), 0 12px 30px rgba(43, 39, 71, 0.14); }
       .cut > * { border-radius: 0; box-shadow: none; }
-      .none { display: grid; place-items: center; box-sizing: border-box; border: 1.5px dashed rgba(43, 39, 71, 0.32); border-radius: 10px; color: #56506d; font-size: 18px; }
+      body.is-wide { font-size: 24px; line-height: 34px; }
+      .is-wide main { padding: 60px 64px 68px; }
+      .is-wide h1 { font-size: 42px; line-height: 54px; }
+      .is-wide h2 { font-size: 30px; line-height: 42px; }
+      .is-wide .grid { gap: 36px 32px; width: 2912px; justify-content: space-between; }
+      .is-wide figcaption { margin-bottom: 12px; }
     </style>
   </head>
   <body><main></main><script src="boards.js"></script></body>

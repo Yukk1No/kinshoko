@@ -1,10 +1,11 @@
 // 出图：node tools/shots.cjs [01 03 …]，写进 shots/，两倍精度。
+// 07 会同时打开旁边的 ../v131-color-search-v2/，两轮用同样的网址参数、同样大小各拍一次。
 // 顺带检查：字体到位、没有报错、文字没有被容器截断、浮层没有伸出窗口。
 const { chromium } = require("playwright");
 const fs = require("node:fs");
 const path = require("node:path");
 const root = path.join(__dirname, "..");
-const NAMES = { "01": "v2-day", "02": "v2-night", "03": "picker-detail", "04": "color-card-feel", "05": "viewer-eyedropper", "06": "narrow-640", "07": "v1-vs-v2-diff" };
+const NAMES = { "01": "v3-day", "02": "v3-night", "03": "picker-detail", "04": "color-card-feel", "05": "viewer-eyedropper", "06": "narrow-640", "07": "v2-vs-v3-art-diff" };
 /** 主视角直接拍整个窗口，别的由 boards.html 拼。 */
 const WINDOW = { "01": "", "02": "&theme=dark" };
 const want = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(NAMES);
@@ -23,7 +24,7 @@ const inspect = () => {
     if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible") bad.push(`截断：${el.className} ${el.textContent.trim().slice(0, 16)}`);
     if (r.right > innerWidth + 1) bad.push(`伸出右边：${el.className} ${el.textContent.trim().slice(0, 16)}`);
   }
-  for (const el of document.querySelectorAll(".dot-tip, .ruler-tip, .drop-card, .drop-live, .search, .strip, .ruler-panel")) {
+  for (const el of document.querySelectorAll(".dot-tip, .ruler-tip, .drop-card, .drop-live, .search, .strip, .ruler-panel, .drop-stroke")) {
     const r = el.getBoundingClientRect();
     if (r.right > innerWidth || r.bottom > innerHeight || r.left < 0) bad.push(`浮层出界：${el.className}`);
   }
@@ -31,15 +32,16 @@ const inspect = () => {
 };
 
 /** 每一格单独开一页拍，再放回拼版：内嵌页挤在一张大图里拍，会有没画完的。 */
-const shoot = async (browser, query, width, height, errors) => {
+const shoot = async (browser, query, width, height, errors, src) => {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
   page.on("pageerror", (e) => errors.push(`${query}　${e.message}`));
-  await page.goto(`file://${root}/index.html?${query}`);
-  await page.waitForSelector("html[data-ready]", { timeout: 60000 });
+  await page.goto(src ?? `file://${root}/index.html?${query}`);
+  await page.waitForSelector("html[data-ready]", { timeout: 20000 });
   await page.evaluate(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))));
   await page.waitForTimeout(500);
   const view = new URLSearchParams(query).get("view");
-  for (const line of await page.evaluate(inspect)) errors.push(`${query}　${line}`);
+  // 第二轮只用来对照，不查它的毛病
+  if (!src?.includes("search-v2/")) for (const line of await page.evaluate(inspect)) errors.push(`${query}　${line}`);
   if (view && !(await page.locator(".drop-card, .drop-live").count())) errors.push(`${query}　取色的牌子没有出来`);
   const png = await page.screenshot();
   await page.close();
@@ -57,9 +59,9 @@ const shoot = async (browser, query, width, height, errors) => {
       const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 2 });
       await page.route(/index\.html/, (r) => r.abort());
       await page.goto(`file://${root}/boards.html?b=${id}`);
-      const frames = await page.$$eval("iframe", (all) => all.map((f) => ({ query: new URL(f.src).search.slice(1), w: +f.width, h: +f.height })));
+      const frames = await page.$$eval("iframe", (all) => all.map((f) => ({ src: f.src, query: new URL(f.src).search.slice(1), w: +f.width, h: +f.height })));
       const pngs = [];
-      for (let i = 0; i < frames.length; i += 6) pngs.push(...(await Promise.all(frames.slice(i, i + 6).map((f) => shoot(browser, f.query, f.w, f.h, errors)))));
+      for (let i = 0; i < frames.length; i += 6) pngs.push(...(await Promise.all(frames.slice(i, i + 6).map((f) => shoot(browser, f.query, f.w, f.h, errors, f.src)))));
       for (const [i, png] of pngs.entries())
         await page.evaluate(async ([at, src]) => {
           const old = document.querySelectorAll("iframe")[at];

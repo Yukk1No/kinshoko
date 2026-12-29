@@ -9,6 +9,8 @@
   const icon = (name, size = 16, w = 1.75) => window.ICONS[name].replace(/width="\d+" height="\d+"/, `width="${size}" height="${size}"`).replaceAll('stroke-width="1.75"', `stroke-width="${w}"`);
   const tip = (label) => `aria-label="${esc(label)}" title="${esc(label)}"`;
   const pip = (hex, cls = "") => `<i class="pip ${cls}" style="--own:${hex}"></i>`;
+  /** 一小笔颜料：和详情色卡同一支刮刀。画布由 ruler.js 的 dabs 统一补上。 */
+  const dab = (hex, w = 20, h = 14) => `<span class="dab" data-paint="${hex}" data-w="${w}" data-h="${h}"></span>`;
   const byId = (id) => IMAGES.find((i) => i.id === id);
   const preset = (name) => PRESETS.find((p) => p.name === name).hex;
   const pair = (s) => s?.split(",").map(Number) ?? null;
@@ -84,5 +86,5 @@
     if (!st.colors.length) st.into = false;
   };
 
-  window.App = { q, st, $, $$, esc, clamp, icon, tip, pip, byId, parse, pool, results, alone, together, twin, narrowed, groups, groupName, add, drop };
+  window.App = { q, st, $, $$, esc, clamp, icon, tip, pip, dab, byId, parse, pool, results, alone, together, twin, narrowed, groups, groupName, add, drop };
 })();
