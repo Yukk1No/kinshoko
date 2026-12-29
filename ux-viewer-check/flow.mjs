@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import {run,here} from "./runtime.mjs";
+import {actions} from "./steps.mjs";
+import {writeFileSync} from "node:fs";
+import {join} from "node:path";
+const [phase,group]=process.argv.slice(2);
+assert(["capture","undo","errors","return"].includes(group));
+const folder=join(here,phase);
+const result=await run(phase,async({p,open,controls})=>{
+  const {first,key,button,picture,counter,library,settle,resize,snap,close,captures}=actions(p,open,folder);
+  const restored=[];
+  const failure=route=>route.fulfill({status:200,contentType:"image/png",body:"invalid sample"});
+  const hold=pattern=>{
+    const pending=Promise.withResolvers();
+    controls.intercept=async(u,route)=>{
+      if(!pattern.test(u.pathname))return false;
+      controls.intercept=null;
+      pending.resolve(route);
+      return true;
+    };
+    return pending.promise;
+  };
+  const note=async id=>snap(id,{photo:false});
+  if(group==="capture"){
+    await open("截图","theme=light",1280,800);
+    const rail=button("截图");
+    await rail.click();
+    const tile=p.getByRole("button",{name:/2,?400 × 1,?600/}).first();
+    await tile.press("Space");
+    await picture("/capture/p2");
+    const normal=await snap("capture-1280");
+    assert(!normal.nav&&!normal.counter&&!normal.inspector);
+    await key("1");await key("h");await key("i");await key("ArrowRight");
+    await first(".viewer-image[data-flipped]").waitFor();
+    const flipped=await note("capture-flip");
+    assert.equal(flipped.title,normal.title);
+    assert.equal(flipped.zoom,"100%");
+    assert(!flipped.nav&&!flipped.inspector);
+    await key("h");await key("0");
+    await first(".viewer-image:not([data-flipped])").waitFor();
+    const again=await note("capture-reset");
+    assert.equal(again.zoom,normal.zoom);
+    await close("Space");
+    assert(await tile.evaluate(el=>el===document.activeElement));restored.push("capture/p2");
+    await resize(640,480);await tile.press("Space");await picture("/capture/p2");
+    const min=await snap("capture-640");
+    assert.equal(min.title,normal.title);
+    if(await rail.getAttribute("aria-expanded")==="true")await key("Control+b");
+    await close();
+    assert(await rail.evaluate(el=>el===document.activeElement));restored.push("截图入口");
+  }
+  if(group==="undo"){
+    await library("图库撤销","zh-CN",1280,800,"&undo=1");
+    await key("Delete");
+    await picture("/p2/fit-");
+    const undo=button("撤销");
+    await undo.waitFor();
+    await counter("1 / 35");
+    const removed=await snap("trash-undo");
+    assert(removed.title.endsWith("_p1001.png"));
+    await undo.click();
+    await counter("2 / 36");
+    await picture("/p2/fit-");
+    await first(".card[data-id=p1]").waitFor({state:"attached"});
+    const recovered=await note("undo-current");
+    assert.equal(removed.title,recovered.title);
+    assert.deepEqual(await p.evaluate(()=>window.sampleEdits),[{kind:"delete",target:"L1/p1"},{kind:"restore",target:"L1/p1"}]);
+    // 鼠标点撤销后先核对焦点归属，再从顶栏回到恢复的图。
+    console.log("撤销后的焦点",recovered.focus);
+    await first(".viewer-navigation button:first-of-type").click();
+    await picture("/p1/fit-");
+    const back=await note("undo-back");assert(back.title.endsWith("_p1000.png"));
+    const focus=await close();assert.equal(focus,"p1");restored.push(focus);
+  }
+  if(group==="errors"){
+    await open("故障及重试","theme=light",1000,620);
+    const firstRequest=hold(/\/p1\/fit-\d+$/);
+    await first(".card[data-id=p1]").dblclick();
+    const request=await firstRequest;
+    await first(".viewer:not([data-flight])").waitFor();
+    await failure(request);
+    const alert=first(".viewer-message[role=alert]");
+    await alert.waitFor();
+    const failed=await snap("library-error");assert(failed.title.endsWith("_p1000.png"));
+    await first(".viewer-message button").click();
+    await picture("?retry=");
+    const retry=await note("library-retry");assert.equal(retry.title,failed.title);
+    assert(!retry.alert&&retry.focus==="原图查看器");
+    const secondRequest=hold(/\/p2\/fit-\d+$/);
+    await key("ArrowRight");const held=await secondRequest;
+    await key("ArrowRight");await picture("/p3/fit-");await failure(held);
+    await settle();await picture("/p3/fit-");
+    const current=await note("library-late");
+    assert(!current.alert&&current.title.endsWith("_p1002.png"));
+    restored.push(await close());
+    await button("订阅").click();
+    await first('.pw-card[data-work="42"]').dblclick();
+    const tile=first('.is-tray-page[data-work="42"][data-page="1"]');
+    await tile.waitFor();await settle();
+    const original=hold(/\/42\/p2\/full$/);
+    await tile.dblclick();await failure(await original);
+    await alert.waitFor();
+    const preview=await note("subscription-preview");
+    assert(preview.title.endsWith("第 2 页"));
+    await first(".viewer-message button").click();
+    await picture("/42/p2/full");
+    const recovered=await note("subscription-retry");
+    assert.equal(recovered.title,preview.title);
+    assert(!recovered.alert);
+    restored.push(await close());
+  }
+  if(group==="return"){
+    await open("滚动与键盘回程","theme=dark&ground=light",1280,800);
+    await first(".wall").hover();
+    await p.mouse.wheel(0,900);
+    const tile=first(".card[data-id=p18]");
+    await tile.waitFor();await settle();
+    await tile.scrollIntoViewIfNeeded();await settle();
+    const origin=await note("scroll-origin");
+    assert(origin.wallY>0);
+    await tile.dblclick();
+    await picture("/p18/fit-");
+    await settle();
+    await key("Tab");
+    await first(".viewer-back:focus").waitFor();
+    await first(".k-tip").waitFor();
+    await key("Escape");
+    await first(".k-tip").waitFor({state:"hidden"});
+    await first(".viewer-back:focus").waitFor();
+    const focus=await close();
+    assert.equal(focus,"p18");
+    const back=await note("scroll-back");
+    assert.equal(back.wallY,origin.wallY);
+    restored.push(focus);
+  }
+  return {captures,restored};
+});
+writeFileSync(join(folder,group+".json"),JSON.stringify(result,null,2)+"\n");

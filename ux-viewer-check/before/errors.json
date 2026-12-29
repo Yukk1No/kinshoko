@@ -1,0 +1,521 @@
+{
+  "phase": "before",
+  "browser": "156.0.8078.79",
+  "source": {
+    "src/pixiv/PixivViewer.tsx": "b604fb902696322e063466d2dc17f7d1024b957237f387925abfee0508e08028",
+    "src/viewer/ViewerBar.tsx": "cb7635b63e3ff957c07e185b62285fbd5ffb0d3183bfaddfa91f621b2f00de2e",
+    "src/viewer/ViewerShell.tsx": "524ee0a7f035ae51e9d4f08c16d126363bc7b25e5df7768465168fde4243aedd",
+    "src/viewer/viewer.css": "4d8978630dd6b842a6154fbaa99e51ea8e16b6be99cbcf267ca4a058bed63e27"
+  },
+  "inputs": {
+    "/sample/thumb/L1/p1/768": "337ab83eefcc57598d6a64186c6ed2eaa9e3a0092a7b92c2e287171a57d93be9",
+    "/sample/thumb/L1/p4/768": "398b521df154fc1b4c578f173a36b9e992c8c68eb1fe57822394e507038a019f",
+    "/sample/thumb/L1/p3/768": "c195eb36d14d2d4187437cef76f1c32b9a2b338f610b533da564e061493eb61c",
+    "/sample/thumb/L1/p2/768": "4e6ecc1dabccdd830d6b93ca3adeab33971e6b8c3eebb954b7a5918f6305b202",
+    "/sample/thumb/L1/p5/768": "72455d8980c09ae815cae0b70903dae71ee9ee65642ea878bee80745526b01c4",
+    "/sample/thumb/L1/p6/768": "210bc7b9cd2a1ad752801486d24a0fe6c082cd76be18bddb5503e5be3ad26fae",
+    "/sample/thumb/L1/p7/768": "0c4ec284c9480bcbac082287f9ed74c66cd7e23d9846e7b691b1115354b23f1a",
+    "/sample/thumb/L1/p8/768": "351fd4d5517413644b5c76ef7ca5b487afdc34b4e40e44b4d88194decbd3fcec",
+    "/sample/thumb/L1/p9/768": "8e7164a47a29d8c28fec58d4ac1578413146b896b906e4c1246679fc9029dfb4",
+    "/sample/thumb/L1/p10/768": "0edb017239d4afef366a792ec5dbca8b5ac3548eafb27d688ac00b4620782f27",
+    "/sample/thumb/L1/p11/768": "52057603e94f304bd52bc4e18b03ca633d9e13e69763735410d6f8cb965aaa82",
+    "/sample/thumb/L1/p12/768": "ad45f957179acf7d2b255dd6d92294798f11c9223496f4c8bf80a0479ae16d3f",
+    "/sample/thumb/L1/p13/768": "3a0d9bdcb9e9006f1549fa4c439bcea38cdf5471e8d444cce2138b7851b46813",
+    "/sample/thumb/L1/p14/768": "9f024b6fd4e8f03d83563b9f768e747e2b183acb4d4cae0f28d1b0d5b2317306",
+    "/sample/thumb/L1/p15/768": "ea242fda82fac3b91b7d0b022aa25dd5460f8d1561f73477a604b00ad62ff29d",
+    "/sample/thumb/L1/p16/768": "99ae343a9b60e0a78e3b7d76e62ac63d6da4bda998ae4296a83c66b87c2432cd",
+    "/sample/thumb/L1/p17/768": "210ceed3f2145cbc39262f6de97f76397792d713c335645a7d0f275cda7dc17e",
+    "/sample/thumb/L1/p18/768": "ba578f382e70ba30a2c6257faf236536580ebcc6f11ced01f0541d7c1bae90e2",
+    "/sample/thumb/L1/p19/768": "12a9a4c7ae3fbb85ae08a23c0965146147578033f37491c7182b34d0d5b1026c",
+    "/sample/thumb/L1/p20/768": "a8fb9366ca8561fe69f0e3c42e34bb68cbbd7757c9971a32d204c5d756b02ad2",
+    "/sample/thumb/L1/p21/768": "9022bb689f69047c39f80a9ac845b01d2ec8d6cf47c4db82d64007bbfa6b5370",
+    "/sample/thumb/L1/p22/768": "893fb68afe71b412473db9663f984378d6ab0f417834e5d2903c6d789c0b9787",
+    "/sample/thumb/L1/p23/768": "860d0b09f072c8a8bf1e107e4b61a53bfa897df812fa63489ef3c981471ee5a7",
+    "/sample/thumb/L1/p24/768": "0bc774f16b9cb1c3b2cc8b87ba31b42a77da5d49e4f3ff78770fdcaa9d0c074c",
+    "/sample/thumb/L1/p25/768": "3e5232699e6e9f218e1974c7a1dc7f7b6a0fc4ad8727f12b9097e678fd724386",
+    "/sample/thumb/L1/p26/768": "920bed38a330a4a8344860d8e6e85b801063ab7afb0efb450f29628708cdd7c5",
+    "/sample/thumb/L1/p27/768": "4c2c62a201d2ae49f42c99f512cab46615d10cd4576094c1a6794c654eb59833",
+    "/sample/thumb/L1/p28/768": "3b8766cc2d92423d19e3baec166baf369d601d2a398db2e78d2227d321a7f56b",
+    "/sample/thumb/L1/p29/768": "8ed7d418c6b26ca138670f5862fbff22a9f7d3d95877840003812cab7bdcc3ae",
+    "/sample/thumb/L1/p30/768": "7f9a31ceb43e29b0e496b33b5690a39b8669c5aea0e738c68551cd3192d05a3d",
+    "/sample/thumb/L1/p31/768": "bf9505ce88c176c50c82b8178762d283e0f775043affa3d1b4c6698ea99b87db",
+    "/sample/thumb/L1/p32/768": "a339bfc337916442f058bb3b09b0809b4587f218f9dffa71e7da5f3f0edabe73",
+    "/sample/thumb/L1/p33/768": "7fcd3b18c489b7ba11c982e87b5187e72841066d1d90b482737bf5d57cff3e86",
+    "/sample/thumb/L1/p34/768": "e4b26f527b47e9ce58b22388542324da462e254f68e9cd21ce760f88e39d23e9",
+    "/sample/thumb/L1/p35/768": "e988ec4d824a19057670d4cbce2743dbb65c4eb7c70763640c95e26bcda9438a",
+    "/sample/thumb/L1/p36/768": "2b0fd0183eef1e35036521c84c47727836ac576ee48a14f1fbe53d22c1f701e7",
+    "/sample/thumb/L1/p1/fit-1360": "337ab83eefcc57598d6a64186c6ed2eaa9e3a0092a7b92c2e287171a57d93be9",
+    "/sample/thumb/L1/p3/fit-1360": "c195eb36d14d2d4187437cef76f1c32b9a2b338f610b533da564e061493eb61c",
+    "/sample/pximg/sample/42/p1/small": "337ab83eefcc57598d6a64186c6ed2eaa9e3a0092a7b92c2e287171a57d93be9",
+    "/sample/pximg/sample/43/p1/small": "72455d8980c09ae815cae0b70903dae71ee9ee65642ea878bee80745526b01c4",
+    "/sample/pximg/sample/42/p2/small": "4e6ecc1dabccdd830d6b93ca3adeab33971e6b8c3eebb954b7a5918f6305b202",
+    "/sample/pximg/sample/42/p3/small": "c195eb36d14d2d4187437cef76f1c32b9a2b338f610b533da564e061493eb61c",
+    "/sample/pximg/sample/42/p2/full": "4e6ecc1dabccdd830d6b93ca3adeab33971e6b8c3eebb954b7a5918f6305b202"
+  },
+  "calls": [
+    {
+      "case": "故障及重试",
+      "commands": [
+        "app_info",
+        "artist_directory_read",
+        "artist_directory_sync",
+        "backup_status",
+        "capture_history",
+        "convert_eagle_smart_folders",
+        "current_library",
+        "desk_reference_groups",
+        "double_click",
+        "image",
+        "import_tasks",
+        "interface_language",
+        "log_timing",
+        "plan_legacy_names",
+        "recovery",
+        "reference_groups",
+        "registered_libraries",
+        "runtime_status",
+        "safe_mode",
+        "save_memory",
+        "shell_settings",
+        "subscription_browse",
+        "subscription_collected",
+        "subscription_old_images",
+        "subscription_status",
+        "subscriptions",
+        "tagging_status",
+        "take_collection_request",
+        "take_open_request",
+        "take_opened_files",
+        "ui_scale",
+        "update_status",
+        "workspace_browse",
+        "workspace_directories",
+        "workspace_sidebar",
+        "workspace_status",
+        "workspace_tag_groups"
+      ],
+      "selectedImages": [
+        "p1",
+        "p1",
+        "p2",
+        "p3"
+      ],
+      "edits": [],
+      "missing": []
+    }
+  ],
+  "diagnostics": {
+    "errors": [],
+    "missing": [],
+    "outside": [],
+    "console": []
+  },
+  "captures": [
+    {
+      "viewport": [
+        1000,
+        620
+      ],
+      "theme": "light",
+      "focus": "原图查看器",
+      "scrollX": 0,
+      "scrollY": 0,
+      "wallY": 0,
+      "viewer": [
+        312,
+        8,
+        680,
+        604
+      ],
+      "stage": [
+        312,
+        64,
+        680,
+        548
+      ],
+      "image": [
+        312,
+        111.5,
+        680,
+        453.5
+      ],
+      "url": "/sample/thumb/L1/p1/fit-1360",
+      "natural": [
+        0,
+        0
+      ],
+      "idle": false,
+      "title": "山间的晨雾与松枝逆光练习_远景层次与水面反光_春夏配色对照_第二轮修订_p1000.png",
+      "titleBox": [
+        358,
+        26,
+        162,
+        20
+      ],
+      "head": [
+        358,
+        26,
+        108.28125,
+        20
+      ],
+      "suffix": "000.png",
+      "tail": [
+        466.28125,
+        26,
+        53.71875,
+        20
+      ],
+      "nav": [
+        576,
+        20,
+        99,
+        32
+      ],
+      "end": null,
+      "counter": "1 / 36",
+      "zoom": "57%",
+      "alert": "无法读取这张参考图。请检查图库文件是否仍可访问。重试读取",
+      "inspector": null,
+      "drag": "deep",
+      "disabledNext": false,
+      "controls": [
+        685,
+        20,
+        72,
+        32
+      ],
+      "toolbar": [
+        312,
+        8,
+        680,
+        56
+      ],
+      "pointer": [
+        170,
+        315
+      ],
+      "png": "50ec7e21d2fd1b904b794cac40d83e055c321edfd80257e56136e0ac33be109e",
+      "id": "library-error"
+    },
+    {
+      "viewport": [
+        1000,
+        620
+      ],
+      "theme": "light",
+      "focus": "原图查看器",
+      "scrollX": 0,
+      "scrollY": 0,
+      "wallY": 0,
+      "viewer": [
+        312,
+        8,
+        680,
+        604
+      ],
+      "stage": [
+        312,
+        64,
+        680,
+        548
+      ],
+      "image": [
+        312,
+        111.5,
+        680,
+        453.5
+      ],
+      "url": "/sample/thumb/L1/p1/fit-1360?retry=1",
+      "natural": [
+        2400,
+        1600
+      ],
+      "idle": false,
+      "title": "山间的晨雾与松枝逆光练习_远景层次与水面反光_春夏配色对照_第二轮修订_p1000.png",
+      "titleBox": [
+        358,
+        26,
+        162,
+        20
+      ],
+      "head": [
+        358,
+        26,
+        108.28125,
+        20
+      ],
+      "suffix": "000.png",
+      "tail": [
+        466.28125,
+        26,
+        53.71875,
+        20
+      ],
+      "nav": [
+        576,
+        20,
+        99,
+        32
+      ],
+      "end": null,
+      "counter": "1 / 36",
+      "zoom": "57%",
+      "inspector": null,
+      "drag": "deep",
+      "disabledNext": false,
+      "controls": [
+        685,
+        20,
+        72,
+        32
+      ],
+      "toolbar": [
+        312,
+        8,
+        680,
+        56
+      ],
+      "pointer": [
+        170,
+        315
+      ],
+      "id": "library-retry"
+    },
+    {
+      "viewport": [
+        1000,
+        620
+      ],
+      "theme": "light",
+      "focus": "原图查看器",
+      "scrollX": 0,
+      "scrollY": 0,
+      "wallY": 0,
+      "viewer": [
+        312,
+        8,
+        680,
+        604
+      ],
+      "stage": [
+        312,
+        64,
+        680,
+        548
+      ],
+      "image": [
+        312,
+        111.5,
+        680,
+        453.5
+      ],
+      "url": "/sample/thumb/L1/p3/fit-1360",
+      "natural": [
+        2400,
+        1600
+      ],
+      "idle": false,
+      "title": "山间的晨雾与松枝逆光练习_远景层次与水面反光_春夏配色对照_第二轮修订_p1002.png",
+      "titleBox": [
+        358,
+        26,
+        162,
+        20
+      ],
+      "head": [
+        358,
+        26,
+        108.40625,
+        20
+      ],
+      "suffix": "002.png",
+      "tail": [
+        466.40625,
+        26,
+        53.59375,
+        20
+      ],
+      "nav": [
+        576,
+        20,
+        99,
+        32
+      ],
+      "end": null,
+      "counter": "3 / 36",
+      "zoom": "57%",
+      "inspector": null,
+      "drag": "deep",
+      "disabledNext": false,
+      "controls": [
+        685,
+        20,
+        72,
+        32
+      ],
+      "toolbar": [
+        312,
+        8,
+        680,
+        56
+      ],
+      "pointer": [
+        170,
+        315
+      ],
+      "id": "library-late"
+    },
+    {
+      "viewport": [
+        1000,
+        620
+      ],
+      "theme": "light",
+      "focus": "原图查看器",
+      "scrollX": 0,
+      "scrollY": 0,
+      "wallY": 0,
+      "viewer": [
+        56,
+        8,
+        936,
+        604
+      ],
+      "stage": [
+        56,
+        64,
+        936,
+        548
+      ],
+      "image": null,
+      "natural": null,
+      "idle": false,
+      "title": "山间的晨雾与松枝逆光练习_远景层次与水面反光_春夏配色对照_第二轮修订，第 2 页",
+      "titleBox": [
+        102,
+        26,
+        240,
+        20
+      ],
+      "head": [
+        102,
+        26,
+        240,
+        20
+      ],
+      "tail": null,
+      "nav": [
+        398,
+        20,
+        87,
+        32
+      ],
+      "end": null,
+      "counter": "2 / 6",
+      "zoom": "69%",
+      "alert": "无法读取这一页重试",
+      "inspector": null,
+      "drag": "deep",
+      "disabledNext": false,
+      "controls": [
+        495,
+        20,
+        72,
+        32
+      ],
+      "toolbar": [
+        56,
+        8,
+        936,
+        56
+      ],
+      "pointer": [
+        170,
+        315
+      ],
+      "id": "subscription-preview"
+    },
+    {
+      "viewport": [
+        1000,
+        620
+      ],
+      "theme": "light",
+      "focus": "原图查看器",
+      "scrollX": 0,
+      "scrollY": 0,
+      "wallY": 0,
+      "viewer": [
+        56,
+        8,
+        936,
+        604
+      ],
+      "stage": [
+        56,
+        64,
+        936,
+        548
+      ],
+      "image": [
+        113,
+        64,
+        822,
+        548
+      ],
+      "url": "/sample/pximg/sample/42/p2/full",
+      "natural": [
+        2400,
+        1600
+      ],
+      "idle": false,
+      "title": "山间的晨雾与松枝逆光练习_远景层次与水面反光_春夏配色对照_第二轮修订，第 2 页",
+      "titleBox": [
+        102,
+        26,
+        240,
+        20
+      ],
+      "head": [
+        102,
+        26,
+        240,
+        20
+      ],
+      "tail": null,
+      "nav": [
+        398,
+        20,
+        87,
+        32
+      ],
+      "end": null,
+      "counter": "2 / 6",
+      "zoom": "69%",
+      "inspector": null,
+      "drag": "deep",
+      "disabledNext": false,
+      "controls": [
+        495,
+        20,
+        72,
+        32
+      ],
+      "toolbar": [
+        56,
+        8,
+        936,
+        56
+      ],
+      "pointer": [
+        170,
+        315
+      ],
+      "id": "subscription-retry"
+    }
+  ],
+  "restored": [
+    "p2",
+    "following:42:p1"
+  ]
+}

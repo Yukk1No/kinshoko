@@ -1,0 +1,26 @@
+// 追加场景只改样例 IPC。图库撤销只作用于当前页面内存中的 L1/p1。
+window.sampleEdits = [];
+if (query.has("sparse")) {
+  const w = works[0];
+  w.pages = [w.pages[0], { ...w.pages[1], sourcePage: 11 }];
+  w.pageCount = 12;
+  works.splice(1, 1);
+}
+if (query.has("undo")) {
+  let removed = false;
+  const browse = replies.workspace_browse;
+  replies.workspace_browse = args => {
+    const wall = browse(args);
+    return removed
+      ? { ...wall, cards: wall.cards.filter(c => c.id !== "p1"), total: wall.total - 1 }
+      : wall;
+  };
+  replies.workspace_edit_sources = ({targets, edits}) => {
+    if (targets.length !== 1 || targets[0].imageId !== "p1" || targets[0].libraryId !== "L1"
+        || edits.length !== 1 || !["delete", "restore"].includes(edits[0].kind)) throw Error("unexpected edit");
+    const {kind} = edits[0];
+    window.sampleEdits.push({kind, target:"L1/p1"});
+    removed = kind === "delete";
+    return [];
+  };
+}

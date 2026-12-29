@@ -1,0 +1,327 @@
+{
+  "cases": {
+    "file": {
+      "states": 28,
+      "pngPairs": 7,
+      "fullTips": 4,
+      "focus": [
+        {
+          "lang": "zh-CN",
+          "focused": "p2"
+        },
+        {
+          "lang": "en",
+          "focused": "p2"
+        }
+      ]
+    },
+    "sub": {
+      "states": 50,
+      "pngPairs": 13,
+      "fullTips": 4,
+      "focus": [
+        {
+          "lang": "zh-CN",
+          "focused": "following:43:p2"
+        },
+        {
+          "lang": "en",
+          "focused": "following:43:p2"
+        }
+      ]
+    },
+    "sparse": {
+      "states": 8,
+      "pngPairs": 2,
+      "fullTips": 2,
+      "focus": [
+        {
+          "lang": "zh-CN",
+          "focused": "following:42:p1"
+        },
+        {
+          "lang": "en",
+          "focused": "following:42:p1"
+        }
+      ]
+    },
+    "capture": {
+      "states": 4,
+      "pngPairs": 2,
+      "fullTips": 0,
+      "focus": [
+        "capture/p2",
+        "截图入口"
+      ]
+    },
+    "errors": {
+      "states": 5,
+      "pngPairs": 1,
+      "fullTips": 0,
+      "focus": [
+        "p2",
+        "following:42:p1"
+      ]
+    },
+    "undo": {
+      "states": 3,
+      "pngPairs": 1,
+      "fullTips": 0,
+      "focus": [
+        "p1"
+      ]
+    },
+    "return": {
+      "states": 2,
+      "pngPairs": 0,
+      "fullTips": 0,
+      "focus": [
+        "p18"
+      ]
+    }
+  },
+  "palette": {
+    "07-details": {
+      "boxDpr2": [
+        1472,
+        356,
+        560,
+        96
+      ],
+      "stableRgba": "23c24e2b81963c875af8ee6c15d90c3e9bf165df8e5a2b7a0ae3c817f4d644b6",
+      "baselineRepeatWhole": 0,
+      "baselineFinalPalette": 0,
+      "baselineFinalWindow": {
+        "diffPixels": 1789,
+        "outsideTitle": 0
+      },
+      "replay": {
+        "before": {
+          "fit": 0.854421,
+          "ms": 66.6667,
+          "opacity": 0.858149,
+          "oldVsReplayPalette": 0
+        },
+        "after": {
+          "fit": 0.963255,
+          "ms": 116.6667,
+          "opacity": 0.967941,
+          "oldVsReplayPalette": 0
+        }
+      },
+      "oldDifference": 42477,
+      "replayedWithoutTitleChange": 42477
+    },
+    "18-info": {
+      "boxDpr2": [
+        2272,
+        368,
+        560,
+        96
+      ],
+      "stableRgba": "0f2c975331cd3ebf84348c91e095c52d780789b3e7f8bc5c8485b44aa25d5801",
+      "baselineRepeatWhole": 0,
+      "baselineFinalPalette": 0,
+      "baselineFinalWindow": {
+        "diffPixels": 1030,
+        "outsideTitle": 0
+      },
+      "replay": {
+        "before": {
+          "fit": 0.907424,
+          "ms": 83.3333,
+          "opacity": 0.912195,
+          "oldVsReplayPalette": 0
+        },
+        "after": {
+          "fit": 0.76098,
+          "ms": 50,
+          "opacity": 0.767284,
+          "oldVsReplayPalette": 0
+        }
+      },
+      "oldDifference": 40128,
+      "replayedWithoutTitleChange": 40128
+    }
+  },
+  "photos": {
+    "file-1280-cn": {
+      "diffPixels": 705,
+      "outsideTitle": 0
+    },
+    "file-info-986-cn": {
+      "diffPixels": 1910,
+      "outsideTitle": 0
+    },
+    "file-info-970-cn": {
+      "diffPixels": 1893,
+      "outsideTitle": 0
+    },
+    "file-info-714-cn": {
+      "diffPixels": 1893,
+      "outsideTitle": 0
+    },
+    "file-tip-en": {
+      "diffPixels": 682,
+      "outsideTitle": 0
+    },
+    "file-info-970-en": {
+      "diffPixels": 1893,
+      "outsideTitle": 0
+    },
+    "file-info-714-en": {
+      "diffPixels": 1893,
+      "outsideTitle": 0
+    },
+    "work-1280-cn": {
+      "diffPixels": 1696,
+      "outsideTitle": 0
+    },
+    "work-1040-cn": {
+      "diffPixels": 1673,
+      "outsideTitle": 0
+    },
+    "work-tip-cn": {
+      "diffPixels": 1673,
+      "outsideTitle": 0
+    },
+    "work-640-cn": {
+      "diffPixels": 1446,
+      "outsideTitle": 0
+    },
+    "details-640-cn": {
+      "diffPixels": 72,
+      "outsideTitle": 72
+    },
+    "details-714-cn": {
+      "diffPixels": 908,
+      "outsideTitle": 0
+    },
+    "end-900-cn": {
+      "diffPixels": 1221,
+      "outsideTitle": 0
+    },
+    "last-640-cn": {
+      "diffPixels": 1458,
+      "outsideTitle": 0
+    },
+    "work-1280-en": {
+      "diffPixels": 1667,
+      "outsideTitle": 0
+    },
+    "work-640-en": {
+      "diffPixels": 1393,
+      "outsideTitle": 0
+    },
+    "details-714-en": {
+      "diffPixels": 883,
+      "outsideTitle": 0
+    },
+    "end-900-en": {
+      "diffPixels": 1466,
+      "outsideTitle": 0
+    },
+    "end-tip-en": {
+      "diffPixels": 1466,
+      "outsideTitle": 0
+    },
+    "original-12-cn": {
+      "diffPixels": 1640,
+      "outsideTitle": 0
+    },
+    "original-12-en": {
+      "diffPixels": 1946,
+      "outsideTitle": 0
+    },
+    "capture-1280": {
+      "diffPixels": 0,
+      "outsideTitle": 0
+    },
+    "capture-640": {
+      "diffPixels": 0,
+      "outsideTitle": 0
+    },
+    "library-error": {
+      "diffPixels": 1088,
+      "outsideTitle": 0
+    },
+    "trash-undo": {
+      "diffPixels": 749,
+      "outsideTitle": 0
+    }
+  },
+  "detail640": {
+    "sameOrderWholeWindow": {
+      "open-first": 0,
+      "resize-first": 0,
+      "back-to-640": 0
+    },
+    "withinEachVersion": {
+      "before": 72,
+      "after": 72
+    },
+    "firstPassWholeWindow": 72
+  },
+  "pngFiles": 72,
+  "statesPerPhase": 100,
+  "sourceSha256": {
+    "before": {
+      "src/pixiv/PixivViewer.tsx": "b604fb902696322e063466d2dc17f7d1024b957237f387925abfee0508e08028",
+      "src/viewer/ViewerBar.tsx": "cb7635b63e3ff957c07e185b62285fbd5ffb0d3183bfaddfa91f621b2f00de2e",
+      "src/viewer/ViewerShell.tsx": "524ee0a7f035ae51e9d4f08c16d126363bc7b25e5df7768465168fde4243aedd",
+      "src/viewer/viewer.css": "4d8978630dd6b842a6154fbaa99e51ea8e16b6be99cbcf267ca4a058bed63e27"
+    },
+    "after": {
+      "src/pixiv/PixivViewer.tsx": "696ead8489762b3040b83a11f9553e99d3863ba6de7905bceb863e82411d031e",
+      "src/viewer/ViewerBar.tsx": "2110ac3b8f771bb8bcf4063dbdcffe5f67faf1d6b50043f9ab7d232a8830078f",
+      "src/viewer/ViewerShell.tsx": "867d70434638510c696d782cfc834960e4bc1d4608d548dbb42d5fba2dd43d85",
+      "src/viewer/viewer.css": "b124dd95bb89712ac89c18876033fa8ff688ea15502690e0b43e64e8a0535271"
+    }
+  },
+  "chromium": [
+    "156.0.8078.79"
+  ],
+  "commands": [
+    "app_info",
+    "artist_directory_read",
+    "artist_directory_sync",
+    "backup_status",
+    "capture_history",
+    "catalog_image_tags",
+    "change_setting",
+    "convert_eagle_smart_folders",
+    "current_library",
+    "desk_reference_groups",
+    "double_click",
+    "image",
+    "image_set_tags",
+    "import_tasks",
+    "interface_language",
+    "log_timing",
+    "plan_legacy_names",
+    "recovery",
+    "reference_groups",
+    "registered_libraries",
+    "runtime_status",
+    "safe_mode",
+    "save_memory",
+    "shell_settings",
+    "subscription_browse",
+    "subscription_collected",
+    "subscription_old_images",
+    "subscription_status",
+    "subscriptions",
+    "tagging_status",
+    "take_collection_request",
+    "take_open_request",
+    "take_opened_files",
+    "ui_scale",
+    "update_status",
+    "workspace_browse",
+    "workspace_directories",
+    "workspace_edit_sources",
+    "workspace_sidebar",
+    "workspace_status",
+    "workspace_tag_groups"
+  ]
+}
