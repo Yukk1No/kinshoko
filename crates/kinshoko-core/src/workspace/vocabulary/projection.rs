@@ -110,6 +110,6 @@ impl Snapshot {
         library: &str,
         safe: bool,
     ) -> ConditionTree {
-        local_tree(tree, &self.catalog, self.query_catalog(safe), library)
+        local_tree(tree, self, safe, library)
     }
 }

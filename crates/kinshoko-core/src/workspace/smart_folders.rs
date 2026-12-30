@@ -110,6 +110,7 @@ impl WorkspaceSession {
         let values = pending.compute(|snapshot, vocabulary, lang| {
             self.with_catalog(|c| snapshot.groups(c, vocabulary, lang))
         })?;
+        lens.confirm(self.safe_mode())?;
         let result = self.with_workspace_resources(|w, d, c| pending.finish(w, d, c, values))?;
         lens.confirm(self.safe_mode())?;
         Ok(result)
@@ -221,7 +222,9 @@ impl PendingCounts {
         workspace.search_builds += self.builds;
         let snapshot = workspace.snapshot(device, catalog)?;
         let id = self.proof.library.info().id;
-        if snapshot.status.revision != self.key.workspace {
+        if snapshot.status.revision != self.key.workspace
+            || SearchDay::current(&(workspace.smart_folders.now)()) != self.key.day
+        {
             return Err(Error::CursorExpired.into());
         }
         // data_version is local to a connection. A reconnect can preserve the
@@ -282,13 +285,17 @@ impl PendingCounts {
             |vocabulary| groups(snapshot, vocabulary, key.day.lang),
         )?;
         let now = &self.now;
-        let trees: BTreeMap<_, _> = folders
+        let trees: Vec<_> = folders
             .iter()
             .zip(&inputs)
             .map(|(folder, input)| {
                 (
                     folder.id.as_str(),
-                    local_folders(resolver.resolve(input, Some(now)), library_id),
+                    snapshot.conditions_for(
+                        &local_folders(resolver.resolve(input, Some(now)), library_id),
+                        library_id,
+                        key.safe,
+                    ),
                 )
             })
             .collect();
@@ -301,30 +308,17 @@ impl PendingCounts {
                 all += 1;
             }
         }
-        folders
-            .iter()
-            .map(|folder| {
-                let conditions = plans
-                    .chain(&folder.id)?
-                    .into_iter()
-                    .flat_map(|ancestor| trees[ancestor].conditions.iter().cloned())
-                    .collect();
-                let tree = ConditionTree { conditions };
-                let count = if tree.conditions.is_empty() {
-                    all
-                } else {
-                    let local = snapshot.conditions_for(&tree, library_id, key.safe);
-                    #[cfg(test)]
-                    tests::before_match();
-                    let matches = library.tracked_matches(&BrowseScope::All, &local)?;
-                    matches.ids.len() - sealed.iter().filter(|id| matches.ids.contains(id)).count()
-                };
-                Ok(SmartFolderCount {
-                    id: folder.id.clone(),
-                    count: count as u32,
-                })
+        #[cfg(test)]
+        tests::before_match();
+        let totals = library.smart_folder_totals(&trees, &plans, &sealed, all)?;
+        Ok(trees
+            .into_iter()
+            .zip(totals)
+            .map(|((id, _), count)| SmartFolderCount {
+                id: id.to_owned(),
+                count: count as u32,
             })
-            .collect()
+            .collect())
     }
 }
 

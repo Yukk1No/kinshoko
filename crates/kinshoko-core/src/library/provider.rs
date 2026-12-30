@@ -15,10 +15,25 @@ pub(crate) struct Membership {
     pub(crate) fingerprint: [u8; 32],
 }
 
+// Two slots, at most 16 MiB of keys and membership payloads per reader.
+// The current rating index is already owned by the reader and shared by both.
+const SLOT_BYTES: usize = 8 * 1024 * 1024;
+
+impl MatchIds {
+    fn cache_bytes(&self) -> usize {
+        match self {
+            Self::Rated { .. } => 0,
+            Self::SeqBits { words, .. } => words.capacity() * size_of::<u64>(),
+            // Allow for spare buckets, control bytes and underfilled B-tree nodes.
+            Self::ExceptFailed { failed, .. } => failed.capacity() * 24,
+            Self::Listed(ids) => ids.iter().map(|id| id.capacity() + 128).sum(),
+        }
+    }
+}
+
 pub(super) struct CachedMembership {
     data_version: i64,
-    scope: BrowseScope,
-    tree: ConditionTree,
+    key: Box<[u8]>,
     value: Arc<Membership>,
 }
 
@@ -159,24 +174,36 @@ impl Library {
             .match_cache
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if let Some(hit) = cache.as_ref()
-            && hit.data_version == version
-            && hit.scope == *scope
-            && hit.tree == *tree
+        // Discard both on a write so the second slot cannot pin an old rating index.
+        if cache
+            .front()
+            .is_some_and(|entry| entry.data_version != version)
         {
-            return Ok(hit.value.clone());
+            cache.clear();
+        }
+        // An exact, sized key. A serialization failure simply bypasses caching.
+        let key = serde_json::to_vec(&(scope, tree)).ok();
+        if let Some(key) = &key
+            && let Some(i) = cache.iter().position(|entry| entry.key.as_ref() == key)
+        {
+            cache.swap(0, i);
+            return Ok(cache[0].value.clone());
         }
         let (ids, fingerprint) = self.membership_in(&tx, version, scope, tree)?;
         let value = Arc::new(Membership {
             ids: Arc::new(ids),
             fingerprint,
         });
-        *cache = Some(CachedMembership {
-            data_version: version,
-            scope: scope.clone(),
-            tree: tree.clone(),
-            value: value.clone(),
-        });
+        if let Some(key) = key
+            && key.len().saturating_add(value.ids.cache_bytes()) <= SLOT_BYTES
+        {
+            cache.truncate(1);
+            cache.push_front(CachedMembership {
+                data_version: version,
+                key: key.into_boxed_slice(),
+                value: value.clone(),
+            });
+        }
         Ok(value)
     }
 

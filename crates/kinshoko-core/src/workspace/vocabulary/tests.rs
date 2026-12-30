@@ -194,7 +194,7 @@ fn indexed_local_labels_match_the_mapping_scan() {
         .mappings
         .push(mapping("library-a", "local-c", "shared", Vec::new()));
     for library in ["library-a", "library-b", "library-missing"] {
-        let locals = LocalIds::new(&catalog, library);
+        let locals = LocalIds::new(&catalog, &catalog);
         for id in ["shared", "other", "unused", "missing"] {
             let label = TagLabel {
                 id: id.into(),
@@ -204,13 +204,13 @@ fn indexed_local_labels_match_the_mapping_scan() {
                 has_external: true,
             };
             assert_eq!(
-                locals.local_labels(&label),
+                locals.local_labels(&catalog, library, &label),
                 scan_local_labels(&label, &catalog, library),
                 "{library} {id}"
             );
         }
     }
-    let locals = LocalIds::new(&catalog, "library-a");
+    let locals = LocalIds::new(&catalog, &catalog);
     let shared = TagLabel {
         id: "shared".into(),
         namespace: crate::library::TagNamespace::General,
@@ -219,7 +219,7 @@ fn indexed_local_labels_match_the_mapping_scan() {
         has_external: false,
     };
     let ids: Vec<_> = locals
-        .local_labels(&shared)
+        .local_labels(&catalog, "library-a", &shared)
         .into_iter()
         .map(|label| label.id)
         .collect();
@@ -238,4 +238,33 @@ fn dense_ids_number_each_key_once_in_order() {
     assert_eq!(ids.get("c"), None);
     assert_eq!(ids.key(1), "a");
     assert_eq!(ids.count(), 2);
+}
+
+#[test]
+fn local_ids_keep_saved_ids_alongside_projected_aliases_in_each_library() {
+    let raw = semantic_fixture();
+    let mut projected = raw.clone();
+    projected.mappings[1].catalog_id = "shared".into();
+    let index = LocalIds::new(&raw, &projected);
+    let ids = |library, id: &str| {
+        index
+            .local_labels(
+                &raw,
+                library,
+                &TagLabel {
+                    id: id.into(),
+                    namespace: crate::library::TagNamespace::General,
+                    name: id.into(),
+                    untranslated: false,
+                    has_external: false,
+                },
+            )
+            .into_iter()
+            .map(|tag| tag.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids("library-a", "shared"), ["local-a", "local-b"]);
+    assert_eq!(ids("library-a", "other"), ["local-b"]);
+    assert_eq!(ids("library-b", "shared"), ["local-a"]);
+    assert!(ids("library-b", "unused").is_empty());
 }
