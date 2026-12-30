@@ -223,3 +223,22 @@ fn orientation_fusion() {
     assert_eq!(disabled.execute(&draft, false).unwrap().ids, expected(&[4]));
     assert_eq!(mock.calls.get(), 5);
 }
+
+#[test]
+fn local_orientation_preserves_multi_word_tags() {
+    for (query, tag) in [
+        ("long hair and landscape", "long hair"),
+        ("landscape and long hair", "long hair"),
+        ("long hair landscape", "long hair"),
+        ("landscape and land art", "land art"),
+    ] {
+        let intent = local(query).unwrap();
+        assert!(matches!(intent.orientation, Some(Frame::Landscape)));
+        assert_eq!(intent.groups.len(), 1);
+        let group = &intent.groups[0];
+        assert!(matches!(group.op, Operation::Must));
+        assert_eq!(group.quote, tag);
+        assert_eq!(group.any.len(), 1);
+        assert_eq!(group.any[0].name, tag);
+    }
+}

@@ -267,12 +267,39 @@ fn local(query: &str) -> Result<IntentV1, Error> {
         // Preserve exact multi-word tag names in legacy local searches.
         text.split(" and ").map(str::trim).collect()
     } else {
-        draft
-            .keywords
-            .iter()
-            .map(String::as_str)
-            .filter(|s| !s.eq_ignore_ascii_case("and"))
-            .collect()
+        // Recover literal tag phrases from adjacent keywords. A condition,
+        // punctuation or an explicit conjunction separates two phrases.
+        let mut phrases: Vec<&str> = Vec::new();
+        let mut end = 0;
+        for word in &draft.keywords {
+            if word.eq_ignore_ascii_case("and") {
+                continue;
+            }
+            // A keyword such as "land" can also occur inside "landscape".
+            let rest = &text[end..];
+            let offset = rest
+                .match_indices(word)
+                .find(|(i, _)| {
+                    let ascii_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+                    let boundary = |left: &str, right: &str| {
+                        !left.ends_with(ascii_word) || !right.starts_with(ascii_word)
+                    };
+                    boundary(&rest[..*i], word) && boundary(word, &rest[*i + word.len()..])
+                })
+                .map(|(i, _)| i)
+                .ok_or(Error::InvalidReply)?;
+            let start = end + offset;
+            let next = start + word.len();
+            if text[end..start].trim().is_empty()
+                && let Some(last) = phrases.last_mut()
+            {
+                *last = &text[end - last.len()..next];
+            } else {
+                phrases.push(&text[start..next]);
+            }
+            end = next;
+        }
+        phrases
     };
     if parts.len() <= 12
         && parts
