@@ -150,6 +150,23 @@ describe("多选加入文件夹", () => {
     expect(edits[0]).toMatchObject({ folderId, name: `${shore} / 清晨薄雾…外景写生 / 水面微光…分镜终稿` });
   });
 
+  it("压缩后首尾相同，提示仍能区分不同深度的三个去处", async () => {
+    const long = "C".repeat(40);
+    const branch = (id: string) => node(id + "b", "B", [node(id + "c", long, [node(id, "X")])]);
+    const { trigger, edits } = await openPicker([
+      node("a", "A", [branch("ab"), node("ad", "D", [branch("adb")])]),
+      node("e", "E", [node("ed", "D", [branch("edb")])]),
+    ]);
+    for (const prefix of ["A / B", "A / D / B", "E / D / B"]) {
+      if (edits.length) fireEvent.click(trigger);
+      const input = await screen.findByRole("combobox", { name: "查找文件夹" });
+      fireEvent.change(input, { target: { value: `${prefix} / ${long} / X` } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    }
+    expect(edits.map(({ folderId }) => folderId)).toEqual(["ab", "adb", "edb"]);
+    expect(edits.map(({ name }) => name)).toEqual(["A / B / CCCC…CCCC / X", "A / D / B / CCCC…CCCC / X", "E / … / X"]);
+  });
+
   it.each(["one", "two"])("长名首尾相同，提示仍能看出中间的 %s", async (word) => {
     const branches = ["A", "B"].map((parent) =>
       node(

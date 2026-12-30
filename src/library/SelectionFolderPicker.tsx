@@ -36,8 +36,7 @@ function* pathsNamed(nodes: FolderNode[], name: string, parent: string[] = []): 
 }
 
 // 窄窗叠放两条提示时，保留区分去处的那一级，只缩短后面相同的长名字。
-function compactPath(parts: string[], items: PickerItem[]) {
-  if (parts.length < 2 || parts.join(" / ").length <= 40) return parts;
+function compactPath(parts: string[], items: PickerItem[], collapse: boolean) {
   const segmenter = new Intl.Segmenter();
   const shorten = (name: string) => {
     const chars = Array.from(segmenter.segment(name), ({ segment }) => segment);
@@ -56,7 +55,7 @@ function compactPath(parts: string[], items: PickerItem[]) {
     }
     return name;
   };
-  if (parts.length > 3) return [parts[0], "…", shorten(parts[parts.length - 1])];
+  if (collapse) return [parts[0], "…", shorten(parts[parts.length - 1])];
   return [parts[0], ...parts.slice(1).map(shorten)];
 }
 
@@ -101,7 +100,7 @@ export function SelectionFolderPicker({
     const known = current ? undefined : workspaceStatusMirror.snapshot(workspaceStatusKey(safe)).value?.libraries;
     const library =
       current?.registration.library.name ?? known?.find(({ library }) => library.id === libraryId)?.library.name;
-    let matches = [...pathsNamed(folders, leaf)];
+    const paths = [...pathsNamed(folders, leaf)];
     let showLibrary = (known?.length ?? 0) > 1;
     // 跨库只用图库名。同名图库还要一起比较上级文件夹，不能带出磁盘位置。
     for (const { registration, sidebar } of providers) {
@@ -109,24 +108,59 @@ export function SelectionFolderPicker({
       for (const other of pathsNamed(sidebar.folders, leaf)) {
         showLibrary = true;
         if (registration.library.name !== library) break;
-        matches.push(other);
+        paths.push(other);
       }
     }
     // 从末级向上比。另一条已到顶时，下一层是图库名，可能恰好和这边的上级同名。
-    let depth = 1;
-    while (depth < path.length && matches.length > 1) {
-      const parent = path.at(-depth - 1);
-      matches = matches.filter((other) => (other.length === depth ? library : other.at(-depth - 1)) === parent);
-      depth++;
+    function names(candidate: string[]) {
+      let matches = paths;
+      let depth = 1;
+      while (depth < candidate.length && matches.length > 1) {
+        const parent = candidate.at(-depth - 1);
+        matches = matches.filter((other) => (other.length === depth ? library : other.at(-depth - 1)) === parent);
+        depth++;
+      }
+      const withLibrary = showLibrary || matches.some((other) => other.length !== candidate.length);
+      const suffix = candidate.slice(-depth);
+      function display(parts: string[]) {
+        const folderName = parts.join(" / ");
+        if (withLibrary && library) parts = [library, ...parts];
+        const name = parts.join(" / ");
+        // “ / ”也可以是单个文件夹名的一部分。撞名时只换层级之间的分隔符。
+        const clash = items.some(({ label }) => label === name || (depth > 1 && label === folderName));
+        return clash ? parts.join(" › ") : name;
+      }
+      const options = [display(suffix)];
+      if (suffix.length > 1 && suffix.join(" / ").length > 40) {
+        options.unshift(display(compactPath(suffix, items, false)));
+        if (suffix.length > 3) options.unshift(display(compactPath(suffix, items, true)));
+      }
+      return options;
     }
-    if (matches.some((other) => other.length !== path.length)) showLibrary = true;
-    const parts = compactPath(path.slice(-depth), items);
-    const folderName = parts.join(" / ");
-    if (showLibrary && library) parts.unshift(library);
-    const name = parts.join(" / ");
-    // “ / ”也可以是单个文件夹名的一部分。撞名时只换层级之间的分隔符。
-    const clash = items.some(({ label }) => label === name || (depth > 1 && label === folderName));
-    onChoose(id, clash ? parts.join(" › ") : name);
+
+    if (paths.every((candidate) => candidate.join(" / ").length <= 40)) {
+      onChoose(id, names(path)[0]);
+      return;
+    }
+    // 完整路径相同的去处共用提示。压缩后撞名的先恢复中间层级，再有冲突才恢复原名。
+    const labels = new Map<string, string[]>();
+    for (const candidate of paths) {
+      const key = JSON.stringify(candidate);
+      if (!labels.has(key)) labels.set(key, names(candidate));
+    }
+    while (true) {
+      const counts = new Map<string, number>();
+      for (const [name] of labels.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+      let changed = false;
+      for (const options of labels.values()) {
+        if (options.length === 1 || counts.get(options[0]) === 1) continue;
+        options.shift();
+        changed = true;
+      }
+      if (!changed) break;
+    }
+    const chosen = labels.get(JSON.stringify(path));
+    if (chosen) onChoose(id, chosen[0]);
   }
 
   return (
