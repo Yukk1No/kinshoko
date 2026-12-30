@@ -2,12 +2,10 @@ import { Plus, XSmall } from "kubai-icons-react/line";
 import { Fragment, type PointerEvent, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Tip } from "../ui/Tip";
+import { dragOffset, dragStart, type DragStart } from "./colorPointer";
 import { type ColorSearch, dropColor, moveColor } from "./colorSearch";
 import { Dab } from "./Dab";
 import { useColorName } from "./names";
-
-/** 按住一种挪开这么多，才算要放到另一只托盘里。 */
-const SLIP = 4;
 
 type Props = { search: ColorSearch; onChange: (next: ColorSearch) => void; compact: boolean };
 
@@ -95,7 +93,7 @@ function Slip({ index, search, onChange }: { index: number } & Omit<Props, "comp
   const name = nameOf(hex);
   const on = index === search.cur;
   const el = useRef<HTMLSpanElement>(null);
-  const drag = useRef<{ x: number; y: number; moved: boolean; over: HTMLElement | null } | null>(null);
+  const drag = useRef<(DragStart & { over: HTMLElement | null }) | null>(null);
 
   // 跟手走的位移直接写在元素上；松手时落在另一只托盘里才算数。
   const settle = (event: PointerEvent, land: boolean) => {
@@ -112,14 +110,14 @@ function Slip({ index, search, onChange }: { index: number } & Omit<Props, "comp
   const onPointerMove = (event: PointerEvent) => {
     const held = drag.current;
     if (!held || !el.current) return;
-    const [dx, dy] = [event.clientX - held.x, event.clientY - held.y];
-    if (!held.moved && Math.hypot(dx, dy) < SLIP) return;
+    const delta = dragOffset(event, held);
+    if (!delta) return;
     if (!held.moved) {
       held.moved = true;
       el.current.dataset.held = "";
       el.current.setPointerCapture(event.pointerId);
     }
-    el.current.style.translate = `${dx}px ${dy}px`;
+    el.current.style.translate = `${delta.x}px ${delta.y}px`;
     // 拿着的这一块不挡指针（样式里 pointer-events 关着），底下就是要放进去的托盘
     const tray = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>(".tray[data-any]");
     const over = tray && tray.dataset.any !== String(any) ? tray : null;
@@ -134,7 +132,7 @@ function Slip({ index, search, onChange }: { index: number } & Omit<Props, "comp
       className="slip"
       data-on={on || undefined}
       onPointerDown={(event) => {
-        if (event.button === 0) drag.current = { x: event.clientX, y: event.clientY, moved: false, over: null };
+        if (event.button === 0) drag.current = { ...dragStart(event), over: null };
       }}
       onPointerMove={onPointerMove}
       onPointerUp={(event) => settle(event, true)}

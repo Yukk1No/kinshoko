@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { ColorFilter } from "../bindings/ColorFilter";
 import { colorFilter, type ColorSearch, NO_COLORS } from "./colorSearch";
 
+type Query = { search: ColorSearch; filter?: ColorFilter; key?: string };
+export type ColorUpdate = ColorSearch | ((search: ColorSearch) => ColorSearch | null);
 export type ColorView = ReturnType<typeof useColorSearch>;
 
 /**
@@ -12,38 +14,40 @@ export type ColorView = ReturnType<typeof useColorSearch>;
  * 后台算着的时候墙也不会自己重排。正在看的地方补完了，图片页自己换到新的一批（`advance`，useWorkspaceColors）。
  */
 export function useColorSearch() {
-  const [search, setSearch] = useState<ColorSearch>(NO_COLORS);
+  const [query, setQuery] = useState<Query>({ search: NO_COLORS });
+  // 同一帧里接着选色也从上一次提交算起。只换微调焦点时复用墙的条件，不重查。
+  const current = useRef(query);
+  const setSearch = useCallback((update: ColorUpdate) => {
+    const prev = current.current;
+    const search = typeof update === "function" ? update(prev.search) : update;
+    if (!search) return null;
+    if (search === prev.search) return false;
+    const filter = colorFilter(search.list, search.tolerance);
+    const key = JSON.stringify(filter);
+    const changed = key !== prev.key;
+    current.current = changed ? { search, filter, key } : { ...prev, search };
+    setQuery(current.current);
+    return changed;
+  }, []);
   const [open, setOpen] = useState(false);
   /** 在图片墙上点一下取色。 */
   const [picking, setPicking] = useState(false);
   const [version, setVersion] = useState<number | null>(null);
 
-  // 换一种来微调不算换条件：键不变，条件对象也不变。
-  const filterKey = JSON.stringify(colorFilter(search.list, search.tolerance) ?? null);
-  const filter = useMemo(() => (JSON.parse(filterKey) as ColorFilter | null) ?? undefined, [filterKey]);
-
   const adopt = useCallback((version: number) => setVersion((now) => now ?? version), []);
-  const release = useCallback(() => setVersion(null), []);
-
-  // 不找颜色、选色区也收着时不必再守着旧的一批；下次找就用最新的。
-  const active = open || filter !== undefined;
-  useEffect(() => {
-    if (!active) release();
-  }, [active, release]);
 
   return {
-    search,
+    search: query.search,
     setSearch,
-    filter,
+    filter: query.filter,
     open,
     setOpen,
     picking: picking && open,
     setPicking,
     /** 正在按颜色找，或开着选色区。 */
-    active,
+    active: open || query.filter !== undefined,
     version,
     adopt,
-    release,
-    advance: setVersion as (version: number) => void,
+    advance: setVersion,
   };
 }

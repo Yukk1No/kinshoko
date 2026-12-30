@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { ColorFilter } from "../bindings/ColorFilter";
 import { isLensChanged } from "../ipc";
+import type { MirrorSnapshot } from "../ipc/backendMirror";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { colorCountsKey, colorCountsMirror, type ColorPlace, colorSpreadKey, colorSpreadMirror } from "../state/colors";
-import { NO_TREE } from "./colorSearch";
+import { colorPlace, NO_TREE } from "./colorSearch";
 import type { Counts } from "./wash";
 
 /** 张数从哪里数、用哪一批色卡。墙和所有预告共用一份，预告几张点下去就是几张。 */
@@ -18,14 +19,7 @@ export type ColorSource = {
   onError: (error: unknown) => void;
 };
 
-export const EVERYWHERE: ColorSource["here"] = {
-  scope: { kind: "all" },
-  conditions: NO_TREE,
-  cursor: null,
-  limit: 1,
-  knownPlaceholders: [],
-  stackSets: false,
-};
+export const EVERYWHERE: ColorSource["here"] = colorPlace({ kind: "all" }, NO_TREE, null);
 /** 不管现在看着哪里，都数整个图库。 */
 export const everywhere = (source: ColorSource): ColorSource => ({ ...source, here: EVERYWHERE });
 
@@ -40,13 +34,20 @@ export function useAdopt(palettes: { version: number } | null | undefined, adopt
   }, [version, adopt]);
 }
 
+function useColorResult<T extends { palettes: { version: number } }>(
+  source: ColorSource,
+  { value, error }: MirrorSnapshot<T>,
+) {
+  useAdopt(value?.palettes, source.adopt);
+  useMirrorErrorReport(error, source.onError, isLensChanged);
+  return value;
+}
+
 /** 每组条件各有几张，顺序同 `filters`；还没数出来时是 null，不拿上一组的张数顶替。 */
 export function useColorCounts(source: ColorSource, filters: readonly ColorFilter[], enabled = true): number[] | null {
   const key = colorCountsKey(placeOf(source), filters, source.safe);
   const mirror = useBackendMirror(colorCountsMirror, key, enabled && source.ready && filters.length > 0);
-  useAdopt(mirror.value?.palettes, source.adopt);
-  useMirrorErrorReport(mirror.error, source.onError, isLensChanged);
-  return mirror.value?.counts ?? null;
+  return useColorResult(source, mirror)?.counts ?? null;
 }
 
 const NO_COUNTS: Counts = { hue: Array(90).fill(0), grey: Array(10).fill(0), most: 1, key: "" };
@@ -58,15 +59,14 @@ export function useColorSpread(source: ColorSource, enabled = true) {
     colorSpreadKey(placeOf(source), source.safe),
     enabled && source.ready,
   );
-  useAdopt(mirror.value?.palettes, source.adopt);
-  useMirrorErrorReport(mirror.error, source.onError, isLensChanged);
+  const value = useColorResult(source, mirror);
   const last = useRef<Counts>(NO_COUNTS);
-  if (mirror.value) {
-    const { hues, greys } = mirror.value;
+  if (value) {
+    const { hues, greys } = value;
     const key = JSON.stringify([hues, greys]);
     if (key !== last.current.key) last.current = { hue: hues, grey: greys, most: Math.max(1, ...hues, ...greys), key };
   }
-  return { counts: last.current, palettes: mirror.value?.palettes ?? null };
+  return { counts: last.current, palettes: value?.palettes ?? null };
 }
 
 /** 停稳以后的值：指针划过色谱时不为路过的每一点都问一次后端。换成 null 立刻生效。 */

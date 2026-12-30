@@ -26,11 +26,8 @@ export function useDraft(search: ColorSearch, commit: (next: ColorSearch) => voi
   const change = useCallback(
     (next: ColorSearch, settled: boolean) => {
       waiting.current.next = next;
-      if (settled) {
-        setDraft(null);
-        return flush();
-      }
-      setDraft(next);
+      setDraft(settled ? null : next);
+      if (settled) return flush();
       if (!waiting.current.timer) waiting.current.timer = window.setTimeout(flush, COMMIT);
     },
     [flush],
