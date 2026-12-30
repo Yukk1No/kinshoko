@@ -3,8 +3,9 @@
 use std::{
     collections::{BTreeMap, HashSet},
     io::{self, Read},
+    path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -171,13 +172,23 @@ impl Query<'_> {
         }
         let dir = self.session.device_dir().join("visual-search").join(id);
         std::fs::create_dir_all(&dir).map_err(io_failure)?;
+        // Recovery may replace the database. Keep one owner from open through
+        // close, without serializing decoding in unrelated libraries.
+        let owner = cache_owner(&dir);
+        let _lease = owner.lock().unwrap_or_else(|e| e.into_inner());
+        if self.check().is_err() {
+            return Ok(Vec::new());
+        }
+        #[cfg(test)]
+        CACHE_OPENS.set(CACHE_OPENS.get() + 1);
+        let mut cache = Cache::open(&dir).map_err(cache_failure)?;
         let mut out = Vec::new();
         for batch in sources.chunks(256) {
             if self.check().is_err() {
                 break;
             }
             let keys = batch.iter().map(key).collect::<Result<Vec<_>, _>>()?;
-            let mut rows = with_cache(&dir, |cache| cache.read(&keys))?;
+            let mut rows = cache.read(&keys).map_err(cache_failure)?;
             let mut palettes = vec![None; batch.len()];
             if similar {
                 let view = self
@@ -197,7 +208,10 @@ impl Query<'_> {
                 }
                 let mut features = rows.remove(&key);
                 if features.is_none() || (similar && palette.is_none()) {
-                    let bytes = self.original(id, &key)?;
+                    let Ok(bytes) = self.original(id, &key) else {
+                        // A missing or replaced file does not invalidate its siblings.
+                        continue;
+                    };
                     if similar && palette.is_none() {
                         palette = extract_palette(&bytes).ok();
                     }
@@ -225,7 +239,9 @@ impl Query<'_> {
                 }
             }
             if !writes.is_empty() {
-                with_cache(&dir, |cache| cache.write(&writes, || self.check().is_err()))?;
+                cache
+                    .write(&writes, || self.check().is_err())
+                    .map_err(cache_failure)?;
             }
         }
         Ok(out)
@@ -236,17 +252,25 @@ fn io_failure(e: io::Error) -> Failure {
     Failure::project(Error::Io(e))
 }
 
-fn with_cache<T>(
-    dir: &std::path::Path,
-    action: impl FnOnce(&mut Cache) -> Result<T, CacheUnavailable>,
-) -> Result<T, Failure> {
-    // Recovery may replace the database. Serialize open through close, leaving
-    // decoding and ranking outside this lock.
-    static OWNER: Mutex<()> = Mutex::new(());
-    let _owner = OWNER.lock().unwrap_or_else(|e| e.into_inner());
-    Cache::open(dir)
-        .and_then(|mut cache| action(&mut cache))
-        .map_err(|_| io_failure(io::Error::other("visual cache unavailable")))
+#[cfg(test)]
+thread_local! {
+    static CACHE_OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn cache_owner(dir: &Path) -> Arc<Mutex<()>> {
+    static OWNERS: Mutex<BTreeMap<PathBuf, Weak<Mutex<()>>>> = Mutex::new(BTreeMap::new());
+    let mut owners = OWNERS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(owner) = owners.get(dir).and_then(Weak::upgrade) {
+        return owner;
+    }
+    owners.retain(|_, owner| owner.strong_count() > 0);
+    let owner = Arc::new(Mutex::new(()));
+    owners.insert(dir.to_owned(), Arc::downgrade(&owner));
+    owner
+}
+
+fn cache_failure(_: CacheUnavailable) -> Failure {
+    io_failure(io::Error::other("visual cache unavailable"))
 }
 
 fn key(source: &WorkspaceSourceTarget) -> Result<Key, Failure> {

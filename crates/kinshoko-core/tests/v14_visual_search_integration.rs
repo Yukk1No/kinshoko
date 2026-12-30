@@ -39,16 +39,103 @@ fn screenshot(img: &RgbImage) -> Vec<u8> {
     bytes
 }
 
-#[test]
-fn visual_search_across_real_libraries() {
-    let dir = tempfile::tempdir().unwrap();
+fn workspace(dir: &tempfile::TempDir) -> WorkspaceSession {
     let app = dir.path().join("app");
     let search = CatalogSearch::new(
         app.clone(),
         TagTranslations::default(),
         BuiltinApproxTable::bundled(),
     );
-    let session = WorkspaceSession::new(app, SafeMode::new(false, SafeModeScope::Explicit), search);
+    WorkspaceSession::new(app, SafeMode::new(false, SafeModeScope::Explicit), search)
+}
+
+fn import_images(
+    dir: &tempfile::TempDir,
+    lib: &Library,
+    images: impl Iterator<Item = RgbImage>,
+) -> Vec<String> {
+    let paths = images
+        .enumerate()
+        .map(|(i, image)| {
+            let path = dir.path().join(format!("{i}.png"));
+            image.save(&path).unwrap();
+            path
+        })
+        .collect();
+    lib.import(ImportSource { paths })
+        .wait()
+        .items
+        .into_iter()
+        .map(|item| item.outcome.image_id().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn unreadable_candidates_leave_other_matches_in_the_same_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = workspace(&dir);
+    let lib = session
+        .with_libraries(|d| d.create(&dir.path().join("lib"), "lib"))
+        .unwrap();
+    session.configure_library(&lib);
+    let original = scene(42);
+    let ids = import_images(
+        &dir,
+        &lib,
+        [scene(1), original.clone(), scene(2)].into_iter(),
+    );
+    std::fs::remove_file(lib.original_path(&ids[0]).unwrap()).unwrap();
+    std::fs::write(lib.original_path(&ids[2]).unwrap(), b"changed").unwrap();
+    let cancel = AtomicBool::new(false);
+    let shot = screenshot(&original);
+    let report = session.find_source(&shot, None, &cancel).unwrap();
+    assert!(report.failures.is_empty());
+    assert_eq!(report.hits.len(), 1);
+    assert_eq!(report.hits[0].image_id, ids[1]);
+    let similar = session
+        .find_similar(Seed::Bytes(&shot), None, &cancel)
+        .unwrap();
+    assert!(similar.failures.is_empty());
+    assert_eq!(similar.hits.len(), 1);
+    assert_eq!(similar.hits[0].image_id, ids[1]);
+}
+
+#[test]
+fn one_cache_open_per_library_on_cold_and_warm_multi_batch_queries() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = workspace(&dir);
+    let lib = session
+        .with_libraries(|d| d.create(&dir.path().join("lib"), "lib"))
+        .unwrap();
+    session.configure_library(&lib);
+    let images =
+        (0..257u16).map(|i| RgbImage::from_pixel(16, 16, Rgb([i as u8, (i >> 8) as u8, 99])));
+    assert_eq!(import_images(&dir, &lib, images).len(), 257);
+    let shot = screenshot(&scene(42));
+    for _ in 0..2 {
+        super::CACHE_OPENS.set(0);
+        let report = session
+            .find_source(&shot, None, &AtomicBool::new(false))
+            .unwrap();
+        assert!(report.failures.is_empty());
+        assert_eq!(super::CACHE_OPENS.get(), 1);
+        let db = session
+            .device_dir()
+            .join("visual-search")
+            .join(lib.info().id)
+            .join("visual-search.sqlite");
+        let db = rusqlite::Connection::open(db).unwrap();
+        let count: i64 = db
+            .query_row("SELECT count(*) FROM features", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 257);
+    }
+}
+
+#[test]
+fn visual_search_across_real_libraries() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = workspace(&dir);
     let create = |name: &str| {
         let lib = session
             .with_libraries(|d| d.create(&dir.path().join(name), name))
