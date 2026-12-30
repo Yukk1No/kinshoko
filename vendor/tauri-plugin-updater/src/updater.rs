@@ -941,7 +941,10 @@ impl Update {
             w,
         };
 
-        let updater_type = self.extract(bytes)?;
+        // Own the staging directory until ShellExecuteW accepts the handoff.
+        // Any early return drops the installer first, then the entire directory.
+        let staging = self.make_temp_dir()?;
+        let updater_type = self.extract(bytes, staging.path())?;
 
         if let Some(on_before_exit) = self.context.on_before_exit.as_ref() {
             log::debug!("running on_before_exit hook");
@@ -976,6 +979,7 @@ impl Update {
             return Err(crate::Error::Io(std::io::Error::last_os_error()));
         }
 
+        let _ = staging.keep();
         std::process::exit(0);
     }
 
@@ -1047,34 +1051,31 @@ impl Update {
         self.context.installer_args.iter().map(OsStr::new)
     }
 
-    fn extract(&self, bytes: &[u8]) -> Result<WindowsUpdaterType> {
+    fn extract(&self, bytes: &[u8], temp_dir: &Path) -> Result<WindowsUpdaterType> {
         #[cfg(feature = "zip")]
         if infer::archive::is_zip(bytes) {
-            return self.extract_zip(bytes);
+            return self.extract_zip(bytes, temp_dir);
         }
 
-        self.extract_exe(bytes)
+        self.extract_exe(bytes, temp_dir)
     }
 
-    fn make_temp_dir(&self) -> Result<PathBuf> {
+    fn make_temp_dir(&self) -> Result<tempfile::TempDir> {
         Ok(tempfile::Builder::new()
             .prefix(&format!(
                 "{}-{}-updater-",
                 self.context.app_name, self.version
             ))
-            .tempdir()?
-            .keep())
+            .tempdir()?)
     }
 
     #[cfg(feature = "zip")]
-    fn extract_zip(&self, bytes: &[u8]) -> Result<WindowsUpdaterType> {
-        let temp_dir = self.make_temp_dir()?;
-
+    fn extract_zip(&self, bytes: &[u8], temp_dir: &Path) -> Result<WindowsUpdaterType> {
         let archive = Cursor::new(bytes);
         let mut extractor = zip::ZipArchive::new(archive)?;
-        extractor.extract(&temp_dir)?;
+        extractor.extract(temp_dir)?;
 
-        let paths = std::fs::read_dir(&temp_dir)?;
+        let paths = std::fs::read_dir(temp_dir)?;
         for path in paths {
             let path = path?.path();
             let ext = path.extension();
@@ -1088,12 +1089,12 @@ impl Update {
         Err(crate::Error::BinaryNotFoundInArchive)
     }
 
-    fn extract_exe(&self, bytes: &[u8]) -> Result<WindowsUpdaterType> {
+    fn extract_exe(&self, bytes: &[u8], temp_dir: &Path) -> Result<WindowsUpdaterType> {
         if infer::app::is_exe(bytes) {
-            let (path, temp) = self.write_to_temp(bytes, ".exe")?;
+            let (path, temp) = self.write_to_temp(bytes, ".exe", temp_dir)?;
             Ok(WindowsUpdaterType::nsis(path, temp))
         } else if infer::archive::is_msi(bytes) {
-            let (path, temp) = self.write_to_temp(bytes, ".msi")?;
+            let (path, temp) = self.write_to_temp(bytes, ".msi", temp_dir)?;
             Ok(WindowsUpdaterType::msi(path, temp))
         } else {
             Err(crate::Error::InvalidUpdaterFormat)
@@ -1104,10 +1105,10 @@ impl Update {
         &self,
         bytes: &[u8],
         ext: &str,
+        temp_dir: &Path,
     ) -> Result<(PathBuf, Option<tempfile::TempPath>)> {
         use std::io::Write;
 
-        let temp_dir = self.make_temp_dir()?;
         let mut temp_file = tempfile::Builder::new()
             .prefix(&format!(
                 "{}-{}-installer",
