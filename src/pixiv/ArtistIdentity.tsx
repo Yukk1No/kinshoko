@@ -42,14 +42,17 @@ function updateText(row: Activity, t: TFunction<"subscriptions", undefined>, now
   return t("browse.quietMonths", { count: Math.max(1, Math.floor(days / 30)) });
 }
 
+const receivedToday = ({ subscription, lastReceivedAt }: Activity, now: number) =>
+  !!subscription && !!lastReceivedAt && now - lastReceivedAt < 86_400_000;
+
 export function ArtistIdentity({
   artist,
   size,
   activity,
   now,
   hideAvatar,
-  unfollowedBesideName = false,
   title,
+  note,
   children,
 }: {
   artist: ArtistHead;
@@ -57,15 +60,14 @@ export function ArtistIdentity({
   activity: Activity;
   now: number;
   hideAvatar?: boolean;
-  /** “未关注”跟在名字后面，近况独占一行；平时接在近况后面。 */
-  unfollowedBesideName?: boolean;
   title: ReactNode;
+  /** 接在近况后面的一小段，例如收进哪个图库。 */
+  note?: ReactNode;
   children?: ReactNode;
 }) {
   const { t } = useTranslation("subscriptions");
-  const unfollowed = activity.unfollowed && (
-    <span className="pw-dir-unfollowed k-description">{t("browse.notFollowed")}</span>
-  );
+  // 名录里未订阅的只写名字：右边就是“订阅”，不再说一遍“未订阅”。
+  const status = size === "hero" || activity.subscription !== null;
   return (
     <div className="pw-identity" data-size={size}>
       {!hideAvatar && (
@@ -77,27 +79,25 @@ export function ArtistIdentity({
         />
       )}
       <div className="pw-identity-text">
-        {unfollowed && unfollowedBesideName ? (
-          <div className="pw-dir-title">
-            {title}
-            {unfollowed}
-          </div>
-        ) : (
-          title
-        )}
-        <div className="pw-dir-meta k-description">
-          {activity.subscription?.lastError ? (
-            <Tip label={failureText(activity.subscription.lastError)}>
-              <span className="k-list-desc is-warn pw-dir-warn" tabIndex={0}>
-                <WarnIcon />
-                {t("lastFailed")}
+        {title}
+        {status && (
+          <div className="pw-dir-meta k-description">
+            {activity.subscription?.lastError ? (
+              <Tip label={failureText(activity.subscription.lastError)}>
+                <span className="k-list-desc is-warn pw-dir-warn" tabIndex={0}>
+                  <WarnIcon />
+                  {t("lastFailed")}
+                </span>
+              </Tip>
+            ) : (
+              <span className={receivedToday(activity, now) ? "pw-dir-fresh" : undefined}>
+                {updateText(activity, t, now)}
               </span>
-            </Tip>
-          ) : (
-            <span>{updateText(activity, t, now)}</span>
-          )}
-          {!unfollowedBesideName && unfollowed}
-        </div>
+            )}
+            {activity.unfollowed && <span className="pw-dir-unfollowed">{t("browse.notFollowed")}</span>}
+            {note}
+          </div>
+        )}
         {children}
       </div>
     </div>

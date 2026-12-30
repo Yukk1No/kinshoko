@@ -30,7 +30,7 @@
   left: 16px;
   display: grid;
   grid-template-columns: repeat(var(--pw-dir-columns), minmax(0, 1fr));
-  gap: 8px;
+  gap: 12px;
   padding: 0;
 }
 
@@ -39,59 +39,40 @@
   gap: 0;
 }
 
+/* 已订阅的画裱在一张浮起的纸上；未订阅的直接放在墙上，指到时才垫上一张浅纸。画一律用原色。 */
 .pw-dir-card {
   position: relative;
   box-sizing: border-box;
   min-width: 0;
   border-radius: var(--r);
-  /* 纸面色只在这里取用一次；各状态只换 --pw-dir-paper，卡片头像的描边环跟着同一个值。 */
-  background: var(--pw-dir-paper);
+  background: transparent;
   outline: none;
   transition:
     background var(--t) var(--ease),
-    box-shadow var(--t) var(--ease),
-    filter var(--t) var(--ease),
-    opacity var(--t) var(--ease);
+    box-shadow var(--t) var(--ease);
 }
 
 .pw-dir-card.is-subscribed {
   --pw-dir-lift: var(--canvas-card-lift);
-  --pw-dir-paper: var(--canvas-card);
+  background: var(--canvas-card);
   box-shadow: var(--pw-dir-lift);
 }
 
 .pw-dir-card.is-subscribed:hover,
 .pw-dir-card.is-subscribed:focus-within {
   --pw-dir-lift: var(--canvas-card-lift-hover);
-  --pw-dir-paper: var(--canvas-card-hover);
+  background: var(--canvas-card-hover);
 }
 
 .pw-dir-card.is-quiet {
-  --pw-dir-lift: var(--canvas-card-muted-edge);
-  --pw-dir-paper: var(--canvas-card-muted);
+  --pw-dir-lift: 0 0 transparent;
   box-shadow: var(--pw-dir-lift);
 }
 
-.pw-dir-card[data-muted] .pw-dir-thumbs {
-  filter: saturate(0.35);
-  opacity: 0.62;
-  transition:
-    filter var(--t-fast) var(--ease),
-    opacity var(--t-fast) var(--ease);
-}
-
-.pw-dir-card.is-quiet:hover,
-.pw-dir-card.is-quiet:focus-within,
-.pw-dir-card.is-quiet:focus-visible {
-  --pw-dir-lift: var(--canvas-card-muted-edge-hover);
-  --pw-dir-paper: var(--canvas-card-muted-hover);
-}
-
-.pw-dir-card.is-quiet:hover .pw-dir-thumbs,
-.pw-dir-card.is-quiet:focus-within .pw-dir-thumbs,
-.pw-dir-card.is-quiet:focus-visible .pw-dir-thumbs {
-  filter: none;
-  opacity: 1;
+/* 悬停只换变量，投影只在上面写一次：不然会盖掉多选的描边。 */
+.pw-dir-card.is-quiet:is(:hover, :focus-within, :focus-visible) {
+  --pw-dir-lift: var(--canvas-card-muted-edge);
+  background: var(--canvas-card-muted);
 }
 
 .pw-dir-card:focus-visible,
@@ -108,137 +89,79 @@
   cursor: pointer;
 }
 
-/* 网格卡：作品跨满整行，下面左列是头像，右列是名字、近况、操作三行，操作跟着文字列走，不另占一整行。
-   名牌的两层外框不占格子，名字与近况才能和操作排在同一张网格里。
-   行高与间距合计写在 ArtistIndex.tsx 的 GRID_CHROME 里，改一处要改两处。
-   内容靠上排，作品的下沿就是第一行的下沿，头像才压得准。 */
+/* 网格卡：上面是画，下面 36 px 一行名牌。行高、行距与内边距合计写在 ArtistIndex.tsx 的 GRID_PAD 与
+   GRID_CAPTION 里，改一处要改两处；画那一行吃掉其余的高。 */
 .pw-dir-card[data-mode="grid"] {
   display: grid;
-  grid-template-columns: 50px minmax(0, 1fr) auto;
-  grid-template-rows: auto 22px 16px 24px;
-  align-content: start;
-  gap: 2px 10px;
+  grid-template: minmax(0, 1fr) 36px / minmax(0, 1fr) auto;
+  gap: 8px;
   height: var(--pw-dir-card-h, auto);
   padding: 8px;
-}
-
-.pw-dir-card[data-mode="grid"] :is(.pw-identity, .pw-identity-text) {
-  display: contents;
-}
-
-.pw-dir-card[data-mode="grid"] .pw-dir-open {
-  grid-area: 1 / 1 / auto / -1;
-}
-
-.pw-dir-card[data-mode="grid"] .pw-avatar {
-  grid-area: 2 / 1 / -1 / auto;
-}
-
-.pw-dir-card[data-mode="grid"] :is(.pw-dir-title, .pw-identity-text > .pw-dir-name) {
-  grid-area: 2 / 2 / auto / -1;
-}
-
-/* 近况放不下就折行，最多两行，不用省略号（#481）。窄卡里“未关注”接在近况后面，整个放不下才收起；
-   宽卡里它跟在名字后面，近况独占一行。 */
-.pw-dir-card[data-mode="grid"] .pw-dir-meta {
-  grid-area: 3 / 2 / auto / -1;
-  display: block;
-  height: auto;
-  max-height: 30px;
-  line-height: 15px;
-  white-space: normal;
-}
-
-.pw-dir-card[data-mode="grid"] .pw-dir-foot {
-  grid-area: 4 / 1 / auto / -1;
-  height: auto;
-}
-
-/* “收进”这一行在头像下沿以下：平时让出头像那一列，与近况左边对齐；图库名太长时先吃掉让出的空，再截短。 */
-.pw-dir-card[data-foot="below"]:not([data-compact]) .pw-dir-foot::before {
-  flex: 0 1 60px;
-  content: "";
-}
-
-/* 按钮短（“订阅”“关注”）：排在近况那一行的右端，两边垂直居中；近况可以折成两行。 */
-.pw-dir-card[data-foot="beside"] {
-  grid-template-rows: auto 22px 30px;
-}
-
-.pw-dir-card[data-foot="beside"] .pw-dir-meta {
-  grid-area: 3 / 2;
-  align-self: center;
-  /* 折两行时两行差不多长，不把“没有”拆开。 */
-  text-wrap: balance;
-}
-
-.pw-dir-card[data-foot="beside"] .pw-dir-foot {
-  grid-area: 3 / 3;
-  /* 与近况之间留 6 px，不是头像旁边的 10 px。 */
-  margin-left: -4px;
-}
-
-/* 窄卡：头像右边只写名字与近况，操作在下面占满整行。 */
-.pw-dir-card[data-compact] {
-  grid-template-rows: auto 22px 30px 28px;
-}
-
-.pw-dir-card[data-compact] .pw-dir-meta {
-  grid-area: 3 / 2 / auto / -1;
-  align-self: start;
-}
-
-.pw-dir-card[data-compact] .pw-dir-foot {
-  grid-area: 4 / 1 / auto / -1;
-  margin-left: 0;
-}
-
-.pw-dir-card[data-compact][data-foot="beside"] .pw-dir-foot > .k-btn {
-  flex: 1;
+  container: pw-dir-card / inline-size;
 }
 
 .pw-dir-open {
   display: block;
   width: 100%;
+  min-height: 0;
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: var(--r-s);
+  /* 与卡同心：12 − 8。 */
+  border-radius: var(--r-xs);
   background: transparent;
   cursor: pointer;
 }
 
-.pw-dir-thumbs {
+.pw-dir-card[data-mode="grid"] .pw-dir-open {
+  grid-column: 1 / -1;
+}
+
+.pw-dir-works {
   display: grid;
   width: 100%;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  height: 100%;
   gap: 3px;
 }
 
-.pw-dir-card[data-mode="grid"] .pw-dir-thumbs > img,
-.pw-dir-card[data-mode="grid"] .pw-dir-thumb-empty {
-  display: flex;
+.pw-dir-works > img {
+  display: block;
   width: 100%;
-  aspect-ratio: 3 / 4;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--r-xs);
-  color: var(--ink-3);
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
   background: var(--thumb-empty);
   object-fit: cover;
 }
 
-/* 没有作品：占位跨满三格，高由看不见的一格 3:4 撑出，和有作品的卡一样高。 */
-.pw-dir-card[data-mode="grid"] .pw-dir-thumbs.is-empty::before {
-  content: "";
-  grid-area: 1 / 1;
-  aspect-ratio: 3 / 4;
+/* 一件也没有：三扇空屏，图标放在第一扇中间。 */
+.pw-dir-works > .pw-dir-blank {
+  display: grid;
+  place-items: center;
+  color: var(--ink-3);
+  background: var(--thumb-empty);
 }
 
-.pw-dir-card[data-mode="grid"] .pw-dir-thumbs.is-empty > .pw-dir-thumb-empty {
-  grid-area: 1 / 1 / auto / -1;
-  height: 100%;
-  aspect-ratio: auto;
+/* 屏风：第一扇摊开，其余收成竖条，指到哪扇哪扇摊开、别的收起。每一扇摊开后的范围都盖住它收起时的位置，
+   指针停着不动时不会来回跳。停 --t-fast 才动，指针扫过一整排时不跟着乱翻。 */
+.pw-dir-card[data-mode="grid"] .pw-dir-works {
+  --pw-wide: 3.6fr;
+  transition: grid-template-columns var(--t-slow) var(--ease) var(--t-fast);
+}
+.pw-dir-card[data-mode="grid"] .pw-dir-works[data-count="2"] {
+  grid-template-columns: var(--pw-wide) 1fr;
+}
+.pw-dir-card[data-mode="grid"] .pw-dir-works[data-count="2"]:has(> :nth-child(2):hover) {
+  grid-template-columns: 1fr var(--pw-wide);
+}
+.pw-dir-card[data-mode="grid"] .pw-dir-works:is([data-count="0"], [data-count="3"]) {
+  grid-template-columns: var(--pw-wide) 1fr 1fr;
+}
+.pw-dir-card[data-mode="grid"] .pw-dir-works[data-count="3"]:has(> :nth-child(2):hover) {
+  grid-template-columns: 1fr var(--pw-wide) 1fr;
+}
+.pw-dir-card[data-mode="grid"] .pw-dir-works[data-count="3"]:has(> :nth-child(3):hover) {
+  grid-template-columns: 1fr 1fr var(--pw-wide);
 }
 
 .pw-dir-name {
@@ -250,96 +173,123 @@
   background: transparent;
   font-size: 13px;
   font-weight: 600;
-  line-height: 22px;
+  line-height: 18px;
   text-align: left;
   cursor: pointer;
 }
 
-.pw-dir-title {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  gap: 6px;
+/* 只有名字、没有近况的卡：长名折成两行。 */
+.pw-dir-card[data-mode="grid"] .pw-dir-name:only-child {
+  display: -webkit-box;
+  max-height: 36px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
-.pw-dir-title > .pw-dir-unfollowed {
-  flex: none;
-  white-space: nowrap;
-}
-
+/* 近况、未关注、图库排一行，后面的放不下就整段不写；只有图库名会截短。 */
 .pw-dir-meta {
   display: flex;
   min-width: 0;
   height: 18px;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  padding: 0;
+  column-gap: 8px;
   overflow: hidden;
+}
+
+.pw-dir-meta > * {
   white-space: nowrap;
 }
 
-.pw-dir-card[data-mode="grid"] .pw-dir-meta > span:not(:last-child) {
-  margin-right: 5px;
-}
-
-.pw-dir-card[data-mode="grid"] .pw-dir-meta > span + span {
+/* 今天有新图：前面一点强调色。 */
+.pw-dir-fresh::before {
   display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  content: "";
+  vertical-align: 1px;
 }
 
-/* “上次检查未完成”：警告字带图标，原因在悬停提示里。 */
+/* “上次检查未完成”“图库已移除”：警告字带图标。 */
 .pw-dir-warn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 
-.pw-dir-card[data-mode="grid"] .pw-dir-warn {
-  display: inline;
+.pw-dir-warn > .k-warn-icon {
+  margin: 0;
 }
 
-.pw-dir-card[data-mode="grid"] .pw-dir-warn > svg {
-  margin-right: 4px;
-  vertical-align: -2px;
+/* 图库名还剩四个字以上的宽就写，写不全时截短。 */
+.pw-dir-library:not(.pw-dir-warn) {
+  flex: 1 1 4em;
+}
+
+/* 图库没了要先看见，排到近况前面。 */
+.pw-dir-library.pw-dir-warn {
+  order: -1;
 }
 
 .pw-dir-foot {
   display: flex;
   min-width: 0;
-  height: 28px;
   align-items: center;
-  justify-content: space-between;
+  justify-content: end;
   gap: 6px;
 }
 
 .pw-dir-foot .pw-library-chip {
   min-width: 0;
-  max-width: calc(100% - 34px);
 }
 
-/* 无底的“收进”：字与上面的近况左边对齐，悬停的底往外多出内边距。 */
-.pw-dir-foot .pw-library-chip.is-quiet {
-  flex: none;
-  max-width: calc(100% - 18px);
-  margin-right: auto;
-  margin-left: -8px;
-}
-
-.pw-dir-card[data-foot="below"]:not([data-compact]) .pw-library-chip {
-  margin-left: -14px;
-}
-
-.pw-dir-more.k-icon-btn,
-.pw-dir-more.k-btn {
+.pw-dir-more.k-icon-btn {
   width: 28px;
   height: 28px;
-  flex: 0 0 auto;
+  flex: none;
 }
 
-.pw-dir-card[data-mode="grid"] .pw-dir-more {
-  width: var(--h-xs);
-  height: var(--h-xs);
-  /* 圆点的右缘对齐作品右缘。 */
-  margin-right: -4px;
+/* 卡上的 ⋯ 平时不露也不占位置，名字和近况写到卡边；指到、键盘走到或菜单开着时出现，文字让开。
+   没有悬停的设备上一直在。 */
+.pw-dir-card[data-mode="grid"]:has(.pw-dir-more) .pw-identity {
+  grid-area: 2 / 1 / auto / -1;
+}
+.pw-dir-card[data-mode="grid"]:has(.pw-dir-more) .pw-dir-foot {
+  grid-area: 2 / 2;
+}
+.pw-dir-card[data-mode="grid"]:is(:hover, :focus-within) .pw-dir-more,
+.pw-dir-card[data-mode="grid"] .pw-dir-more:is([data-popup-open], [data-picking]) {
+  opacity: 1;
+}
+.pw-dir-card[data-mode="grid"]:has(.pw-dir-more):is(:hover, :focus-within, :has([data-popup-open], [data-picking]))
+  .pw-identity-text {
+  padding-right: 32px;
+}
+@media (hover: hover) {
+  .pw-dir-card[data-mode="grid"] .pw-dir-more {
+    opacity: 0;
+  }
+}
+@media (hover: none) {
+  .pw-dir-card[data-mode="grid"]:has(.pw-dir-more) .pw-identity-text {
+    padding-right: 32px;
+  }
+}
+.pw-dir-more.k-icon-btn {
+  transition-property: background-color, color, opacity;
+}
+
+/* 很窄的卡：头像让位给名字。 */
+@container pw-dir-card (width < 200px) {
+  .pw-dir-card[data-mode="grid"] .pw-avatar {
+    display: none;
+  }
 }
 
 /* 列表：48 px 行、4 px 内边距、12 px 圆角，40×40 缩略图圆角 8。 */
@@ -355,35 +305,18 @@
 .pw-dir-card[data-mode="list"] .pw-dir-open {
   width: 128px;
   height: 40px;
+  border-radius: var(--r-s);
 }
 
-.pw-dir-card[data-mode="list"] .pw-dir-thumbs {
-  height: 40px;
+.pw-dir-card[data-mode="list"] .pw-dir-works {
+  grid-template-columns: repeat(3, 40px);
   gap: 4px;
 }
 
-.pw-dir-card[data-mode="list"] .pw-dir-thumbs > img,
-.pw-dir-card[data-mode="list"] .pw-dir-thumb-empty {
-  display: flex;
-  width: 40px;
-  height: 40px;
-  align-items: center;
-  justify-content: center;
+.pw-dir-card[data-mode="list"] .pw-dir-works > * {
   border-radius: var(--r-s);
-  color: var(--ink-3);
-  background: var(--thumb-empty);
-  object-fit: cover;
 }
 
-.pw-dir-card[data-mode="list"] .pw-dir-meta,
-.pw-dir-card[data-mode="list"] .pw-dir-foot {
-  height: auto;
-  padding: 0;
-}
-
-.pw-dir-card[data-mode="list"] .pw-dir-foot {
-  justify-content: end;
-}
 /* 这一列的宽由图库按钮撑出来：不按百分比限宽，图库名放得下就写全。 */
 .pw-dir-card[data-mode="list"] .pw-dir-foot .pw-library-chip {
   max-width: 168px;
@@ -403,10 +336,10 @@
   .pw-dir-card[data-mode="list"] .pw-dir-open {
     width: 40px;
   }
-  .pw-dir-card[data-mode="list"] .pw-dir-thumbs > :nth-child(n + 2) {
+  .pw-dir-card[data-mode="list"] .pw-dir-works > :nth-child(n + 2) {
     display: none;
   }
-  .pw-dir-card[data-mode="list"] .pw-dir-thumbs {
+  .pw-dir-card[data-mode="list"] .pw-dir-works {
     grid-template-columns: 40px;
   }
 }

@@ -53,7 +53,7 @@
 
 ## 纸感表面
 
-中性画布上的实心卡片在 `:hover` 和 `:active` 时也要保留实底，不得用半透明的 `--hover` 或 `--press` 覆盖底色。搜索画师卡静止用 `--canvas-card`，悬停用 `--canvas-card-hover`，按下用 `--paper-1`。
+中性画布上的实心卡片在 `:hover` 和 `:active` 时也要保留实底，不得用半透明的 `--hover` 或 `--press` 覆盖底色。已订阅的画师卡静止用 `--canvas-card`，悬停用 `--canvas-card-hover`；未订阅的静止时没有底，悬停用 `--canvas-card-muted`。
 
 对话框、浮层、设置页与它们里面的分组按三层纸叠：先用面的深浅分组，不靠边框和分隔线。
 

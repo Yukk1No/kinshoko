@@ -24,3 +24,8 @@
 ## 主界面质感原型（#606）
 
 [main-window-material/](main-window-material/README.md) 是 #606 的一次性原型：查找框、左栏的行与面板的材质方案（第一轮 A、B、C，之后三轮在 C 上迭代到 C4，并重做了标签分组的摆法），叠在正式程序的界面上切换着看，附截图。其中的开发服务器与样本后端（`vite.config.ts`、`backend.ts`、`main.tsx`）也是 `run-kinshoko` 技能在浏览器里打开正式界面的办法；要删这个目录，先把这几个文件搬走。
+
+## 订阅画师页样本
+
+[pixiv-artists/](pixiv-artists/) 把正式程序的界面接在样本后端上，直接打开“画师”。画师名字是编的，作品取自克利夫兰艺术博物馆的 CC0 馆藏，第一次打开时下载到 `node_modules/.cache/pixiv-artists`，不进仓库。
+运行 `npx vite --config design/prototype/pixiv-artists/vite.config.ts`（端口 1432），地址参数有 `theme=dark`、`lang=en`、`density=<画师大小>`、`slow`（订阅一直停在写入中）、`many`（八百多位）。截图用 `pixiv-artists/shot.cjs`，用法在文件开头。

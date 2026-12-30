@@ -24,12 +24,16 @@ import { ArtistDirectoryCard } from "./ArtistDirectoryCard";
 import { ScrollArea } from "../ui/ScrollArea";
 import { PixivEmpty, PixivStatus } from "./Status";
 
-const GRID_GAP = 8;
-/** 网格卡除作品以外的高，与 artist-directory.css 的行高、行距、内边距对得上（pixiv.styles.test.ts）。 */
-const GRID_CHROME = 84;
-const GRID_CHROME_COMPACT = 102;
-/** 比这窄的卡，头像右边放不下一整行近况和按钮：近况折两行，操作另起一行。窄不窄只在这里判断，样式跟 `data-compact`。 */
-const COMPACT_BELOW = 240;
+/** 与 `.pw-dir-row`、`.pw-artists` 的间距一致。 */
+const GRID_GAP = 12;
+/** 卡片可以比画师设的大小窄一成，换来多排一列；否则窄窗口里一张卡占满整页。 */
+const GRID_SHRINK = 0.9;
+/** 再窄近况就写不全了。 */
+const GRID_MIN = 160;
+/** 网格卡的画：左右各离卡边 8，高是宽的 5/6；下面 52 是画与名字之间的 8、名字那一行的 36 和下边距 8，
+ * 与 artist-directory.css 对得上（pixiv.styles.test.ts）。 */
+const GRID_PAD = 8;
+const GRID_CAPTION = 52;
 const LIST_GAP = 6;
 const LIST_ROW = 48;
 const OVERSCAN = 2;
@@ -67,14 +71,11 @@ export function useVirtualDirectory<T extends HTMLElement = HTMLUListElement>(
   let columns = 1;
   let rowHeight = LIST_ROW + LIST_GAP;
   let cardHeight = LIST_ROW;
-  let compact = false;
   if (mode === "grid") {
     const inner = Math.max(0, box.width - padX);
-    columns = Math.max(1, Math.floor((inner + GRID_GAP) / (density + GRID_GAP)));
+    columns = Math.max(1, Math.floor((inner + GRID_GAP) / (Math.max(GRID_MIN, density * GRID_SHRINK) + GRID_GAP)));
     const cardWidth = columns > 0 ? (inner - GRID_GAP * (columns - 1)) / columns : density;
-    compact = cardWidth < COMPACT_BELOW;
-    const thumbWidth = Math.max(1, (cardWidth - 16 - 6) / 3);
-    cardHeight = Math.ceil((thumbWidth * 4) / 3 + (compact ? GRID_CHROME_COMPACT : GRID_CHROME));
+    cardHeight = GRID_PAD + Math.max(1, Math.round(((cardWidth - 2 * GRID_PAD) * 5) / 6)) + GRID_CAPTION;
     rowHeight = cardHeight + GRID_GAP;
   }
   const rows = Math.ceil(ids.length / columns);
@@ -141,7 +142,6 @@ export function useVirtualDirectory<T extends HTMLElement = HTMLUListElement>(
     columns,
     rowHeight,
     cardHeight,
-    compact,
     rows,
     ...range,
     totalHeight: rows > 0 ? rows * rowHeight - (mode === "grid" ? GRID_GAP : LIST_GAP) : 0,
@@ -429,7 +429,6 @@ export function ArtistIndex({
                     key={row.userId}
                     row={row}
                     mode={view.mode}
-                    compact={virtual.compact}
                     selecting={view.selecting}
                     selected={selection.selected.has(row.userId)}
                     busy={control.pending(pixivArtistKey(row.userId)) || !control.ready}

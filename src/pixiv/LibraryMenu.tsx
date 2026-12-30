@@ -32,8 +32,8 @@ export function useLibraryChange(targets: () => Subscription[]) {
   return { pick, create, dialog };
 }
 
-/** 画师名片与目录卡片上的“收进「某库」”：点开换库。`quiet` 是网格卡里无底的小按钮，把纸面按钮留给“订阅”。 */
-export function LibraryChip({ subscription, quiet = false }: { subscription: Subscription; quiet?: boolean }) {
+/** 画师名片与目录列表里的“收进「某库」”：点开换库。 */
+export function LibraryChip({ subscription }: { subscription: Subscription }) {
   const { t } = useTranslation("subscriptions");
   const subs = useSubscriptionsContext();
   const { name, state } = useCurrentLibrary(subscription.libraryId);
@@ -46,7 +46,7 @@ export function LibraryChip({ subscription, quiet = false }: { subscription: Sub
       <button
         ref={chip}
         type="button"
-        className={`k-btn ${quiet ? "is-xs is-quiet" : "is-sm"} pw-library-chip`}
+        className="k-btn is-sm pw-library-chip"
         disabled={busy}
         aria-haspopup="dialog"
         aria-expanded={open}

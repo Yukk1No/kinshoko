@@ -400,7 +400,7 @@ describe("订阅页的搜索", () => {
     renderHome(true);
     searchArtists();
     const list = await screen.findByRole("list", { name: "画师" });
-    const thumbs = list.querySelector(".pw-dir-thumbs")!;
+    const thumbs = list.querySelector(".pw-dir-works")!;
     const images = () => Array.from(thumbs.querySelectorAll("img"));
     expect(images().map((img) => img.src.split("/").at(-1))).toEqual(["91_p0.jpg", "92_p0.jpg", "93_p0.jpg"]);
     const [first, second, third] = images();
@@ -408,11 +408,12 @@ describe("订阅页的搜索", () => {
     expect(images().map((img) => img.src.split("/").at(-1))).toEqual(["91_p0.jpg", "93_p0.jpg", "94_p0.jpg"]);
     expect(images()[1]).toBe(third);
     fireEvent.error(first);
-    expect(thumbs.querySelectorAll(".pw-dir-thumb-empty")).toHaveLength(1);
+    // 没有候选可补：不留空格，剩下的几扇重新铺开。
+    expect(thumbs.getAttribute("data-count")).toBe("2");
     for (const image of images()) fireEvent.error(image);
     expect(images()).toHaveLength(0);
-    expect(thumbs.matches(".is-empty")).toBe(true);
-    expect(thumbs.querySelector(".pw-dir-thumb-empty svg")).toBeTruthy();
+    expect(thumbs.getAttribute("data-count")).toBe("0");
+    expect(thumbs.querySelector(".pw-dir-blank svg")).toBeTruthy();
     expect(fake.calls("subscription_search_artists")).toHaveLength(1);
     expect(fake.calls("subscription_work")).toHaveLength(0);
   });
@@ -438,7 +439,7 @@ describe("订阅页的搜索", () => {
     fireEvent.error(image);
     expect(avatar.isConnected).toBe(true);
     expect(avatar.textContent).toBe("林");
-    expect(rows[1].querySelector(".pw-dir-thumbs.is-empty")).toBeTruthy();
+    expect(rows[1].querySelector('.pw-dir-works[data-count="0"]')).toBeTruthy();
     expect(list.textContent).not.toMatch(/pixiv ID|31|32/);
     expect(within(rows[1]).getByRole("button", { name: "已关注" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(within(rows[0]).getByRole("button", { name: "关注" }));

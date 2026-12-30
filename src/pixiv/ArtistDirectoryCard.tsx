@@ -1,16 +1,32 @@
-import { FolderInput, MoreHorizontal, Sliders, UserMinus } from "kubai-icons-react/line";
+import { FolderInput, Library, MoreHorizontal, Sliders, UserMinus } from "kubai-icons-react/line";
 import { ArtistCard } from "./ArtistCard";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
-import { useCurrentLibrary } from "./compass/libraries";
+import { LibraryPicker, useCurrentLibrary, useLibraryHandoff } from "./compass/libraries";
 import { Menu, MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
-import { LibraryChip } from "./LibraryMenu";
+import { WarnIcon } from "../ui/WarnIcon";
+import { LibraryChip, useLibraryChange } from "./LibraryMenu";
 import { useFeedbackContext } from "./useFeedback";
+
+/** 卡片上近况后面写收进哪个图库；改库在“⋯”里。图库被移除时才用警示色提醒。 */
+function LibraryNote({ subscription }: { subscription: Subscription }) {
+  const { t } = useTranslation("subscriptions");
+  const { name, state } = useCurrentLibrary(subscription.libraryId);
+  if (state === "missing")
+    return (
+      <span className="k-list-desc is-warn pw-dir-warn pw-dir-library">
+        <WarnIcon />
+        {t("browse.savesIntoMissing")}
+      </span>
+    );
+  return name ? <span className="pw-dir-library k-name">{name}</span> : null;
+}
 
 function MoreMenu({
   row,
+  picksLibrary,
   busy,
   oldCount,
   moveBusy,
@@ -19,6 +35,8 @@ function MoreMenu({
   onUnsubscribe,
 }: {
   row: DirectoryArtist;
+  /** 卡片上没有单独的“收进”按钮，改库放在这里。 */
+  picksLibrary: boolean;
   busy: boolean;
   oldCount: number;
   moveBusy: boolean;
@@ -33,63 +51,95 @@ function MoreMenu({
   const followed =
     feedback?.followed(row.userId) ?? (row.follow === "public" || row.follow === "private" ? true : null);
   const followWriting = feedback?.followPending(row.userId) ?? false;
+  const handoff = useLibraryHandoff();
+  const change = useLibraryChange(() => (subscription ? [subscription] : []));
   if (!subscription) return null;
   const label = t("browse.artistMore", { name: row.name });
   const library = state === "ok" ? name : "";
   return (
-    <Menu.Root>
-      <Menu.Trigger className="k-icon-btn is-sm pw-dir-more" data-kubai-trigger aria-label={label}>
-        <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
-      </Menu.Trigger>
-      <MenuPopup label={label} align="end">
-        {oldCount > 0 && (
-          <MenuItem
-            icon={<FolderInput size={14} strokeWidth={1.75} trigger="parent" />}
-            disabled={busy || moveBusy || !library}
-            aria-label={t("browse.moveHereOf", { name: row.name, count: oldCount, library })}
-            onClick={onMoveOld}
-          >
-            {t("browse.moveHere")}
-          </MenuItem>
-        )}
-        {onSettings && (
-          <MenuItem
-            icon={<Sliders size={14} strokeWidth={1.75} trigger="parent" />}
-            onClick={() => onSettings(subscription)}
-          >
-            {t("browse.collectRange")}
-          </MenuItem>
-        )}
-        <MenuSeparator />
-        <MenuItem
-          icon={<UserMinus size={14} strokeWidth={1.75} trigger="parent" />}
-          disabled={busy}
-          onClick={onUnsubscribe}
+    <>
+      <Menu.Root onOpenChange={handoff.onMenuOpenChange}>
+        <Menu.Trigger
+          ref={handoff.trigger}
+          className="k-icon-btn is-sm pw-dir-more"
+          data-kubai-trigger
+          data-picking={handoff.open || undefined}
+          aria-label={label}
         >
-          {t("browse.unsubscribe")}
-        </MenuItem>
-        {feedback && followed && (
+          <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
+        </Menu.Trigger>
+        <MenuPopup label={label} align="end" finalFocus={handoff.finalFocus}>
+          {picksLibrary && (
+            <MenuItem
+              icon={<Library size={14} strokeWidth={1.75} trigger="parent" />}
+              className="has-meta"
+              onClick={handoff.show}
+            >
+              {t("browse.changeLibrary")}
+              <span className="k-item-meta">{state === "missing" ? t("browse.savesIntoMissing") : name}</span>
+            </MenuItem>
+          )}
+          {oldCount > 0 && (
+            <MenuItem
+              icon={<FolderInput size={14} strokeWidth={1.75} trigger="parent" />}
+              disabled={busy || moveBusy || !library}
+              aria-label={t("browse.moveHereOf", { name: row.name, count: oldCount, library })}
+              onClick={onMoveOld}
+            >
+              {t("browse.moveHere")}
+            </MenuItem>
+          )}
+          {onSettings && (
+            <MenuItem
+              icon={<Sliders size={14} strokeWidth={1.75} trigger="parent" />}
+              onClick={() => onSettings(subscription)}
+            >
+              {t("browse.collectRange")}
+            </MenuItem>
+          )}
+          <MenuSeparator />
           <MenuItem
             icon={<UserMinus size={14} strokeWidth={1.75} trigger="parent" />}
-            disabled={followWriting}
-            onClick={() => void feedback.unfollow({ userId: row.userId, name: row.name }, row.follow)}
+            disabled={busy}
+            onClick={onUnsubscribe}
           >
-            {t("browse.unfollowArtist")}
+            {t("browse.unsubscribe")}
           </MenuItem>
-        )}
-      </MenuPopup>
-    </Menu.Root>
+          {feedback && followed && (
+            <MenuItem
+              icon={<UserMinus size={14} strokeWidth={1.75} trigger="parent" />}
+              disabled={followWriting}
+              onClick={() => void feedback.unfollow({ userId: row.userId, name: row.name }, row.follow)}
+            >
+              {t("browse.unfollowArtist")}
+            </MenuItem>
+          )}
+        </MenuPopup>
+      </Menu.Root>
+      {picksLibrary && (
+        <LibraryPicker
+          open={handoff.open}
+          anchor={handoff.trigger.current}
+          align="end"
+          current={subscription.libraryId}
+          disabled={moveBusy}
+          onPick={change.pick}
+          onCreate={change.create}
+          onClose={handoff.close}
+        />
+      )}
+      {change.dialog}
+    </>
   );
 }
 
 /**
- * 统一画师目录里的一行。已订阅是浮纸卡，未订阅是沉静卡；未订阅仍可以聚焦与点进画师页，根元素不用 disabled。
+ * 统一画师目录里的一行。已订阅的画裱在一张浮起的纸上，未订阅的直接放在墙上；未订阅仍可以聚焦与点进画师页，根元素不用 disabled。
  * 多选态用 `data-selected`，外圈描边与浮纸投影分层叠加，不挤进卡片的圆角裁切。
  */
 export function ArtistDirectoryCard({
   row,
   mode,
-  compact,
   selecting,
   selected,
   busy,
@@ -105,7 +155,6 @@ export function ArtistDirectoryCard({
 }: {
   row: DirectoryArtist;
   mode: "grid" | "list";
-  compact: boolean;
   selecting: boolean;
   selected: boolean;
   busy: boolean;
@@ -148,10 +197,8 @@ export function ArtistDirectoryCard({
       }}
       previews={row.previewWorks}
       mode={mode}
-      compact={compact}
-      foot={subscribed ? "below" : "beside"}
-      muted={!subscribed}
       now={now}
+      note={mode === "grid" && row.subscription && <LibraryNote subscription={row.subscription} />}
       option={{
         "data-user-id": row.userId,
         "data-selected": selected || undefined,
@@ -172,9 +219,10 @@ export function ArtistDirectoryCard({
     >
       {subscribed && row.subscription ? (
         <>
-          <LibraryChip subscription={row.subscription} quiet={mode === "grid"} />
+          {mode === "list" && <LibraryChip subscription={row.subscription} />}
           <MoreMenu
             row={row}
+            picksLibrary={mode === "grid"}
             busy={busy}
             oldCount={oldCount}
             moveBusy={moveBusy}

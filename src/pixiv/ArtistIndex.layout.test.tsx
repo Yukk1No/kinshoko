@@ -92,10 +92,10 @@ it("翻到很下面再换成更矮的列表：按换之前的位置算，不被�
   expect(cardAt(index.scrollTop).dataset.userId).toBe(first);
 });
 
-async function listAt16() {
+async function listAt16(start = 240) {
   setExtraDirectoryArtists(people);
   const home = (density: number) => <PixivDensityContext value={density}>{homeElement()}</PixivDensityContext>;
-  const { rerender } = render(home(240));
+  const { rerender } = render(home(start));
   fireEvent.click(place("画师"));
   const index = await screen.findByRole("listbox", { name: "画师" });
   const mode = within(screen.getByRole("group", { name: "显示方式" }));
@@ -109,7 +109,7 @@ async function listAt16() {
 }
 
 it("列表第 16 号切到三列再切回来，程序触发的滚动不把锚点改成 15", async () => {
-  const { index, mode, height } = await listAt16();
+  const { index, mode, height } = await listAt16(300);
   fireEvent.click(mode.getByRole("button", { name: "卡片" }));
   expect(index.style.getPropertyValue("--pw-dir-columns")).toBe("3");
   fireEvent.scroll(index);
@@ -186,23 +186,27 @@ it.each(["目录", "名片", "批量"])("%s 换库只在打开时才准备选项
     renderHome();
     fireEvent.click(place("画师"));
     const cards = await screen.findByRole("listbox", { name: "画师" });
+    // 焦点收起名单后回到 trigger；目录卡上改库在“⋯”菜单里，先点开菜单，再点 opener。
     let trigger: HTMLElement;
+    let opener: HTMLElement | undefined;
     if (entry === "批量") {
       fireEvent.click(screen.getByRole("button", { name: "选择" }));
       fireEvent.keyDown(cards, { key: "a", ctrlKey: true });
       const dock = await screen.findByRole("toolbar", { name: "已选 1 位" });
       trigger = within(dock).getByRole("button", { name: "改收进的库" });
+    } else if (entry === "目录") {
+      trigger = within(cards).getByRole("button", { name: "更多操作：山田" });
+      fireEvent.click(trigger);
+      opener = await screen.findByRole("menuitem", { name: /^改收进的库/ });
     } else {
-      if (entry === "名片") {
-        fireEvent.click(within(cards).getByRole("button", { name: "看 山田 的作品" }));
-        await screen.findByRole("heading", { name: "山田" });
-      }
-      const scope = entry === "名片" ? document.querySelector<HTMLElement>(".pw-artist-hero")! : cards;
-      trigger = await within(scope).findByRole("button", { name: "改收进的库，现在收进「参考库」" });
+      fireEvent.click(within(cards).getByRole("button", { name: "看 山田 的作品" }));
+      await screen.findByRole("heading", { name: "山田" });
+      const hero = document.querySelector<HTMLElement>(".pw-artist-hero")!;
+      trigger = await within(hero).findByRole("button", { name: "改收进的库，现在收进「参考库」" });
     }
     const lists = () => picker.mock.calls.filter(([props]) => props.label === "收进哪个图库" && props.items.length);
     expect(lists()).toHaveLength(0);
-    fireEvent.click(trigger);
+    fireEvent.click(opener ?? trigger);
     const menu = await screen.findByRole("listbox", { name: "收进哪个图库" });
     expect(
       lists()
@@ -210,7 +214,7 @@ it.each(["目录", "名片", "批量"])("%s 换库只在打开时才准备选项
         .items.map((item) => item.label),
     ).toEqual(["参考库", "pixiv", "新建图库…"]);
     fireEvent.keyDown(menu, { key: "Escape" });
-    expect(document.activeElement).toBe(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   } finally {
     picker.mockRestore();
   }
@@ -253,7 +257,7 @@ it("搜索两百位画师只挂载窗口内的卡片，滚动后替换窗口", a
   fireEvent.keyDown(input, { key: "Enter" });
   const first = await screen.findByText("name-0");
   const scroller = first.closest<HTMLElement>(".pw-results")!;
-  expect(scroller.querySelectorAll(".pw-dir-card")).toHaveLength(21);
+  expect(scroller.querySelectorAll(".pw-dir-card")).toHaveLength(28);
   scroller.scrollTop = 4000;
   fireEvent.scroll(scroller);
   expect(first.isConnected).toBe(false);

@@ -8,38 +8,34 @@ import type { ArtistHead } from "./ArtistsView";
 
 type Preview = Pick<DirectoryPreview, "workId" | "page" | "url">;
 
-function Thumbs({ previews }: { previews: Preview[] }) {
+/** 一位画师的近作，最多三扇：第一扇摊开，其余收成竖条，指到哪扇哪扇摊开（artist-directory.css）。 */
+function Works({ previews }: { previews: Preview[] }) {
   const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
-  const slots: ReactNode[] = [];
-  for (const work of previews) {
-    if (broken.has(work.url)) continue;
-    const src = pixivImageSrc(work.url);
-    if (!src) continue;
-    slots.push(
-      <img
-        key={`${work.workId}:${work.page}:${work.url}`}
-        src={src}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        onError={() => setBroken((urls) => new Set(urls).add(work.url))}
-      />,
-    );
-    if (slots.length === 3) break;
-  }
-  const empty = slots.length === 0;
+  const works = previews
+    .flatMap((work) => {
+      const src = broken.has(work.url) ? null : pixivImageSrc(work.url);
+      return src ? [{ ...work, src }] : [];
+    })
+    .slice(0, 3);
   return (
-    <span className={empty ? "pw-dir-thumbs is-empty" : "pw-dir-thumbs"} aria-hidden="true">
-      {empty ? (
-        <span className="pw-dir-thumb-empty">
-          <ImageIcon size={16} strokeWidth={1.75} trigger="none" />
-        </span>
-      ) : (
-        Array.from(
-          { length: 3 },
-          (_, index) => slots[index] ?? <span key={`empty-${index}`} className="pw-dir-thumb-empty" />,
-        )
-      )}
+    <span className="pw-dir-works" data-count={works.length} aria-hidden="true">
+      {works.map((work) => (
+        <img
+          key={`${work.workId}:${work.page}:${work.url}`}
+          src={work.src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onError={() => setBroken((urls) => new Set(urls).add(work.url))}
+        />
+      ))}
+      {works.length === 0 &&
+        [0, 1, 2].map((panel) => (
+          <span key={panel} className="pw-dir-blank">
+            {panel === 0 && <ImageIcon size={16} strokeWidth={1.75} trigger="none" />}
+          </span>
+        ))}
     </span>
   );
 }
@@ -49,10 +45,8 @@ export function ArtistCard({
   activity,
   previews,
   mode,
-  compact = false,
-  foot = "beside",
-  muted,
   now,
+  note,
   onOpen,
   option,
   children,
@@ -61,12 +55,9 @@ export function ArtistCard({
   activity: Activity;
   previews: Preview[];
   mode: "grid" | "list";
-  /** 窄的网格卡：操作另起一行，见 ArtistIndex.tsx 的 `COMPACT_BELOW`。 */
-  compact?: boolean;
-  /** 宽的网格卡里操作放哪：和近况同一行的右端，或近况下面一行（内容长，如“收进”）。 */
-  foot?: "beside" | "below";
-  muted?: boolean;
   now: number;
+  /** 接在近况后面的一小段。 */
+  note?: ReactNode;
   onOpen: MouseEventHandler<HTMLButtonElement>;
   option?: HTMLAttributes<HTMLElement> & {
     "data-user-id": string;
@@ -81,9 +72,6 @@ export function ArtistCard({
       {...option}
       className={`pw-dir-card ${activity.subscription ? "is-subscribed" : "is-quiet"}`}
       data-mode={mode}
-      data-compact={(mode === "grid" && compact) || undefined}
-      data-foot={mode === "grid" ? foot : undefined}
-      data-muted={muted || undefined}
     >
       <button
         type="button"
@@ -91,14 +79,14 @@ export function ArtistCard({
         aria-label={t("browse.viewWorksOf", { name: artist.name })}
         onClick={onOpen}
       >
-        <Thumbs previews={previews} />
+        <Works previews={previews} />
       </button>
       <ArtistIdentity
         artist={artist}
         activity={activity}
         now={now}
         size={mode === "list" ? "list" : "card"}
-        unfollowedBesideName={mode === "grid" && !compact}
+        note={note}
         title={
           <button type="button" className="pw-dir-name k-name" title={artist.name} onClick={onOpen}>
             {artist.name}
