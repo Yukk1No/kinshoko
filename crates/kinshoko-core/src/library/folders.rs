@@ -85,7 +85,10 @@ pub(super) fn valid_name(name: &str) -> Result<String, Error> {
 }
 
 pub(super) fn ensure_folder(conn: &Connection, id: &str) -> Result<(), Error> {
-    parent_of(conn, id).map(drop)
+    conn.prepare_cached("SELECT 1 FROM folder WHERE id = ?1")?
+        .query_row([id], |_| Ok(()))
+        .optional()?
+        .ok_or(Error::UnknownFolder)
 }
 
 fn parent_of(conn: &Connection, id: &str) -> Result<Option<String>, Error> {
