@@ -1,9 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 import { appendPage } from "./wallPages";
-import { captureAnchor, resolveAnchor, layoutSections, masonry, visible } from "./layout";
+import { captureAnchor, resolveAnchor, layoutSections, masonry, neighbour, visible } from "./layout";
 
 const o = { width: 3 * 100 + 2 * 10 + 2 * 20, target: 100, gap: 10, pad: 20, capRatio: null };
 const square = (n: number) => Array.from({ length: n }, () => ({ w: 1, h: 1 }));
+
+it("uses the lane index for aligned horizontal neighbours on a large wall", () => {
+  const layout = masonry(square(10000), o);
+  let reads = 0;
+  const boxes = new Proxy(layout.boxes, {
+    get(target, key) {
+      if (typeof key === "string" && Number.isInteger(Number(key))) reads++;
+      return Reflect.get(target, key);
+    },
+  });
+  expect(neighbour({ ...layout, boxes }, 4999, "right")).toBe(5000);
+  expect(neighbour({ ...layout, boxes }, 4999, "left")).toBe(4998);
+  expect(reads).toBeLessThan(500);
+});
 
 describe("共用瀑布流：让出左上角第一格（lead）", () => {
   it("其余项绕着空格排，序号不变；收回后与原来一样", () => {

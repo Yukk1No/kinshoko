@@ -68,6 +68,7 @@ export function MasonryWall<T extends WallItem>({
   smoothWheel = true,
   zoomable = true,
   hasMore = false,
+  complete = false,
   anchorStorageKey = null,
   mapStoredAnchor,
   suspended = false,
@@ -442,6 +443,7 @@ export function MasonryWall<T extends WallItem>({
   const interactive = !!selection;
   const breakBox = tray && wallLayout.breakKind === "tray" ? wallLayout.breakBox : null;
 
+  const setSize = role === "listbox" ? (complete ? flatItems.length : -1) : undefined;
   const renderedItems: ReactNode[] = [];
   if (singleSection && mountedSingle) {
     const itemsList = flatItems;
@@ -454,6 +456,7 @@ export function MasonryWall<T extends WallItem>({
         resolveCachedCardNode({
           item,
           index: i,
+          setSize,
           box,
           selected: selectedSet.has(item.id),
           trayIndex,
@@ -482,6 +485,7 @@ export function MasonryWall<T extends WallItem>({
           resolveCachedCardNode({
             item,
             index: flat,
+            setSize,
             box,
             selected: selectedSet.has(item.id),
             trayIndex,

@@ -1,6 +1,7 @@
 // Shared masonry layout geometry and incremental prefix reuse (#713).
 // Dimensions come from stored metadata rather than DOM measurements, so identical inputs yield deterministic layouts.
 
+import { visible } from "./visible";
 import { appendedBlock } from "./wallPages";
 
 export type Box = { x: number; y: number; w: number; h: number };
@@ -372,27 +373,6 @@ function trayRows(
   return y - o.gap + pad;
 }
 
-/** Binary search per column for item indices intersecting [top, bottom). */
-export function visible(layout: Layout, top: number, bottom: number): number[] {
-  const out: number[] = [];
-  for (const lane of layout.lanes) {
-    let lo = 0;
-    let hi = lane.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      const b = layout.boxes[lane[mid]];
-      if (b.y + b.h < top) lo = mid + 1;
-      else hi = mid;
-    }
-    for (let i = lo; i < lane.length; i++) {
-      const b = layout.boxes[lane[i]];
-      if (b.y >= bottom) break;
-      out.push(lane[i]);
-    }
-  }
-  return out.sort((a, b) => a - b);
-}
-
 /** Item index at canvas coordinates (x, y), snapping to nearest item within nearby screen range; -1 if empty. */
 export function cardAt(layout: Layout, x: number, y: number): number {
   let best = -1;
@@ -443,4 +423,5 @@ export function zoomScrollTop(layout: Layout, index: number, pointerY: number, v
   return Math.max(0, Math.min(b.y + b.h / 2 - pointerY, layout.height - viewport));
 }
 
+export { visible };
 export { neighbour, type Direction } from "./neighbour";

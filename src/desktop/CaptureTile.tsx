@@ -68,7 +68,12 @@ export const CaptureTile = memo(function CaptureTile({
       : firstLibrary
         ? t("collectedInOne", { library: firstLibrary })
         : t("collected");
-  const label = [t("cardLabel", { time, width, height }), pinned && t("pinned"), collectedText]
+  const label = [
+    t("cardLabel", { time, width, height }),
+    pinned && t("pinned"),
+    collectedText,
+    issue === "failed" && t("imageMissing"),
+  ]
     .filter(Boolean)
     .join(t("labelJoin"));
   const primary = multi ? (selected ? t("deselect") : t("select")) : pinned ? t("bringToFront") : t("pin");
@@ -195,6 +200,7 @@ export const CaptureTile = memo(function CaptureTile({
           className="k-media-card-open capture-tile-open"
           ref={openRef}
           aria-label={label}
+          aria-busy={issue === "retrying" || undefined}
           aria-pressed={multi ? selected : undefined}
           onClick={(e) => handlers.current.onOpen(id, e)}
         >

@@ -44,6 +44,7 @@ describe("生产挂卡适配器与共用节点缓存", () => {
   const args = {
     item: { ...first, card: first },
     index: 0,
+    setSize: -1,
     box,
     selected: false,
     trayIndex: 0,
@@ -73,6 +74,9 @@ describe("生产挂卡适配器与共用节点缓存", () => {
   it("坐标、选中态、占位图、浏览范围或遮挡变化使缓存失效", () => {
     for (const patch of [
       { box: { ...box, y: box.y + 10 } },
+      { index: 1 },
+      { setSize: 2 },
+      { setSize: undefined },
       { selected: true },
       { item: { ...args.item, card: { ...first, placeholder: "data:image/png;base64,abc" } } },
       {

@@ -443,6 +443,7 @@ export function Wall({
         lead={lead}
         settle={settle}
         hasMore={cursor !== null}
+        complete={cursor === null && total === cards.length}
         nearEndOffset={OVERSCAN * 2}
         onNearEnd={cursor ? () => void loadMore() : undefined}
         anchorStorageKey={storeKey}

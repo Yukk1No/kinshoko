@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { createEvent, fireEvent, render, screen } from "@testing-library/react";
+import * as wallPages from "./wallPages";
 import { createRef, useRef, useState } from "react";
 import {
   MasonryWall,
@@ -32,6 +33,7 @@ function MemoryHarness({
   onContextTarget,
   onDrag,
   wallRef,
+  complete = true,
   animateReflow,
 }: {
   items?: MemItem[];
@@ -45,6 +47,7 @@ function MemoryHarness({
   onContextTarget?: (target: ContextTarget<MemItem>) => void;
   onDrag?: (ids: string[]) => void;
   wallRef?: React.Ref<MasonryWallHandle>;
+  complete?: boolean;
   animateReflow?: boolean;
 }) {
   const [selected, setSelected] = useState(new Set(initial));
@@ -61,6 +64,7 @@ function MemoryHarness({
         className="mem-wall"
         canvasClassName="mem-canvas"
         role="listbox"
+        complete={complete}
         ariaLabel="memory-wall"
         ariaMultiselectable
         tray={
@@ -152,6 +156,76 @@ function press(
 }
 
 describe("共用图片墙契约：选择、键盘、双击、右键与托盘", () => {
+  it("selects from the position index and keeps a range anchor without scanning ids", () => {
+    const project = vi.spyOn(wallPages, "projectItems");
+    const onSelection = vi.fn();
+    render(<MemoryHarness items={makeItems(10000)} onSelection={onSelection} />);
+    const ids = project.mock.results.at(-1)!.value.ids;
+    const lookup = vi.spyOn(ids, "indexOf");
+    fireEvent.click(itemEl("1"));
+    fireEvent.keyDown(itemEl("1"), { key: "ArrowRight" });
+    expect(onSelection).toHaveBeenLastCalledWith(["2"]);
+    expect(lookup).not.toHaveBeenCalled();
+    fireEvent.keyDown(itemEl("2"), { key: "ArrowRight", shiftKey: true, repeat: true });
+    expect(onSelection).toHaveBeenLastCalledWith(["2", "3"]);
+  });
+
+  it("ignores composing and consumed keys and consumes repeats without opening or closing twice", () => {
+    const onActivate = vi.fn();
+    const onSelection = vi.fn();
+    const onClose = vi.fn();
+    const outer = vi.fn();
+    render(
+      <div onKeyDown={outer}>
+        <MemoryHarness
+          initial={["2"]}
+          tray={{ hostId: "1", at: 1, count: 3 }}
+          onActivate={onActivate}
+          onSelection={onSelection}
+          onTrayClose={onClose}
+        />
+      </div>,
+    );
+    const card = itemEl("2");
+    for (const key of ["Enter", "Escape"]) {
+      fireEvent.keyDown(card, { key, isComposing: true });
+      fireEvent.keyDown(card, { key, keyCode: 229 });
+      const consumed = createEvent.keyDown(card, { key });
+      consumed.preventDefault();
+      fireEvent(card, consumed);
+    }
+    expect(onActivate).not.toHaveBeenCalled();
+    expect(onSelection).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(card, { key: "Enter" });
+    expect(fireEvent.keyDown(card, { key: "Enter", repeat: true })).toBe(false);
+    expect(onActivate).toHaveBeenCalledExactlyOnceWith("2");
+    outer.mockClear();
+    fireEvent.keyDown(card, { key: "Escape" });
+    expect(onSelection).toHaveBeenLastCalledWith([]);
+    expect(fireEvent.keyDown(card, { key: "Escape", repeat: true })).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(card, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(outer).not.toHaveBeenCalled();
+  });
+
+  it("updates virtual positions across sections and when the final page arrives", () => {
+    const items = makeItems(100);
+    const sections = [
+      { key: "a", items: items.slice(0, 2) },
+      { key: "b", items: items.slice(2) },
+    ];
+    const { rerender } = render(<MemoryHarness sections={sections} complete={false} />);
+    expect(itemEl("2").getAttribute("aria-posinset")).toBe("3");
+    expect(itemEl("2").getAttribute("aria-setsize")).toBe("-1");
+    rerender(<MemoryHarness sections={sections} />);
+    expect(itemEl("2").getAttribute("aria-setsize")).toBe("100");
+    rerender(<MemoryHarness items={items.slice(1)} />);
+    expect(itemEl("2").getAttribute("aria-posinset")).toBe("2");
+    expect(itemEl("2").getAttribute("aria-setsize")).toBe("99");
+  });
+
   it("单击选中、再单击激活、多选收缩，以及双击第一下判定", () => {
     const onSelection = vi.fn();
     const onActivate = vi.fn();
@@ -214,6 +288,8 @@ describe("共用图片墙契约：选择、键盘、双击、右键与托盘", (
     itemEl("0").focus();
     fireEvent.keyDown(itemEl("0"), { key: "ArrowDown" });
     expect(focusedId()).toBe("1");
+    expect(itemEl("1").getAttribute("aria-posinset")).toBe("2");
+    expect(itemEl("1").getAttribute("aria-setsize")).toBe("3");
     expect(onSelection).toHaveBeenLastCalledWith(["1"]);
 
     fireEvent.keyDown(itemEl("1"), { key: "ArrowDown", shiftKey: true });
