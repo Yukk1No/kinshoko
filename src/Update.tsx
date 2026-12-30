@@ -87,23 +87,23 @@ const installingNotice = (version: string, progress: UpdateProgress | null) => (
 });
 
 /** 安装：下载期间显示进度；成功时 Kinshoko 退出，由安装程序装好后重新启动。 */
-function useInstall(status: UpdateStatus | null) {
-  const [installing, setInstalling] = useState(false);
-  const progress = useUpdateProgress(installing);
-  const [failure, setFailure] = useState<InstallFailure | null>(null);
-
-  const install = async (version: string) => {
-    setInstalling(true);
-    setFailure(null);
+function useInstall() {
+  /** 安装时记版本号，失败后记原因；通知关闭、重试或收起时清掉旧失败。 */
+  const [attempt, setAttempt] = useState<string | InstallFailure | null>(null);
+  const installingVersion = typeof attempt === "string" ? attempt : null;
+  const failure = typeof attempt === "string" ? null : attempt;
+  const progress = useUpdateProgress(installingVersion !== null);
+  const reset = useCallback(() => setAttempt(null), []);
+  const install = useCallback(async (version: string, current: () => boolean = () => true) => {
+    setAttempt(version);
+    // 成功时 Kinshoko 退出，由安装程序装好后重新启动；只有失败会回到这里。
     try {
       await installShown(version);
     } catch (reason) {
-      setFailure(installFailure(version, reason));
-      setInstalling(false);
+      if (current()) setAttempt(installFailure(version, reason));
     }
-  };
-  const expired = failure?.outdated && status?.state === "available";
-  return { installing, progress, error: failure === null || expired ? null : errorText(failure.reason), install };
+  }, []);
+  return { installingVersion, progress, failure, install, reset };
 }
 
 /**
@@ -125,7 +125,10 @@ export function UpdateSection({
   const { value: status } = useUpdateStatus();
   const [checking, setChecking] = useState(false);
   const [steps, setSteps] = useState(false);
-  const { installing, progress, error, install } = useInstall(status);
+  const { installingVersion, progress, failure, install } = useInstall();
+  const installing = installingVersion !== null;
+  const expired = failure?.outdated && status?.state === "available";
+  const error = failure === null || expired ? null : errorText(failure.reason);
 
   if (status === null) return null;
 
@@ -270,10 +273,7 @@ export function UpdateSection({
 export function UpdateNotice() {
   const toast = useToast();
   const { value: status, error: statusError } = useUpdateStatus();
-  const [installingVersion, setInstallingVersion] = useState<string | null>(null);
-  const progress = useUpdateProgress(installingVersion !== null);
-  /** 通知正在说明的安装失败；画师关掉、重试或通知收起后为 null。 */
-  const [failure, setFailure] = useState<InstallFailure | null>(null);
+  const { installingVersion, progress, failure, install: start, reset } = useInstall();
   /** 正在显示的更新通知；画师关掉或换通道收起后为 null。 */
   const shown = useRef<string | null>(null);
   /** 通知现在的内容，按当前界面语言生成；换语言时重新生成（#354）。 */
@@ -299,22 +299,13 @@ export function UpdateNotice() {
     if (id !== null) toast.close(id);
   }, [toast]);
 
-  const installRef = useRef<(id: string, version: string) => void>(() => {});
   const install = useCallback(
     (id: string, version: string) => {
-      setInstallingVersion(version);
-      setFailure(null);
       present(id, installingNotice(version, null));
-      // 成功时 Kinshoko 退出，由安装程序装好后重新启动；只有失败会回到这里。
-      void installShown(version).catch((reason) => {
-        if (shown.current !== id) return;
-        setInstallingVersion(null);
-        setFailure(installFailure(version, reason));
-      });
+      void start(version, () => shown.current === id);
     },
-    [present],
+    [present, start],
   );
-  installRef.current = install;
 
   // 自动检查不是画师点的，失败不打扰；设置 › 更新里点检查会显示原因。记一条供排查。
   useEffect(() => {
@@ -329,10 +320,9 @@ export function UpdateNotice() {
   }, [status]);
 
   const withdraw = useCallback(() => {
-    setInstallingVersion(null);
-    setFailure(null);
+    reset();
     close();
-  }, [close]);
+  }, [close, reset]);
   // 换了通道，旧通道查到的版本就作废：收到通知立即收起，不等重读。
   useEffect(
     () =>
@@ -368,12 +358,12 @@ export function UpdateNotice() {
       action: retryable
         ? {
             label: i18n.t("update:notice.retry"),
-            onClick: () => installRef.current(id, failure.version),
+            onClick: () => install(id, failure.version),
             keepOpen: true,
           }
         : undefined,
     }));
-  }, [failure, retryable, present]);
+  }, [failure, retryable, present, install]);
 
   // 进度事件经共享镜像到达；每一次都是这一刻的完整进度，直接就地更新通知。
   useEffect(() => {
@@ -399,14 +389,13 @@ export function UpdateNotice() {
         if (shown.current === id) {
           shown.current = null;
           content.current = null;
-          setInstallingVersion(null);
-          setFailure(null);
+          reset();
         }
       },
     });
     shown.current = id;
     content.current = available;
-  }, [status, failure, toast, install]);
+  }, [status, failure, toast, install, reset]);
 
   useEffect(() => {
     const relabel = () => {

@@ -1,3 +1,4 @@
+import { createStoreListeners } from "./storeListeners";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ApplicationSettingsRestored } from "../bindings/ApplicationSettingsRestored";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
@@ -136,7 +137,7 @@ export function createShellSettings(onChange?: (view: ShellSettingsView) => void
   let densityDraft: number | null = null;
   let densityRevision = 0;
   const tagDraft = () => tagShown && { ...(submitter.state().view?.tagDisplay ?? DEFAULT_TAG_DISPLAY), ...tagShown };
-  const listeners = new Set<() => void>();
+  const { subscribe, emit } = createStoreListeners();
   let snapshot: SubmitterState<ShellSettingsView> & { tagDraft: TagDisplay | null; densityDraft: number | null } = {
     ...submitter.state(),
     tagDraft: null,
@@ -144,7 +145,7 @@ export function createShellSettings(onChange?: (view: ShellSettingsView) => void
   };
   const refresh = () => {
     snapshot = { ...submitter.state(), tagDraft: tagDraft(), densityDraft };
-    for (const listener of listeners) listener();
+    emit();
   };
   submitter.subscribe(refresh);
 
@@ -154,12 +155,7 @@ export function createShellSettings(onChange?: (view: ShellSettingsView) => void
 
   return {
     state: () => snapshot,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe,
     load,
     loadMirror,
     submit,

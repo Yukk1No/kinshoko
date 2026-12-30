@@ -18,8 +18,7 @@ type RuntimeContextValue = {
 const RuntimeContext = createContext<RuntimeContextValue | null>(null);
 
 export function RuntimeProvider({ children }: { children: ReactNode }) {
-  const [status, setStatus] = useState<RuntimeStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<Pick<RuntimeContextValue, "status" | "error">>({ status: null, error: null });
   const [checking, setChecking] = useState(false);
   const generation = useRef(0);
   const check = useCallback(async () => {
@@ -27,17 +26,11 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     setChecking(true);
     try {
       const facts = await probeRuntime();
-      const next = await runtimeStatus(facts);
-      if (generation.current === request) {
-        setStatus(next);
-        setError(null);
-      }
+      const status = await runtimeStatus(facts);
+      if (generation.current === request) setResult({ status, error: null });
       return facts;
     } catch (reason) {
-      if (generation.current === request) {
-        setStatus(null);
-        setError(errorText(reason));
-      }
+      if (generation.current === request) setResult({ status: null, error: errorText(reason) });
       throw reason;
     } finally {
       if (generation.current === request) setChecking(false);
@@ -50,25 +43,24 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       generation.current += 1;
     };
   }, [check]);
-  return <RuntimeContext value={{ status, error, checking, check }}>{children}</RuntimeContext>;
+  return <RuntimeContext value={{ ...result, checking, check }}>{children}</RuntimeContext>;
 }
 
 /** 原有脱敏报告与保存对话框。每次由用户发起，测量本窗口，不保存能力日志、不上传。 */
 export function useDiagnosticsReport(onError: (error: unknown) => void) {
   const runtime = useContext(RuntimeContext);
   const [text, setText] = useState<string | null>(null);
-  const facts = () => (runtime ? runtime.check() : Promise.resolve(undefined));
+  const run = async (action: (facts?: RuntimeCapabilities) => Promise<unknown>) => {
+    try {
+      await action(await runtime?.check());
+    } catch (error) {
+      onError(error);
+    }
+  };
   return {
     text,
-    show: () =>
-      void facts()
-        .then(diagnosticsReport)
-        .then(setText)
-        .catch((e) => onError(e)),
-    save: (pinSession?: number) =>
-      void facts()
-        .then((runtime) => exportDiagnostics(runtime, pinSession))
-        .catch((e) => onError(e)),
+    show: () => void run((facts) => diagnosticsReport(facts).then(setText)),
+    save: (pinSession?: number) => void run((facts) => exportDiagnostics(facts, pinSession)),
   };
 }
 
