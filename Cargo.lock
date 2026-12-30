@@ -5506,8 +5506,6 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-updater"
 version = "2.13.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3cb0b2ea3e85ca287990d3859a29cc5cb18024240fd78f62e027fb7963670f18"
 dependencies = [
  "base64 0.22.1",
  "dirs 7.0.0",
