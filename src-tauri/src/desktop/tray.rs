@@ -30,13 +30,8 @@ pub fn relabel_tray(app: &AppHandle) {
     let Some(tray) = app.tray_by_id("main") else {
         return;
     };
-    match tray_menu(app) {
-        Ok(menu) => {
-            if let Err(e) = tray.set_menu(Some(menu)) {
-                crate::run_log::warn("无法更新托盘菜单", e);
-            }
-        }
-        Err(e) => crate::run_log::warn("无法更新托盘菜单", e),
+    if let Err(e) = tray_menu(app).and_then(|menu| tray.set_menu(Some(menu))) {
+        crate::run_log::warn("无法更新托盘菜单", e);
     }
 }
 

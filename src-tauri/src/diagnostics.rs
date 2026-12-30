@@ -94,7 +94,7 @@ fn system_facts() -> SystemFacts {
 
 fn app_facts(app: &AppHandle, state: &State<'_, ShellState>) -> Result<AppFacts, CommandError> {
     let migration_problem = crate::data_dirs::migration_problem(app);
-    let shell = state.0.lock().map_err(CommandError::system)?;
+    let shell = crate::sync::command_lock(&state.0)?;
     Ok(AppFacts {
         data_migration_problem: migration_problem,
         version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -128,7 +128,7 @@ pub async fn pin_diagnostics(
     state: State<'_, ShellState>,
     action: String,
 ) -> Result<i32, CommandError> {
-    let shell = state.0.lock().map_err(CommandError::system)?;
+    let shell = crate::sync::command_lock(&state.0)?;
     Ok(pin_shell::trace::control(&action, shell.settings.run_log()))
 }
 
@@ -305,7 +305,7 @@ mod tests {
         });
         let detail = lock.lock().unwrap_err().to_string();
 
-        let error = lock.lock().map_err(CommandError::system).unwrap_err();
+        let error = crate::sync::command_lock(&lock).unwrap_err();
 
         assert_eq!(
             shape(error),

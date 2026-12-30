@@ -133,7 +133,7 @@ pub async fn set_run_log(
     state: State<'_, ShellState>,
     on: bool,
 ) -> Result<kinshoko_core::ShellSettingsView, CommandError> {
-    let mut shell = state.0.lock().map_err(CommandError::system)?;
+    let mut shell = crate::sync::command_lock(&state.0)?;
     shell.settings.set_run_log(on).map_err(CommandError::from)?;
     if let Some(log) = log() {
         log.set_enabled(on);

@@ -18,7 +18,7 @@ pub fn app_info() -> AppInfo {
 pub async fn shell_settings(
     state: State<'_, ShellState>,
 ) -> Result<ShellSettingsView, CommandError> {
-    Ok(state.0.lock().map_err(CommandError::system)?.view())
+    Ok(crate::sync::command_lock(&state.0)?.view())
 }
 
 /// 改一项程序设置（#527），返回改后的整份设置。哪些设置走这里、怎样加一项，见 `SettingChange`。
@@ -33,7 +33,7 @@ pub async fn change_setting(
     change: SettingChange,
 ) -> Result<ShellSettingsView, CommandError> {
     let view = {
-        let mut shell = state.0.lock().map_err(CommandError::system)?;
+        let mut shell = crate::sync::command_lock(&state.0)?;
         match change {
             SettingChange::Autostart { on } => {
                 change_autostart(&mut shell.settings, on, |on| {
@@ -127,7 +127,7 @@ pub async fn set_shortcuts_paused(
     state: State<'_, ShellState>,
     paused: bool,
 ) -> Result<ShellSettingsView, CommandError> {
-    let mut guard = state.0.lock().map_err(CommandError::system)?;
+    let mut guard = crate::sync::command_lock(&state.0)?;
     let shell = &mut *guard;
     if paused {
         shell.shortcuts.pause(&shell.settings);
@@ -188,7 +188,7 @@ pub fn interface_language() -> &'static str {
 pub async fn interface_language_choice(
     state: State<'_, InterfaceLanguageState>,
 ) -> Result<&'static str, CommandError> {
-    Ok(state.0.lock().map_err(CommandError::system)?.choice())
+    Ok(crate::sync::command_lock(&state.0)?.choice())
 }
 
 /// 改选界面语言（`system`、`zh-CN` 或 `en`）并保存，返回实际采用的界面语言。
@@ -199,12 +199,7 @@ pub async fn set_interface_language(
     state: State<'_, InterfaceLanguageState>,
     lang: String,
 ) -> Result<&'static str, CommandError> {
-    let choice = state
-        .0
-        .lock()
-        .map_err(CommandError::system)?
-        .set(&lang)
-        .map_err(CommandError::from)?;
+    let choice = crate::sync::command_lock(&state.0)?.set(&lang)?;
     let lang = shell::choose_interface_language(choice);
     kinshoko_core::interface_lang::set(lang);
     shell::announce_interface_language(&app, lang);
@@ -214,7 +209,7 @@ pub async fn set_interface_language(
 /// 本机的界面缩放档位（百分比）。
 #[tauri::command]
 pub async fn ui_scale(state: State<'_, UiScaleState>) -> Result<u16, CommandError> {
-    Ok(state.0.lock().map_err(CommandError::system)?.percent())
+    Ok(crate::sync::command_lock(&state.0)?.percent())
 }
 
 /// 换一档界面缩放：保存后立即缩放主窗口，不需要重启。
@@ -225,8 +220,8 @@ pub async fn set_ui_scale(
     percent: u16,
 ) -> Result<u16, CommandError> {
     let factor = {
-        let mut scale = state.0.lock().map_err(CommandError::system)?;
-        scale.set(percent).map_err(CommandError::from)?;
+        let mut scale = crate::sync::command_lock(&state.0)?;
+        scale.set(percent)?;
         scale.factor()
     };
     shell::apply_ui_scale(&app, factor);

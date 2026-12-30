@@ -452,6 +452,11 @@ fn backup_or_restore_running(running: OperationKind) -> CommandError {
     )
 }
 
+fn configured_target(app: &AppHandle) -> Result<BackupTarget, CommandError> {
+    let path = with_plan(app, |p| Ok(p.target().map(PathBuf::from)))?.ok_or_else(no_target)?;
+    Ok(BackupTarget::new(&path))
+}
+
 fn no_target() -> CommandError {
     CommandError::new(ErrorKind::NoBackupTarget, "还没有选择备份目标")
 }
@@ -569,14 +574,7 @@ pub async fn start_backup(app: AppHandle) -> Result<(), CommandError> {
 /// 备份目标里的日期，新的在前；读不了的另列。
 #[tauri::command]
 pub async fn backup_snapshots(app: AppHandle) -> Result<SnapshotList, CommandError> {
-    command(move || {
-        let target =
-            with_plan(&app, |p| Ok(p.target().map(PathBuf::from)))?.ok_or_else(no_target)?;
-        BackupTarget::new(&target)
-            .snapshot_list()
-            .map_err(CommandError::from)
-    })
-    .await
+    command(move || Ok(configured_target(&app)?.snapshot_list()?)).await
 }
 
 /// 从快照恢复出独立的资料库（放在 `into` 下，登记到本设备但不切换）与参考组，并返回自动运行的
@@ -590,14 +588,7 @@ pub async fn restore_backup(
     command(move || {
         restore(
             &app,
-            |app| {
-                let target =
-                    with_plan(app, |p| Ok(p.target().map(PathBuf::from)))?.ok_or_else(no_target)?;
-                Ok((
-                    BackupSource::Folder(BackupTarget::new(&target)),
-                    snapshot_id,
-                ))
-            },
+            |app| Ok((BackupSource::Folder(configured_target(app)?), snapshot_id)),
             &into,
             None,
         )

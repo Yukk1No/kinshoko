@@ -14,7 +14,7 @@ use kinshoko_core::subscription::relocate::{self, MoveReport, OldImages};
 use kinshoko_core::subscription::{MovedWork, OldPage};
 use tauri::AppHandle;
 
-use super::{publish, require};
+use super::{require, write_store};
 
 struct Opened(AppHandle);
 
@@ -109,13 +109,10 @@ pub async fn subscription_move_old(
     app: AppHandle,
     ids: Vec<String>,
 ) -> Result<MoveReport, CommandError> {
-    let store = require(&app)?.store.clone();
-    let worker = app.clone();
-    command(move || {
-        let used = used_in_groups(&worker, &store.old_pages(&ids)?)?;
-        let report = relocate::move_old(&store, &Opened(worker.clone()), &used, &ids)?;
-        publish(&worker);
-        Ok(report)
+    write_store(app, move |store, app| {
+        let used = used_in_groups(app, &store.old_pages(&ids)?)?;
+        let opened = Opened(app.clone());
+        Ok(relocate::move_old(store, &opened, &used, &ids)?)
     })
     .await
 }
@@ -126,12 +123,8 @@ pub async fn subscription_undo_move(
     app: AppHandle,
     works: Vec<MovedWork>,
 ) -> Result<(), CommandError> {
-    let store = require(&app)?.store.clone();
-    let worker = app.clone();
-    command(move || {
-        relocate::undo_move(&store, &Opened(worker.clone()), &works)?;
-        publish(&worker);
-        Ok(())
+    write_store(app, move |store, app| {
+        relocate::undo_move(store, &Opened(app.clone()), &works).map_err(Into::into)
     })
     .await
 }

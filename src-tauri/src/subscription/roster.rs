@@ -14,7 +14,7 @@ use kinshoko_core::subscription::{
 };
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::{SubscriptionState, now_ms, publish, require, require_on};
+use super::{SubscriptionState, now_ms, publish, require, require_on, write_store};
 
 /// 订阅来源的请求没成。
 pub(super) fn source_failed(reason: SourceError) -> CommandError {
@@ -197,13 +197,10 @@ pub async fn subscription_set_libraries(
     app: AppHandle,
     changes: Vec<SubscriptionLibraryWrite>,
 ) -> Result<Vec<Subscription>, CommandError> {
-    let store = require(&app)?.store.clone();
-    command(move || {
-        let changed = store
+    write_store(app, move |store, _| {
+        store
             .set_libraries_matching(&changes)
-            .map_err(cas_write_failed)?;
-        publish(&app);
-        Ok(changed)
+            .map_err(cas_write_failed)
     })
     .await
 }
@@ -216,19 +213,14 @@ pub async fn subscription_remove(
     id: String,
     expected: Option<ExpectedSubscription>,
 ) -> Result<(), CommandError> {
-    let store = require(&app)?.store.clone();
-    command(move || {
-        match expected {
-            Some(expected) if expected.id == id => store
-                .remove_matching(&read_of(&expected))
-                .map_err(cas_write_failed),
-            Some(_) => Err(CommandError::system(
-                "subscription expectation does not match id",
-            )),
-            None => store.remove(&id).map_err(CommandError::system),
-        }?;
-        publish(&app);
-        Ok(())
+    write_store(app, move |store, _| match expected {
+        Some(expected) if expected.id == id => store
+            .remove_matching(&read_of(&expected))
+            .map_err(cas_write_failed),
+        Some(_) => Err(CommandError::system(
+            "subscription expectation does not match id",
+        )),
+        None => store.remove(&id).map_err(CommandError::system),
     })
     .await
 }
