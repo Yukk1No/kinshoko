@@ -442,6 +442,9 @@ fn collect(
             Err(error) if error.stops_check() => return Err(error),
             Err(_) => return Ok(None),
         };
+        if !store.exists(&subscription.id)? {
+            return Err(SourceError::Cancelled);
+        }
         let page_info = work.page_info(key.source, page, url);
         let Ok(image_id) = destination.import(&subscription.library_id, page_info, &bytes) else {
             return Ok(None);

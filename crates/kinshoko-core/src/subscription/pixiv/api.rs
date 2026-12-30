@@ -416,11 +416,16 @@ impl Source for PixivSource {
         if !self.requests.pacers.download(self.priority, &self.cancel) {
             return Err(SourceError::Cancelled);
         }
-        self.requests.send(self.epoch, &self.cancel, || {
+        let result = self.requests.send(self.epoch, &self.cancel, || {
             images::fetch(&self.requests.agent, url)
-        })
+        });
+        // Let send record a source-wide 429 before discarding a stale response.
+        self.requests.check(self.epoch, &self.cancel)?;
+        result
     }
 }
 
+#[cfg(test)]
+mod download_tests;
 #[cfg(test)]
 mod tests;
