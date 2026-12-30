@@ -1,6 +1,41 @@
-//! Synchronous cleanup of files and directories owned by a package export.
+//! Cleanup of owned temporary files and inventoried staging directories.
 
-use std::{io, thread, time::Duration};
+use std::{
+    collections::BTreeSet,
+    fs, io,
+    path::{Path, PathBuf},
+    thread,
+    time::Duration,
+};
+
+pub(crate) fn plain(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return false;
+        }
+    }
+    !meta.is_symlink() && (meta.is_file() || meta.is_dir())
+}
+
+/// Only remove inventoried entries, children first. Return false on a type
+/// outside the allowed set so the caller can report a loss of ownership.
+pub(crate) fn remove_entries(root: &Path, entries: &BTreeSet<PathBuf>) -> io::Result<bool> {
+    for relative in entries.iter().rev() {
+        let path = root.join(relative);
+        let meta = fs::symlink_metadata(&path)?;
+        if !plain(&meta) {
+            return Ok(false);
+        }
+        if meta.is_dir() {
+            fs::remove_dir(path)?;
+        } else {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(true)
+}
 
 pub(crate) fn remove_temporary(site: &'static str, remove: impl FnMut() -> io::Result<()>) {
     if let Err(error) = retry_removal(remove, thread::sleep) {

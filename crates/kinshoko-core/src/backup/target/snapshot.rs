@@ -2,6 +2,71 @@
 
 use super::*;
 
+/// Keep the leases alive until publication. Original references borrow their source snapshots.
+pub(super) struct PreparedSnapshot {
+    manifest: Manifest,
+    snaps: Vec<library::LibrarySnapshot>,
+}
+
+impl PreparedSnapshot {
+    pub(super) fn for_package(
+        work: &Path,
+        export: &PackageExport,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<Self, BackupError> {
+        use crate::package::PackageError;
+        let mut manifest = Manifest {
+            format: FORMAT.into(),
+            format_version: FORMAT_VERSION,
+            id: snapshot_id(export.at),
+            created_at: export.at,
+            scope: export.scope.clone(),
+            libraries: Vec::new(),
+            groups: Vec::new(),
+            skipped: Vec::new(),
+        };
+        let mut problems = Vec::new();
+        // 快照持有各库的原文件租约，写完原图才放。
+        let snaps = Library::with_snapshot_cancel(cancel, || {
+            prepare_snapshot(
+                work,
+                export.scope,
+                export.sources,
+                export.catalog,
+                &mut manifest,
+                &mut problems,
+                &mut Vec::new(),
+                true,
+            )
+        })?
+        .ok_or(PackageError::Cancelled)??;
+        if !problems.is_empty() {
+            return Err(BackupError::Problems(problems));
+        }
+        for snap in &snaps {
+            manifest.libraries.push(manifest_library(snap, work)?);
+        }
+        Ok(Self { manifest, snaps })
+    }
+
+    pub(super) fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
+    pub(super) fn originals(&self) -> Vec<(&library::Dependency, &str)> {
+        let mut seen = BTreeSet::new();
+        let mut originals = Vec::new();
+        for snap in &self.snaps {
+            for dep in &snap.originals {
+                if seen.insert(dep.file.sha256.as_str()) {
+                    originals.push((dep, snap.library.name.as_str()));
+                }
+            }
+        }
+        originals
+    }
+}
+
 /// 先固定组引用，再取库快照，写进快照目录 `work`（参考组文件与截图、各库的数据库快照）；原图
 /// 不在这里复制。参考组写进 `manifest.groups`；分项问题记进 `problems`，读不到的库记进
 /// `skipped`。`strict` 时读不到的库都算问题（单文件导出：画师刚选的库必须都在）；否则只有全都
@@ -22,53 +87,50 @@ pub(super) fn prepare_snapshot(
     let groups_dir = work.join("groups");
     fs::create_dir_all(&groups_dir).map_err(BackupError::TargetWrite)?;
     for g in &scope.groups {
-        match sources.groups.snapshot(&g.id) {
-            Ok(bytes) => {
-                let libraries = match ReferenceGroups::snapshot_libraries(&bytes) {
-                    Ok(libraries) => libraries,
-                    Err(e) => {
-                        problems.push(group_backup_problem(&g.name, e));
-                        continue;
-                    }
-                };
-                if libraries.iter().any(|id| {
-                    !scope.libraries.iter().any(|l| &l.id == id)
-                        && !scope.uncovered.iter().any(|u| {
-                            matches!(u,
+        let snapshot = sources.groups.snapshot(&g.id).and_then(|bytes| {
+            ReferenceGroups::snapshot_libraries(&bytes).map(|libraries| (bytes, libraries))
+        });
+        let (bytes, libraries) = match snapshot {
+            Ok(snapshot) => snapshot,
+            Err(e) => {
+                problems.push(group_backup_problem(&g.name, e));
+                continue;
+            }
+        };
+        if libraries.iter().any(|id| {
+            !scope.libraries.iter().any(|l| &l.id == id)
+                && !scope.uncovered.iter().any(|u| {
+                    matches!(u,
                                 Uncovered::Library { group, library_id, .. }
                                     if group.id == g.id && library_id == id)
-                        })
-                }) {
-                    problems.push(BackupProblem::new(
-                        ErrorKind::BackupGroupNewLibrary {
-                            name: g.name.clone(),
-                        },
-                        format!(
-                            "参考组“{}”有新的资料库引用，请重新计算备份范围后重试",
-                            g.name
-                        ),
-                    ));
-                    continue;
-                }
-                let captures =
-                    match group_captures::save(sources.groups, &g.id, &bytes, &groups_dir) {
-                        Ok(captures) => captures,
-                        Err(e) => {
-                            problems.push(group_backup_problem(&g.name, e));
-                            continue;
-                        }
-                    };
-                write_synced(&groups_dir.join(format!("{}.json", g.id)), &bytes)
-                    .map_err(BackupError::TargetWrite)?;
-                manifest.groups.push(ManifestGroup {
-                    id: g.id.clone(),
+                })
+        }) {
+            problems.push(BackupProblem::new(
+                ErrorKind::BackupGroupNewLibrary {
                     name: g.name.clone(),
-                    sha256: sha256(&bytes),
-                    captures,
-                });
-            }
-            Err(e) => problems.push(group_backup_problem(&g.name, e)),
+                },
+                format!(
+                    "参考组“{}”有新的资料库引用，请重新计算备份范围后重试",
+                    g.name
+                ),
+            ));
+            continue;
         }
+        let captures = match group_captures::save(sources.groups, &g.id, &bytes, &groups_dir) {
+            Ok(captures) => captures,
+            Err(e) => {
+                problems.push(group_backup_problem(&g.name, e));
+                continue;
+            }
+        };
+        write_synced(&groups_dir.join(format!("{}.json", g.id)), &bytes)
+            .map_err(BackupError::TargetWrite)?;
+        manifest.groups.push(ManifestGroup {
+            id: g.id.clone(),
+            name: g.name.clone(),
+            sha256: sha256(&bytes),
+            captures,
+        });
     }
 
     let mut snaps = Vec::new();

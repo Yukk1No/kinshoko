@@ -5,16 +5,8 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-pub(super) fn plain(meta: &fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if meta.file_attributes() & 0x400 != 0 {
-            return false;
-        }
-    }
-    !meta.is_symlink()
-}
+pub(super) use crate::package::cleanup::plain;
+use crate::package::cleanup::remove_entries;
 
 enum Stage {
     Gone,
@@ -59,7 +51,6 @@ fn walk(root: &Path, dir: &Path, entries: &mut BTreeSet<PathBuf>) -> Result<(), 
         }
         let meta = fs::symlink_metadata(entry.path())?;
         if !plain(&meta)
-            || !(meta.is_file() || meta.is_dir())
             || (dir.as_os_str().is_empty()
                 && (!meta.is_dir()
                     || !matches!(relative.to_str(), Some(".read" | ".libraries" | "groups"))))
@@ -86,8 +77,7 @@ pub(super) fn inventory(journal: &Journal) -> Result<BTreeSet<PathBuf>, BackupEr
 pub(super) fn remove(journal: &Journal) -> Result<(), BackupError> {
     let stage = &journal.stage;
     match inspect(journal)? {
-        Stage::Gone => return Ok(()),
-        Stage::NoOwner => return Ok(()),
+        Stage::Gone | Stage::NoOwner => return Ok(()),
         Stage::Owned => {}
     }
     // 没有清单（旧日志，或暂存里有恢复不会写的东西）时未知内容留盘，不挡住后面的恢复。
@@ -102,20 +92,7 @@ pub(super) fn remove(journal: &Journal) -> Result<(), BackupError> {
     if !entries.is_subset(&journal.staged) {
         return Err(RestoreProblem::StageNotOwned.into());
     }
-    // 先子后父，目录只删空的。核对后多出来的内容也不会被递归删除。
-    for relative in entries.iter().rev() {
-        let path = stage.join(relative);
-        let meta = fs::symlink_metadata(&path)?;
-        if !plain(&meta) {
-            return Err(RestoreProblem::StageNotOwned.into());
-        }
-        if meta.is_dir() {
-            fs::remove_dir(path)?;
-        } else {
-            fs::remove_file(path)?;
-        }
-    }
-    if !owned(journal)? {
+    if !remove_entries(stage, &entries)? || !owned(journal)? {
         return Err(RestoreProblem::StageNotOwned.into());
     }
     fs::remove_file(stage.join("owner"))?;

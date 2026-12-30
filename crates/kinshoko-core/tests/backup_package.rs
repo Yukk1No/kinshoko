@@ -548,3 +548,29 @@ fn a_damaged_original_inside_the_file_is_not_restored() {
     assert!(names(&into).is_empty());
     assert!(groups.list().unwrap().is_empty());
 }
+
+#[test]
+fn backup_counts_shared_originals_per_reference_but_packages_them_once() {
+    let device = Device::new();
+    device.curate();
+    import(&device.old, &device.dir.path().join("shared"), &[1]);
+    let folder = target(device.dir.path());
+    let first = device.backup(&folder, at(0, 1));
+    assert!(first.complete);
+    assert_eq!((first.copied, first.reused), (5, 1));
+    let second = device.backup(&folder, at(0, 2));
+    assert_eq!((second.copied, second.reused), (0, 6));
+    let out = device.dir.path().join("shared.kinshoko-backup");
+    let report = export(&device, &out, VolumeLimits::default()).unwrap();
+    assert_eq!(report.originals, 5);
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(out).unwrap()).unwrap();
+    let manifest: serde_json::Value =
+        serde_json::from_reader(archive.by_name("snapshot/manifest.json").unwrap()).unwrap();
+    let libraries = manifest["libraries"].as_array().unwrap();
+    assert_eq!(libraries.len(), 2);
+    assert!(
+        libraries
+            .iter()
+            .all(|lib| lib["originals"].as_array().unwrap().len() == 3)
+    );
+}
