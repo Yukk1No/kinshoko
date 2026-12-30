@@ -4,6 +4,7 @@ import wall from "../locales/en/wall";
 import viewer from "../locales/en/viewer";
 import library from "../locales/en/library";
 import search from "../locales/en/search";
+import colors from "../locales/en/colors";
 import workspace from "../locales/en/workspace";
 import tags from "../locales/en/tags";
 import inspector from "../locales/en/inspector";
@@ -22,6 +23,7 @@ export default {
   viewer,
   library,
   search,
+  colors,
   workspace,
   tags,
   inspector,

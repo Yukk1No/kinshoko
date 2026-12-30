@@ -1,5 +1,7 @@
 // 原型用的假后端：正式程序的界面照常运行，Tauri 命令在这里按命令名回答固定的样本数据。不保存任何东西。
 import { emit } from "@tauri-apps/api/event";
+import type { WorkspaceQuery } from "../../../src/bindings/WorkspaceQuery";
+import { colorReplies, type Sample, swatchColors } from "./colors";
 import { mockConvertFileSrc, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
 type Args = Record<string, unknown>;
@@ -41,15 +43,35 @@ const language = {
 
 /** 样张的宽高；编号决定色块的颜色（见 vite.config.ts）。 */
 const shapes = [[3, 4], [4, 3], [1, 1], [2, 3], [16, 9], [3, 5], [5, 4], [3, 4], [9, 16], [4, 5], [1, 1], [7, 5]];
-const cards = Array.from({ length: 96 }, (_, index) => {
+const cardOf = (imageId: string, width: number, height: number) => ({
+  id: imageId, width, height, adult: false, libraryId: "L1", imageId,
+  sources: [{ libraryId: "L1", libraryName: "工作参考", imageId, unavailable: null, matches: true, deleted: false }],
+});
+let samples: Sample[] = Array.from({ length: 96 }, (_, index) => {
   const [w, h] = shapes[index % shapes.length];
   const width = w * 300, height = h * 300;
   const imageId = `p${index + 1}-${width}x${height}`;
-  return {
-    id: imageId, width, height, adult: false, libraryId: "L1", imageId,
-    sources: [{ libraryId: "L1", libraryName: "工作参考", imageId, unavailable: null, matches: true, deleted: false }],
-  };
+  return { card: cardOf(imageId, width, height), found: swatchColors(index + 1) };
 });
+/** `catalog=<地址>`：换成一份带真图的样本（见 colors.ts）。 */
+export async function loadCatalog() {
+  const address = params.get("catalog");
+  if (!address) return;
+  type Row = { id: string; w: number; h: number; found: Sample["found"]; name?: string; tags?: string[] };
+  const rows = (await (await fetch(address)).json()) as Row[];
+  samples = rows.map(({ id, w, h, ...rest }) => ({ card: cardOf(id, w, h), ...rest }));
+}
+const sampleOf = (id: string) => samples.find(({ card }) => card.imageId === id);
+/** 有查找条件时结果变少：带真图时按标签找，色块样张只留前面几张。 */
+const inPlace = (query: WorkspaceQuery) => {
+  const { conditions } = query.conditions;
+  if (conditions.length === 0) return samples;
+  if (!samples[0].tags) return samples.slice(0, [96, 86, 23, 7][Math.min(conditions.length, 3)]);
+  return samples.filter(({ tags = [] }) =>
+    conditions.every(({ any, negate }) => any.some((term) => term.kind === "tag" && tags.includes(term.tag.name)) !== negate),
+  );
+};
+const colors = colorReplies(() => samples, inPlace);
 
 const tag = (id: string, name: string, count: number) => ({ tag: { id, namespace: "general", name, untranslated: false, hasExternal: true }, count });
 export const groups = [
@@ -101,10 +123,37 @@ export const replies: Record<string, Reply> = {
   workspace_sidebar: (args) => sidebars[(args.libraryId as string) ?? "L1"],
   // 有查找条件时结果变少：张数随条件个数缩小，图片墙只留前面几张。
   workspace_browse: (args) => {
-    const count = ((args.query as { conditions?: { conditions?: unknown[] } }).conditions?.conditions ?? []).length;
-    const total = [1640, 86, 23, 7][Math.min(count, 3)];
-    return { cards: cards.slice(0, Math.min(total, cards.length)), nextCursor: null, total, status };
+    const query = args.query as WorkspaceQuery;
+    const painted = colors.browse(query);
+    if (painted) return { ...painted, nextCursor: null, status };
+    const pool = inPlace(query);
+    const total = query.conditions.conditions.length || samples[0].tags ? pool.length : 1640;
+    return { cards: pool.map(({ card }) => card), nextCursor: null, total, status };
   },
+  ...(colors.replies as unknown as Record<string, Reply>),
+  workspace_card: (args) => sampleOf(args.imageId as string)?.card ?? null,
+  workspace_top_tags: () => [],
+  selection_overview: () => ({ tags: [], folders: [], ratings: [] }),
+  image: (args) => {
+    const id = args.imageId as string;
+    const sample = sampleOf(id);
+    return {
+      id, originalName: sample?.name ?? "参考图", collectedAt: 1756571097667, sourceLinks: [],
+      versions: { previous: null, newer: [] }, taggingFailure: null,
+      width: sample?.card.width ?? 100, height: sample?.card.height ?? 100,
+      folders: [{ id: "F1", name: "人物" }], note: { manual: null, sources: [] }, deletedAt: null,
+      rating: { imageId: id, suggested: "general", manual: null, effective: "general" },
+    };
+  },
+  catalog_image_tags: (args) => ({
+    image: {
+      imageId: args.imageId, rejected: [],
+      tags: (sampleOf(args.imageId as string)?.tags ?? []).map((name) => ({
+        tag: { id: `demo-${name}`, namespace: "general", name, untranslated: false, hasExternal: false }, origins: [],
+      })),
+    },
+    identities: [],
+  }),
   workspace_tag_groups: () => groups,
   shared_tag_groups: () => [],
   workspace_local_tags: (args) => args.ids,

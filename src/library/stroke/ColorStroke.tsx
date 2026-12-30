@@ -1,4 +1,13 @@
-import { type CSSProperties, type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useDevicePixelRatio } from "../../ui/devicePixelRatio";
 import { useNight } from "../../ui/nightTheme";
@@ -56,13 +65,15 @@ type Props = {
   values?: boolean;
   onActive: (change: (now: number) => number) => void;
   onCopy: (color: string) => void;
+  /** 颜料底下的找同色，按每段颜料的左右边界排（末尾多一个右边界）。看明度时让给明度尺。 */
+  below?: (hits: number[]) => ReactNode;
 };
 
 /**
  * 一笔色卡：用这张图的画材把几种颜色一笔画出来，上面排着真正的按钮。
  * 平常一幅，看其中一种颜色时另有一幅，看明度时再有一幅灰的，各在自己的画布上交叉淡入；没画好之前留着原来那幅。
  */
-export function ColorStroke({ imageId, colors, loading, active, values = false, onActive, onCopy }: Props) {
+export function ColorStroke({ imageId, colors, loading, active, values = false, onActive, onCopy, below }: Props) {
   const { t } = useTranslation("inspector");
   const box = useRef<HTMLDivElement>(null);
   const width = useSettledWidth(box);
@@ -94,7 +105,7 @@ export function ColorStroke({ imageId, colors, loading, active, values = false, 
   const hits = hitsOf(medium, colors, width || NOMINAL);
   const own = values ? grays : colors;
   const percent = (x: number) => `${(x / (width || NOMINAL)) * 100}%`;
-  return (
+  const stroke = (
     <div
       ref={box}
       className="insp-stroke"
@@ -139,6 +150,14 @@ export function ColorStroke({ imageId, colors, loading, active, values = false, 
       })}
       {colors.length > 0 && <Ruler colors={colors} active={active} />}
     </div>
+  );
+  // 颜色还没读到、宽度还没量好时先占着这点高度，下面的标签不跳。
+  const row = below && (colors.length > 0 && width > 0 ? below(hits) : null);
+  return (
+    <>
+      {stroke}
+      {below && (row ?? <div className="find-row" />)}
+    </>
   );
 }
 

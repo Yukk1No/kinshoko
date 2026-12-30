@@ -46,6 +46,9 @@ import { wallFloatBar } from "./wallFloatBar";
 import { wallRemover } from "../wall/removal";
 import { LibraryViewer } from "./LibraryViewer";
 import { WorkspaceTopbar } from "./WorkspaceTopbar";
+import { ColorEmpty } from "../colors/ColorEmpty";
+import { ColorZone } from "../colors/ColorZone";
+import { useColorTools, useWorkspaceColors } from "./useWorkspaceColors";
 import type { WorkspaceView } from "./useWorkspaceView";
 import type { ServedRequests, WorkspaceProps } from "./workspaceProps";
 
@@ -86,7 +89,7 @@ export function LibraryWorkspace({
   view: WorkspaceView;
   served: ServedRequests;
 }) {
-  const { t } = useTranslation(["workspace", "viewer"]);
+  const { t } = useTranslation(["workspace", "viewer", "colors"]);
   const keepSelectionOnSafeRef = useRef(keepSelectionOnSafe);
   keepSelectionOnSafeRef.current = keepSelectionOnSafe;
   const toast = useToast();
@@ -185,12 +188,26 @@ export function LibraryWorkspace({
     [pendingSearch],
   );
 
-  /** 图片墙的视图键：范围、查找条件或叠放方式变了，图片墙重新挂载，结果从空开始。 */
-  const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`;
+  /** 图片墙的视图键：范围、查找条件、颜色或叠放方式变了，图片墙重新挂载，结果从空开始。 */
+  const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}/${JSON.stringify(view.colors.filter)}/${view.colors.turn}`;
   const results = useWallResults(wallViewKey);
   const [covered, setCovered] = useState(false);
   const { shown: loadedCards } = results;
   const resultCount = pendingSearch ? null : results.count;
+  const colors = useWorkspaceColors({
+    view: view.colors,
+    safe,
+    workspaceScope,
+    conditions: tree,
+    pending: pendingSearch,
+    palettes: results.palettes,
+    invalidate,
+    dropSelection: () => {
+      if (choice.projection || selected.size > 1) setSelected(new Set());
+    },
+    onError,
+  });
+  const [searchFolded, setSearchFolded] = useState(false);
   const { viewingIndex, step, loaded } = useViewerStep({
     viewing,
     setViewing: openReference,
@@ -206,7 +223,7 @@ export function LibraryWorkspace({
 
   const { actionGate, gateWithRevision } = useActionGate(
     canActOnSelection,
-    [workspaceScope, search, safe, safeModeScope, stacking.on, hidden, section],
+    [workspaceScope, search, view.colors.filter, safe, safeModeScope, stacking.on, hidden, section],
     [status?.revision, reloadKey],
   );
   const { selectionIsCurrent, clearCurrentSelection } = useCurrentChoice(choice, actionGate);
@@ -215,7 +232,10 @@ export function LibraryWorkspace({
     request: unfinishedTaggingRequest,
     served: served.unfinishedTagging,
     onOpenBrowse,
-    changeSearch,
+    changeSearch: (next) => {
+      changeSearch(next);
+      colors.clear();
+    },
     setWorkspaceScope,
   });
 
@@ -244,6 +264,8 @@ export function LibraryWorkspace({
     setWorkspaceScope,
     search,
     changeSearch,
+    colors: view.colors.search,
+    changeColors: colors.change,
     keep,
     invalidate,
     inspector,
@@ -259,6 +281,13 @@ export function LibraryWorkspace({
     safeModeScope,
     hidden: hidden || !returnActive,
     status,
+  });
+  const colorTools = useColorTools({
+    view: view.colors,
+    colors,
+    host,
+    quiet: hidden || viewerOpen,
+    searchColor: folderJump.searchColor,
   });
 
   const { cancel: cancelJump } = folderJump;
@@ -303,7 +332,11 @@ export function LibraryWorkspace({
   const lostScope = viewedSmart?.folder.scopeBase.kind === "unavailable" && <LostScopeEmpty current={viewedSmart} />;
 
   // 图片墙的右键菜单与卡片快捷键（#102）。
-  const containerEmpty = useContainerEmpty(workspaceScope, safe, !blocked && !searching && resultCount === 0);
+  const containerEmpty = useContainerEmpty(
+    workspaceScope,
+    safe,
+    !blocked && !searching && !view.colors.filter && resultCount === 0,
+  );
   const libraryNames = useMemo(
     () =>
       libraryDisplayNames(status?.libraries.filter((entry) => !entry.unavailable).map((entry) => entry.library) ?? []),
@@ -399,8 +432,19 @@ export function LibraryWorkspace({
               inspectorOpen={inspectorOpen}
               toggleInspector={previewing ? undefined : toggleInspector}
               smartFolders={smartFolders.topbar}
+              colors={view.colors.search}
+              changeColors={colors.change}
+              colorsOpen={view.colors.open}
+              onColorsOpen={view.colors.setOpen}
+              onFolded={setSearchFolded}
             />
             {isTrashScope(scope) && <TrashBarSlot />}
+            <ColorZone
+              view={view.colors}
+              colors={colors}
+              folded={searchFolded}
+              count={resultCount === null ? "…" : t("resultCount", { count: resultCount })}
+            />
             <div
               className="wall-host"
               ref={attach}
@@ -408,6 +452,7 @@ export function LibraryWorkspace({
               onFocusCapture={(e) => {
                 if (e.target.dataset.wallItem) lastCard.current = e.target.dataset.wallItem;
               }}
+              {...colorTools.pick.props}
             >
               <HeldWall
                 onHoldingChange={setCovered}
@@ -435,6 +480,8 @@ export function LibraryWorkspace({
                   browsePager={pager}
                   scope={scope}
                   conditions={tree}
+                  colors={view.colors.filter}
+                  paletteVersion={view.colors.version}
                   reloadKey={reloadKey}
                   safeMode={safe}
                   holdReflow={drag.resizing}
@@ -480,7 +527,12 @@ export function LibraryWorkspace({
                   onPaste={wallActions.importClipboard}
                   onRemoving={wallExit.onRemoving}
                   onPutBack={wallExit.cancel}
-                  emptyOverride={blocked ?? containerEmpty ?? (lostScope || undefined)}
+                  emptyOverride={
+                    blocked ??
+                    containerEmpty ??
+                    (lostScope ||
+                      (view.colors.filter && <ColorEmpty search={view.colors.search} onChange={colors.change} />))
+                  }
                   emptyAction={(empty) => (
                     <WallEmptyAction
                       searching={empty}
@@ -543,7 +595,9 @@ export function LibraryWorkspace({
                 toggleInspector={toggleInspector}
                 scope={scope}
                 wallActions={wallActions}
+                colorFind={colorTools.find}
               />
+              {colorTools.pick.lens}
             </div>
           </SlidingMain>
           <WorkspaceInspector
@@ -553,15 +607,17 @@ export function LibraryWorkspace({
             hidden={hidden}
             folderJump={folderJump.context}
             tagSearch={folderJump.searchTag}
+            colorFind={colorTools.find}
             wallActions={wallActions}
             onPickGroup={pickers.onPickGroup}
             idle={{
               scope: workspaceScope,
-              searching: search.conditions.length > 0,
+              searching: search.conditions.length > 0 || view.colors.filter !== undefined,
               count: resultCount,
               onTag: (id) => {
                 const conditions = [{ any: [{ kind: "tag" as const, id, dismissed: [] }], negate: false }];
                 changeSearch((prev) => ({ ...prev, conditions }));
+                colors.clear();
                 enterScope({ kind: "all" });
               },
               onOpen: wallActions.open,

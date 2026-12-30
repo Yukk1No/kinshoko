@@ -24,6 +24,7 @@ export const GROUP_OF: { readonly [N in Namespace]: TextGroup } = {
   viewer: "main",
   library: "main",
   search: "main",
+  colors: "main",
   workspace: "main",
   tags: "main",
   inspector: "main",

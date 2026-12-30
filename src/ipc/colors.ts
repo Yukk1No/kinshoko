@@ -1,5 +1,5 @@
 /**
- * 按颜色找图（v1.3.1）的后端读取。还没有接到界面。
+ * 按颜色找图（v1.3.1）的后端读取。界面经过 `src/state/colors.ts` 的镜像来问。
  *
  * 带颜色条件的墙仍用 `workspaceBrowse`：把条件放进 `WorkspaceQuery.colors`，去掉它就回到原来的墙。
  * 这里的几项都在 `query` 的位置（范围与查找条件）里算，不看 `query.colors`：

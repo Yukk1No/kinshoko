@@ -128,6 +128,7 @@ describe("KeymapRegistry 声明表", () => {
       "viewer.pin",
       "viewer.details",
       "viewer.back",
+      "viewer.eyedropper",
       "viewer.focus",
     ]);
   });

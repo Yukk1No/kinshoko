@@ -12,7 +12,7 @@ const idsOf = (cards: BrowserCard[]) => pagesOf(cards).map((card) => card.id);
 type Request = { isCurrent: () => boolean; picked?: ReadonlySet<string> };
 
 export function useWallSelectAll(o: {
-  query: Pick<WorkspaceQuery, "scope" | "conditions" | "stackSets" | "cursor">;
+  query: Pick<WorkspaceQuery, "scope" | "conditions" | "stackSets" | "cursor" | "colors" | "paletteVersion">;
   safeMode: boolean;
   pager: BrowsePager;
   selected: ReadonlySet<string>;
