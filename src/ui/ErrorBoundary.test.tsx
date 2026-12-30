@@ -1,3 +1,8 @@
+import { useRef } from "react";
+import { emit } from "@tauri-apps/api/event";
+import { CaptureOverlay } from "../desktop/CaptureOverlay";
+import * as ipc from "../ipc";
+import { useViewerViewport } from "../viewer/useViewerViewport";
 import * as tauri from "@tauri-apps/api/core";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -270,4 +275,115 @@ it("文案分块没取到时用随界面打包的中英文", () => {
     i18n.language = language;
     exists.mockRestore();
   }
+});
+
+function ViewerStage() {
+  const stage = useRef<HTMLDivElement>(null);
+  useViewerViewport(stage);
+  return <div ref={stage} />;
+}
+
+it.each([
+  ["library-viewer", 3, 0],
+  ["window:capture", 2, 0],
+  ["library-viewer", 3, 98],
+  ["window:capture", 2, 98],
+] as const)("%s keeps one report across %i unsuccessful retries after %i events", async (surface, retries, prior) => {
+  const fake = fakeBackend.typed({
+    log_frontend: null,
+    frozen_screen: { image: "screen/T1", width: 800, height: 600 },
+  });
+  const failure = new Error("persistent failure");
+  const fail = (): never => {
+    throw failure;
+  };
+  const viewer = surface === "library-viewer";
+  const fault = viewer
+    ? vi.spyOn(ResizeObserver.prototype, "observe").mockImplementation(fail)
+    : vi.spyOn(ipc, "captureUrl").mockImplementation(fail);
+  const reports = () => fake.calls("log_frontend").map((call) => call.args.message);
+  try {
+    for (let i = 0; i < prior; i++) window.dispatchEvent(new Event("error"));
+    const onCatch = vi.fn();
+    render(
+      <ErrorBoundary
+        surface={surface}
+        onCatch={onCatch}
+        fallback={({ retry }) => (
+          <button type="button" onClick={retry}>
+            retry
+          </button>
+        )}
+      >
+        {viewer ? <ViewerStage /> : <CaptureOverlay />}
+      </ErrorBoundary>,
+    );
+    const counts = [];
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const button = await screen.findByRole("button", { name: "retry" });
+      expect(onCatch).toHaveBeenCalledTimes(attempt + 1);
+      counts.push(reports().length - prior);
+      if (attempt < retries) fireEvent.click(button);
+    }
+    window.dispatchEvent(new Event("unhandledrejection"));
+    expect.soft(counts).toEqual(Array(retries + 1).fill(1));
+    expect(reports().slice(prior)).toEqual([`render:${surface}`, "rejection"]);
+  } finally {
+    fault.mockRestore();
+  }
+});
+
+it("reports a new capture failure after the frozen screen rendered", async () => {
+  const fake = fakeBackend.typed({
+    log_frontend: null,
+    frozen_screen: { image: "screen/T1", width: 800, height: 600 },
+  });
+  const failure = new Error("capture failure");
+  let broken = true;
+  const url = vi.spyOn(ipc, "captureUrl").mockImplementation(() => {
+    if (broken) throw failure;
+    return "capture://localhost/screen/T1";
+  });
+  try {
+    render(
+      <ErrorBoundary
+        surface="window:capture"
+        fallback={({ retry }) => (
+          <button type="button" onClick={retry}>
+            retry
+          </button>
+        )}
+      >
+        <CaptureOverlay />
+      </ErrorBoundary>,
+    );
+    const retry = await screen.findByRole("button", { name: "retry" });
+    broken = false;
+    fireEvent.click(retry);
+    expect(await screen.findByAltText("")).toBeTruthy();
+    broken = true;
+    await act(() => emit("capture-session"));
+    expect(await screen.findByRole("button", { name: "retry" })).toBeTruthy();
+    expect(fake.calls("log_frontend")).toHaveLength(2);
+  } finally {
+    url.mockRestore();
+  }
+});
+
+it("counts only successful menu generations as recovery", () => {
+  const fake = fakeBackend.typed({ log_frontend: null });
+  const failure = new Error("menu failure");
+  const menu = (generation: number | null, broken = true) => (
+    <ErrorBoundary surface="desktop-menu" resetKey={generation} fallback={() => null}>
+      <Boom error={broken ? failure : null} />
+    </ErrorBoundary>
+  );
+  const { rerender } = render(menu(1));
+  rerender(menu(null, false));
+  rerender(menu(2));
+  expect(fake.calls("log_frontend")).toHaveLength(1);
+  rerender(menu(3, false));
+  expect(screen.getByText("healthy content")).toBeTruthy();
+  rerender(menu(4));
+  expect(fake.calls("log_frontend")).toHaveLength(2);
 });
