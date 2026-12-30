@@ -1,6 +1,7 @@
+import { commands } from "../bindings/commands";
 import type { TaggingSnapshot } from "../bindings/TaggingSnapshot";
 import type { TaggingStatus } from "../bindings/TaggingStatus";
-import { onTaggingStatus, taggingStatus } from "../ipc";
+import { onTaggingStatus } from "../ipc";
 import { createBackendMirror, type BackendMirror } from "../ipc/backendMirror";
 import { logFailure } from "../runLog";
 
@@ -63,7 +64,7 @@ export const taggingStatusMirror = (() => {
   self = createBackendMirror<typeof TAGGING_STATUS_KEY, TaggingMirrorValue>({
     read: async () => {
       await registered;
-      return valueFor(await taggingStatus());
+      return valueFor(await commands.tagging.taggingStatus());
     },
     listen: (_invalidate, accept) => {
       const started = onTaggingStatus((status) => {

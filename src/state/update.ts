@@ -1,6 +1,7 @@
+import { commands } from "../bindings/commands";
 import type { UpdateProgress } from "../bindings/UpdateProgress";
 import type { UpdateStatus } from "../bindings/UpdateStatus";
-import { onUpdateProgress, updateStatus } from "../ipc";
+import { onUpdateProgress } from "../ipc";
 import { createBackendMirror } from "../ipc/backendMirror";
 import { stateTopics } from "../ipc/stateEvents";
 
@@ -14,7 +15,7 @@ export const UPDATE_PROGRESS_KEY = "update-progress";
  * 换通道不携带状态；后端已先把旧结果作废，镜像按 `update-channel` 主题失效后重读。
  */
 export const updateStatusMirror = createBackendMirror<typeof UPDATE_STATUS_KEY, UpdateStatus>({
-  read: () => updateStatus(),
+  read: () => commands.updater.updateStatus(),
   topics: ["update-channel"],
 });
 

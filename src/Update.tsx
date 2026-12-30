@@ -1,3 +1,4 @@
+import { commands } from "./bindings/commands";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { UpdateChannel } from "./bindings/UpdateChannel";
@@ -7,7 +8,7 @@ import { CircleCheck, Download, Flask, Info, RotateCw } from "kubai-icons-react/
 import { SegmentedControl } from "./ui/SegmentedControl";
 import { NOTICE_ORDER, useToast, type ToastOptions } from "./ui/Toast";
 import { SettingsGroup, SettingsRow, StatusPill } from "./ui/SettingsList";
-import { checkUpdate, installUpdate } from "./ipc";
+import { installUpdate } from "./ipc";
 import { CommandFailure, describeCommandError, errorText, isErrorCode } from "./ipc/commandError";
 import { useBackendMirror } from "./ipc/useBackendMirror";
 import {
@@ -131,7 +132,7 @@ export function UpdateSection({
   const check = async () => {
     setChecking(true);
     try {
-      acceptUpdateStatus(await checkUpdate());
+      acceptUpdateStatus(await commands.updater.checkUpdate());
     } catch (reason) {
       acceptUpdateStatus({
         state: "failed",
@@ -324,7 +325,7 @@ export function UpdateNotice() {
   useEffect(() => {
     if (automaticCheck.current || status?.state !== "unchecked") return;
     automaticCheck.current = true;
-    checkUpdate().then(acceptUpdateStatus, (e) => logFailure("automatic update check", e));
+    commands.updater.checkUpdate().then(acceptUpdateStatus, (e) => logFailure("automatic update check", e));
   }, [status]);
 
   const withdraw = useCallback(() => {

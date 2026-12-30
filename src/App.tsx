@@ -1,3 +1,4 @@
+import { commands } from "./bindings/commands";
 import * as smartFolders from "./state/smartFolders";
 import { NavigationContext, useNavigationHistory } from "./shell/useNavigationHistory";
 import { ArtistJump } from "./subscriptions/artistJump";
@@ -26,7 +27,7 @@ import type { AppInfo } from "./bindings/AppInfo";
 import type { ShellSettingsView } from "./bindings/ShellSettingsView";
 import type { LibraryInfo } from "./bindings/LibraryInfo";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
-import { appInfo, openLastLibrary, registerLibrary, changeSetting, uiScale } from "./ipc";
+import { openLastLibrary, registerLibrary, changeSetting } from "./ipc";
 import { useBackendMirror } from "./ipc/useBackendMirror";
 import { workspaceStatusKey, workspaceStatusMirror } from "./state/library";
 import { useOpenInKinshoko } from "./desktop/openInKinshoko";
@@ -212,7 +213,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
 
   useEffect(() => {
     let alive = true;
-    appInfo().then(
+    commands.app.appInfo().then(
       (value) => alive && setInfo(value),
       (e) => logFailure("appInfo", e),
     );
@@ -221,7 +222,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
       const view = shellSettingsStore.state().view;
       if (alive && result.ok && view) acceptShellSettings(view, inspectorChosen.current);
     });
-    uiScale().then(
+    commands.app.uiScale().then(
       (saved) => {
         if (alive && typeof saved === "number" && !uiScaleWriting.current) acceptUiScale(saved);
       },

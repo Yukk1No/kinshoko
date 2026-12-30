@@ -23,7 +23,7 @@ pub enum BackupError {
     /// 读写单文件包失败（损坏、需要更新、空间不够、取消等）。
     Package(crate::package::PackageError),
     /// 导出备份包时有分项问题（库读不到、原图变了等），没有发布。
-    Problems(Vec<BackupProblem>),
+    Problems(Vec<Failure>),
     /// 只恢复一部分时，选了参考组 `group`，却没选它依赖、快照里也有的图库 `library`。
     GroupNeedsLibrary {
         group: String,
@@ -225,41 +225,12 @@ pub struct SkippedLibrary {
     pub reason: StoredReason,
 }
 
-/// A report item keeps its diagnostic text while exporting only the shared error data.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
-pub struct BackupProblem {
-    pub kind: ErrorKind,
-    #[serde(skip)]
-    pub(super) text: String,
-}
+pub(super) type BackupProblem = Failure;
 
-impl BackupProblem {
-    pub(super) fn new(kind: ErrorKind, text: impl Into<String>) -> Self {
-        Self {
-            kind,
-            text: text.into(),
-        }
-    }
-
+impl Failure {
+    // Keep the existing constructor local to backup report producers.
     pub(super) fn from_error(error: impl Into<ErrorKind> + std::fmt::Display) -> Self {
-        let text = error.to_string();
-        Self::new(error.into(), text)
-    }
-
-    pub(super) fn caused_by(
-        cause: impl Into<ErrorKind> + std::fmt::Display,
-        kind: impl FnOnce(Box<ErrorKind>) -> ErrorKind,
-        text: impl FnOnce(&str) -> String,
-    ) -> Self {
-        let message = text(&cause.to_string());
-        Self::new(kind(Box::new(cause.into())), message)
-    }
-}
-
-impl std::fmt::Display for BackupProblem {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.text)
+        Self::project(error)
     }
 }
 
@@ -279,7 +250,7 @@ pub struct BackupReport {
     pub reused: u32,
     pub skipped: Vec<SkippedLibrary>,
     #[ts(as = "Vec<ErrorKind>")]
-    pub problems: Vec<BackupProblem>,
+    pub problems: Vec<Failure>,
     /// 按保留策略删掉的旧快照。
     pub removed_snapshots: Vec<String>,
 }
@@ -378,7 +349,7 @@ pub struct RestoredGroup {
 pub struct CheckPart {
     pub checked: u32,
     #[ts(as = "Vec<ErrorKind>")]
-    pub problems: Vec<BackupProblem>,
+    pub problems: Vec<Failure>,
 }
 
 /// 恢复后的往返检查：原图哈希、整理信息、参考组。
