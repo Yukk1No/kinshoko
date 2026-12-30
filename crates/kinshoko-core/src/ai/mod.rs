@@ -1,4 +1,8 @@
 //! Hidden BYOK client. No background calls, persistence of queries, or UI commands.
+mod bridge;
+mod rerank;
+pub use bridge::*;
+pub use rerank::*;
 mod budget;
 mod decisions;
 mod intent;

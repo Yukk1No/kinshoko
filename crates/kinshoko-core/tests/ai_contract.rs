@@ -328,6 +328,7 @@ fn ai_vault_and_transport() {
         Change::Route(Channel::Decide, Some(view.profiles[1].id.clone())),
     )
     .unwrap();
+    check_ranking(&v);
     let path = root.join("byok/profiles.v1.dpapi");
     let tmp = path.with_extension("dpapi.tmp");
     fs::write(&tmp, b"residue").unwrap();
@@ -561,4 +562,196 @@ fn ai_openai_reasoning_and_one_assistant_message() {
         decode(json!([reasoning, refused])),
         Err(Error::Refused)
     ));
+}
+
+#[test]
+fn ai_exact_exclusion() {
+    let query = "要蓝发不要紫发";
+    let raw = json!({"version":1,"groups":[
+        {"op":"must","quote":"蓝发","any":[{"ns":"general","name":"蓝发"}]},
+        {"op":"exclude","quote":"不要紫发","any":[{"ns":"general","name":"紫发"}]}
+    ],"colors":null,"frame":null,"unresolved":[]});
+    let draft = |tags: &[ScopedTag]| {
+        IntentV1::parse(query, &raw.to_string())
+            .unwrap()
+            .draft(query, tags)
+            .unwrap()
+    };
+    let tag = |id, name| ScopedTag {
+        id,
+        names: vec![name],
+        namespace: crate::library::TagNamespace::General,
+        visible: true,
+        rating: Some(crate::library::ContentRating::General),
+    };
+    let mut tags = vec![tag("a", "蓝发"), tag("b", "紫发"), tag("c", "浅紫发")];
+    let input = draft(&tags).input.unwrap();
+    assert!(input.exact);
+    assert!(!input.conditions[0].negate);
+    assert!(input.conditions[1].negate);
+    assert!(
+        matches!(&input.conditions[1].any[..],[crate::search::TermInput::Tag{id,..}] if id=="b")
+    );
+    tags[1].visible = false;
+    assert!(draft(&tags).input.is_none());
+    tags[1].visible = true;
+    tags[1].rating = None;
+    assert!(draft(&tags).input.is_none());
+}
+
+#[test]
+fn ai_rerank_privacy_fallback() {
+    let mut denied = candidate();
+    denied.sources.push(Source::Unknown);
+    let result = Rerank::prepare(1, "q", &[], Task::Predicate, &[candidate(), denied])
+        .err()
+        .unwrap();
+    assert_eq!(result.order, vec![0, 1]);
+    assert_eq!(result.status, RankStatus::Local(Error::Privacy));
+}
+
+// Reuse the vault test's active route so configuration changes cannot
+// invalidate a concurrent test's in-flight generation.
+fn check_ranking(vault: &Vault) {
+    struct Script(Result<Value, Error>);
+    impl Transport for Script {
+        fn post(&self, w: &Wire, c: &Call) -> Result<Response, Error> {
+            c.check()?;
+            assert!(w.target().ends_with("/systemone"));
+            if self.0 == Err(Error::Limited(47)) {
+                return Ok(Response {
+                    status: 429,
+                    retry_after: Some(47),
+                    body: vec![],
+                });
+            }
+            Ok(Response {
+                status: 200,
+                retry_after: None,
+                body: self.0.clone()?.to_string().into_bytes(),
+            })
+        }
+    }
+    let mut rows: Vec<_> = (0..30).map(|_| candidate()).collect();
+    rows[1].visible = false;
+    for row in &mut rows[5..24] {
+        row.complete = false
+    }
+    let plan = || {
+        Rerank::prepare(4, "q", &[], Task::Predicate, &rows)
+            .ok()
+            .unwrap()
+    };
+    let gate = Gate(Cell::new(true));
+    let batch = plan();
+    let preview = batch.preview();
+    let items = preview["items"].as_array().unwrap();
+    assert_eq!(items.len(), 4);
+    let mut answers = json!({});
+    for (item, answer) in items.iter().zip([
+        json!({"type":"noul","noul":0.1,"confidence":0.9}),
+        json!({"type":"refusal"}),
+        json!({"type":"noul","noul":0.7,"confidence":0.7}),
+        json!({"type":"noul","noul":0.7,"confidence":0.8}),
+    ]) {
+        answers[item["ref"].as_str().unwrap()] = answer;
+    }
+    let result = batch.submit(vault, &Script(Ok(json!({"answers":answers}))), &gate);
+    assert_eq!(result.status, RankStatus::Partial);
+    let mut expected: Vec<_> = (0..30).collect();
+    expected[..5].copy_from_slice(&[3, 1, 2, 4, 0]);
+    assert_eq!(result.order, expected);
+    let evidence = result.answers.unwrap();
+    assert_eq!(evidence.decisions()[&2].reason, Reason::Refusal);
+    assert_eq!(evidence.decisions()[&0].confidence, Some(0.9));
+    for error in [
+        Error::InvalidReply,
+        Error::Timeout,
+        Error::Limited(47),
+        Error::Cancelled,
+    ] {
+        gate.0.set(error != Error::Cancelled);
+        let script = if error == Error::InvalidReply {
+            Ok(json!({"answers":{}}))
+        } else {
+            Err(error)
+        };
+        let result = plan().submit(vault, &Script(script), &gate);
+        assert_eq!(result.status, RankStatus::Local(error));
+        assert_eq!(result.order, (0..30).collect::<Vec<_>>());
+    }
+}
+
+#[test]
+fn ai_namespace_aliases_or_and_filters() {
+    use crate::library::{ContentRating, TagNamespace, Vocabulary, VocabularyTag};
+    let query = "sky or cloud, prefer sun, tall and blue";
+    let raw = json!({"version":1,"groups":[
+        {"op":"exclude","quote":"sky or cloud","any":[{"name":"sky","ns":"work"},{"name":"cloud","ns":"general"}]},
+        {"op":"prefer","quote":"sun","any":[{"name":"sun","ns":"general"}]}
+    ],"frame":{"value":"portrait","quote":"tall"},"colors":{"all":[[0,0,255]],"any":[],"tolerance":"tight","quote":"blue"},"unresolved":[]});
+    let make = |id, namespace, names| ScopedTag {
+        id,
+        namespace,
+        names,
+        visible: true,
+        rating: Some(ContentRating::General),
+    };
+    let mut tags = vec![
+        make("1", TagNamespace::General, vec!["sky"]),
+        make("2", TagNamespace::Work, vec!["sky series", "ＳＫＹ"]),
+        make("3", TagNamespace::General, vec!["cloud"]),
+        make("4", TagNamespace::General, vec!["sun"]),
+    ];
+    let parse = || IntentV1::parse(query, &raw.to_string()).unwrap();
+    let draft = parse().draft(query, &tags).unwrap();
+    let mut vocabulary = Vocabulary {
+        revision: 1,
+        safe_mode: true,
+        safe_mode_scope: Default::default(),
+        personal_approx: vec![],
+        tags: tags
+            .iter()
+            .map(|t| VocabularyTag {
+                id: t.id.into(),
+                namespace: t.namespace,
+                names: vec![],
+                aliases: vec![],
+                external: vec![t.names[0].into()],
+                count: 1,
+                source_names: vec![],
+            })
+            .collect(),
+    };
+    let resolve = |v: &Vocabulary| {
+        draft.resolve(|i| {
+            crate::search::Search::new(v, &crate::approx::BuiltinApproxTable::bundled())
+                .resolve(i, "en")
+        })
+    };
+    let tree = resolve(&vocabulary).unwrap();
+    assert_eq!(tree.conditions.len(), 1);
+    assert!(tree.conditions[0].negate);
+    assert_eq!(tree.conditions[0].any.len(), 2);
+    assert!(matches!(&tree.conditions[0].any[0],crate::search::Term::Tag{tag,..} if tag.id=="2"));
+    assert_eq!(draft.prefer.len(), 1);
+    assert!(matches!(
+        draft.intent.frame.as_ref().unwrap().value,
+        Frame::Portrait
+    ));
+    let filter = draft.intent.colors.as_ref().unwrap().filter();
+    assert_eq!(filter.all, [[0, 0, 255]]);
+    assert_eq!(filter.tolerance, crate::library::ColorTolerance::Tight);
+    assert!(Frame::Portrait.matches(100, 200));
+    assert!(!Frame::Square.matches(0, 0));
+    assert!(!Frame::Landscape.matches(100, 200));
+    vocabulary.tags.remove(2);
+    assert_eq!(resolve(&vocabulary), Err(Error::Conflict));
+    tags.push(make("5", TagNamespace::Work, vec!["sky"]));
+    let ambiguous = parse().draft(query, &tags).unwrap();
+    assert!(ambiguous.input.is_none());
+    assert_eq!(ambiguous.issues[0].alternatives, ["2", "5"]);
+    let mut intent = parse();
+    intent.unresolved.push("cloud".into());
+    assert!(intent.draft(query, &tags[..4]).unwrap().input.is_none());
 }
