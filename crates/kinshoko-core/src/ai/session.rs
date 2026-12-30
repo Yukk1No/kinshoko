@@ -1,0 +1,491 @@
+//! Two explicit operations. Only user text leaves during understanding.
+//! Workspace names are local binding data or exclusions, never prompt context.
+use super::*;
+use crate::{
+    VisibilityPermit, WorkspaceSession,
+    error_projection::Failure,
+    library::{ContentRating, FolderNode},
+    search::{ConditionInput, SearchInput, TermInput, fold},
+    session::Grant,
+    tag_catalog::CatalogTag,
+    workspace::WorkspaceQuery,
+};
+use std::{
+    collections::HashSet,
+    io,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+// Bound the entire encoded Decisions input (including questions and escaping).
+// Byte length conservatively bounds byte-level tokenizer input without needing
+// a model-specific tokenizer or transmitting anything to count tokens.
+struct Bounded<'a, T>(&'a T);
+impl<T: Transport> Transport for Bounded<'_, T> {
+    fn post(&self, wire: &Wire, call: &Call) -> Result<Response, Error> {
+        if wire.payload().len() > 8192 {
+            return Err(Error::TooLarge);
+        }
+        self.0.post(wire, call)
+    }
+}
+
+pub struct SearchSession<'a, T> {
+    workspace: &'a WorkspaceSession,
+    vault: &'a Vault,
+    revision: u64,
+    transport: &'a T,
+    cancel: &'a AtomicBool,
+}
+
+pub struct Draft {
+    query: String,
+    grant: Grant,
+    pub search: SearchDraft,
+    pub failure: Option<Failure>,
+}
+
+pub struct Results {
+    /// Stable workspace card keys in display order.
+    pub ids: Vec<String>,
+    pub status: Option<RankStatus>,
+}
+
+struct Context {
+    grant: Grant,
+    revision: String,
+    tags: Vec<CatalogTag>,
+    private: Vec<String>,
+    complete: bool,
+}
+
+fn exclude_folders(nodes: &[FolderNode], private: &mut Vec<String>) {
+    for node in nodes {
+        private.push(node.name.clone());
+        exclude_folders(&node.children, private);
+    }
+}
+
+fn names(tag: &CatalogTag) -> impl Iterator<Item = &str> {
+    tag.names
+        .iter()
+        .chain(&tag.source_names)
+        .map(|n| n.name.as_str())
+        .chain(tag.aliases.iter().map(|a| a.name.as_str()))
+}
+
+impl Context {
+    fn read(session: &WorkspaceSession) -> Result<Self, Error> {
+        let grant = session.grant();
+        let safe = grant.on();
+        session
+            .with_workspace_resources(|w, d, c| {
+                let dirs = w.directories(d, c, safe)?;
+                let mut private = vec![];
+                for provider in dirs.providers {
+                    private.push(provider.registration.library.name);
+                    if let Some(sidebar) = provider.sidebar {
+                        exclude_folders(&sidebar.folders, &mut private);
+                    }
+                }
+                let tags = w.inspect_catalog(d, c, safe)?.catalog.tags;
+                // Even a typed query must not quote a sealed-only name.
+                if safe {
+                    let visible: HashSet<_> = tags.iter().flat_map(names).collect();
+                    for tag in w.inspect_catalog(d, c, false)?.catalog.tags {
+                        private.extend(
+                            names(&tag)
+                                .filter(|n| !visible.contains(n))
+                                .map(str::to_owned),
+                        );
+                    }
+                }
+                Ok(Self {
+                    grant,
+                    revision: dirs.status.revision,
+                    tags,
+                    private,
+                    complete: dirs
+                        .status
+                        .libraries
+                        .iter()
+                        .all(|l| l.unavailable.is_none()),
+                })
+            })
+            .map_err(|_| Error::Conflict)
+    }
+
+    fn exclusions(&self) -> Vec<&str> {
+        self.private.iter().map(String::as_str).collect()
+    }
+
+    fn bind(
+        &self,
+        session: &WorkspaceSession,
+        intent: IntentV1,
+        query: &str,
+    ) -> Result<SearchDraft, Error> {
+        intent.validate(query)?;
+        let wanted: HashSet<_> = intent
+            .groups
+            .iter()
+            .flat_map(|g| &g.any)
+            .map(|t| fold(t.name.trim()))
+            .collect();
+        // Catalog inspection includes unused definitions. Prove a live General
+        // match for each possible binding, including ambiguous aliases.
+        let tags = session
+            .with_workspace_resources(|w, d, c| {
+                let mut tags = vec![];
+                for tag in &self.tags {
+                    if !names(tag).any(|n| wanted.contains(&fold(n))) {
+                        continue;
+                    }
+                    let input = SearchInput {
+                        exact: true,
+                        conditions: [
+                            TermInput::Tag {
+                                id: tag.id.clone(),
+                                dismissed: vec![],
+                            },
+                            TermInput::Rating {
+                                ratings: vec![ContentRating::General],
+                            },
+                        ]
+                        .map(|term| ConditionInput {
+                            any: vec![term],
+                            negate: false,
+                        })
+                        .into(),
+                    };
+                    let safe = self.grant.on();
+                    let conditions =
+                        w.resolve(d, c, &input, "en", safe, session.search().builtin_approx())?;
+                    if conditions.conditions.len() != 2 {
+                        continue;
+                    }
+                    let q = WorkspaceQuery {
+                        conditions,
+                        limit: 1,
+                        ..Default::default()
+                    };
+                    let pending = w.browse_rows(d, c, &q, safe)?;
+                    if w.confirm(d, c, pending)?.total > 0 {
+                        tags.push(ScopedTag {
+                            id: &tag.id,
+                            namespace: tag.namespace,
+                            names: names(tag).collect(),
+                            visible: true,
+                            rating: Some(ContentRating::General),
+                        });
+                    }
+                }
+                Ok(tags)
+            })
+            .map_err(|_| Error::Conflict)?;
+        intent.draft(query, &tags)
+    }
+}
+
+struct Gate<'a> {
+    session: &'a WorkspaceSession,
+    context: &'a Context,
+    cancel: &'a AtomicBool,
+}
+impl Gate<'_> {
+    fn current(&self) -> Result<(), Error> {
+        VisibilityPermit::commit_grant(
+            self.session,
+            &self.context.grant,
+            |_| Error::Expired,
+            |_| self.recheck(),
+        )
+    }
+    fn recheck(&self) -> Result<(), Error> {
+        let status = self
+            .session
+            .with_workspace_resources(|w, d, c| w.status(d, c, self.context.grant.on()))
+            .map_err(|_| Error::Conflict)?;
+        if status.revision != self.context.revision {
+            return Err(Error::Expired);
+        }
+        Ok(())
+    }
+}
+impl Permit for Gate<'_> {
+    fn check(&self) -> Result<(), Error> {
+        if self.cancel.load(Ordering::Acquire) {
+            return Err(Error::Cancelled);
+        }
+        if !self.session.is_grant_current(&self.context.grant) {
+            return Err(Error::Expired);
+        }
+        Ok(())
+    }
+    fn commit(
+        &self,
+        write: &mut dyn FnMut() -> io::Result<usize>,
+    ) -> Result<io::Result<usize>, Error> {
+        VisibilityPermit::commit_grant(
+            self.session,
+            &self.context.grant,
+            |_| Error::Expired,
+            |_| {
+                self.recheck()?;
+                self.check()?;
+                Ok(write())
+            },
+        )
+    }
+}
+
+// Keep unknown phrases editable. Never broaden a failed parse to "all".
+fn local(query: &str) -> IntentV1 {
+    let mut intent = IntentV1 {
+        version: 1,
+        groups: vec![],
+        colors: None,
+        frame: None,
+        unresolved: vec![],
+    };
+    let text = query.trim();
+    let parts: Vec<_> = text.split(" and ").map(str::trim).collect();
+    if parts.len() <= 12
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.chars().count() <= 64)
+    {
+        for text in parts {
+            intent.groups.push(Group {
+                op: Operation::Must,
+                quote: text.into(),
+                any: vec![Term {
+                    ns: Namespace::General,
+                    name: text.into(),
+                }],
+            });
+        }
+    } else {
+        intent.unresolved.push(text.into())
+    }
+    intent
+}
+
+impl<'a, T: Transport> SearchSession<'a, T> {
+    pub fn new(
+        workspace: &'a WorkspaceSession,
+        vault: &'a Vault,
+        revision: u64,
+        transport: &'a T,
+        cancel: &'a AtomicBool,
+    ) -> Self {
+        Self {
+            workspace,
+            vault,
+            revision,
+            transport,
+            cancel,
+        }
+    }
+
+    fn gate<'b>(&'b self, context: &'b Context) -> Gate<'b> {
+        Gate {
+            session: self.workspace,
+            context,
+            cancel: self.cancel,
+        }
+    }
+
+    pub fn draft(&self, query: &str) -> Result<Draft, Failure> {
+        if query.trim().is_empty() || query.chars().count() > 512 || !clean(query) {
+            return Err(Failure::project(Error::Privacy));
+        }
+        let context = Context::read(self.workspace).map_err(Failure::project)?;
+        let gate = self.gate(&context);
+        let reply = Request::understand(query, &context.exclusions()).and_then(|request| {
+            self.vault
+                .submit(self.revision, request, self.transport, &gate)
+        });
+        let (intent, failure) = match reply {
+            Ok(Reply::Draft(intent)) => (intent, None),
+            Ok(_) => return Err(Failure::project(Error::InvalidReply)),
+            Err(e) => (local(query), Some(Failure::project(e))),
+        };
+        let search = context
+            .bind(self.workspace, intent, query)
+            .map_err(Failure::project)?;
+        gate.current().map_err(Failure::project)?;
+        Ok(Draft {
+            query: query.into(),
+            grant: context.grant,
+            search,
+            failure,
+        })
+    }
+
+    /// Rebind the edited intent. Never trust caller-modified resolved IDs.
+    pub fn execute(&self, draft: &Draft, rerank: bool) -> Result<Results, Failure> {
+        self.run(draft, rerank).map_err(Failure::project)
+    }
+
+    fn run(&self, draft: &Draft, rerank: bool) -> Result<Results, Error> {
+        let context = Context::read(self.workspace)?;
+        let gate = self.gate(&context);
+        draft.search.intent.validate(&draft.query)?;
+        let intent = serde_json::to_value(&draft.search.intent).map_err(|_| Error::InvalidReply)?;
+        let bound = context.bind(
+            self.workspace,
+            serde_json::from_value(intent).map_err(|_| Error::InvalidReply)?,
+            &draft.query,
+        )?;
+        let (ids, candidates) = self.rows(&context, &bound, rerank)?;
+        let mut result = Results { ids, status: None };
+        if rerank {
+            if draft.grant != context.grant {
+                result.status = Some(RankStatus::Local(Failure::project(Error::Expired)));
+            } else {
+                let ranking = match Rerank::prepare(
+                    self.revision,
+                    &draft.query,
+                    &context.exclusions(),
+                    Task::Predicate,
+                    &candidates,
+                ) {
+                    Ok(plan) => plan.submit(self.vault, &Bounded(self.transport), &gate),
+                    Err(local) => local,
+                };
+                if let Err(e) = gate.check() {
+                    result.status = Some(RankStatus::Local(Failure::project(e)));
+                } else {
+                    let original = result.ids[..ranking.order.len()].to_vec();
+                    for (to, from) in ranking.order.into_iter().enumerate() {
+                        result.ids[to].clone_from(&original[from]);
+                    }
+
+                    result.status = Some(ranking.status);
+                }
+            }
+        }
+        if let Err(e) = gate.current() {
+            if !rerank {
+                return Err(e);
+            }
+            let mut fresh = self.run(draft, false)?;
+            fresh.status = Some(RankStatus::Local(Failure::project(e)));
+            return Ok(fresh);
+        }
+        Ok(result)
+    }
+
+    fn rows(
+        &self,
+        ctx: &Context,
+        bound: &SearchDraft,
+        rank: bool,
+    ) -> Result<(Vec<String>, Vec<Candidate>), Error> {
+        let safe = ctx.grant.on();
+        let input = bound.input.as_ref().ok_or(Error::InvalidReply)?;
+        self.workspace
+            .with_workspace_resources(|w, d, c| {
+                let tree = w.resolve(
+                    d,
+                    c,
+                    input,
+                    "en",
+                    safe,
+                    self.workspace.search().builtin_approx(),
+                )?;
+                let Ok(conditions) = bound.resolve(|_| tree) else {
+                    return Ok(Err(Error::Conflict));
+                };
+                let query = WorkspaceQuery {
+                    conditions,
+                    colors: bound.intent.colors.as_ref().map(Colors::filter),
+                    limit: 200,
+                    ..Default::default()
+                };
+                let mut ids = vec![];
+                let mut candidates = vec![];
+                let mut cards = w.select_all(d, c, &query, safe)?;
+                if !bound.prefer.is_empty() {
+                    let mut scores = std::collections::HashMap::new();
+                    for condition in &bound.prefer {
+                        let preference = SearchInput {
+                            exact: true,
+                            conditions: vec![condition.clone()],
+                        };
+                        let tree = w.resolve(
+                            d,
+                            c,
+                            &preference,
+                            "en",
+                            safe,
+                            self.workspace.search().builtin_approx(),
+                        )?;
+                        if tree.conditions.len() != 1 {
+                            return Ok(Err(Error::Conflict));
+                        }
+                        let mut preferred = query.clone();
+                        preferred.conditions.conditions.extend(tree.conditions);
+                        for hit in w.select_all(d, c, &preferred, safe)? {
+                            *scores.entry(hit.id).or_insert(0usize) += 1;
+                        }
+                    }
+                    cards.sort_by_key(|card| {
+                        std::cmp::Reverse(scores.get(&card.id).copied().unwrap_or_default())
+                    });
+                }
+                for card in cards {
+                    if bound
+                        .intent
+                        .frame
+                        .as_ref()
+                        .is_some_and(|f| !f.value.matches(card.width, card.height))
+                    {
+                        continue;
+                    }
+                    if rank && candidates.len() < 24 {
+                        let mut sources = vec![];
+                        for source in &card.sources {
+                            sources.push(if source.deleted {
+                                Source::Deleted
+                            } else if source.unavailable.is_some() {
+                                Source::Offline
+                            } else if !card.adult
+                                && w.image_detail(
+                                    d,
+                                    c,
+                                    self.workspace.safe_mode(),
+                                    &source.library_id,
+                                    &source.image_id,
+                                )
+                                .ok()
+                                .and_then(|detail| detail.rating.effective)
+                                    == Some(ContentRating::General)
+                            {
+                                Source::OnlineGeneral
+                            } else {
+                                Source::Unknown
+                            });
+                        }
+                        candidates.push(Candidate {
+                            visible: !card.adult,
+                            complete: ctx.complete,
+                            sources,
+                            matched_public_tags: vec![],
+                            ready_colors: vec![],
+                            frame: [Frame::Square, Frame::Portrait, Frame::Landscape]
+                                .into_iter()
+                                .find(|f| f.matches(card.width, card.height)),
+                        });
+                    }
+                    ids.push(card.id);
+                }
+                Ok(Ok((ids, candidates)))
+            })
+            .map_err(|_| Error::Conflict)?
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/v14_byok_search_integration.rs"]
+mod matrix;
