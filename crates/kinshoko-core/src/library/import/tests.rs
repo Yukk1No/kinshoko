@@ -246,3 +246,107 @@ fn import_undo_counts_repeated_files_once_across_batches() {
     // Slow workers may deliver partial batches, but never two lookups per item.
     assert!((16..=512).contains(&runs), "{runs}");
 }
+
+#[test]
+fn ordinary_images_with_eagle_suffixes_are_imported_by_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let images = dir.path().join("images");
+    std::fs::create_dir(&images).unwrap();
+    let source = ImportSource {
+        paths: ["a.LiBrArY", "b.InFo", "no-extension", "c.PNG"]
+            .map(|name| images.join(name))
+            .into(),
+    };
+    for path in &source.paths {
+        image::RgbaImage::new(2, 2)
+            .save_with_format(path, ImageFormat::Png)
+            .unwrap();
+    }
+    assert!(!source.contains_eagle());
+    let library = super::super::Library::create(&dir.path().join("lib"), "Library").unwrap();
+    let report = library.import(source).wait();
+    assert!(!report.from_eagle);
+    assert_eq!(report.items.len(), 4);
+    let id = report.items[0].outcome.image_id().unwrap();
+    for item in &report.items {
+        assert_eq!(item.outcome.image_id(), Some(id));
+    }
+}
+
+#[test]
+fn cancelling_the_last_item_at_publication_leaves_no_completed_item_or_staging() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("lib");
+    let library = crate::library::Library::create(&root, "Library").unwrap();
+    let path = dir.path().join("last.png");
+    image::RgbaImage::new(2, 2).save(&path).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let mut context = originals::untracked(&library.inner, None);
+    context.cancel = Some(cancel.clone());
+    let item = prepare_file(&library.inner, &path, ImportOptions::default(), &context);
+    let staged = || std::fs::read_dir(root.join(STAGING_DIR)).unwrap().count();
+    assert_eq!(staged(), 1);
+    cancel.store(true, Ordering::SeqCst);
+    let committed = complete_tracked_batch(&library.inner, vec![item], None, None);
+    assert!(committed.is_empty(), "{committed:?}");
+    assert_eq!(staged(), 0);
+    assert_eq!(library.sidebar().unwrap().all, 0);
+}
+
+#[test]
+fn cancellation_between_writes_withdraws_the_suffix_and_keeps_the_prefix_undoable() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("lib");
+    let library = crate::library::Library::create(&root, "Library").unwrap();
+    let inner = &library.inner;
+    inner
+        .writer
+        .run(super::super::import_undo::install)
+        .unwrap();
+    let destination = SaveDestination {
+        library_id: inner.info.id.clone(),
+        folder_id: Some(library.create_folder("target", None).unwrap()),
+    };
+    let mut context = originals::untracked(inner, Some(destination.clone()));
+    // Give each row the flag value it would observe if cancellation arrived
+    // between the two writes. Both originals are published before the writer runs.
+    let mut batch = Vec::new();
+    for width in [1, 2] {
+        let path = dir.path().join(format!("{width}.png"));
+        image::RgbaImage::new(width, 1).save(&path).unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        context.cancel = Some(cancel.clone());
+        batch.push(prepare_file(
+            inner,
+            &path,
+            ImportOptions::default(),
+            &context,
+        ));
+        if width == 2 {
+            cancel.store(true, Ordering::SeqCst);
+        }
+    }
+    let Prepared::Staged(_, pending, _) = &batch[1] else {
+        panic!("expected a staged original");
+    };
+    let withdrawn = pending.rel_path.clone();
+    let committed = complete_tracked_batch(inner, batch, Some("partial"), None);
+    assert_eq!(committed.len(), 1);
+    assert!(committed[0].0.image_id().is_some());
+    assert_eq!(library.sidebar().unwrap().all, 1);
+    assert_eq!(
+        std::fs::read_dir(root.join(STAGING_DIR)).unwrap().count(),
+        0
+    );
+    assert!(!root.join(withdrawn).exists());
+    let pending: i64 = inner.writer.run(|conn| {
+        conn.query_row("SELECT COUNT(*) FROM import_pending", [], |row| row.get(0))
+            .unwrap()
+    });
+    assert_eq!(pending, 0);
+    let undo = library
+        .undo_import(&destination, "partial".into(), HashSet::new(), |_| true)
+        .unwrap();
+    assert_eq!((undo.undone_count, undo.skipped_count), (1, 0));
+    assert_eq!(library.sidebar().unwrap().all, 0);
+}

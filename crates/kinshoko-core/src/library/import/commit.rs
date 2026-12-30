@@ -12,13 +12,27 @@ mod tests;
 const WRITER_STATEMENT_CACHE: usize = 64;
 
 /// 记忆只挡住没有本库副本的内容；明确允许后，已有活图和回收站仍正常刷新来源信息。
-pub(super) fn skip_deleted(conn: &rusqlite::Connection, sha: &str) -> Result<bool, Error> {
+pub(super) enum ContentState {
+    Stored,
+    Deleted,
+    Missing,
+}
+
+pub(super) fn content_state(conn: &rusqlite::Connection, sha: &str) -> Result<ContentState, Error> {
     Ok(conn
         .prepare_cached(
-            "SELECT EXISTS (SELECT 1 FROM eagle_deleted_content WHERE sha256 = ?1)
-             AND NOT EXISTS (SELECT 1 FROM image WHERE sha256 = ?1)",
+            "SELECT EXISTS (SELECT 1 FROM image WHERE sha256 = ?1),
+                    EXISTS (SELECT 1 FROM eagle_deleted_content WHERE sha256 = ?1)",
         )?
-        .query_row([sha], |row| row.get(0))?)
+        .query_row([sha], |row| {
+            Ok(if row.get::<_, bool>(0)? {
+                ContentState::Stored
+            } else if row.get::<_, bool>(1)? {
+                ContentState::Deleted
+            } else {
+                ContentState::Missing
+            })
+        })?)
 }
 
 /// 逐条隔离用的保存点语句（`SAVEPOINT` / `ROLLBACK TO` / `RELEASE`），也走语句缓存。
@@ -80,17 +94,12 @@ impl Record {
             .is_some_and(|c| c.load(Ordering::SeqCst))
     }
 
-    fn lock_publication<'a>(
-        &self,
-        gate: &'a PublicationGate,
-    ) -> Result<PublicationGuard<'a>, Error> {
+    fn lock_publication<'a>(&self, gate: &'a PublicationGate) -> Option<PublicationGuard<'a>> {
         // Enter before queuing a writer job to preserve the app's gate -> writer ordering.
         // Unregister holds the gate while cancelling and settling import tasks.
         match &self.cancel {
-            Some(cancel) => gate
-                .lock_unless_cancelled(cancel)
-                .ok_or(Error::DestinationRevoked),
-            None => Ok(gate.lock()),
+            Some(cancel) => gate.lock_unless_cancelled(cancel),
+            None => Some(gate.lock()),
         }
     }
 }
@@ -175,7 +184,13 @@ pub(super) fn complete_tracked_batch(
     let mut grids = Vec::new();
     let mut latest_revision = None;
     for row in rows {
-        let (outcome, revision) = row.result.expect("settled import");
+        let Some((outcome, revision)) = row.result else {
+            // Cancellation leaves an uncommitted suffix, including any prepared failures
+            // beyond this point. Only the committed prefix belongs in the receipt.
+            assert!(row.record.cancelled(), "unsettled import");
+            outcomes.truncate(row.index);
+            break;
+        };
         if let Some(id) = outcome.image_id() {
             if revision.is_some() {
                 changed_ids.push(id.to_owned());
@@ -238,14 +253,17 @@ pub(super) fn complete_tracked_batch(
 fn commit_batch(inner: &Inner, rows: &mut Vec<BatchItem>, task: Option<&str>) {
     let gate = publication_gate(inner);
     let record = &rows[0].record;
-    let guards = record.lock_publication(&gate).and_then(|local| {
-        publication_lock(&inner.root, || record.cancelled())?
-            .map(|file| (local, file))
-            .ok_or(Error::DestinationRevoked)
-    });
-    let result = match guards {
-        Ok(_) => publish_batch(inner, rows, task),
-        Err(error) => Err(error),
+    // Keep both guards through withdrawal. A cancelled wait never acquired ownership.
+    let local = record.lock_publication(&gate);
+    let file = if local.is_some() {
+        publication_lock(&inner.root, || record.cancelled())
+    } else {
+        Ok(None)
+    };
+    let result = match file {
+        Ok(Some(_)) => publish_batch(inner, rows, task),
+        Ok(None) => Ok(()),
+        Err(error) => Err(error.into()),
     };
     if let Err(error) = result {
         fail_remaining(rows, ImportItemError::WriteFailed(error));
@@ -257,7 +275,7 @@ fn commit_batch(inner: &Inner, rows: &mut Vec<BatchItem>, task: Option<&str>) {
             } else if row
                 .result
                 .as_ref()
-                .is_some_and(|(r, _)| r.image_id().is_none())
+                .is_none_or(|(r, _)| r.image_id().is_none())
             {
                 abandon(inner, pending);
             }
@@ -440,8 +458,7 @@ fn write_batch(
     for (index, row) in active {
         save::validate_authority(authority)?;
         if row.record.cancelled() {
-            results.push((index, failed(ImportItemError::Cancelled)));
-            continue;
+            break;
         }
         // 同一 SHA 的记录必须指向刚核验或发布的原文件。
         let existing = stored.get(&row.record.sha);

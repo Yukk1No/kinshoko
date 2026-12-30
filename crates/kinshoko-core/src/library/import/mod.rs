@@ -230,7 +230,7 @@ fn spawn(
                 let report = run(
                     &receiving.inner,
                     &id,
-                    &source,
+                    source,
                     options,
                     (&receiving.destination, extras),
                     &cancel,
@@ -253,7 +253,7 @@ fn spawn(
 fn run(
     inner: &Inner,
     task_id: &str,
-    source: &ImportSource,
+    source: ImportSource,
     options: ImportOptions,
     (destination, extras): (&SaveDestination, ImportExtras),
     cancel: &Arc<AtomicBool>,
@@ -277,6 +277,7 @@ fn run(
     let track = track
         && !report.from_eagle
         && (files == source.paths || !source.paths.iter().any(|path| path.is_dir()));
+    drop(source);
     let mut progress = ImportProgress {
         done: report.items.len() as u32,
         total: (report.items.len() + files.len()) as u32,
@@ -398,6 +399,10 @@ fn run(
     });
     // 准备阶段各项是工作线程耗时之和（并行时可以超过墙钟时间）。
     STAGES.with(|stages| stages.borrow_mut().add(&worker_stages));
+    // Release the scan and task journal before duplicating the receipt for listeners.
+    drop(files);
+    drop(contexts);
+    drop(created);
 
     timed(
         |s| &mut s.finish,

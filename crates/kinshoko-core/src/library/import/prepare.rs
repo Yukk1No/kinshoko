@@ -36,7 +36,7 @@ pub(super) fn prepare_input(
     if let Err(error) = save::validate_prepared(inner, &context.destination) {
         return Prepared::failed(ImportItemError::TargetUnavailable(error));
     }
-    let eagle = if eagle::is_item(path) {
+    let eagle = if eagle::is_item(path) && path.is_dir() {
         match eagle::load(inner, path) {
             Ok(item) => Some(item),
             Err(reason) => return Prepared::Done(ImportOutcome::read_failed(reason)),
@@ -367,19 +367,20 @@ pub(super) fn prepare(
     };
 
     // 在暂存前快速跳过；事务提交时再次核对，覆盖导入与永久删除并发的情况。
-    if record.respects_deletion() {
-        match skip_deleted(&inner.readers.get(), &record.sha) {
-            Ok(true) => return Prepared::Done(ImportOutcome::SkippedDeleted),
-            Ok(false) => {}
+    let force_stage = record.eagle.is_some()
+        && record.options.eagle_deleted_content == EagleDeletedContentChoice::AllowThisImport;
+    let stored = if record.respects_deletion() {
+        match content_state(&inner.readers.get(), &record.sha) {
+            Ok(ContentState::Deleted) => return Prepared::Done(ImportOutcome::SkippedDeleted),
+            Ok(ContentState::Stored) => true,
+            Ok(ContentState::Missing) => false,
             Err(e) => return Prepared::failed(ImportItemError::DeletionMemoryUnreadable(e)),
         }
-    }
+    } else {
+        !force_stage && already_stored(inner, &record.sha)
+    };
 
-    // 同库已有相同散列的记录：先保留取源方式，提交前核对原文件，缺失时重新暂存。
-    if !(record.eagle.is_some()
-        && record.options.eagle_deleted_content == EagleDeletedContentChoice::AllowThisImport)
-        && already_stored(inner, &record.sha)
-    {
+    if stored && !force_stage {
         let source = match origin.path {
             Some(path) => {
                 let original = record.eagle.as_ref().map_or(path, |item| &item.original);

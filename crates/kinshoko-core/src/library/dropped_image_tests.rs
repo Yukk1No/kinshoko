@@ -131,3 +131,10 @@ fn a_staging_write_failure_reports_the_system_text() {
     assert_eq!(json, json!({"code": "system", "detail": text}));
     assert!(!text.is_empty());
 }
+
+#[test]
+fn escapes_windows_device_names_before_spaced_inner_extensions() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = stage_dropped_image(dir.path(), "CoM1 .photo.JPG", &png()).unwrap();
+    assert_eq!(path.file_name().unwrap(), "_CoM1 .photo.png");
+}
