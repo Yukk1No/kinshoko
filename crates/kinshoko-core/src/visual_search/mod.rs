@@ -4,6 +4,7 @@ mod cache;
 mod indexer;
 pub use cache::{Cache, CacheUnavailable, Features, Key, Rows};
 pub use indexer::{Cancel, Progress};
+pub mod session;
 pub mod similar_ref;
 pub mod source_match;
 #[cfg(test)]
