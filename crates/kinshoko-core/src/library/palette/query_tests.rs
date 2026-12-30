@@ -791,3 +791,24 @@ fn indexed_colors_match_every_scan_hit_and_score() {
     eprintln!("colors scored {scored}/{full}");
     assert!(scored < full);
 }
+
+#[test]
+fn single_target_uses_best_searchable_weight_and_keeps_input_ties() {
+    let mut palette = card(&[RED, RED, RED]);
+    let [first, second, third, ..] = &mut palette.slots;
+    first.as_mut().unwrap().searchable = false;
+    second.as_mut().unwrap().weight = 50;
+    third.as_mut().unwrap().weight = 151;
+    let query = query(&[RED], Tight);
+    let best = score(&query, &palette).unwrap();
+    assert_eq!(best, 151.0 / 255.0);
+    let rows = [
+        (&palette).into(),
+        (&card(&[BLACK])).into(),
+        (&palette).into(),
+    ];
+    assert_eq!(
+        query.scan(&rows).collect::<Vec<_>>(),
+        [(0, best), (2, best)]
+    );
+}

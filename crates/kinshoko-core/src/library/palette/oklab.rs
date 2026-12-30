@@ -91,6 +91,19 @@ mod tests {
     }
 
     #[test]
+    fn fixed_greys_remain_neutral_and_strictly_ordered() {
+        let mut previous = -1;
+        for grey in 0..=255 {
+            let lab = Oklab::from_rgb([grey; 3]);
+            let [l, a, b] = lab.fixed();
+            assert_eq!([a, b], [0, 0], "grey {grey}");
+            assert!(l > previous, "grey {grey}");
+            assert!((Oklab::from_fixed([l, a, b]).l - lab.l).abs() <= 0.000_050_1);
+            previous = l;
+        }
+    }
+
+    #[test]
     fn every_srgb_corner_fits_the_fixed_point_range() {
         for i in 0..8u8 {
             let rgb = [i & 1, i >> 1 & 1, i >> 2 & 1].map(|v| v * 255);
