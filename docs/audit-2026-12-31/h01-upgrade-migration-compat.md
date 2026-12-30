@@ -261,7 +261,11 @@ DROP TRIGGER mat_tag_fact_insert;
     }
 ```
 
-## 08 · P1 · 普通目录成环，智能文件夹计数和图片墙查询不返回
+## 08 · P1 · 普通目录成环，批量移动和旧版子树查询不返回
+
+> **主干后续核对（`1fd1dbe1`）。** PR #1630 已处理下文的筛选、计数和删除路径。见 `crates/kinshoko-core/src/library/filter/compact.rs:158–160`、`crates/kinshoko-core/src/library/filter.rs:415–421` 和 `crates/kinshoko-core/src/library/folders.rs:254–279`。**批量移动仍会无限展开。** `crates/kinshoko-core/src/library/image_api.rs:91–98` 进入 `crates/kinshoko-core/src/library/edit.rs:224–235`，第 230 行仍是 `UNION ALL`，第 233–234 行会等到取完所有行。当前只需应用下文 `edit.rs` 的一行修复。
+>
+> 在 v1.3.1 样本的内存副本执行下方前两条 INSERT，另加 `INSERT INTO folder VALUES ('c','C',NULL,1,3);`。从 `1fd1dbe1` 原样提取第 229–231 行 SQL，绑定来源 `a`、目标 `c`。Python sqlite3 的 `fetchmany(8)` 实得 `a,b,a,b,a,b,a,b`，每个节点的唯一子级仍是对方。把第 230 行改成 `UNION` 后 `fetchall()` 只得 `a,b`，保留原 SQL 但把 a 的父级改成 NULL 也只得 `a,b`。这里复测的是移动查询本身，下方整条调用的超时结果以 `f088d0fc` 为准。
 
 在 v1.3.0 或 v1.3.1 的单图样本内用同一事务建立互指目录。`PRAGMA foreign_key_check` 无输出。
 
