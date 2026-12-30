@@ -21,6 +21,14 @@ import { removalIntent, type RemoveFromWall } from "../wall/removal";
 import type { FolderPut } from "../wall/putInFolder";
 import type { RemovalIntent } from "../wall/wallShared";
 
+type SelectionActions = {
+  folderLibrary: string | null;
+  edit: (edits: ImageEdit[], clear: boolean) => void;
+  purge: () => void;
+};
+
+const icon = { size: 18, strokeWidth: 1.75, trigger: "parent" } as const;
+
 /**
  * 多选的悬浮操作栏（#98，#180）：查看器同款 Dock，浮在图片墙底部。读数是“已选 N 张”，每项一格图标：
  * 移到文件夹（正看着文件夹时）或加入文件夹 | 移出此文件夹（文件夹浏览范围） | 移到回收站（轻提示里可撤销）；回收站里只有 恢复 | 永久删除…；最后是取消选择。
@@ -51,11 +59,7 @@ export function SelectionBar({
 }: {
   libraryId: string | null;
   /** 与右键菜单同一条写入：按卡片显示的那份来源、按图库分组。folderLibrary 是这些来源共同的图库，没有就不能放进文件夹。 */
-  acrossLibraries?: {
-    purge: () => void;
-    folderLibrary: string | null;
-    edit: (edits: ImageEdit[], clear: boolean) => void;
-  };
+  acrossLibraries?: SelectionActions;
   /** 定得下一个图库时：移到回收站、恢复与彻底删除先把选中的卡片从墙上移走，没做成的放回（#290、#181）。 */
   removeSelected?: (intent: RemovalIntent) => RemoveFromWall;
   /** 画师点击轻提示里的“撤销”时立即中止正在播放的离场演出。 */
@@ -65,11 +69,7 @@ export function SelectionBar({
   scope: BrowseScope;
   ids: string[];
   count?: number;
-  frozenActions?: {
-    folderLibrary: string | null;
-    edit: (edits: ImageEdit[], clear: boolean) => void;
-    purge: () => void;
-  };
+  frozenActions?: SelectionActions;
   selectionIsCurrent?: () => boolean;
   onClear: () => void;
   reloadKey: number;
@@ -85,33 +85,32 @@ export function SelectionBar({
   const { t } = useTranslation("inspector");
   const reduced = useReducedMotion();
   const toast = useToast();
-  const pinItem = useSelectionPinItem(isTrashScope(scope) ? undefined : pin, onError);
+  const trash = isTrashScope(scope);
+  const pinItem = useSelectionPinItem(trash ? undefined : pin, onError);
   const canActOnSelection = useCanActOnSelection();
   const [purge, setPurge] = useState<{ ids: string[]; isCurrent: () => boolean; clear: () => void } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const currentIds = useRef(ids);
   currentIds.current = ids;
-  const stillSelected = (picked: string[]) => {
+  const stillSelected = () => {
     if (selectionIsCurrent?.() === false) return false;
     const current = currentIds.current;
-    return (
-      picked === current || (picked.length === current.length && picked.every((id, index) => id === current[index]))
-    );
+    return ids === current || (ids.length === current.length && ids.every((id, index) => id === current[index]));
   };
   // 换了选中的图片就收起永久删除的确认；在渲染中比较，换选择的这一帧就不显示旧的确认。
   const currentPurge = purge?.isCurrent() ? purge : null;
   if (purge && !currentPurge) setPurge(null);
 
-  const folderLibrary = libraryId ?? frozenActions?.folderLibrary ?? acrossLibraries?.folderLibrary ?? null;
+  const actions = frozenActions ?? acrossLibraries;
+  const folderLibrary = libraryId ?? actions?.folderLibrary ?? null;
   const sidebarKey = workspaceSidebarKey(folderLibrary, safeMode);
-  const sidebar = useBackendMirror(workspaceSidebarMirror, sidebarKey, folderLibrary !== null, [reloadKey]);
+  const sidebar = useBackendMirror(workspaceSidebarMirror, sidebarKey, !trash && folderLibrary !== null, [reloadKey]);
   const folders = sidebar.value?.folders;
   const [picker, setPicker] = useState<{
     key: string;
     anchor: HTMLButtonElement;
     isCurrent: () => boolean;
   } | null>(null);
-  const trash = isTrashScope(scope);
   /** 正看着的文件夹：图移走时离开它。 */
   const viewed = scope.kind === "folder" || scope.kind === "folderTree" ? scope.id : null;
   const currentPicker = !trash && folders?.length && picker?.key === sidebarKey && picker.isCurrent() ? picker : null;
@@ -136,25 +135,19 @@ export function SelectionBar({
     // 只在挂上时接上观察；宽度变化由观察者报告。
   }, []);
 
-  const edit = (edits: ImageEdit[], clear: boolean, picked: string[] = ids) => {
+  const edit = (change: ImageEdit, picked = ids) => {
     if (!canActOnSelection() || selectionIsCurrent?.() === false) return;
-    if (frozenActions) {
-      frozenActions.edit(edits, clear);
-      return;
-    }
-    if (libraryId === null) {
-      acrossLibraries?.edit(edits, clear);
-      return;
-    }
+    const edits = [change];
+    if (frozenActions || libraryId === null) return actions?.edit(edits, true);
     const intent = removalIntent(edits);
     const editing = new Set(picked);
     const settle = intent && removeSelected?.(intent)((s) => s.libraryId === libraryId && editing.has(s.imageId));
     void editImages(libraryId, picked, edits).then(
       () => {
         settle?.(() => false);
-        if (clear && stillSelected(ids)) onClear();
+        if (stillSelected()) onClear();
         // 移到回收站能撤销：不先确认，给一个带“撤销”的轻提示。
-        if (edits.length === 1 && edits[0].kind === "delete")
+        if (change.kind === "delete")
           toast.show({
             title: t("selection.trashed"),
             description: t("selection.trashedCount", { count: picked.length }),
@@ -163,115 +156,86 @@ export function SelectionBar({
               kind: "undo",
               onClick: () => {
                 onUndo?.();
-                void editImages(libraryId, picked, [{ kind: "restore" }]).catch((e) => onError(e));
+                void editImages(libraryId, picked, [{ kind: "restore" }]).catch(onError);
               },
             },
           });
       },
       (e) => {
         settle?.(() => true);
-        if (stillSelected(ids)) onError(e);
+        if (stillSelected()) onError(e);
       },
     );
   };
 
   const removeFromFolder = (folderId: string) => {
-    if (frozenActions) {
-      frozenActions.edit([{ kind: "removeFromFolder", folderId }], true);
-      return;
-    }
+    const remove = (members: string[]) => edit({ kind: "removeFromFolder", folderId }, members);
+    if (frozenActions || scope.kind === "folder") return remove(ids);
     if (libraryId === null) return;
-    const remove = (members: string[]) => edit([{ kind: "removeFromFolder", folderId }], true, members);
-    if (scope.kind === "folder") {
-      remove(ids);
-      return;
-    }
     void Promise.all(ids.map((id) => workspaceImage(libraryId, id))).then(
       (details) => {
-        if (!stillSelected(ids)) return;
+        if (!stillSelected()) return;
         const members = ids.filter((_, i) => details[i].folders.some((folder) => folder.id === folderId));
         if (members.length > 0) remove(members);
         else toast.show({ title: t("selection.notDirectlyInFolder"), tone: "info" });
       },
       (e) => {
-        if (stillSelected(ids)) onError(e);
+        if (stillSelected()) onError(e);
       },
     );
   };
 
   const hasFolders = !!folders?.length;
-  const items: DockItem[] = [
-    ...(pinItem ? [pinItem] : []),
-    ...(trash
-      ? []
-      : [
-          {
-            id: "put",
-            label: t(viewed === null ? "selection.addToFolder" : "selection.moveToFolder"),
-            icon: <FolderInput size={18} strokeWidth={1.75} trigger="parent" />,
-            disabled: !hasFolders,
-            note:
-              folderLibrary === null
-                ? t("selection.mixedLibraries")
-                : folders && !hasFolders
-                  ? t("selection.noFolders")
-                  : undefined,
-            popup: "dialog" as const,
-            expanded: !!currentPicker,
-          },
-          // 选文件夹总是连同子文件夹（#608）：范围是 folderTree 时只移出直接在这个文件夹里的图，和右键菜单同一条规则。
-          ...(viewed !== null && libraryId !== null
-            ? [
-                {
-                  id: "remove",
-                  label: t("selection.removeFromFolder"),
-                  icon: <FolderMinus size={18} strokeWidth={1.75} trigger="parent" />,
-                },
-              ]
-            : []),
-          "sep" as const,
-        ]),
-    ...(trash
-      ? [
-          {
-            id: "restore",
-            label: t("selection.restore"),
-            icon: <RotateCcw size={18} strokeWidth={1.75} trigger="parent" />,
-          },
-          {
-            id: "purge",
-            label: t("selection.purge"),
-            tone: "danger" as const,
-            icon: <Trash size={18} strokeWidth={1.75} trigger="parent" />,
-          },
-        ]
-      : [
-          {
-            id: "delete",
-            label: t("selection.trash"),
-            shortcut: "Del",
-            tone: "danger" as const,
-            icon: <Trash size={18} strokeWidth={1.75} trigger="parent" />,
-          },
-        ]),
-    { id: "clear", label: t("selection.clear"), icon: <XSmall size={18} strokeWidth={1.75} trigger="parent" /> },
-  ];
+  const items: DockItem[] = [];
+  if (pinItem) items.push(pinItem);
+  if (trash) {
+    items.push(
+      { id: "restore", label: t("selection.restore"), icon: <RotateCcw {...icon} /> },
+      { id: "purge", label: t("selection.purge"), tone: "danger", icon: <Trash {...icon} /> },
+    );
+  } else {
+    items.push({
+      id: "put",
+      label: t(viewed === null ? "selection.addToFolder" : "selection.moveToFolder"),
+      icon: <FolderInput {...icon} />,
+      disabled: !hasFolders,
+      note:
+        folderLibrary === null
+          ? t("selection.mixedLibraries")
+          : folders && !hasFolders
+            ? t("selection.noFolders")
+            : undefined,
+      popup: "dialog",
+      expanded: !!currentPicker,
+    });
+    // 选文件夹总是连同子文件夹（#608）：范围是 folderTree 时只移出直接在这个文件夹里的图，和右键菜单同一条规则。
+    if (viewed !== null && libraryId !== null)
+      items.push({ id: "remove", label: t("selection.removeFromFolder"), icon: <FolderMinus {...icon} /> });
+    items.push("sep", {
+      id: "delete",
+      label: t("selection.trash"),
+      shortcut: "Del",
+      tone: "danger",
+      icon: <Trash {...icon} />,
+    });
+  }
+  items.push({ id: "clear", label: t("selection.clear"), icon: <XSmall {...icon} /> });
   const run = (id: string) => {
     if (id !== "clear" && (!canActOnSelection() || selectionIsCurrent?.() === false)) return;
     if (id === "put") {
       const anchor = root.current?.querySelector<HTMLButtonElement>('[data-dock-id="put"] > button');
       if (currentPicker) closePicker(true);
-      else if (anchor && hasFolders) setPicker({ key: sidebarKey, anchor, isCurrent: () => stillSelected(ids) });
+      else if (anchor && hasFolders) setPicker({ key: sidebarKey, anchor, isCurrent: stillSelected });
     } else if (id === "remove" && viewed !== null) removeFromFolder(viewed);
-    else if (id === "restore") edit([{ kind: "restore" }], true);
-    else if (id === "delete") edit([{ kind: "delete" }], true);
-    else if (id === "purge" && frozenActions) frozenActions.purge();
-    else if (id === "purge" && acrossLibraries) acrossLibraries.purge();
-    else if (id === "purge") setPurge({ ids, isCurrent: () => stillSelected(ids), clear: onClear });
+    else if (id === "restore") edit({ kind: "restore" });
+    else if (id === "delete") edit({ kind: "delete" });
+    else if (id === "purge" && actions) actions.purge();
+    else if (id === "purge") setPurge({ ids, isCurrent: stillSelected, clear: onClear });
     else if (id === "clear") onClear();
     else if (id === "pin" && pinItem) pin?.run();
   };
 
+  const countLabel = t("selection.count", { count });
   const instant = { duration: 0 };
   return (
     <motion.div
@@ -288,11 +252,9 @@ export function SelectionBar({
         onSelect={run}
         className={compact ? "is-compact" : ""}
         readout={
-          compact ? (
-            <b aria-label={t("selection.count", { count })}>{t("selection.countShort", { count })}</b>
-          ) : (
-            <b>{t("selection.count", { count })}</b>
-          )
+          <b aria-label={compact ? countLabel : undefined}>
+            {compact ? t("selection.countShort", { count }) : countLabel}
+          </b>
         }
       />
       {currentPicker && folders && folderLibrary !== null && (

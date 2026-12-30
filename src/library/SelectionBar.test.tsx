@@ -511,6 +511,7 @@ describe("多选悬浮栏（#180）", () => {
   it("回收站范围是恢复和永久删除…", async () => {
     const edits = backend();
     const { bar } = renderBar({ kind: "trash" });
+    expect(fake.calls("workspace_sidebar")).toHaveLength(0);
     expect(
       within(bar)
         .getAllByRole("button")

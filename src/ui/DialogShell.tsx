@@ -21,16 +21,20 @@ export function DialogFooter({ children }: { children: ReactNode }) {
  * `autoHeight` 时这一段同时是 DialogHeight，高度随内容过渡。
  */
 function DialogBody({ autoHeight = false, children }: { autoHeight?: boolean; children: ReactNode }) {
+  const Body = autoHeight ? DialogHeight : "div";
   // 正文是滚动区的视口；细滑块落在对话框右边的内边距里（lane="inset"），正文不让出宽度。
   return (
     <ScrollArea lane="inset" className="k-dialog-body-area">
-      {autoHeight ? (
-        <DialogHeight className="k-dialog-body">{children}</DialogHeight>
-      ) : (
-        <div className="k-dialog-body">{children}</div>
-      )}
+      <Body className="k-dialog-body">{children}</Body>
     </ScrollArea>
   );
+}
+
+function guardClose(onChange: (open: boolean) => void, busy: boolean, required = false) {
+  return (next: boolean, details: { reason: string; cancel: () => void }) => {
+    if (!next && (busy || (required && details.reason === "escape-key"))) details.cancel();
+    else onChange(next);
+  };
 }
 
 export type DialogPurpose = "info" | "form" | "required";
@@ -94,13 +98,7 @@ export function DialogShell({
     <Dialog.Root
       open={open}
       disablePointerDismissal={purpose !== "info" || busy}
-      onOpenChange={(next, details) => {
-        if (!next && (busy || (purpose === "required" && details.reason === "escape-key"))) {
-          details.cancel();
-          return;
-        }
-        onOpenChange(next);
-      }}
+      onOpenChange={guardClose(onOpenChange, busy, purpose === "required")}
     >
       <Dialog.Portal>
         <Dialog.Backdrop className="k-backdrop" forceRender />
@@ -160,16 +158,7 @@ export function AlertDialog({
   cancelRef: RefObject<HTMLButtonElement | null>;
 }) {
   return (
-    <BaseAlertDialog.Root
-      open={open}
-      onOpenChange={(next, details) => {
-        if (!next && busy) {
-          details.cancel();
-          return;
-        }
-        onOpenChange(next);
-      }}
-    >
+    <BaseAlertDialog.Root open={open} onOpenChange={guardClose(onOpenChange, busy)}>
       <BaseAlertDialog.Portal>
         <BaseAlertDialog.Backdrop className="k-backdrop" forceRender />
         <BaseAlertDialog.Popup

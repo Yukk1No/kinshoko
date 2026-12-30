@@ -1,6 +1,6 @@
 import { InspectorDetails } from "../shell/InspectorDetails";
 import { InspectorLook } from "../shell/InspectorSize";
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ContentRating } from "../bindings/ContentRating";
 import type { ImageDetail } from "../bindings/ImageDetail";
@@ -75,14 +75,13 @@ export function SelectionPanel({
   }, [requestKey]);
 
   const detailKey = JSON.stringify([requestKey, reloadKey]);
-  const currentDetailKey = useRef(detailKey);
-  currentDetailKey.current = detailKey;
   const visibility = useMemo(
     () => sharedNotes?.visibility ?? { safeMode, scope: safeModeScope },
     [sharedNotes, safeMode, safeModeScope],
   );
-  const currentVisibility = useRef(visibility);
-  currentVisibility.current = visibility;
+  const delivered = useEffectEvent((libraryId: string, detail: ImageDetail) =>
+    setLoadedState({ key: detailKey, libraryId, detail, visibility }),
+  );
 
   // 详情读取收口到镜像（#780）：面板只订阅当前这张图，镜像交付时以当时的 detailKey 记进 loaded，
   // 切换选中图时上一张先留着（不可操作），新的到了再换（#158）。
@@ -90,21 +89,12 @@ export function SelectionPanel({
   useLayoutEffect(() => drafts.bindView(mirrorKey, visibility), [drafts, mirrorKey, visibility]);
   // reloadKey 或词表代次前进时重读详情；词表代次随 imagesChanged 前进（例如这张图打标失败被记下，#475）：
   // 重读详情，但不算换了一张，不先变成不可操作。
-  const mirror = useBackendMirror(imageDetailMirror, mirrorKey, single !== null, [reloadKey, generation, visibility]);
+  const refetch = [reloadKey, generation, visibility];
+  const mirror = useBackendMirror(imageDetailMirror, mirrorKey, single !== null, refetch);
 
   useEffect(() => {
-    if (!single) {
-      setLoadedState(null);
-      return;
-    }
-    if (mirror.value !== null) {
-      setLoadedState({
-        key: currentDetailKey.current,
-        libraryId,
-        detail: mirror.value,
-        visibility: currentVisibility.current,
-      });
-    }
+    if (!single) setLoadedState(null);
+    else if (mirror.value !== null) delivered(libraryId, mirror.value);
   }, [mirror.value, single, libraryId]);
 
   // 每次读取失败都先清空已读结果；上报去重留在共用钩子里，不能吞掉这一步。镜像重读成功后错误消失，面板随之恢复。
@@ -113,7 +103,7 @@ export function SelectionPanel({
   }, [mirror.error]);
   useMirrorErrorReport(mirror.error, onError);
   const failed = mirror.error !== null;
-  const overview = useSelectionOverview(libraryId, ids, [reloadKey, generation, visibility], onError);
+  const overview = useSelectionOverview(libraryId, ids, refetch, onError);
   const detail = loaded?.detail ?? null;
   const stale = loaded?.key !== detailKey;
 
@@ -135,10 +125,9 @@ export function SelectionPanel({
         if (!single) overview.reload();
         // 写入已成功：最新详情直接交回镜像，还在路上的旧读取不能把它盖掉。
         if (single && details[0]) {
-          const key = imageDetailKey(libraryId, single);
-          const current = imageDetailMirror.snapshot(key).value;
+          const current = imageDetailMirror.snapshot(mirrorKey).value;
           // 分级和标签重试的回包可能比备注写入早生成，只接受它们负责的字段。
-          imageDetailMirror.accept(key, { ...details[0], note: current?.note ?? details[0].note });
+          imageDetailMirror.accept(mirrorKey, { ...details[0], note: current?.note ?? details[0].note });
         }
         if (safeMode && details.some((d) => ratingInSafeScope(d.rating.effective, safeModeScope))) onClear();
       },
@@ -180,8 +169,10 @@ export function SelectionPanel({
     loaded?.libraryId === libraryId &&
     loaded.visibility === visibility &&
     noteDetail &&
-    !(safeMode && ratingInSafeScope(noteDetail.rating.effective, safeModeScope));
+    !sealed(noteDetail.rating.effective);
 
+  const facts = { safeMode, edit };
+  const image = loaded && { libraryId: loaded.libraryId, detail: loaded.detail };
   return (
     <InspectorDetails label={t("selection.label")}>
       {/* 标签面板保持在原位置（编辑中的输入不因详情重读而重置）。 */}
@@ -197,39 +188,30 @@ export function SelectionPanel({
           tallies={overview.value?.tags}
           onEdited={overview.reload}
           actions={
-            loaded && (
+            image && (
               <div className="insp-slot" aria-busy={stale} inert={stale}>
-                <ImageActions libraryId={loaded.libraryId} detail={loaded.detail} />
+                <ImageActions {...image} />
               </div>
             )
           }
         >
-          {loaded && !lookSealed && (
+          {image && !lookSealed && (
             <InspectorLook busy={stale}>
-              <ImageLook key={loadedTarget} libraryId={loaded.libraryId} detail={loaded.detail} />
+              <ImageLook key={loadedTarget} {...image} />
             </InspectorLook>
           )}
         </TagPanel>
       )}
       {!single && overview.value && (
-        <SharedFacts
-          libraryId={libraryId}
-          overview={overview.value}
-          total={ids.length}
-          safeMode={safeMode}
-          edit={edit}
-          onError={onError}
-        />
+        <SharedFacts libraryId={libraryId} overview={overview.value} total={ids.length} {...facts} onError={onError} />
       )}
-      {loaded && (
+      {image && (
         <ImageFacts
           key={loadedTarget}
-          libraryId={loaded.libraryId}
-          detail={loaded.detail}
+          {...image}
           stale={stale}
-          safeMode={safeMode}
+          {...facts}
           ready={!stale && !!showNote && !mirror.refreshing && detail === mirror.value}
-          edit={(e) => void edit(e)}
           note={
             showNote &&
             loadedTarget && (
