@@ -106,3 +106,28 @@ screens crop40 n=56 top1=32 top5=37 returned=37
 screens crop25 n=56 top1=20 top5=28 returned=29
 screens jpeg n=56 top1=47 top5=56 returned=56
 screens light n=56 top1=47 top5=56 returned=56
+== visual-bench --scale repeat with concurrent repository checks ==
+bank=50000 bytes=156779560 index=52605792 build_s=25.955
+original coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=119.343 p50=138.561 p95=256.191
+crop70 coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=82.366 p50=74.075 p95=159.512
+crop40 coarse=100 top1=99 top5=99 returned=99 retries=1 n=100 ms mean=10.018 p50=7.636 p95=22.603
+crop25 coarse=91 top1=88 top5=88 returned=89 retries=17 n=100 ms mean=11.816 p50=6.168 p95=40.047
+resize coarse=100 top1=100 top5=100 returned=100 retries=1 n=100 ms mean=6.415 p50=5.342 p95=9.889
+jpeg coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=14.997 p50=12.917 p95=28.215
+light coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=18.428 p50=14.029 p95=37.738
+chat coarse=91 top1=91 top5=91 returned=91 retries=17 n=100 ms mean=21.265 p50=11.088 p95=75.498
+mixed25 coarse=80 top1=75 top5=75 returned=75 retries=55 n=100 ms mean=36.798 p50=23.719 p95=93.017
+absent coarse=0 top1=0 top5=0 returned=0 retries=100 n=100 ms mean=97.156 p50=77.606 p95=172.909
+A mixed n=1000 ms mean=41.860 p50=13.686 p95=159.376
+bank=200000 bytes=626990180 index=207055992 build_s=6.855
+original coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=19.629 p50=14.262 p95=36.931
+crop70 coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=14.121 p50=11.830 p95=24.366
+crop40 coarse=99 top1=98 top5=98 returned=98 retries=4 n=100 ms mean=26.587 p50=9.060 p95=55.957
+crop25 coarse=90 top1=87 top5=87 returned=88 retries=18 n=100 ms mean=11.133 p50=7.132 p95=33.022
+resize coarse=100 top1=100 top5=100 returned=100 retries=2 n=100 ms mean=9.752 p50=6.893 p95=28.006
+jpeg coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=17.510 p50=14.417 p95=30.780
+light coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=20.657 p50=14.996 p95=37.180
+chat coarse=90 top1=90 top5=90 returned=90 retries=22 n=100 ms mean=32.229 p50=14.657 p95=86.999
+mixed25 coarse=71 top1=66 top5=66 returned=66 retries=60 n=100 ms mean=23.000 p50=23.409 p95=51.512
+absent coarse=0 top1=0 top5=0 returned=0 retries=100 n=100 ms mean=418.641 p50=141.161 p95=1273.653
+A mixed n=1000 ms mean=59.326 p50=14.077 p95=163.611
