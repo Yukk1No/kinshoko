@@ -113,25 +113,20 @@ pub(super) fn commit(
     now: i64,
 ) -> Result<i64, Error> {
     let source = page.fact_source();
-    tx.execute(
+    let key = source.as_str();
+    tx.prepare_cached(
         "INSERT INTO image_source (image_id, source, location, recorded_at, url)
          VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (image_id, source, location) DO UPDATE SET url = excluded.url",
-        params![
-            image_id,
-            source.as_str(),
-            page.location(),
-            now,
-            page.page_url
-        ],
-    )?;
-    let mut source_tags = Vec::new();
+    )?
+    .execute(params![image_id, key, page.location(), now, page.page_url])?;
+    let mut source_tags = Vec::with_capacity(page.tags.len() + 1);
     // 作者名不翻译，原文就是来源名称。
     let author = page
         .author
         .iter()
         .map(|a| tags::resolve_source_named(tx, TagNamespace::Artist, a, PIXIV));
-    let general = tags_to_keep(&page.tags).map(|t| work_tags::resolve(tx, translations, t));
+    let general = work_tags::resolve(tx, translations, tags_to_keep(&page.tags))?;
     for resolved in author.chain(general) {
         match resolved {
             Ok(id) => source_tags.push(SourceTag {
@@ -144,15 +139,14 @@ pub(super) fn commit(
         }
     }
     tags::replace_source_tags_in(tx, translations, &source, image_id, &source_tags)?;
-    tx.execute(
-        "DELETE FROM rating_fact WHERE image_id = ?1 AND source = ?2",
-        params![image_id, source.as_str()],
-    )?;
     if page.explicit {
-        tx.execute(
-            "INSERT INTO rating_fact (image_id, source, rating, score) VALUES (?1, ?2, ?3, NULL)",
-            params![image_id, source.as_str(), ContentRating::Explicit.as_str()],
-        )?;
+        tx.prepare_cached(
+            "INSERT OR REPLACE INTO rating_fact (image_id, source, rating) VALUES (?1, ?2, ?3)",
+        )?
+        .execute([image_id, key, ContentRating::Explicit.as_str()])?;
+    } else {
+        tx.prepare_cached("DELETE FROM rating_fact WHERE image_id=?1 AND source=?2")?
+            .execute([image_id, key])?;
     }
     tags::bump_revision(tx)
 }
