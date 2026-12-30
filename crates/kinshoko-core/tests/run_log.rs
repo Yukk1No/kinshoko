@@ -219,9 +219,11 @@ fn a_timing_is_one_line_with_its_step_and_milliseconds() {
 fn a_disabled_log_writes_nothing_and_turning_it_off_keeps_what_was_written() {
     let dir = tempfile::tempdir().unwrap();
     let clock = TestClock::at(OCT_21_AFTERNOON);
+    let old = "run-2026-10-01.jsonl";
+    std::fs::write(dir.path().join(old), "old").unwrap();
     let log = RunLog::open(dir.path(), false, Arc::new(clock.clone()));
     log.record(LogEvent::CaptureStarted);
-    assert!(files(dir.path()).is_empty());
+    assert_eq!(files(dir.path()), [old]);
 
     log.set_enabled(true);
     log.record(LogEvent::CaptureStarted);
@@ -303,6 +305,14 @@ fn the_log_never_takes_more_than_twenty_megabytes_and_keeps_the_newest_events() 
         .unwrap();
     let log = open(dir.path(), &clock);
     log.record(LogEvent::CaptureStarted);
+    assert_eq!(
+        dir.path()
+            .join("run-2026-10-21-0001.jsonl")
+            .metadata()
+            .unwrap()
+            .len(),
+        4 * 1024 * 1024
+    );
     log.record(LogEvent::ImportStarted {
         library: None,
         paths: 424_242,
@@ -712,4 +722,42 @@ fn a_lock_event_in_the_file_keeps_its_timestamp() {
     assert_eq!(lines[0]["at"], "2026-10-21T14:03:05.123+08:00");
     assert!(lines[0].get("source").is_none());
     assert_eq!(lines[0]["line"], 212);
+}
+
+#[test]
+fn export_recomputes_fixed_event_levels() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = open(dir.path(), &TestClock::at(OCT_21_AFTERNOON));
+    std::fs::write(
+        dir.path().join("run-2026-10-21.jsonl"),
+        r#"{"at":"2026-10-21T14:03:05.123+08:00","level":"info","event":"panic","line":42}"#,
+    )
+    .unwrap();
+    let bundle = dir.path().join("report.zip");
+    log.export(&bundle, "report").unwrap();
+    let row: serde_json::Value = serde_json::from_str(&unzip_logs(&bundle)).unwrap();
+    assert_eq!(row["level"], "error");
+}
+
+#[test]
+fn exhausted_roll_numbers_do_not_consume_the_rate_limit() {
+    use kinshoko_core::diagnostics::PximgFailure;
+    let dir = tempfile::tempdir().unwrap();
+    let clock = TestClock::at(OCT_21_AFTERNOON);
+    let path = dir.path().join("run-2026-10-21.jsonl");
+    let last = dir.path().join("run-2026-10-21-4294967295.jsonl");
+    std::fs::write(&last, "").unwrap();
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(4 * 1024 * 1024)
+        .unwrap();
+    let log = open(dir.path(), &clock);
+    let failure = LogEvent::PximgFailed {
+        kind: PximgFailure::Timeout,
+        count: 1,
+    };
+    log.record(failure.clone());
+    std::fs::remove_file(last).unwrap();
+    log.record(failure);
+    assert_eq!(lines(&path)[0]["count"], 1);
 }

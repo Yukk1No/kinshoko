@@ -64,6 +64,7 @@ impl From<rusqlite::Error> for Failure {
 
 pub struct LibraryMove {
     source: RegisteredLibrary,
+    registry: crate::device::RegistrationVersion,
     parent: PathBuf,
     folder: String,
 }
@@ -91,6 +92,7 @@ impl DeviceLibraries {
         }
         Ok(LibraryMove {
             source: expected.clone(),
+            registry: self.registration_version(),
             parent: parent.to_path_buf(),
             folder: folder.to_owned(),
         })
@@ -105,12 +107,9 @@ impl DeviceLibraries {
         }
         let current = self.current.as_ref().filter(|l| l.info().id == source.id);
         let writer = self.writers.get(&source.id);
-        for library in current.into_iter().chain(writer) {
-            let held = current
-                .into_iter()
-                .chain(writer)
-                .filter(|l| Arc::ptr_eq(l, library))
-                .count();
+        let handles = current.into_iter().chain(writer);
+        for library in handles.clone() {
+            let held = handles.clone().filter(|l| Arc::ptr_eq(l, library)).count();
             if Arc::strong_count(library) > held {
                 return Err(Failure::Busy.into());
             }
@@ -131,17 +130,17 @@ impl DeviceLibraries {
             version,
         } = staged;
         let source = &plan.source;
-        self.check_move(source)?;
-        if !self.registration_version().is_current()? {
-            return Err(DeviceLibraryError::StaleLibrary);
-        }
-        Self::inspect(&source.root, Some(&source.id))?;
         observer
             .execute_batch("BEGIN IMMEDIATE")
             .map_err(Failure::from)?;
         if data_version(&observer)? != version {
             return Err(Failure::Changed.into());
         }
+        self.check_move(source)?;
+        if !plan.registry.is_current()? {
+            return Err(DeviceLibraryError::StaleLibrary);
+        }
+        Self::inspect(&source.root, Some(&source.id))?;
         let parent = plan.checked_parent()?;
         if copy.path().parent() != Some(parent.as_path()) {
             return Err(Failure::Target.into());
@@ -324,4 +323,32 @@ fn check_entry(path: &Path, directory: bool) -> Result<(), Failure> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn move_requires_the_registration_version_from_planning() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut device = DeviceLibraries::open(dir.path()).unwrap();
+        let add = |device: &mut DeviceLibraries, name: &str| {
+            let library = Library::create(&dir.path().join(name), name).unwrap();
+            device.add_registration(&library.info().root).unwrap()
+        };
+        let source = add(&mut device, "source");
+        let staged = device
+            .plan_move(&source, dir.path(), "copy")
+            .unwrap()
+            .stage(None, |_, _| true)
+            .unwrap();
+        add(&mut device, "other");
+        assert!(matches!(
+            device.commit_move(staged),
+            Err(DeviceLibraryError::StaleLibrary)
+        ));
+        assert!(!dir.path().join("copy").exists());
+        assert!(source.root.exists());
+    }
 }

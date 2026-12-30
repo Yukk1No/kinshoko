@@ -236,6 +236,7 @@ fn restoring_replaces_portable_settings_and_keeps_this_computers_own() {
         &ApplicationSettingsBackup::export_bytes(&other, &other_catalog).unwrap(),
     )
     .unwrap();
+    assert!(package["settings"]["taggingDevice"].is_null());
     // 快捷键只经全局快捷键注册改，这里直接在包里清掉一个绑定。
     package["settings"]["shortcuts"] = serde_json::json!({ "capture": null });
     let package = serde_json::to_vec(&package).unwrap();
