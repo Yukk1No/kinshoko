@@ -295,6 +295,7 @@ fn old_oauth_refresh_rejection_does_not_touch_the_new_login() {
         .logged_in(session("11", std::time::SystemTime::UNIX_EPOCH))
         .unwrap();
     let old = account.request_epoch().unwrap();
+    let previous = account.lock().session.clone().unwrap();
     assert_eq!(
         account
             .session_for(old, |_| {
@@ -311,21 +312,18 @@ fn old_oauth_refresh_rejection_does_not_touch_the_new_login() {
         SourceError::Cancelled
     );
     assert_eq!(
-        account.reject_session(old, "11", true),
+        account.reject_session(old, &previous, true),
         Err(SourceError::Cancelled)
     );
     let new = account.request_epoch().unwrap();
-    assert_eq!(
-        account
-            .session_for(new, |_| panic!("the new login still has its session"))
-            .unwrap()
-            .access_token,
-        "22"
-    );
+    let current = account
+        .session_for(new, |_| panic!("the new login still has its session"))
+        .unwrap();
+    assert_eq!(current.access_token, "22");
     account.set_enabled(false);
     account.set_enabled(true);
     assert_eq!(
-        account.reject_session(new, "22", true),
+        account.reject_session(new, &current, true),
         Err(SourceError::Cancelled)
     );
     assert!(matches!(account.state(), LoginState::LoggedIn { .. }));
@@ -512,4 +510,26 @@ fn cached_session_is_shared_only_while_the_epoch_is_active() {
         account.session_for(epoch, |_| unreachable!()),
         Err(SourceError::Cancelled)
     ));
+}
+
+#[test]
+fn delayed_rejection_cannot_expire_a_reissued_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let account = PixivAccount::for_image_test(dir.path());
+    let epoch = account.request_epoch().unwrap();
+    let issue = |_: &str| {
+        Ok(Session {
+            access_token: "same".into(),
+            refresh_token: "r".into(),
+            expires_at: std::time::SystemTime::now() + std::time::Duration::from_secs(600),
+            account: account.lock().saved.as_ref().unwrap().account.clone(),
+        })
+    };
+    let old = account.session_for(epoch, issue).unwrap();
+    account.reject_session(epoch, &old, false).unwrap();
+    let new = account.session_for(epoch, issue).unwrap();
+    assert!(!Arc::ptr_eq(&old, &new));
+    account.reject_session(epoch, &old, true).unwrap();
+    let cached = account.session_for(epoch, |_| unreachable!()).unwrap();
+    assert!(Arc::ptr_eq(&cached, &new));
 }

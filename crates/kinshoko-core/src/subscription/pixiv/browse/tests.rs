@@ -390,3 +390,23 @@ fn artist_previews_keep_only_distinct_visible_rated_works_by_that_artist() {
     );
     assert!(page.artists[1].works.is_empty());
 }
+
+#[test]
+fn malformed_preview_falls_back_on_the_same_page() {
+    let mut input = single(15);
+    input["page_count"] = json!(3);
+    input["meta_pages"] = json!([
+        {"image_urls": urls(15, 0)},
+        {"image_urls": {"medium": "https://i.pximg.net/c/../bad.jpg"}},
+        {"image_urls": {
+            "medium": "https://i.pximg.net/",
+            "large": urls(15, 2)["large"],
+            "original": "https://i.pximg.net/img-original/15_p2.png"
+        }}
+    ]);
+    let work = pixiv_work(&input).unwrap();
+    assert_eq!(work.pages.len(), 2);
+    assert_eq!(work.pages[1].source_page, 2);
+    assert_eq!(work.pages[1].preview, urls(15, 2)["large"]);
+    assert!(work.to_work().verified_original(2));
+}

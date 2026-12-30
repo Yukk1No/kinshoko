@@ -69,9 +69,11 @@ pub(super) fn tags(v: &Value) -> Vec<WorkTag> {
 }
 
 pub(super) fn image_url<'a>(urls: &'a Value, key: &str) -> Option<&'a str> {
-    urls[key]
-        .as_str()
-        .filter(|url| url.starts_with(super::images::IMAGE_HOST))
+    urls[key].as_str().filter(|url| {
+        url.strip_prefix(super::images::IMAGE_HOST)
+            .and_then(super::images::image_path)
+            .is_some()
+    })
 }
 
 pub(super) fn explicit(v: &Value) -> bool {
