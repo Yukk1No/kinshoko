@@ -18,8 +18,6 @@ export const STALL_MS = 60_000;
 /** 还没算完颜色的图多到按颜色找出来的结果会残缺。 */
 export const isBulk = (left: number, total: number) => left >= FEW && (left >= MANY || left >= total * SHARE);
 
-const NOTHING_SPARED = { place: "", version: -1, count: 0 };
-
 /** 正在补、却停在同一个进度上太久。 */
 function useStalled(progress: string | null) {
   const [stuck, setStuck] = useState<string | null>(null);
@@ -65,11 +63,11 @@ export function usePaletteFill({
   const coverage = useBackendMirror(paletteCoverageMirror, place, enabled, refetch).value;
 
   const [asking, setAsking] = useState(false);
-  /** 这个位置补完以后仍算不出颜色的几张：不再为它们重启，也不计入未就绪。 */
-  const [spared, setSpared] = useState(NOTHING_SPARED);
+  /** 各个位置补完以后仍算不出颜色的几张：走开再回来也不再为它们重启，不计入未就绪。 */
+  const [spared, setSpared] = useState<Record<string, { version: number; count: number }>>({});
   const begun = useRef({ place: "", stamp: "" });
   const swept = useRef("");
-  const known = spared.place === place ? spared.count : 0;
+  const known = spared[place]?.count ?? 0;
   const missing = coverage ? Math.max(0, coverage.pending - known) : 0;
   const total = coverage ? coverage.ready + coverage.pending : 0;
 
@@ -81,9 +79,9 @@ export function usePaletteFill({
       state === "completed" &&
       fill.failed > 0 &&
       coverage.version >= fill.version &&
-      (spared.place !== place || spared.version !== fill.version)
+      spared[place]?.version !== fill.version
     )
-      return setSpared({ place, version: fill.version, count: coverage.pending });
+      return setSpared({ ...spared, [place]: { version: fill.version, count: coverage.pending } });
     if (state === "failed" && !active) return;
     // 后台正在补别处时，零星几张等它补完；一大批才让它先补眼前的。
     if (running && (mine || !isBulk(missing, total))) return;
