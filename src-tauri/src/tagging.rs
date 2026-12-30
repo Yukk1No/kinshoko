@@ -335,7 +335,7 @@ pub async fn tagging_set_device(
         let state = app.state::<TaggingState>();
         let selected = {
             let shell = app.state::<ShellState>();
-            let mut shell = shell.0.lock().map_err(CommandError::system)?;
+            let mut shell = crate::sync::command_lock(&shell.0)?;
             state.select_device(&mut shell.settings, device)?;
             shell.settings.tagging_device()
         };

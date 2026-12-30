@@ -177,7 +177,7 @@ pub async fn check_update(
 
 fn update_channel(app: &AppHandle) -> Result<UpdateChannel, CommandError> {
     let shell = app.state::<crate::shell::ShellState>();
-    let shell = shell.0.lock().map_err(CommandError::system)?;
+    let shell = crate::sync::command_lock(&shell.0)?;
     Ok(shell.settings.update_channel())
 }
 
@@ -190,7 +190,7 @@ pub async fn set_update_channel(
     channel: UpdateChannel,
 ) -> Result<ShellSettingsView, CommandError> {
     let view = {
-        let mut shell = shell.0.lock().map_err(CommandError::system)?;
+        let mut shell = crate::sync::command_lock(&shell.0)?;
         shell
             .settings
             .set_update_channel(channel)

@@ -439,6 +439,20 @@ impl<R: Runtime> Destination for Libraries<R> {
     }
 }
 
+/// Capture the store before queuing work and notify readers only after a successful write.
+async fn write_store<T: Send + 'static>(
+    app: AppHandle,
+    write: impl FnOnce(&Store, &AppHandle) -> Result<T, CommandError> + Send + 'static,
+) -> Result<T, CommandError> {
+    let store = require(&app)?.store.clone();
+    command(move || {
+        let result = write(&store, &app)?;
+        publish(&app);
+        Ok(result)
+    })
+    .await
+}
+
 fn require<R: Runtime>(app: &AppHandle<R>) -> Result<State<'_, SubscriptionState>, CommandError> {
     app.try_state::<SubscriptionState>().ok_or_else(unavailable)
 }
@@ -495,7 +509,7 @@ pub async fn set_subscriptions_enabled(
         require(&app)?;
         let old_login = {
             let shell = app.state::<ShellState>();
-            let mut shell = shell.0.lock().map_err(CommandError::system)?;
+            let mut shell = crate::sync::command_lock(&shell.0)?;
             commit_settings(&app, &mut shell.settings, |settings| {
                 settings.set_subscriptions(on)
             })
@@ -549,13 +563,7 @@ pub async fn subscription_previews(
 /// 画师打开了订阅页：新图标为已看，入口与托盘上的数量清零。
 #[tauri::command]
 pub async fn subscription_mark_seen(app: AppHandle) -> Result<(), CommandError> {
-    let store = require(&app)?.store.clone();
-    command(move || {
-        store.mark_seen().map_err(CommandError::from)?;
-        publish(&app);
-        Ok(())
-    })
-    .await
+    write_store(app, |store, _| store.mark_seen().map_err(Into::into)).await
 }
 
 #[cfg(test)]

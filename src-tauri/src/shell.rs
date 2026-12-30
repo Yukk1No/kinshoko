@@ -55,7 +55,7 @@ impl ShellState {
         action: ShortcutAction,
         accelerator: Option<&str>,
     ) -> Result<ShellSettingsView, CommandError> {
-        let mut guard = self.0.lock().map_err(CommandError::system)?;
+        let mut guard = crate::sync::command_lock(&self.0)?;
         let shell = &mut *guard;
         let before = shell.shortcuts.bindings(&shell.settings);
         if let Err(error) = shell
