@@ -38,3 +38,23 @@ describe("查看器的翻页顺序要下一页作品", () => {
     expect(onNearEnd).toHaveBeenCalledTimes(1);
   });
 });
+
+it("同代相邻步进不扫前缀，跨段同作重排按段定位，详情取首次匹配", () => {
+  const item = work("x");
+  const sections = [
+    { key: "a", works: [item, work("y")] },
+    { key: "b", works: [item] },
+  ];
+  const { result, rerender } = renderHook((p) => usePixivViewing(p), { initialProps: props(sections, vi.fn()) });
+  act(() => result.current.open("a:y"));
+  const scan = vi.spyOn(Array.prototype, "findIndex");
+  act(() => result.current.step(1));
+  const scans = scan.mock.instances.filter((list) => Array.isArray(list) && list[0]?.hostId === "a:x");
+  scan.mockRestore();
+  expect(scans).toHaveLength(0);
+  expect(result.current.current?.hostId).toBe("b:x");
+  rerender(props([...sections].reverse(), vi.fn()));
+  expect(result.current.position?.index).toBe(0);
+  act(() => result.current.openWork(item));
+  expect(result.current.current?.hostId).toBe("b:x");
+});

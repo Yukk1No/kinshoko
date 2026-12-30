@@ -26,7 +26,7 @@ export function usePixivViewing({
   /** 把墙上的选择换成这一页所在的格子。 */
   select: (hostId: string, page: number) => void;
 }) {
-  const [viewing, setViewing] = useState<{ hostId: string; page: number } | null>(null);
+  const [viewing, setViewing] = useState<{ hostId: string; page: number; index: number } | null>(null);
   const sequence = useMemo<ViewedPage[]>(
     () =>
       sections.flatMap((s) =>
@@ -36,36 +36,35 @@ export function usePixivViewing({
       ),
     [sections],
   );
-  const index = viewing
-    ? sequence.findIndex((entry) => entry.hostId === viewing.hostId && entry.page === viewing.page)
-    : -1;
+  const index = useMemo(() => {
+    if (!viewing) return -1;
+    const matches = (entry: ViewedPage | undefined) => entry?.hostId === viewing.hostId && entry.page === viewing.page;
+    return matches(sequence[viewing.index]) ? viewing.index : sequence.findIndex(matches);
+  }, [sequence, viewing]);
   if (viewing && (index < 0 || !active)) setViewing(null);
   const current = index >= 0 && active ? sequence[index] : null;
 
-  const live = useRef({ sequence, index });
-  live.current = { sequence, index };
-  const selectRef = useRef(select);
-  selectRef.current = select;
-  const nearEndRef = useRef(onNearEnd);
-  nearEndRef.current = onNearEnd;
+  const live = useRef({ sequence, index, select, onNearEnd });
+  live.current = { sequence, index, select, onNearEnd };
 
   /** 从墙上的一格打开（一摞或单页作品从 `page` 起，托盘里的页就从那一页起）。 */
-  const open = useCallback((hostId: string, page = 0) => setViewing({ hostId, page }), []);
+  const open = useCallback((hostId: string, page = 0) => setViewing({ hostId, page, index: -1 }), []);
   /** 从详情面板或菜单打开：这件作品在墙上的第一格。 */
   const openWork = useCallback((work: PixivWork, page = 0) => {
-    const entry = live.current.sequence.find((e) => e.work.id === work.id && e.page === page);
-    if (entry) setViewing({ hostId: entry.hostId, page });
+    const { sequence } = live.current;
+    const index = sequence.findIndex((e) => e.work.id === work.id && e.page === page);
+    if (index >= 0) setViewing({ hostId: sequence[index].hostId, page, index });
   }, []);
   const step = useCallback((delta: -1 | 1) => {
     const { sequence: list, index: at } = live.current;
     const next = list[at + delta];
     if (!next) {
       // 已读到的最后一页还往后翻：下一页作品可能还没要（上一次读来的全被安全模式滤掉）。
-      if (delta > 0) nearEndRef.current?.();
+      if (delta > 0) live.current.onNearEnd?.();
       return;
     }
-    setViewing({ hostId: next.hostId, page: next.page });
-    selectRef.current(next.hostId, next.page);
+    setViewing({ hostId: next.hostId, page: next.page, index: at + delta });
+    live.current.select(next.hostId, next.page);
   }, []);
   const close = useCallback(() => setViewing(null), []);
 
