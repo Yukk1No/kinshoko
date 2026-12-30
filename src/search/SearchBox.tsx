@@ -300,8 +300,18 @@ export const SearchBox = memo(function SearchBox({
     const visible = resolved ? terms.filter((x) => x.term) : terms;
     // 几个标签任一（比如按分组的“任一成员”）时只列标签名：相近标签照样参与查找，但列出来太长，读不过来。
     const brief = visible.length > 1;
-    // “+n”浮层里的长条件开头写明含义；排除的写“已排除”，不再另写“不要”。
-    const lead = overflow && resolved && visible.length >= SUMMARY_TERMS ? summaryLead(i, visible.length) : null;
+    // 顶栏浮层里含标签的两项条件也写明含义。相近标签只说明查找范围，不计入手选项数。
+    const tagGroup = overflow && !form && brief && visible.some(({ term }) => term?.kind === "tag");
+    const lead =
+      tagGroup || (overflow && resolved && visible.length >= SUMMARY_TERMS) ? summaryLead(i, visible.length) : null;
+    const similar =
+      tagGroup &&
+      visible.some(({ term }) => (term?.kind === "tag" || term?.kind === "text") && term.similar.length > 0);
+    const scope = similar
+      ? t(c.negate ? "excludeSimilar" : "includeSimilar")
+      : tagGroup && input.exact
+        ? t("exact")
+        : null;
     return (
       <li
         key={i}
@@ -312,7 +322,10 @@ export const SearchBox = memo(function SearchBox({
         inert={collapsed || undefined}
       >
         {lead ? (
-          <span className="search-condition-lead">{lead}</span>
+          <span className="search-condition-lead">
+            {lead}
+            {scope && <span className="k-description search-condition-scope"> {scope}</span>}
+          </span>
         ) : (
           c.negate && <span className="search-condition-not">{t("not")}</span>
         )}
@@ -398,6 +411,11 @@ export const SearchBox = memo(function SearchBox({
   };
 
   const hiddenCount = Math.max(input.conditions.length - fit, 0);
+  const showMatchAll =
+    hiddenCount > 1 &&
+    hiddenCount === input.conditions.length &&
+    tree?.conditions.some((c) => c.any.some((term) => term.kind === "tag")) &&
+    input.conditions.every((_, i) => termNames(i).length > 0);
   const summarized = summaryAt(hiddenCount);
   const summary = () => {
     const names = termNames(summarized);
@@ -448,6 +466,11 @@ export const SearchBox = memo(function SearchBox({
               <Popover.Portal>
                 <Popover.Positioner className="k-positioner" side="bottom" align="start" sideOffset={8}>
                   <Popover.Popup className="k-popup search-more-pop" aria-label={t("collapsedConditions")}>
+                    {showMatchAll && (
+                      <Popover.Description className="k-section-label search-condition-match">
+                        {t("matchAll")}
+                      </Popover.Description>
+                    )}
                     <ScrollArea lane="menu">
                       <ul className="search-chips">
                         {input.conditions

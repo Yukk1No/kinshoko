@@ -255,6 +255,16 @@
   width: max-content;
   max-width: min(360px, calc(100vw - 32px));
 }
+.search-more-pop .search-condition-match {
+  padding: 2px 9px 6px;
+}
+.search-more-pop .search-condition-scope {
+  margin-inline-start: 4px;
+  font-weight: 400;
+}
+.search-more-pop .search-condition-lead:has(.search-condition-scope) ~ .search-term + .is-condition-action {
+  margin-inline-start: 4px;
+}
 .search-more-pop > .k-scroll {
   --k-bar-reach: 2px;
   margin: -4px;
