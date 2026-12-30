@@ -112,7 +112,7 @@ pub(super) struct PathProof {
     small: Option<std::sync::Weak<[u8]>>,
 }
 
-fn pack(root: &Path) -> MediaCachePack {
+pub(super) fn pack(root: &Path) -> MediaCachePack {
     MediaCachePack::new(
         root.join(CACHE_DIR)
             .join(THUMBS_DIR)

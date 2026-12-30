@@ -412,6 +412,14 @@ impl BackupPackage {
         })
     }
 
+    fn checked_manifest(&self, snapshot_id: &str) -> Result<&Manifest, BackupError> {
+        if snapshot_id == self.snapshot.id {
+            Ok(&self.snapshot)
+        } else {
+            Err(BackupError::UnknownSnapshot)
+        }
+    }
+
     /// 包里唯一的恢复点。
     pub fn snapshot_id(&self) -> &str {
         &self.snapshot.id
@@ -508,11 +516,10 @@ impl SnapshotSource for BackupPackage {
     }
 
     fn manifest(&self, snapshot_id: &str) -> Result<Manifest, BackupError> {
-        if snapshot_id == self.snapshot.id {
-            Ok(self.snapshot.clone())
-        } else {
-            Err(BackupError::UnknownSnapshot)
-        }
+        let snapshot = self.checked_manifest(snapshot_id)?;
+        #[cfg(test)]
+        tests::MANIFEST_COPIES.update(|n| n + 1);
+        Ok(snapshot.clone())
     }
 
     fn database(
@@ -521,7 +528,7 @@ impl SnapshotSource for BackupPackage {
         lib: &ManifestLibrary,
         scratch: &Path,
     ) -> Result<PathBuf, BackupError> {
-        self.manifest(snapshot_id)?;
+        self.checked_manifest(snapshot_id)?;
         let rel = lib.database_path()?;
         let target = scratch.join(&rel);
         fs::create_dir_all(target.parent().expect("数据库快照有上级目录"))?;
@@ -556,6 +563,59 @@ impl SnapshotSource for BackupPackage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    thread_local! {
+        pub(super) static MANIFEST_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn extracting_two_databases_does_not_copy_the_manifest() {
+        use crate::backup::{ScopeSelection, compute_scope};
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let libraries = ["first", "second"].map(|name| {
+            let root = root.join(name);
+            let lib = Library::create(&root, name).unwrap();
+            RegisteredLibrary {
+                id: lib.info().id.clone(),
+                name: name.into(),
+                root,
+            }
+        });
+        let groups = ReferenceGroups::open(&root.join("groups")).unwrap();
+        let export = PackageExport {
+            scope: &compute_scope(&libraries, &[], &ScopeSelection::All),
+            sources: &BackupSources {
+                libraries: &libraries,
+                groups: &groups,
+            },
+            catalog: None,
+            settings: None,
+            at: Stamp::new(0, 0),
+            volume: VolumeLimits::default(),
+        };
+        let out = root.join("backup.kinshoko");
+        let report = export_backup_package(&export, &out, &|| false, &mut |_| {}).unwrap();
+        let package = BackupPackage::open(&report.path).unwrap();
+        let snapshot = package.manifest(&report.snapshot_id).unwrap();
+        assert_eq!(snapshot.libraries.len(), 2);
+        MANIFEST_COPIES.set(0);
+        let scratch = root.join("scratch");
+        for lib in &snapshot.libraries {
+            assert!(matches!(
+                package.database("wrong", lib, &scratch),
+                Err(BackupError::UnknownSnapshot)
+            ));
+            assert!(
+                package
+                    .database(&snapshot.id, lib, &scratch)
+                    .unwrap()
+                    .is_file()
+            );
+        }
+        assert_eq!(MANIFEST_COPIES.get(), 0);
+    }
 
     #[test]
     fn exports_check_the_limits_a_restore_reads_with() {
