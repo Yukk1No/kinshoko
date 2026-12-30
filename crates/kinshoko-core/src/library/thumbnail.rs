@@ -150,7 +150,7 @@ impl Derivative {
 #[path = "thumbnail/derivative.rs"]
 mod derivative;
 pub(crate) use derivative::VerifiedSource;
-pub(super) use derivative::{exact, full_size, grid_tier, store_imported};
+pub(super) use derivative::{exact, full_bytes, full_size, grid_tier, store_imported};
 
 /// 占位图长边（像素）。
 const PLACEHOLDER_PX: u32 = 32;
@@ -207,6 +207,18 @@ struct PlaceholderSource {
 /// 一行要写进 `placeholder` 表的占位图：SHA-256、内容类型、字节。
 type PlaceholderRow = (String, &'static str, Vec<u8>);
 
+fn valid_placeholder(bytes: &[u8]) -> bool {
+    let Ok(mut reader) = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()
+    else {
+        return false;
+    };
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(PLACEHOLDER_PX);
+    limits.max_image_height = Some(PLACEHOLDER_PX);
+    reader.limits(limits);
+    reader.decode().is_ok()
+}
+
 /// 与缩略图同一管线（ADR-0005）：同样的色彩声明规则、f32 预乘缩放与按来源分档的无损容器。
 /// 之前存成文件的直接读进来，第二个值是读进来后要删掉的文件。
 fn load_placeholder(
@@ -217,15 +229,18 @@ fn load_placeholder(
         let dir = placeholder_dir(root, &source.sha);
         for (ext, mime) in [("webp", "image/webp"), ("png", "image/png")] {
             let path = dir.join(format!("{}-{PLACEHOLDER}.{ext}", source.sha));
-            if let Ok(bytes) = std::fs::read(&path) {
+            if let Ok(bytes) = std::fs::read(&path)
+                && media_type(&bytes) == mime
+                && valid_placeholder(&bytes)
+            {
                 return Ok(((source.sha.clone(), mime, bytes), Some(path)));
             }
         }
     }
-    let bytes = std::fs::read(root.join(&source.rel_path))?;
+    let original = derivative::read_source(&root.join(&source.rel_path), &source.sha)?;
     let max_width = placeholder_width(source.width, source.height);
-    let rendered =
-        render::render_sdr(&bytes, max_width, DEFAULT_DOWNSCALE).map_err(Error::Undecodable)?;
+    let rendered = render::render_sdr(original.bytes(), max_width, DEFAULT_DOWNSCALE)
+        .map_err(Error::Undecodable)?;
     Ok(((source.sha.clone(), rendered.mime, rendered.bytes), None))
 }
 
@@ -241,7 +256,9 @@ fn insert_placeholders(
         let tx = conn.transaction()?;
         {
             let mut stmt = tx.prepare_cached(
-                "INSERT INTO placeholder (sha256, pipeline, mime, bytes) VALUES (?1, ?2, ?3, ?4)
+                // A permanent delete may have committed while the batch was rendering.
+                "INSERT INTO placeholder (sha256, pipeline, mime, bytes)
+                 SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM image WHERE sha256 = ?1)
                  ON CONFLICT (sha256) DO UPDATE SET pipeline = excluded.pipeline,
                      mime = excluded.mime, bytes = excluded.bytes",
             )?;

@@ -208,6 +208,23 @@ pub(super) fn sha_reserved(conn: &Connection, sha: &str) -> Result<bool, Error> 
         .exists([sha])?)
 }
 
+// Reuse the same JSON chunks as the visibility check, including the final short chunk.
+pub(super) fn require_unreserved_batches(
+    conn: &Connection,
+    batches: &[String],
+) -> Result<(), Error> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT 1 FROM capture_move WHERE image_id IN (SELECT value FROM json_each(?1))
+         AND role IN ('source', 'target') AND phase <> 'applied'",
+    )?;
+    for batch in batches {
+        if stmt.exists([batch])? {
+            return conflict();
+        }
+    }
+    Ok(())
+}
+
 fn read_rows(conn: &Connection, sql: &str, key: &str) -> rusqlite::Result<Vec<Row>> {
     let mut stmt = conn.prepare_cached(sql)?;
     let rows = stmt.query_map([key], |row| {

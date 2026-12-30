@@ -226,3 +226,63 @@ fn unwritable_pack_serves_grid_and_fit_but_still_requires_source_and_clearance()
     assert!(result.is_err());
     assert!(session.authorize_image(&id, image).is_err());
 }
+
+#[test]
+fn late_placeholder_fill_cannot_recreate_a_deleted_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = crate::Library::create(&dir.path().join("library"), "test").unwrap();
+    let mut db = rusqlite::Connection::open(library.info().root.join("library.sqlite")).unwrap();
+    // Simulate the writer receiving a rendered row after its last owner disappeared.
+    let sha = "af".repeat(32);
+    insert_placeholders(&mut db, &[(sha.clone(), "image/png", vec![1])]).unwrap();
+    assert!(placeholders(&db, &[&sha]).unwrap().is_empty());
+}
+
+#[test]
+fn corrupt_legacy_placeholder_is_regenerated_from_the_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    image::RgbImage::new(64, 64)
+        .save(root.join("source.png"))
+        .unwrap();
+    let sha = format!(
+        "{:x}",
+        Sha256::digest(std::fs::read(root.join("source.png")).unwrap())
+    );
+    let shard = placeholder_dir(root, &sha);
+    std::fs::create_dir_all(&shard).unwrap();
+    std::fs::write(shard.join(format!("{sha}-p32.png")), b"\x89PNG").unwrap();
+    let source = PlaceholderSource {
+        sha,
+        rel_path: "source.png".into(),
+        width: 64,
+        height: 64,
+    };
+    let ((_, _, bytes), _) = load_placeholder(root, &source).unwrap();
+    assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 32);
+}
+
+#[test]
+fn replaced_original_cannot_supply_clipboard_or_placeholder_pixels() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, library, access) = imported_png(dir.path(), false);
+    let path = library.original_path(&access.image_id).unwrap();
+    image::RgbImage::from_pixel(256, 128, image::Rgb([255, 0, 0]))
+        .save(&path)
+        .unwrap();
+    let source = PlaceholderSource {
+        sha: access.sha256,
+        rel_path: path
+            .strip_prefix(&library.inner.root)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .into(),
+        width: 256,
+        height: 128,
+    };
+    let copied = library.clipboard_pixels(&access.image_id);
+    let filled = load_placeholder(&library.inner.root, &source);
+    assert!(matches!(copied, Err(Error::SourceChanged)));
+    assert!(matches!(filled, Err(Error::SourceChanged)));
+}
