@@ -99,3 +99,97 @@ it("20 页墙合并 100 次自动收图，手动变更只重读相交页，结�
   await act(() => status(false, 101));
   expect(reads()).toHaveLength(61);
 });
+
+function receipt(workId: string, name: string) {
+  return { workId, libraries: [{ libraryId: "L", name, pages: [0] }], coverage: { kind: "unverified" as const } };
+}
+
+it("projects only 30 of 3000 receipts and preserves the previous snapshot", async () => {
+  const { result } = renderHook(useCollectedPages);
+  const pages = Array.from({ length: 100 }, (_, i) => Array.from({ length: 30 }, (_, j) => work(String(i * 30 + j))));
+  db.fake.on("subscription_collected", []);
+  let release!: () => void;
+  act(() => {
+    release = result.current.track(pages);
+  });
+  await waitFor(() => expect(result.current.lookup.resolved.size).toBe(3000));
+  const reads = vi.fn();
+  const accept = (page: (typeof pages)[number], name: string) => {
+    const rows = new Map(page.map(({ id }) => [id, receipt(id, name)]));
+    const iterator = rows[Symbol.iterator].bind(rows);
+    rows[Symbol.iterator] = function* () {
+      for (const entry of iterator()) {
+        reads();
+        yield entry;
+      }
+      return undefined;
+    };
+    collectedLedger.accept(batchKey(page), rows);
+  };
+  act(() => {
+    for (const page of pages) accept(page, "old");
+  });
+  expect(reads).toHaveBeenCalledTimes(3000);
+  const before = result.current;
+  reads.mockClear();
+  act(() => accept(pages[50], "new"));
+  expect(reads).toHaveBeenCalledTimes(30);
+  expect(before.collected.get("1500")?.names).toEqual(["old"]);
+  expect(result.current.collected.get("1500")?.names).toEqual(["new"]);
+  expect(result.current.collected.get("1")).toBe(before.collected.get("1"));
+  expect(result.current.lookup).toBe(before.lookup);
+  reads.mockClear();
+  act(() => {
+    release();
+    result.current.track(pages.toReversed());
+  });
+  expect(reads).not.toHaveBeenCalled();
+  expect(result.current.collected.get("1500")?.names).toEqual(["new"]);
+});
+
+it("arbitrates overlapping pages by held order and drops the last success on release", async () => {
+  const { result } = renderHook(useCollectedPages);
+  const a = [work("1"), work("2")],
+    b = [work("2"), work("1"), work("1")];
+  db.fake.on("subscription_collected", () => Promise.reject("offline"));
+  let drop!: () => void;
+  act(() => {
+    result.current.track([a]);
+    drop = result.current.track([b]);
+  });
+  await waitFor(() => expect(result.current.lookup.unreadable.size).toBe(2));
+  const accept = (page: typeof a, name: string) =>
+    collectedLedger.accept(batchKey(page), new Map([["1", receipt("1", name)]]));
+  act(() => accept(b, "b"));
+  expect(result.current.lookup.unreadable.size).toBe(0);
+  expect(result.current.error).toBeTruthy();
+  act(() => accept(a, "a"));
+  expect(result.current.error).toBeNull();
+  expect(result.current.collected.get("1")?.names).toEqual(["b"]);
+  act(drop);
+  expect(result.current.collected.get("1")?.names).toEqual(["a"]);
+});
+
+it("accept wins over a late refresh but does not settle its waiter early", async () => {
+  const { result } = renderHook(useCollectedPages);
+  const page = [work("1")];
+  db.fake.on("subscription_collected", []);
+  act(() => {
+    result.current.track([page]);
+  });
+  await waitFor(() => expect(result.current.lookup.resolved.has("1")).toBe(true));
+  const late = Promise.withResolvers<[]>();
+  db.fake.on("subscription_collected", () => late.promise);
+  const done = vi.fn();
+  act(() => {
+    void result.current.refresh(["1"]).then(done);
+    collectedLedger.accept(batchKey(page), new Map([["1", receipt("1", "accepted")]]));
+  });
+  expect(result.current.collected.get("1")?.names).toEqual(["accepted"]);
+  expect(result.current.lookup.resolved.has("1")).toBe(false);
+  expect(done).not.toHaveBeenCalled();
+  await act(async () => late.resolve([]));
+  await waitFor(() => expect(done).toHaveBeenCalledOnce());
+  expect(result.current.lookup.resolved.has("1")).toBe(true);
+  expect(result.current.collected.get("1")?.names).toEqual(["accepted"]);
+});
