@@ -383,3 +383,45 @@ it("indexes the first cover slot once even for repeated ids", async () => {
   expect(ids.every((id, i) => positions.get(id) === i)).toBe(true);
   expect(positions.has("missing")).toBe(false);
 });
+
+it("离窗放掉封面，行仍可聚焦，焦点与桌面组保活", async () => {
+  const { intersect } = await import("../test/platform");
+  await show(lists({ recent: [hair], older: [hands] }));
+  const box = await openSwitcher();
+  await press(within(box).getByRole("button", { name: /^更早/ }));
+  const old = row(box, "g2");
+  await waitFor(() => expect(old.querySelector("img")).toBeTruthy());
+  act(() => {
+    intersect(old, false);
+    intersect(row(box, "g1"), false);
+  });
+  expect(old.querySelector("img")).toBeNull();
+  expect(row(box, "g1").querySelector("img")).toBeTruthy();
+  act(() => old.querySelector("button")!.focus());
+  await waitFor(() => expect(old.querySelector("img")).toBeTruthy());
+});
+
+it("展开更早保留全部行，只为预扫窗口与桌面组读取封面", async () => {
+  const older = Array.from({ length: 80 }, (_, i) => group("old-" + i, "历史" + i));
+  const observe = IntersectionObserver.prototype.observe;
+  const spy = vi.spyOn(IntersectionObserver.prototype, "observe").mockImplementation(function (
+    this: IntersectionObserver,
+    target,
+  ) {
+    const id = target.getAttribute("data-id");
+    if (id?.startsWith("old-") && Number(id.slice(4)) >= 8) return;
+    observe.call(this, target);
+  });
+  try {
+    await show(lists({ older }));
+    const box = await openSwitcher();
+    await press(within(box).getByRole("button", { name: /^更早/ }));
+    expect(box.querySelectorAll(".desk-group")).toHaveLength(81);
+    expect(new Set(ipc.group.mock.calls.map(([id]) => id)).size).toBe(9);
+    act(() => row(box, "old-79").querySelector("button")!.focus());
+    await waitFor(() => expect(row(box, "old-79").querySelector("img")).toBeTruthy());
+    expect(new Set(ipc.group.mock.calls.map(([id]) => id)).size).toBe(10);
+  } finally {
+    spy.mockRestore();
+  }
+});
