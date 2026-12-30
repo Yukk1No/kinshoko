@@ -11,6 +11,8 @@
  *   连同排着的同项命令一并作废，它们是在失败那次之上改的。
  */
 
+import { createStoreListeners } from "./storeListeners";
+
 export type MergePolicy = "keep" | "latest";
 
 export type SettingsCommand<View> = {
@@ -54,22 +56,19 @@ export function createSettingsSubmitter<View>(
 ): SettingsSubmitter<View> {
   const describe = options.describe ?? String;
   let state: SubmitterState<View> = { view: null, error: null, generation: 0 };
-  const listeners = new Set<() => void>();
+  const { subscribe, emit } = createStoreListeners();
   const queue: Entry<View>[] = [];
   let running = false;
 
   const update = (patch: Partial<SubmitterState<View>>) => {
     state = { ...state, ...patch };
-    for (const listener of listeners) listener();
+    emit();
   };
 
   /** 队尾往前、不隔着整份替换的同项命令：新提交的命令与它们合并。 */
   const pendingSame = (key: string) => {
-    const found: number[] = [];
-    for (let i = queue.length - 1; i >= 0 && !queue[i].command.replaces; i--) {
-      if (queue[i].command.key === key) found.push(i);
-    }
-    return found;
+    const entry = queue.findLast(({ command }) => command.replaces || command.key === key);
+    return entry?.command.replaces ? undefined : entry;
   };
 
   /** 队首往后、在下一次整份替换之前的同项命令（下标从大到小）：它们排在刚失败的那条之后，在它之上改。 */
@@ -114,10 +113,10 @@ export function createSettingsSubmitter<View>(
     submit(command) {
       return new Promise((resolve) => {
         if (command.merge === "latest") {
-          const [index] = pendingSame(command.key);
-          if (index !== undefined) {
-            queue[index].command = command;
-            queue[index].settle.push(resolve);
+          const pending = pendingSame(command.key);
+          if (pending) {
+            pending.command = command;
+            pending.settle.push(resolve);
             return;
           }
         }
@@ -126,12 +125,7 @@ export function createSettingsSubmitter<View>(
       });
     },
     state: () => state,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe,
     showError(error) {
       if (error !== state.error) update({ error });
     },

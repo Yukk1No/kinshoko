@@ -108,16 +108,12 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
   /** 设置打开时先显示的分页：状态栏打开通用，打标图标打开自动标签（#144）。 */
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [settingsTagFocus, setSettingsTagFocus] = useState<string | undefined>(undefined);
-  const openSettings = (tab: SettingsTab, tagFocus?: string) => {
+  const openSettings = useCallback((tab: SettingsTab, tagFocus?: string) => {
     setSettingsTab(tab);
     setSettingsTagFocus(tagFocus);
     setShowSettings(true);
-  };
-  const openTagNameSettings = useCallback((catalogId: string) => {
-    setSettingsTab("tags");
-    setSettingsTagFocus(catalogId);
-    setShowSettings(true);
   }, []);
+  const openTagNameSettings = useCallback((catalogId: string) => openSettings("tags", catalogId), [openSettings]);
   /** 确认旧名称向导：通知或设置 › 标签打开，叠在当前界面上。 */
   const [nameWizard, setNameWizard] = useState(false);
   /** 设置 › 自动标签里的“查看”（#475）：每按一次加一，图片墙筛出没有完成自动标签的图。 */
@@ -142,8 +138,10 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
   }, [setPaneOpen]);
   /** 启动时后端打开上次的资料库（成功或失败）之后才进工作区。打开了哪个是后端细节（ADR-0008）。 */
   const [opened, setOpened] = useState(false);
-  const subscriptions = useSubscriptionSection(section, setSection, splashGone && opened);
-  const swap = usePageSwap(subscriptions.page !== null);
+  const ready = splashGone && opened;
+  const subscriptions = useSubscriptionSection(section, setSection, ready);
+  const hasSubscriptionPage = subscriptions.page !== null;
+  const swap = usePageSwap(hasSubscriptionPage);
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
   /** undefined：还没读到登记。 */
@@ -164,6 +162,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
    */
   const settingsState = useSyncExternalStore(shellSettingsStore.subscribe, shellSettingsStore.state);
   const settingsView = settingsState.view;
+  const changeDensity = shellSettingsStore.changeWallDensity;
   const density = settingsState.densityDraft ?? settingsView?.wallDensity ?? 240;
   const showApproxSource = settingsView?.showApproxSource ?? false;
   const keepSelectionOnSafe = settingsView?.keepSelectionOnSafeMode ?? false;
@@ -175,12 +174,6 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
     // 忽略失败：只是下次不记得。
     void changeSetting({ kind: "inspectorWidth", width }).catch(() => {});
   }, []);
-  const changeDensity = useCallback(
-    (value: number) => {
-      shellSettingsStore.changeWallDensity(value);
-    },
-    [shellSettingsStore],
-  );
   /** 详情面板的开合同样先生效再写设置。 */
   const changeInspectorShown = useCallback((open: boolean) => {
     inspectorChosen.current = true;
@@ -195,7 +188,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
   const [cardRequest, setCardRequest] = useState<{ card: WorkspaceCard; stamp: number } | null>(null);
   const openCollected = useOpenCollected({
     safe: lensSafe,
-    here: subscriptions.page !== null,
+    here: hasSubscriptionPage,
     open: (card) => {
       // 同一次提交：图片页的筛选、文件夹与侧栏都不动，查看器打开这张图。
       setSection("browse");
@@ -339,7 +332,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                       onPaneOpen={setPaneOpen}
                       onOpenBrowse={openBrowse}
                       libraryControls={libraryControls}
-                      hidden={empty || (subscriptions.page !== null && swap.phase !== "in")}
+                      hidden={empty || (hasSubscriptionPage && swap.phase !== "in")}
                       safe={lensSafe}
                       safeModeScope={safeModeScope}
                       onSafeChanged={acceptSafe}
@@ -360,7 +353,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                 <OpenCollectedContext value={openCollected}>
                   <ErrorBoundary
                     surface="subscriptions"
-                    resetKey={`${section}:${subscriptions.page !== null}`}
+                    resetKey={`${section}:${hasSubscriptionPage}`}
                     fallback={({ retry }) =>
                       subscriptions.page && (
                         <RecoveryPage retry={retry} frame={{ "data-swap": swap.phase === "in" ? "in" : undefined }} />
@@ -505,7 +498,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
         leaving={swap.subscriptionsLeaving}
         onOpenSettings={() => openSettings("subscriptions")}
       >
-        <LibraryMaintenance ready={splashGone && opened} onChanged={changed}>
+        <LibraryMaintenance ready={ready} onChanged={changed}>
           <NavigationContext value={navigation}>
             <DeskViewGeneration value={deskGeneration}>{shell}</DeskViewGeneration>
           </NavigationContext>

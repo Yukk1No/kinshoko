@@ -1,5 +1,6 @@
 // 打开 Kinshoko 文件的对话框只有一个，挂在应用最外层：设置页、欢迎页、拖入窗口与导入都从这里打开。
 // 打开前先读根清单（不看扩展名）：备份文件进恢复对话框，图库文件（分享包）进导入确认；读不了就把原因交给调用方显示。
+import { createStoreListeners } from "../shell/storeListeners";
 import { commands } from "../bindings/commands";
 import { useEffect, useEffectEvent, useLayoutEffect, useSyncExternalStore } from "react";
 import type { OpenedPackage } from "../bindings/OpenedPackage";
@@ -19,13 +20,9 @@ let waiting: Queued[] = [];
 let pending: Queued | null = null;
 let directReads = 0;
 let externalRestores = 0;
-const listeners = new Set<() => void>();
+const { subscribe, emit } = createStoreListeners();
 /** 工作区在时，“打开”已有副本经它切到那个图库。 */
 let libraryOpener: ((libraryId: string) => void) | null = null;
-
-function emit() {
-  for (const listener of listeners) listener();
-}
 
 export function packagePath(opened: OpenedPackage): string {
   return opened.kind === "backup" ? opened.view.path : opened.path;
@@ -102,15 +99,8 @@ async function advance() {
 export function closeAllPackages() {
   waiting = [];
   pending = null;
-  current = null;
-  host = "window";
-  emit();
+  closePackage();
 }
-
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-};
 
 /** 在 `where` 这一处要显示的那份文件；显示在另一处时为 `null`。 */
 export function usePackageRequest(where: PackageHostKind = "window"): OpenedPackage | null {

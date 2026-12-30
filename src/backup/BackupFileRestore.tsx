@@ -104,10 +104,8 @@ export function BackupFileRestore({
   const content = chosenLibraries.length + chosenGroups.length > 0;
 
   // 恢复出的图库叫什么由后端按真正恢复的规则算（含重名序号），预览照写；改的名字重名时就地提示。
-  const nameRequest = JSON.stringify([
-    into,
-    chosenLibraries.map((l) => ({ id: l.id, name: l.name, chosen: libraries[l.id].name.trim() || null })),
-  ]);
+  const selected = chosenLibraries.map(({ id, name }) => ({ id, name, chosen: libraries[id].name.trim() || null }));
+  const nameRequest = JSON.stringify([into, selected]);
   const [retry, setRetry] = useState(0);
   // 即使改回同一个名字，也只认这一轮核对的结果。
   const request = useMemo(() => ({ key: nameRequest, retry }), [nameRequest, retry]);
@@ -145,7 +143,7 @@ export function BackupFileRestore({
   }, [busy]);
   const currentPlan = plan?.request === request ? plan : null;
   const planned = (id: string) => currentPlan?.names?.get(id);
-  const namesReady = chosenLibraries.length === 0 || chosenLibraries.every((l) => planned(l.id)?.taken === false);
+  const namesReady = chosenLibraries.every((l) => planned(l.id)?.taken === false);
   const ready = !busy && missing.size === 0 && (content || settings) && (!content || into !== null) && namesReady;
   const setLibrary = (id: string, change: Partial<(typeof libraries)[string]>) =>
     setLibraries((all) => ({ ...all, [id]: { ...all[id], ...change } }));
@@ -161,7 +159,8 @@ export function BackupFileRestore({
     }
   };
 
-  const perform = (work: () => Promise<void>) => execute(view.path, work, (error) => setError(errorText(error)));
+  const reportError = (error: unknown) => setError(errorText(error));
+  const perform = (work: () => Promise<void>) => execute(view.path, work, reportError);
   /** 恢复勾选的图库与参考组；`withSettings` 时随后替换偏好设置。 */
   const run = (withSettings: boolean) =>
     perform(async () => {
@@ -169,9 +168,7 @@ export function BackupFileRestore({
       let report: RestoreReport | null = null;
       if (content && into !== null) {
         // 只传画师改过的名字；没改的由后端按默认名起，与预览相同。
-        const names = Object.fromEntries(
-          chosenLibraries.map((l) => [l.id, libraries[l.id].name.trim()] as const).filter(([, name]) => name !== ""),
-        );
+        const names = Object.fromEntries(selected.flatMap(({ id, chosen }) => (chosen ? [[id, chosen] as const] : [])));
         report = await restoreBackupFile(
           view.path,
           preview.packageId,
@@ -211,7 +208,7 @@ export function BackupFileRestore({
       const dir = await pickFolder();
       if (dir) setInto(dir);
     } catch (e) {
-      setError(errorText(e));
+      reportError(e);
     }
   };
 
@@ -230,7 +227,7 @@ export function BackupFileRestore({
         setDone((d) => d && { ...d, report: d.report && { ...d.report, unregistered } });
       }
     },
-    (e) => setError(errorText(e)),
+    reportError,
     onClose,
     { pending: pendingCopy, busy, retrySettings },
   );
@@ -302,6 +299,7 @@ export function BackupFileRestore({
             <CheckList label={t("libraries")} disabled={busy}>
               {snapshot.libraries.map((l) => {
                 const state = libraries[l.id];
+                const plannedName = planned(l.id);
                 return (
                   <CheckItem
                     key={l.id}
@@ -314,8 +312,8 @@ export function BackupFileRestore({
                             <input
                               className="k-input"
                               aria-label={t("rename", { name: l.name })}
-                              aria-invalid={planned(l.id)?.taken || undefined}
-                              aria-describedby={planned(l.id)?.taken ? `${ids}-taken-${l.id}` : undefined}
+                              aria-invalid={plannedName?.taken || undefined}
+                              aria-describedby={plannedName?.taken ? `${ids}-taken-${l.id}` : undefined}
                               value={state.name}
                               autoFocus
                               onChange={(e) => setLibrary(l.id, { name: e.currentTarget.value })}
@@ -332,7 +330,7 @@ export function BackupFileRestore({
                           ) : (
                             <>
                               <span className="k-description">
-                                {t("willCreate", { name: planned(l.id)?.name ?? "…" })}
+                                {t("willCreate", { name: plannedName?.name ?? "…" })}
                               </span>
                               <CheckAction
                                 icon={Pencil}
@@ -341,13 +339,13 @@ export function BackupFileRestore({
                                 onClick={() =>
                                   setLibrary(l.id, {
                                     beforeEdit: state.name,
-                                    name: state.name || (planned(l.id)?.name ?? ""),
+                                    name: state.name || (plannedName?.name ?? ""),
                                   })
                                 }
                               />
                             </>
                           )}
-                          {planned(l.id)?.taken && (
+                          {plannedName?.taken && (
                             <span
                               id={`${ids}-taken-${l.id}`}
                               className="k-list-desc is-warn backup-file-taken"
