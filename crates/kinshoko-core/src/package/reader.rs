@@ -30,19 +30,31 @@ pub fn looks_like_package(path: &Path) -> bool {
     }
 }
 
-fn starts_like_zip(path: &Path) -> bool {
-    let mut head = [0u8; 4];
-    File::open(path)
-        .and_then(|mut f| f.read_exact(&mut head))
-        .is_ok_and(|()| head == *b"PK\x03\x04" || head == *b"PK\x05\x06")
+impl PackageReader {
+    pub(crate) fn starts_like_zip(path: &Path) -> bool {
+        let mut head = [0u8; 4];
+        File::open(path)
+            .and_then(|mut f| f.read_exact(&mut head))
+            .is_ok_and(|()| head == *b"PK\x03\x04" || head == *b"PK\x05\x06")
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static INDEXES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl PackageReader {
+    #[cfg(test)]
+    pub(crate) fn take_index_count() -> usize {
+        INDEXES.replace(0)
+    }
+
     /// 打开并读根清单。不是 ZIP 或没有根清单时是 [`PackageError::NotAPackage`]；格式版本更新时是
     /// [`PackageError::NeedsUpdate`]；条目名不安全、重复（含只差大小写）时是
     /// [`PackageError::Damaged`]。包类型与必需能力由调用方按类型核对。
     pub fn open(path: &Path) -> Result<PackageReader, PackageError> {
-        if !path.is_file() || !starts_like_zip(path) {
+        if !path.is_file() || !Self::starts_like_zip(path) {
             return Err(PackageError::NotAPackage);
         }
         let mut archive = zip::ZipArchive::new(BufReader::new(File::open(path)?))
@@ -50,11 +62,13 @@ impl PackageReader {
         let manifest_index = archive
             .index_for_name(ROOT_MANIFEST)
             .ok_or(PackageError::NotAPackage)?;
-        let manifest_bytes = read_index(&mut archive, manifest_index, MANIFEST_LIMIT)
+        let manifest_bytes = Exactly::read_index(&mut archive, manifest_index, MANIFEST_LIMIT)
             .map_err(|_| PackageError::NotAPackage)?;
         let manifest = RootManifest::parse(&manifest_bytes)?;
 
         let mut entries = HashMap::new();
+        #[cfg(test)]
+        INDEXES.set(INDEXES.get() + 1);
         let mut folded = HashSet::new();
         for i in 0..archive.len() {
             let entry = archive
@@ -123,28 +137,38 @@ impl PackageReader {
     /// 读一个条目；超过 `limit` 字节或内容与 CRC 不符时出错。
     pub fn read(&self, name: &str, limit: u64) -> io::Result<Vec<u8>> {
         let index = self.index(name)?;
-        read_index(&mut self.lock(), index, limit)
+        Exactly::read_index(&mut self.lock(), index, limit)
     }
 
     /// 把条目流式写进 `out`，正好 `size` 字节，多出来或不够时出错；返回写了多少。
     pub fn copy_into(&self, name: &str, out: &mut dyn Write, size: u64) -> io::Result<u64> {
         let index = self.index(name)?;
         let mut archive = self.lock();
-        let entry = archive.by_index(index).map_err(zip_error)?;
-        io::copy(&mut Exactly::new(entry, size), out)
+        Exactly::entry(&mut archive, index, size)?.copy_into(out)
     }
 
-    /// 把条目写成文件 `target`，正好 `size` 字节；出错时删掉写了一半的文件。
-    pub fn copy_to(&self, name: &str, target: &Path, size: u64) -> io::Result<u64> {
-        let mut out = fs::File::create(target)?;
-        let result = self
-            .copy_into(name, &mut out, size)
-            .and_then(|written| out.sync_all().map(|()| written));
-        if result.is_err() {
-            drop(out);
-            let _ = fs::remove_file(target);
+    /// Check between chunks without treating cancellation as a damaged entry.
+    /// The last read, including at an exact chunk boundary, still checks EOF and CRC.
+    pub(crate) fn copy_checked(
+        &self,
+        name: &str,
+        out: &mut dyn Write,
+        size: u64,
+        mut check: impl FnMut() -> Result<(), PackageError>,
+    ) -> Result<(), PackageError> {
+        let mut archive = self.lock();
+        let mut entry = Exactly::entry(&mut archive, self.index(name)?, size)?;
+        const CHUNK: u64 = 1 << 20;
+        while io::copy(&mut entry.by_ref().take(CHUNK), out)? == CHUNK {
+            check()?;
         }
-        result
+        Ok(())
+    }
+
+    /// 写到调用方指定的路径，落盘失败时也移除半成品。
+    pub fn copy_to(&self, name: &str, target: &Path, size: u64) -> io::Result<u64> {
+        let index = self.index(name)?;
+        Exactly::entry(&mut self.lock(), index, size)?.copy_to(target)
     }
 }
 
@@ -190,15 +214,45 @@ impl<R: Read> Read for Exactly<R> {
     }
 }
 
-fn read_index(archive: &mut Archive, index: usize, limit: u64) -> io::Result<Vec<u8>> {
-    let entry = archive.by_index(index).map_err(zip_error)?;
-    let size = entry.size();
-    if size > limit {
-        return Err(too_large());
+impl<'a> Exactly<zip::read::ZipFile<'a>> {
+    pub(crate) fn entry(archive: &'a mut Archive, index: usize, size: u64) -> io::Result<Self> {
+        Ok(Self::new(archive.by_index(index).map_err(zip_error)?, size))
     }
-    let mut out = buffer(size);
-    Exactly::new(entry, size).read_to_end(&mut out)?;
-    Ok(out)
+
+    pub(crate) fn entry_size(archive: &mut Archive, index: usize) -> io::Result<u64> {
+        Ok(archive.by_index_raw(index).map_err(zip_error)?.size())
+    }
+
+    pub(crate) fn read_index(
+        archive: &mut Archive,
+        index: usize,
+        limit: u64,
+    ) -> io::Result<Vec<u8>> {
+        let entry = archive.by_index(index).map_err(zip_error)?;
+        let size = entry.size();
+        if size > limit {
+            return Err(too_large());
+        }
+        let mut out = buffer(size);
+        Exactly::new(entry, size).read_to_end(&mut out)?;
+        Ok(out)
+    }
+
+    fn copy_into(mut self, out: &mut dyn Write) -> io::Result<u64> {
+        io::copy(&mut self, out)
+    }
+
+    pub(crate) fn copy_to(self, target: &Path) -> io::Result<u64> {
+        let mut out = File::create(target)?;
+        let result = self
+            .copy_into(&mut out)
+            .and_then(|n| out.sync_all().map(|()| n));
+        if result.is_err() {
+            drop(out);
+            let _ = fs::remove_file(target);
+        }
+        result
+    }
 }
 
 // 不上界面：读取失败的诊断原文，界面使用错误代码
@@ -243,4 +297,73 @@ fn safe_segment(segment: &str) -> bool {
             && (stem.starts_with("COM") || stem.starts_with("LPT"))
             && stem.as_bytes()[3].is_ascii_digit());
     !reserved
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancellation_stops_before_the_next_chunk_and_releases_the_reader() {
+        use crate::package::PackageWriter;
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("chunk.ksk");
+        let mut writer = PackageWriter::create(&path).unwrap();
+        let data = vec![7; (1 << 20) + 1];
+        writer.add_deflated("data", &data).unwrap();
+        writer
+            .publish(&RootManifest::new(
+                PackageKind::Library,
+                0,
+                0,
+                vec![],
+                vec![],
+            ))
+            .unwrap();
+        let reader = PackageReader::open(&path).unwrap();
+        let mut out = Vec::new();
+        let result = reader.copy_checked("data", &mut out, data.len() as u64, || {
+            Err(PackageError::Cancelled)
+        });
+        assert!(matches!(result, Err(PackageError::Cancelled)));
+        assert_eq!(out.len(), 1 << 20);
+        assert_eq!(reader.read("data", data.len() as u64).unwrap(), data);
+    }
+
+    #[test]
+    fn failed_copies_reject_short_long_and_bad_crc_and_remove_output() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("test.ksk");
+        let target = temp.path().join("output");
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        zip.start_file(ROOT_MANIFEST, opts).unwrap();
+        serde_json::to_writer(
+            &mut zip,
+            &RootManifest::new(PackageKind::Backup, 0, 0, vec![], vec![]),
+        )
+        .unwrap();
+        zip.start_file("data", opts).unwrap();
+        zip.write_all(b"payload").unwrap();
+        drop(zip.finish().unwrap());
+        let reader = PackageReader::open(&path).unwrap();
+        assert!(reader.read("data", 6).is_err());
+        for size in [6, 8] {
+            assert_eq!(
+                reader.copy_to("data", &target, size).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+            assert!(!target.exists());
+        }
+        drop(reader);
+        let mut bytes = fs::read(&path).unwrap();
+        let offset = bytes.windows(7).position(|s| s == b"payload").unwrap();
+        bytes[offset] ^= 1;
+        fs::write(&path, bytes).unwrap();
+        let reader = PackageReader::open(&path).unwrap();
+        assert!(reader.read("data", 7).is_err());
+        assert!(reader.copy_to("data", &target, 7).is_err());
+        assert!(!target.exists());
+    }
 }

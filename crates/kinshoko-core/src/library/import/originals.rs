@@ -1,4 +1,4 @@
-//! Durable original files and single-item package/subscription ingestion.
+//! Durable originals, single-item ingestion and unpublished share batches.
 use super::*;
 
 /// 把参考组包里的一份原图连同快照导入（[`crate::library::Library::import_from_package`]）。
@@ -10,14 +10,23 @@ pub(in crate::library) fn import_package_original(
     snapshot: package::ImageSnapshot,
     destination: Option<SaveDestination>,
 ) -> (ImportOutcome, bool) {
-    let (original_name, location) = (snapshot.original_name.clone(), origin.location.clone());
+    let (names, origin) = package_input(origin, snapshot, bytes.to_vec());
+    ingest_one(inner, bytes, names, origin, destination)
+}
+
+fn package_input(
+    origin: package::PackageOrigin,
+    snapshot: package::ImageSnapshot,
+    source: Vec<u8>,
+) -> ((String, String), Origin) {
+    let names = (snapshot.original_name.clone(), origin.location.clone());
     let origin = Origin {
         eagle: None,
         package: Some(package::PackageFacts { origin, snapshot }),
         subscription: None,
-        source: MergeSource::Bytes(bytes.to_vec()),
+        source: MergeSource::Bytes(source),
     };
-    ingest_one(inner, bytes, original_name, location, origin, destination)
+    (names, origin)
 }
 
 /// 把订阅收进来的一页作品导入（[`crate::library::Library::import_from_subscription`]）。
@@ -34,19 +43,11 @@ pub(in crate::library) fn import_subscription_original(
         subscription: Some(page),
         source: MergeSource::Bytes(bytes.to_vec()),
     };
-    ingest_one(inner, bytes, original_name, location, origin, destination)
+    ingest_one(inner, bytes, (original_name, location), origin, destination)
 }
 
-/// 不经导入任务，单独收一张已在内存里的图；没有指定位置时收进未归类。
-fn ingest_one(
-    inner: &Inner,
-    bytes: &[u8],
-    original_name: String,
-    location: String,
-    origin: Origin,
-    destination: Option<SaveDestination>,
-) -> (ImportOutcome, bool) {
-    let context = ImportContext {
+fn untracked(inner: &Inner, destination: Option<SaveDestination>) -> ImportContext {
+    ImportContext {
         destination: destination.unwrap_or_else(|| SaveDestination {
             library_id: inner.info.id.clone(),
             folder_id: None,
@@ -55,17 +56,79 @@ fn ingest_one(
         decoding: Mutex::new(()),
         cancel: None,
         placement: None,
-    };
-    let options = ImportOptions::default();
+    }
+}
+
+/// 不经导入任务，单独收一张已在内存里的图；没有指定位置时收进未归类。
+fn ingest_one(
+    inner: &Inner,
+    bytes: &[u8],
+    (original_name, location): (String, String),
+    origin: Origin,
+    destination: Option<SaveDestination>,
+) -> (ImportOutcome, bool) {
     ingest(
         inner,
         bytes,
         original_name,
         location,
         origin,
-        options,
-        context,
+        ImportOptions::default(),
+        untracked(inner, destination),
     )
+}
+
+impl crate::library::Library {
+    pub(in crate::library) const SHARE_BATCH_ITEMS: usize = BATCH_ITEMS;
+
+    pub(in crate::library) fn commit_share_batch(
+        &self,
+        batch: Vec<(package::PackageOrigin, Vec<u8>, package::ImageSnapshot)>,
+    ) -> Vec<Result<String, Error>> {
+        use crate::library::ImageNotImported;
+        let context = untracked(&self.inner, None);
+        let mut prepared = Vec::with_capacity(batch.len());
+        for (origin, bytes, snapshot) in batch {
+            if let Err(error) = save::validate_prepared(&self.inner, &context.destination) {
+                let outcome = ImportOutcome::read_failed(ImportItemError::TargetUnavailable(error));
+                prepared.push(Prepared::Done(outcome, false));
+                break;
+            }
+            // prepare borrows the bytes. Only a merge can need them after it returns.
+            let (names, origin) = package_input(origin, snapshot, Vec::new());
+            let mut item = prepare(
+                &self.inner,
+                &bytes,
+                names,
+                false,
+                origin,
+                ImportOptions::default(),
+                &context,
+            );
+            if let Prepared::Merge { source, .. } = &mut item {
+                *source = MergeSource::Bytes(bytes);
+            }
+            let failed = matches!(item, Prepared::Done(..));
+            prepared.push(item);
+            if failed {
+                break;
+            }
+        }
+        complete_batch(&self.inner, prepared)
+            .into_iter()
+            .map(|(outcome, _)| {
+                let cause = match outcome {
+                    ImportOutcome::ReadFailed { reason } => ImageNotImported::ReadFailed(reason),
+                    ImportOutcome::EmptyFile => ImageNotImported::EmptyFile,
+                    ImportOutcome::Unsupported => ImageNotImported::Unsupported,
+                    other => {
+                        return Ok(other.image_id().expect("imported package image").to_owned());
+                    }
+                };
+                Err(Error::PackageImage(Box::new(cause)))
+            })
+            .collect()
+    }
 }
 
 /// The OS releases both publication and staging locks if the process exits.
