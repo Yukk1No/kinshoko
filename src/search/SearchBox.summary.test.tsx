@@ -273,15 +273,27 @@ it("正在打字时按下收起按钮不抢走焦点（否则按钮当场变窄�
   expect(fireEvent.mouseDown(more)).toBe(false);
 });
 
-it.each([false, true])("包含与排除分别统计同一标签和文字，排除为 %s 的组有相近标签", (negate) => {
+it.each([
+  { negate: false, kind: "tag" },
+  { negate: true, kind: "tag" },
+  { negate: false, kind: "text" },
+  { negate: true, kind: "text" },
+])("包含与排除分别统计同一标签和文字，排除为 $negate 的组由 $kind 展开相近标签", ({ negate, kind }) => {
   const conditions = [false, true].map((excluded) => ({
     negate: excluded,
     any: [...anyOf(1).any, ...sky.any],
   }));
   const tree = treeOf({ conditions, exact: false });
-  const term = tree.conditions[Number(negate)].any[0];
-  if (term.kind !== "tag") throw new Error("Expected tag");
-  term.similar.push({ tag: { ...term.tag, id: "extra", name: "相近瞳" }, of: ["t0"], source: "builtin" });
+  const [tag, text] = tree.conditions[Number(negate)].any;
+  if (tag.kind !== "tag" || text.kind !== "text") throw new Error("Expected tag and text");
+  const skyTag = { ...tag.tag, id: "sky", name: "天空" };
+  text.tags.push(skyTag);
+  const term = kind === "tag" ? tag : text;
+  term.similar.push({
+    tag: { ...tag.tag, id: "extra", name: "相近瞳" },
+    of: [kind === "tag" ? tag.tag.id : skyTag.id],
+    source: "builtin",
+  });
   box(conditions, { tree });
   fireEvent.click(screen.getByRole("button", { name: "还有 2 个条件" }));
   const items = within(screen.getByRole("dialog")).getAllByRole("listitem");

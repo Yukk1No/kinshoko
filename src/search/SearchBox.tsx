@@ -304,7 +304,9 @@ export const SearchBox = memo(function SearchBox({
     const tagGroup = overflow && !form && brief && visible.some(({ term }) => term?.kind === "tag");
     const lead =
       tagGroup || (overflow && resolved && visible.length >= SUMMARY_TERMS) ? summaryLead(i, visible.length) : null;
-    const similar = tagGroup && visible.some(({ term }) => term?.kind === "tag" && term.similar.length > 0);
+    const similar =
+      tagGroup &&
+      visible.some(({ term }) => (term?.kind === "tag" || term?.kind === "text") && term.similar.length > 0);
     const scope = similar
       ? t(c.negate ? "excludeSimilar" : "includeSimilar")
       : tagGroup && input.exact
