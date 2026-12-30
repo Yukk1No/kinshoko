@@ -256,7 +256,7 @@ impl HitTable {
         let enabled = self.keys.contains(key);
         KeyHit {
             pin: at
-                .filter(|_| enabled || matches!(key, Key::Escape | Key::Letter('R')))
+                .filter(|_| enabled || key.trace_slot().is_some())
                 .and_then(|at| self.pin_at(at)),
             enabled,
             menu_open,
@@ -333,7 +333,31 @@ impl Default for KeyGate {
     }
 }
 
+// Queue every input in order. Only the last traced shortcut labels the wake.
+pub(crate) fn enqueue(
+    queue: &mut std::collections::VecDeque<crate::PinInput>,
+    events: impl IntoIterator<Item = crate::PinInput>,
+) -> Option<(Option<Key>, crate::trace::Trace)> {
+    let start = queue.len();
+    let mut wake = Default::default();
+    for event in events {
+        if let crate::PinInput::Key { key, trace, .. } = event
+            && key.trace_slot().is_some()
+        {
+            wake = (Some(key), trace);
+        }
+        queue.push_back(event);
+    }
+    (queue.len() != start).then_some(wake)
+}
+
 impl Key {
+    pub fn trace_slot(self) -> Option<usize> {
+        [Key::Escape, Key::Letter('R')]
+            .iter()
+            .position(|&k| k == self)
+    }
+
     // Exactly the keys produced by key_from_vk.
     fn slot(self) -> usize {
         match self {
@@ -392,7 +416,7 @@ impl KeyGate {
         key: Key,
         mods: Mods,
         deliver: impl FnOnce(Captured) -> Result<(), E>,
-    ) -> Result<Verdict, E> {
+    ) -> Result<Verdict, (bool, E)> {
         let verdict = self.decide_down(hit, key, mods);
         if let Verdict::Swallow(Some(captured)) = verdict
             && let Err(error) = deliver(captured)
@@ -401,21 +425,21 @@ impl KeyGate {
                 self.held[key.slot()] = None;
                 self.unavailable(key);
             }
-            return Err(error);
+            return Err((captured.repeat, error));
         }
         Ok(verdict)
     }
 
     pub fn unavailable(&mut self, key: Key) -> bool {
         self.pending_up[key.slot()] = false;
-        let now = Instant::now();
-        let press = self.held[key.slot()].get_or_insert(Press {
-            key,
-            owner: None,
-            last: now,
-        });
-        press.last = now;
-        press.owner.is_some()
+        self.press(key, None).is_some()
+    }
+
+    fn press(&mut self, key: Key, owner: Option<PinId>) -> Option<PinId> {
+        let last = Instant::now();
+        let press = self.held[key.slot()].get_or_insert(Press { key, owner, last });
+        press.last = last;
+        press.owner
     }
 
     /// `key` 为 None 表示不是钉图认的键。带 Ctrl、Alt、Win 的组合键是给前台程序的，不拦。
@@ -430,16 +454,9 @@ impl KeyGate {
     fn decide_down(&mut self, hit: KeyHit, key: Key, mods: Mods) -> Verdict {
         let pin = hit.pin.filter(|_| hit.enabled);
         let repeat = self.repeating(key);
-        let slot = &mut self.held[key.slot()];
-        let now = Instant::now();
         let shifted_flip = mods.shift && matches!(key, Key::Letter('H' | 'V'));
-        let press = slot.get_or_insert(Press {
-            key,
-            owner: pin.filter(|_| !(mods.ctrl || mods.alt || mods.win || shifted_flip)),
-            last: now,
-        });
-        press.last = now;
-        let Some(owner) = press.owner else {
+        let candidate = pin.filter(|_| !(mods.ctrl || mods.alt || mods.win || shifted_flip));
+        let Some(owner) = self.press(key, candidate) else {
             return Verdict::Pass;
         };
         if repeat && (key == Key::Escape || pin != Some(owner)) {
@@ -949,7 +966,7 @@ mod tests {
         let send = |gate: &mut KeyGate, result| {
             gate.dispatch_down(table.hit(R, Some((10, 10))), R, Mods::default(), |_| result)
         };
-        assert_eq!(send(&mut gate, Err(42)), Err(42));
+        assert_eq!(send(&mut gate, Err(42)), Err((false, 42)));
         assert_eq!(send(&mut gate, Ok(())), Ok(Verdict::Pass));
         assert_eq!(gate.up(Some(R)), Verdict::Pass);
         assert!(gate.idle());
@@ -957,7 +974,7 @@ mod tests {
             send(&mut gate, Ok(())),
             Ok(Verdict::Swallow(Some(Captured { repeat: false, .. })))
         ));
-        assert_eq!(send(&mut gate, Err(42)), Err(42));
+        assert_eq!(send(&mut gate, Err(42)), Err((true, 42)));
         assert_eq!(gate.up(Some(R)), Verdict::Swallow(None));
     }
 

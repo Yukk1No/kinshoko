@@ -616,8 +616,7 @@ fn run(host: Arc<Host>, ready: mpsc::Sender<()>) {
 
 fn keys_idle() -> bool {
     // 钩子被移除期间松开的键收不到松开，按物理状态清掉，否则兜底永远等不到空闲。
-    GATE.with(|g| {
-        let mut g = g.borrow_mut();
+    GATE.with_borrow_mut(|g| {
         g.forget_released(Instant::now(), |key| {
             let down = held(vk_from_key(key) as u16);
             if !down {
@@ -756,10 +755,8 @@ fn remember(key: Key, trace: Trace) -> Trace {
     thread_local! {
         static LAST: std::cell::Cell<[Trace; 2]> = std::cell::Cell::new([Trace::default(); 2]);
     }
-    let slot = match key {
-        Key::Escape => 0,
-        Key::Letter('R') => 1,
-        _ => return Trace::default(),
+    let Some(slot) = key.trace_slot() else {
+        return Trace::default();
     };
     LAST.with(|last| {
         let mut keys = last.get();
@@ -785,7 +782,7 @@ fn decide(vk: u32, down: bool, injected: bool, time: KeyTime) -> bool {
 fn decide_key(shared: &Shared, key: Key, down: bool, injected: bool, time: KeyTime) -> bool {
     if !down {
         let swallowed = matches!(
-            GATE.with(|g| g.borrow_mut().up(Some(key))),
+            GATE.with_borrow_mut(|g| g.up(Some(key))),
             Verdict::Swallow(_)
         );
         remember(key, Trace::default()).mark(Step::Up { swallowed });
@@ -802,9 +799,8 @@ fn decide_key(shared: &Shared, key: Key, down: bool, injected: bool, time: KeyTi
     });
     if time.late.is_some() {
         Trace::late();
-        return GATE.with_borrow_mut(|gate| gate.unavailable(key));
     }
-    if repeat && !captured {
+    if time.late.is_some() || (repeat && !captured) {
         return GATE.with_borrow_mut(|gate| gate.unavailable(key));
     }
     let generation = Trace::generation();
@@ -841,26 +837,12 @@ fn decide_key(shared: &Shared, key: Key, down: bool, injected: bool, time: KeyTi
                 .try_lock()
                 .is_ok_and(|current| Arc::ptr_eq(&current, &snapshot))
     });
-    let (held, outcome, trace) = GATE.with(|g| {
-        let mut g = g.borrow_mut();
+    let (held, outcome, trace) = GATE.with_borrow_mut(|g| {
         let held = !g.idle();
-        let trace = if matches!(key, Key::Escape | Key::Letter('R')) && generation != 0 {
-            let trace = Trace::down(
-                generation,
-                key,
-                hit.pin.is_some(),
-                hit.menu_open,
-                hit.enabled,
-                repeat,
-                mods.ctrl || mods.alt || mods.win,
-            );
-            if !repeat {
-                remember(key, trace);
-            }
-            trace
-        } else {
-            Trace::default()
-        };
+        let trace = Trace::down(generation, key, hit, repeat, mods);
+        if !repeat && generation != 0 {
+            remember(key, trace);
+        }
         let outcome = match cursor {
             Ok(()) => g.dispatch_down(hit, key, mods, |captured| {
                 trace.mark(Step::Posting {
@@ -874,10 +856,10 @@ fn decide_key(shared: &Shared, key: Key, down: bool, injected: bool, time: KeyTi
                     })
                     .map_err(KeyHandoff::PostFailed)
             }),
-            Err(error) => {
-                g.unavailable(key);
-                Err(KeyHandoff::CursorUnavailable(error.code().0))
-            }
+            Err(error) => Err((
+                g.unavailable(key),
+                KeyHandoff::CursorUnavailable(error.code().0),
+            )),
         };
         (held, outcome, trace)
     });
@@ -888,25 +870,26 @@ fn decide_key(shared: &Shared, key: Key, down: bool, injected: bool, time: KeyTi
         }
         Ok(Verdict::Swallow(None)) => (true, KeyHandoff::SuppressedRepeat),
         Ok(Verdict::Pass) => (false, KeyHandoff::Passed),
-        Err(handoff) => (GATE.with_borrow(|g| g.captured(key)), handoff),
+        Err(decision) => decision,
     };
-    match handoff {
-        KeyHandoff::Passed => trace.mark(Step::Passed),
-        KeyHandoff::SuppressedRepeat => trace.mark(Step::Suppressed),
-        KeyHandoff::PostFailed(code) => trace.mark(Step::PostFailed(code)),
-        KeyHandoff::CursorUnavailable(_) => {}
+    let failed = matches!(handoff, KeyHandoff::PostFailed(_));
+    let (stage, step) = match handoff {
+        KeyHandoff::Passed => (0, Some(Step::Passed)),
+        KeyHandoff::SuppressedRepeat => (1, Some(Step::Suppressed)),
+        KeyHandoff::PostFailed(code) => (2, Some(Step::PostFailed(code))),
+        KeyHandoff::CursorUnavailable(_) => (3, None),
+    };
+    if let Some(step) = step {
+        trace.mark(step);
     }
     // 游戏里按键没给钉图是应该的，不记日志。
-    if !table.keys.yielded()
-        && (matches!(key, Key::Escape | Key::Letter('R'))
-            || matches!(handoff, KeyHandoff::PostFailed(_)))
-    {
+    if !table.keys.yielded() && (key.trace_slot().is_some() || failed) {
         let context = KeyContext::new(hit, &table.keys, mods, injected, held);
         if context.worth_reporting(key, table.visible)
-            || matches!(handoff, KeyHandoff::PostFailed(_))
+            || failed
             || (table.visible && matches!(handoff, KeyHandoff::CursorUnavailable(_)))
         {
-            report_key(key, handoff, context);
+            report_key(key, handoff, context, stage);
         }
     }
     swallow
@@ -917,18 +900,8 @@ fn wake_reports() {
     let _ = unsafe { PostThreadMessageW(THREAD.get(), WM_WORK, WPARAM(0), LPARAM(0)) };
 }
 
-fn report_key(key: Key, handoff: KeyHandoff, context: KeyContext) {
-    let kind = match key {
-        Key::Escape => 0,
-        Key::Letter('R') => 1,
-        _ => 2,
-    };
-    let stage = match handoff {
-        KeyHandoff::Passed => 0,
-        KeyHandoff::SuppressedRepeat => 1,
-        KeyHandoff::PostFailed(_) => 2,
-        KeyHandoff::CursorUnavailable(_) => 3,
-    };
+fn report_key(key: Key, handoff: KeyHandoff, context: KeyContext, stage: usize) {
+    let kind = key.trace_slot().unwrap_or(2);
     let needs_wake = REPORTS.with_borrow_mut(|report| {
         let slot = &mut report.slots[kind][stage];
         if slot.pending.is_some() || slot.last.is_some_and(|at| at.elapsed() < REPORT_GAP) {

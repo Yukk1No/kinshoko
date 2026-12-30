@@ -1,5 +1,8 @@
 //! Voluntary, process-local capture. Producers never wait for readers.
-use crate::Key;
+use crate::{
+    Key,
+    keys::{KeyHit, Mods},
+};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::SeqCst};
 use std::time::{Duration, Instant};
@@ -184,18 +187,16 @@ impl Trace {
         Self::begin(Self::generation(), Step::MenuClose)
     }
 
-    pub(crate) fn down(
-        generation: u32,
-        key: Key,
-        over: bool,
-        menu: bool,
-        enabled: bool,
-        repeat: bool,
-        modified: bool,
-    ) -> Self {
-        if !over {
+    pub(crate) fn down(generation: u32, key: Key, hit: KeyHit, repeat: bool, mods: Mods) -> Self {
+        if generation == 0 || hit.pin.is_none() {
             return Self::default();
         }
+        let KeyHit {
+            menu_open: menu,
+            enabled,
+            ..
+        } = hit;
+        let modified = mods.ctrl || mods.alt || mods.win;
         Self::begin(
             generation,
             match key {
@@ -342,8 +343,20 @@ mod tests {
 
     #[test]
     fn private_bounded_frozen_and_generation_scoped() {
-        let hit =
-            |key, over| Trace::down(Trace::generation(), key, over, false, true, false, false);
+        let target = |over: bool| KeyHit {
+            pin: over.then_some(crate::PinId(1)),
+            menu_open: false,
+            enabled: true,
+        };
+        let hit = |key, over| {
+            Trace::down(
+                Trace::generation(),
+                key,
+                target(over),
+                false,
+                Mods::default(),
+            )
+        };
         assert_eq!(Trace::generation(), 0);
         assert_eq!(hit(Key::Escape, true), Trace::default());
         assert_eq!(control("start", false), 0);
@@ -367,7 +380,7 @@ mod tests {
         let next = control("start", true) as u32;
         old.mark(Step::Drained);
         assert_eq!(
-            Trace::down(id, Key::Escape, true, false, true, false, false),
+            Trace::down(id, Key::Escape, target(true), false, Mods::default()),
             Trace::default()
         );
         hit(Key::Letter('R'), true);

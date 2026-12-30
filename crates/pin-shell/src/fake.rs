@@ -89,7 +89,7 @@ impl FakeShell {
 
     /// 排一条输入，下一次 `pump` 报出。
     pub fn push(&mut self, input: PinInput) {
-        self.queue.push_back(input);
+        crate::keys::enqueue(&mut self.queue, [input]);
     }
 
     /// 换显示器，下一次 `pump` 报 [`PinInput::DisplaysChanged`]。
@@ -625,5 +625,23 @@ mod tests {
         s.create(A).unwrap();
         s.close(A);
         s.raise(A);
+    }
+    #[test]
+    fn shortcut_wake_follows_the_last_traced_key_in_fifo_order() {
+        let mut shell = FakeShell::default();
+        let stamp = shell.keys().stamp(std::time::Instant::now());
+        let keys = [Key::Escape, Key::Letter('R'), Key::Letter('H')];
+        let events = keys.map(|key| PinInput::Key {
+            pin: A,
+            key,
+            shift: false,
+            repeat: false,
+            stamp,
+            trace: Default::default(),
+        });
+        let wake = crate::keys::enqueue(&mut shell.queue, events.clone()).unwrap();
+        assert_eq!(wake.0, Some(Key::Letter('R')));
+        assert_eq!(shell.pump(), events);
+        assert!(crate::keys::enqueue(&mut shell.queue, []).is_none());
     }
 }

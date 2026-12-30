@@ -115,27 +115,12 @@ pub(super) fn bound() -> bool {
 }
 
 pub(super) fn push(events: impl IntoIterator<Item = PinInput>) {
-    let mut any = false;
-    let mut shortcut = None;
-    let mut token = crate::trace::Trace::default();
-    EVENTS.with(|q| {
-        let mut q = q.borrow_mut();
-        for e in events {
-            if let PinInput::Key {
-                key: key @ (Key::Escape | Key::Letter('R')),
-                trace,
-                ..
-            } = e
-            {
-                shortcut = Some(key);
-                token = trace;
-            }
-            q.push_back(e);
-            any = true;
-        }
-    });
+    let Some((shortcut, token)) = EVENTS.with_borrow_mut(|q| crate::keys::enqueue(q, events))
+    else {
+        return;
+    };
     token.mark(crate::trace::Step::Queued);
-    if any && let Some(wake) = WAKE.with(|w| w.borrow().clone()) {
+    if let Some(wake) = WAKE.with_borrow(Clone::clone) {
         token.mark(crate::trace::Step::WakeSent);
         wake(shortcut, token);
     }
@@ -414,9 +399,8 @@ pub(super) unsafe extern "system" fn host_proc(
 ) -> LRESULT {
     match msg {
         WM_PIN_DRAIN => {
-            let run = DRAIN.with(|slot| {
-                slot.borrow()
-                    .as_ref()
+            let run = DRAIN.with_borrow(|slot| {
+                slot.as_ref()
                     .filter(|b| b.generation == wp.0 && HOST.get() == hwnd.0 as isize)
                     .map(|b| b.run.clone())
             });
@@ -424,35 +408,27 @@ pub(super) unsafe extern "system" fn host_proc(
             if let Some(run) = run {
                 run();
             }
-            return LRESULT(0);
         }
-        WM_PIN_KEY => {
-            if HOST.get() == hwnd.0 as isize
-                && let Some(input) = super::hook::take_key(wp.0, lp.0)
-            {
-                push([input]);
+        WM_PIN_KEY | WM_PIN_ALT => {
+            if HOST.get() == hwnd.0 as isize {
+                if msg == WM_PIN_KEY {
+                    push(super::hook::take_key(wp.0, lp.0));
+                } else if super::hook::current_host(lp.0) {
+                    push([PinInput::Alt { held: wp.0 != 0 }]);
+                }
             }
-            return LRESULT(0);
         }
-        WM_PIN_ALT => {
-            if super::hook::current_host(lp.0) && HOST.get() == hwnd.0 as isize {
-                push([PinInput::Alt { held: wp.0 != 0 }]);
+        WM_COMPOSED | WM_COMPOSITION_FAILED | WM_RETIRE | WM_DISPLAYS => with_state(msg, wp.0),
+        WM_TIMER if wp.0 == DISPLAY_TIMER => with_state(WM_DISPLAYS, 0),
+        _ => {
+            if matches!(msg, WM_DISPLAYCHANGE | WM_SETTINGCHANGE) {
+                post_host(WM_DISPLAYS, 0);
             }
-            return LRESULT(0);
+            // SAFETY：没处理的消息交给系统默认处理。
+            return unsafe { DefWindowProcW(hwnd, msg, wp, lp) };
         }
-        WM_COMPOSED | WM_COMPOSITION_FAILED | WM_RETIRE | WM_DISPLAYS => {
-            with_state(msg, wp.0);
-            return LRESULT(0);
-        }
-        WM_DISPLAYCHANGE | WM_SETTINGCHANGE => post_host(WM_DISPLAYS, 0),
-        WM_TIMER if wp.0 == DISPLAY_TIMER => {
-            with_state(WM_DISPLAYS, 0);
-            return LRESULT(0);
-        }
-        _ => {}
     }
-    // SAFETY：没处理的消息交给系统默认处理。
-    unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+    LRESULT(0)
 }
 
 fn with_state(msg: u32, wp: usize) {

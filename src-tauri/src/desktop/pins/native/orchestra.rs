@@ -219,6 +219,8 @@ pub struct Orchestra<S: PinShell, R: RenderPort> {
     render: R,
     shell: S,
     pins: BTreeMap<PinId, Live>,
+    // None invalidates the entire published snapshot, including removed ids.
+    pending_views: Option<BTreeSet<PinId>>,
     partial: BTreeMap<String, PinId>,
     owners: BTreeMap<String, Weak<AtomicBool>>,
     next: u64,
@@ -258,6 +260,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             shell,
             render,
             pins: BTreeMap::new(),
+            pending_views: None,
             partial: BTreeMap::new(),
             owners: BTreeMap::new(),
             next: 1,
@@ -376,6 +379,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             self.shell.set_click_through(id, true);
         }
         let at = self.ms(now);
+        self.pending_views = None;
         self.pins.insert(
             id,
             Live {
@@ -450,6 +454,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             trace.mark(Step::CloseMissing);
             return;
         };
+        self.invalidate(id);
         let live = self.pins.get_mut(&id).expect("刚找到");
         if !std::mem::replace(&mut live.closing, true) {
             live.close_trace = trace;
@@ -503,6 +508,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let done = self.shell.close_observed(pin, trace);
         trace.mark(Step::SlotReceipts(done));
         if done == [true, true] {
+            self.pending_views = None;
             let live = self.pins.remove(&pin).expect("detached pin");
             self.effects.push(Effect::Closed(live.key));
         }
@@ -556,6 +562,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 live.frame_due = Some(now);
             }
             if live.gesture_until.is_some_and(|t| now >= t) && live.gesture.is_none() {
+                self.pending_views = None;
                 live.gesture_until = None;
                 live.frame_due = None;
                 live.anchor = None;
@@ -598,6 +605,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 self.key(pin, key, shift, repeat, trace, stamp)
             }
             PinInput::DisplaysChanged => {
+                self.pending_views = None;
                 self.screens = to_screens(self.shell.displays());
                 let ids: Vec<PinId> = self.pins.keys().copied().collect();
                 for id in ids {
@@ -651,6 +659,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                     }
                     let gesture = live.gesture_until.is_some();
                     self.effects.push(Effect::Warn("原生钉图读不到图", reason));
+                    self.invalidate(pin);
                     if first {
                         self.update(pin, gesture);
                     }
@@ -667,7 +676,10 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                     self.finish_close(pin);
                 }
             }
-            RenderEvent::DeviceLost => self.device_lost(),
+            RenderEvent::DeviceLost => {
+                self.pending_views = None;
+                self.device_lost()
+            }
         }
     }
 
@@ -685,6 +697,12 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             .iter()
             .find(|(_, l)| l.key == key)
             .map(|(id, _)| *id)
+    }
+
+    fn invalidate(&mut self, id: PinId) {
+        if let Some(ids) = &mut self.pending_views {
+            ids.insert(id);
+        }
     }
 
     /// 打开着、没在关的钉图。
