@@ -206,7 +206,7 @@ impl Gate<'_> {
             .with_workspace_resources(|w, d, c| w.status(d, c, self.context.grant.on()))
             .map_err(|_| Error::Conflict)?;
         if status.revision != self.context.revision {
-            return Err(Error::Expired);
+            return Err(Error::Conflict);
         }
         Ok(())
     }
@@ -295,11 +295,11 @@ impl<'a, T: Transport> SearchSession<'a, T> {
         }
     }
 
-    pub fn draft(&self, query: &str) -> Result<Draft, Failure> {
+    pub fn draft(&self, query: &str) -> Result<Draft, Error> {
         if query.trim().is_empty() || query.chars().count() > 512 || !clean(query) {
-            return Err(Failure::project(Error::Privacy));
+            return Err(Error::Privacy);
         }
-        let context = Context::read(self.workspace).map_err(Failure::project)?;
+        let context = Context::read(self.workspace)?;
         let gate = self.gate(&context);
         let reply = Request::understand(query, &context.exclusions()).and_then(|request| {
             self.vault
@@ -307,13 +307,11 @@ impl<'a, T: Transport> SearchSession<'a, T> {
         });
         let (intent, failure) = match reply {
             Ok(Reply::Draft(intent)) => (intent, None),
-            Ok(_) => return Err(Failure::project(Error::InvalidReply)),
+            Ok(_) => return Err(Error::InvalidReply),
             Err(e) => (local(query), Some(Failure::project(e))),
         };
-        let search = context
-            .bind(self.workspace, intent, query)
-            .map_err(Failure::project)?;
-        gate.current().map_err(Failure::project)?;
+        let search = context.bind(self.workspace, intent, query)?;
+        gate.current()?;
         Ok(Draft {
             query: query.into(),
             grant: context.grant,
@@ -323,12 +321,13 @@ impl<'a, T: Transport> SearchSession<'a, T> {
     }
 
     /// Rebind the edited intent. Never trust caller-modified resolved IDs.
-    pub fn execute(&self, draft: &Draft, rerank: bool) -> Result<Results, Failure> {
-        self.run(draft, rerank).map_err(Failure::project)
-    }
-
-    fn run(&self, draft: &Draft, rerank: bool) -> Result<Results, Error> {
+    /// An invalidated snapshot fails the operation. Only provider failures
+    /// on a current snapshot can safely return the local order.
+    pub fn execute(&self, draft: &Draft, rerank: bool) -> Result<Results, Error> {
         let context = Context::read(self.workspace)?;
+        if draft.grant != context.grant {
+            return Err(Error::Expired);
+        }
         let gate = self.gate(&context);
         draft.search.intent.validate(&draft.query)?;
         let intent = serde_json::to_value(&draft.search.intent).map_err(|_| Error::InvalidReply)?;
@@ -340,39 +339,27 @@ impl<'a, T: Transport> SearchSession<'a, T> {
         let (ids, candidates) = self.rows(&context, &bound, rerank)?;
         let mut result = Results { ids, status: None };
         if rerank {
-            if draft.grant != context.grant {
-                result.status = Some(RankStatus::Local(Failure::project(Error::Expired)));
+            let ranking = match Rerank::prepare(
+                self.revision,
+                &draft.query,
+                &context.exclusions(),
+                Task::Predicate,
+                &candidates,
+            ) {
+                Ok(plan) => plan.submit(self.vault, &Bounded(self.transport), &gate),
+                Err(local) => local,
+            };
+            if let Err(e) = gate.check() {
+                result.status = Some(RankStatus::Local(Failure::project(e)));
             } else {
-                let ranking = match Rerank::prepare(
-                    self.revision,
-                    &draft.query,
-                    &context.exclusions(),
-                    Task::Predicate,
-                    &candidates,
-                ) {
-                    Ok(plan) => plan.submit(self.vault, &Bounded(self.transport), &gate),
-                    Err(local) => local,
-                };
-                if let Err(e) = gate.check() {
-                    result.status = Some(RankStatus::Local(Failure::project(e)));
-                } else {
-                    let original = result.ids[..ranking.order.len()].to_vec();
-                    for (to, from) in ranking.order.into_iter().enumerate() {
-                        result.ids[to].clone_from(&original[from]);
-                    }
-
-                    result.status = Some(ranking.status);
+                let original = result.ids[..ranking.order.len()].to_vec();
+                for (to, from) in ranking.order.into_iter().enumerate() {
+                    result.ids[to].clone_from(&original[from]);
                 }
+                result.status = Some(ranking.status);
             }
         }
-        if let Err(e) = gate.current() {
-            if !rerank {
-                return Err(e);
-            }
-            let mut fresh = self.run(draft, false)?;
-            fresh.status = Some(RankStatus::Local(Failure::project(e)));
-            return Ok(fresh);
-        }
+        gate.current()?;
         Ok(result)
     }
 

@@ -29,6 +29,12 @@ impl Transport for Mock<'_> {
             self.calls.set(self.calls.get() + 1);
             Ok(body.len())
         })?;
+        if !decide && self.mode == "draft-switch" {
+            self.session
+                .visibility()
+                .try_commit_safe_mode(|s| s.on = true, |_| Ok::<_, ()>(()))
+                .unwrap();
+        }
         if !decide && self.mode == "bad-intent" {
             return Ok(Response {
                 status: 200,
@@ -68,6 +74,12 @@ impl Transport for Mock<'_> {
                     self.session
                         .visibility()
                         .try_commit_safe_mode(|s| s.on = true, |_| Ok::<_, ()>(()))
+                        .unwrap();
+                }
+                "workspace-change" => {
+                    let root = self.session.device_dir().parent().unwrap().join("another");
+                    self.session
+                        .with_libraries(|device| device.create(&root, "another"))
                         .unwrap();
                 }
                 "timeout" => return Err(Error::Timeout),
@@ -195,7 +207,9 @@ fn offline_search_matrix() {
         "500",
         "bad",
         "bad-intent",
+        "draft-switch",
         "switch",
+        "workspace-change",
         "window",
     ] {
         let tmp = tempfile::tempdir().unwrap();
@@ -227,7 +241,7 @@ fn offline_search_matrix() {
                     .unwrap();
             }
         }
-        if mode == "switch" {
+        if matches!(mode, "switch" | "draft-switch") {
             session
                 .visibility()
                 .try_commit_safe_mode(|s| s.on = false, |_| Ok::<_, ()>(()))
@@ -275,17 +289,22 @@ fn offline_search_matrix() {
             assert!(blocked.search.input.is_none());
             assert_eq!(mock.calls.get(), 0);
         }
+        if mode == "draft-switch" {
+            assert!(matches!(search.draft("clouds"), Err(Error::Expired)));
+            assert_eq!(mock.calls.get(), 1);
+            continue;
+        }
         let draft = search.draft("clouds").unwrap();
         assert_eq!(
             draft.failure.is_some(),
             matches!(mode, "missing" | "bad-intent")
         );
         if let Some(f) = &draft.failure {
-            assert!(!format!("{f} {f:?}").contains(KEY));
+            assert!(!format!("{f} {f:?} {}", serde_json::to_string(f).unwrap()).contains(KEY));
         }
         assert!(draft.search.input.is_some());
         let local = search.execute(&draft, false).unwrap();
-        let result = search.execute(&draft, true).unwrap();
+        let result = search.execute(&draft, true);
         assert_eq!(
             mock.calls.get(),
             match mode {
@@ -294,6 +313,18 @@ fn offline_search_matrix() {
                 _ => 2,
             }
         );
+        match mode {
+            "before" | "switch" => {
+                assert!(matches!(result, Err(Error::Expired)));
+                continue;
+            }
+            "workspace-change" => {
+                assert!(matches!(result, Err(Error::Conflict)));
+                continue;
+            }
+            _ => (),
+        }
+        let result = result.unwrap();
         if mode == "window" {
             assert_eq!(result.ids.len(), 27);
             assert_eq!(result.status, Some(RankStatus::Ranked));
@@ -313,7 +344,6 @@ fn offline_search_matrix() {
             };
             let expected = match mode {
                 "missing" => Error::NotConfigured,
-                "before" | "switch" => Error::Expired,
                 "timeout" => Error::Timeout,
                 "cancel" => Error::Cancelled,
                 "429" => Error::Limited(30),
@@ -322,14 +352,7 @@ fn offline_search_matrix() {
             };
             assert_eq!(f, Failure::project(expected), "{mode}");
             assert!(!format!("{f} {f:?} {}", serde_json::to_string(&f).unwrap()).contains(KEY));
-            assert_eq!(
-                result.ids,
-                local
-                    .ids
-                    .into_iter()
-                    .filter(|id| id != hidden)
-                    .collect::<Vec<_>>()
-            );
+            assert_eq!(result.ids, local.ids);
         }
     }
 }
