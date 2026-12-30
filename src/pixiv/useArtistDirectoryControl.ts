@@ -68,48 +68,44 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       ];
     });
   }, [expired, subs.list, previews]);
-  const localById = useMemo(
-    () => new Map((subs.list ?? []).map((subscription) => [subscription.id, subscription])),
-    [subs.list],
-  );
-  const localByArtist = useMemo(
-    () =>
-      new Map(
-        (subs.list ?? []).flatMap((subscription) =>
-          subscription.target.kind === "pixivArtist"
-            ? [[artistKey(subscription.target.userId), subscription] as const]
-            : [],
-        ),
-      ),
-    [subs.list],
-  );
+  const { localById, localByArtist } = useMemo(() => {
+    const localById = new Map<string, Subscription>();
+    const localByArtist = new Map<string, Subscription>();
+    for (const entry of subs.list ?? []) {
+      localById.set(entry.id, entry);
+      if (entry.target.kind === "pixivArtist") localByArtist.set(artistKey(entry.target.userId), entry);
+    }
+    return { localById, localByArtist };
+  }, [subs.list]);
   const snapshotRows = directory.value?.rows ?? expiredLocalRows;
   // 目录行里的 subscription 只是读取那一刻的投影；本机订阅名单才是这份记录的真相。登录失效后目录推送停了，
   // 改库、改收取范围与本机增删仍要立刻反映到卡片、筛选与下一次写入的 expected 上。
   const rows = useMemo(() => {
     if (!snapshotRows || !subs.list) return snapshotRows;
     let changed = false;
-    const reconciled = snapshotRows
-      .flatMap((row) => {
-        const local =
-          (row.subscription ? localById.get(row.subscription.id) : undefined) ??
-          localByArtist.get(artistKey(row.userId)) ??
-          null;
-        if (!local && row.follow === "none") {
-          changed = true;
-          return null;
-        }
-        if (local === row.subscription) return row;
+    const reconciled: DirectoryArtist[] = [];
+    for (const row of snapshotRows) {
+      const local =
+        (row.subscription ? localById.get(row.subscription.id) : undefined) ??
+        localByArtist.get(artistKey(row.userId)) ??
+        null;
+      if (!local && row.follow === "none") {
         changed = true;
-        const anotherRecord = !!(row.subscription && local && row.subscription.id !== local.id);
-        return {
-          ...row,
-          subscription: local,
-          received: anotherRecord ? 0 : row.received,
-          lastReceivedAt: anotherRecord ? null : row.lastReceivedAt,
-        };
-      })
-      .filter((row): row is DirectoryArtist => row !== null);
+        continue;
+      }
+      if (local === row.subscription) {
+        reconciled.push(row);
+        continue;
+      }
+      changed = true;
+      const anotherRecord = !!(row.subscription && local && row.subscription.id !== local.id);
+      reconciled.push({
+        ...row,
+        subscription: local,
+        received: anotherRecord ? 0 : row.received,
+        lastReceivedAt: anotherRecord ? null : row.lastReceivedAt,
+      });
+    }
     return changed ? reconciled : snapshotRows;
   }, [snapshotRows, subs.list, localById, localByArtist]);
   const byId = useMemo(() => new Map((rows ?? []).map((row) => [artistKey(row.userId), row])), [rows]);
@@ -155,6 +151,32 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
     [subs],
   );
 
+  // 目录镜像按代次一起接收目录和本机名单。只有登录失效时，退订与改库允许本机 CAS。
+  const writeArtists = useCallback(
+    async (desired: DesiredArtist[], local?: () => Promise<void>) => {
+      try {
+        return await directory.setSubscriptions(desired);
+      } catch (error) {
+        if (!local || !isLoginExpiredError(error)) throw error;
+        try {
+          await local();
+          return null;
+        } catch (fallbackError) {
+          invalidateLocalSubscriptions();
+          throw fallbackError;
+        }
+      }
+    },
+    [directory.setSubscriptions],
+  );
+
+  const subscribeArtist = useCallback(
+    async ({ userId }: DirectoryArtistHead, subscription: ArtistOptions) => {
+      await writeArtists([{ userId, expected: null, subscription }]);
+    },
+    [writeArtists],
+  );
+
   /** 退订一批已经精确捕获的订阅：撤销晚些才点也用写入返回的那一条，不按画师重新读最新记录。 */
   const unsubscribeCaptured = useCallback(
     async (captured: readonly RestoreArtist[]): Promise<readonly RestoreArtist[] | null> => {
@@ -163,38 +185,31 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       return mark(captured.length > 1 ? ["bulk", ...keys] : keys, async () => {
         const sent = artistDirectoryStamp();
         try {
-          const receipt = await directory.setSubscriptions(
-            captured.map(({ row, subscription }) => ({
-              userId: row.userId,
-              expected: subscription,
-              subscription: null,
-            })),
-          );
-          return removedArtists(receipt, captured);
-        } catch (error) {
-          if (!isLoginExpiredError(error)) {
-            fail(error, "browse.unsubscribeFailed");
-            return null;
-          }
-          const removed: string[] = [];
-          try {
-            for (const { row, subscription } of captured) {
-              await removeLocalSubscription(subscription);
-              removed.push(row.userId);
+          const desired = captured.map(({ row, subscription }) => ({
+            userId: row.userId,
+            expected: subscription,
+            subscription: null,
+          }));
+          const receipt = await writeArtists(desired, async () => {
+            const removed: string[] = [];
+            try {
+              for (const { row, subscription } of captured) {
+                await removeLocalSubscription(subscription);
+                removed.push(row.userId);
+              }
+            } finally {
+              // 后续 CAS 失败时也只投影已删掉的部分。
+              if (removed.length) acceptLocalUnsubscribe(removed, sent);
             }
-            acceptLocalUnsubscribe(removed, sent);
-            return captured;
-          } catch (fallbackError) {
-            // CAS 拒收说明别窗改过或删过：先重读本机名单 reconcile，已经安全删掉的仍从手里的目录快照拿掉。
-            invalidateLocalSubscriptions();
-            if (removed.length) acceptLocalUnsubscribe(removed, sent);
-            fail(fallbackError, "browse.unsubscribeFailed");
-            return null;
-          }
+          });
+          return receipt ? removedArtists(receipt, captured) : captured;
+        } catch (error) {
+          fail(error, "browse.unsubscribeFailed");
+          return null;
         }
       });
     },
-    [acceptLocalUnsubscribe, directory, fail, mark],
+    [acceptLocalUnsubscribe, writeArtists, fail, mark],
   );
 
   /** 订阅一位或一批画师：每行按此刻目录跳过已订阅的，其余合成一次目录事务；批量写额外占住 `bulk` 锁。 */
@@ -231,18 +246,16 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       }
       if (!desired.length) return true;
       const keys = waiting.map((row) => pixivArtistKey(row.userId));
-      let created: RestoreArtist[] = [];
-      const done = await mark(bulk ? ["bulk", ...keys] : keys, async () => {
+      const created = await mark(bulk ? ["bulk", ...keys] : keys, async () => {
         try {
-          const receipt = await directory.setSubscriptions(desired);
-          created = insertedArtists(receipt, waiting);
-          return true;
+          const receipt = await writeArtists(desired);
+          return receipt && insertedArtists(receipt, waiting);
         } catch (error) {
           fail(error, "browse.subscribeFailed");
-          return false;
+          return null;
         }
       });
-      if (done && notify) {
+      if (created && notify) {
         const first = waiting[0];
         undoToast(
           waiting.length === 1
@@ -251,10 +264,10 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
           created.length ? () => void unsubscribeCaptured(created) : undefined,
         );
       }
-      return done === true;
+      return created !== null;
     },
     [
-      directory,
+      writeArtists,
       fail,
       mark,
       noLibrary,
@@ -334,21 +347,11 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
             backlog: write.subscription.backlog,
           },
         }));
-        try {
-          await directory.setSubscriptions(desired);
-        } catch (error) {
-          if (!isLoginExpiredError(error)) throw error;
-          try {
-            await apply(artists.map(({ write }) => write));
-          } catch (fallbackError) {
-            invalidateLocalSubscriptions();
-            throw fallbackError;
-          }
-        }
+        await writeArtists(desired, () => apply(artists.map(({ write }) => write)));
       }
       if (others.length) await apply(others);
     },
-    [directory],
+    [writeArtists],
   );
 
   const setLibraryMany = useCallback(
@@ -367,6 +370,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       rows,
       byId,
       localByArtist,
+      subscribeArtist,
       subscribeRows,
       unsubscribeArtist,
       unsubscribeMany,
@@ -380,6 +384,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       rows,
       byId,
       localByArtist,
+      subscribeArtist,
       subscribeRows,
       unsubscribeArtist,
       unsubscribeMany,

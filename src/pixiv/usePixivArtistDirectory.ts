@@ -1,7 +1,5 @@
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import type { Artist } from "../bindings/Artist";
-import type { ArtistOptions } from "../bindings/ArtistOptions";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { errorText } from "../ipc";
 import { useArtistDirectory } from "../state/artistDirectory";
@@ -35,12 +33,6 @@ export function usePixivArtistDirectory({
   const directory = useArtistDirectory({ ownerUserId, safeMode: safe, report: reportDirectory, ensureFresh: true });
   const directoryControl = useArtistDirectoryControl(directory, subs);
   const directoryView = useArtistDirectoryView(directoryControl.rows);
-  const subscribeThroughDirectory = useCallback(
-    async (artist: Artist, subscription: ArtistOptions) => {
-      await directory.setSubscriptions([{ userId: artist.userId, expected: null, subscription }]);
-    },
-    [directory],
-  );
   const tray = useMemo(
     () =>
       (directoryControl.rows ?? [])
@@ -68,5 +60,5 @@ export function usePixivArtistDirectory({
     }),
     [directory, directoryView, reportDirectory, onAdd],
   );
-  return { directoryControl, directoryView, directoryTop, subscribeThroughDirectory, tray };
+  return { directoryControl, directoryView, directoryTop, tray };
 }

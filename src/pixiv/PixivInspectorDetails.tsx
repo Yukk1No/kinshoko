@@ -32,7 +32,8 @@ import { knownPageSizes } from "./pageSizes";
 import { collectedPlaces } from "./PixivCardCorners";
 import type { Collecting } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
-import { pageCollected, uncollected, type WorkReceipt, type WorkState, workState } from "./workState";
+import { batchActions, selectedPages, workActions } from "./useCollect";
+import { uncollected, type WorkReceipt, type WorkState, workState } from "./workState";
 
 // 订阅页详情面板的内容（#733）：一件作品、托盘里的页、几件作品。
 // 排版就是主图库单图与多选的那一套，用的也是同一批部件；这里只换掉业务不同的内容：作者点了去看画师，来源行尾的
@@ -54,18 +55,17 @@ function useWork(work: PixivWork, collecting: Collecting) {
   const receipt = collecting.collected.get(work.id);
   const busy = collecting.busy.has(work.id);
   const collectDisabled = busy || collecting.collectDisabled;
-  const bookmarking = feedback?.bookmarkPending(work.id) ?? false;
+  const actions = workActions(work, receipt, feedback);
   return {
     receipt,
-    state: workState(work, receipt, feedback?.bookmarked(work) ?? work.bookmarked),
+    ...actions,
     unreadable: collecting.lookup.unreadable.has(work.id),
     /** 收图记录读到了；没读到之前不说收没收。 */
     known: collecting.lookup.resolved.has(work.id),
     busy,
     collectDisabled,
-    bookmarking,
     // 只写 pixiv 收藏时作品也算 `busy`，这时收图不转圈，免得看成顺带收了图。
-    collectingNow: busy && !bookmarking,
+    collectingNow: busy && !actions.bookmarking,
   };
 }
 
@@ -83,7 +83,7 @@ export function WorkDetails({
   const openCollected = useOpenCollectedContext();
   const now = useWork(work, collecting);
   const { state, receipt, known, unreadable, collectDisabled } = now;
-  const collectable = !state.animation;
+  const { collectable } = now;
   const collectLabel = state.partial
     ? t("browse.collectRest", { count: state.pages - state.collectedPages })
     : t("browse.collect");
@@ -91,6 +91,7 @@ export function WorkDetails({
     <Specimen
       work={work}
       collecting={collecting}
+      now={now}
       onArtist={onArtist}
       page={0}
       paging={work.pageCount > 1 && t("browse.pages", { count: work.pageCount })}
@@ -102,7 +103,7 @@ export function WorkDetails({
                 {t("browse.openCollected")}
               </MenuItem>
             )}
-            {collectable && (state.allCollected || state.unverified) && (
+            {collectable && now.again && (
               <MenuItem
                 icon={menuIcon(RotateCw)}
                 disabled={collectDisabled}
@@ -175,11 +176,8 @@ export function PageDetails({
   const openCollected = useOpenCollectedContext();
   const now = useWork(work, collecting);
   const { state, receipt, known, unreadable, collectDisabled } = now;
-  const single = pages.length === 1;
   const page = pages[0];
-  // 旧版多页记录不知道收的是哪几页：页上不说收没收，也不按页跳到图库。
-  const done = pages.filter((p) => pageCollected(receipt, work.pages[p].sourcePage)).length;
-  const allCollected = done === pages.length;
+  const { single, done, allCollected } = selectedPages(work, pages, receipt);
   const label = single ? t("browse.collectPage") : t("browse.collect");
   const selected = single
     ? t(allCollected ? "browse.pageHeld" : "browse.pageNotHeld")
@@ -190,6 +188,7 @@ export function PageDetails({
     <Specimen
       work={work}
       collecting={collecting}
+      now={now}
       onArtist={onArtist}
       whole
       page={single ? page : undefined}
@@ -268,6 +267,7 @@ export function PageDetails({
 
 /** 主图库单图的那一套排版，填上这件作品的内容。`page` 是看着的那一页；选了几页时没有，名字一栏换成 `many`。 */
 function Specimen({
+  now,
   work,
   page,
   paging,
@@ -285,13 +285,14 @@ function Specimen({
   /** 选中的是页：心形写明是整件作品的。 */
   whole?: boolean;
   collecting: Collecting;
+  now: ReturnType<typeof useWork>;
   menu: ReactNode;
   place: ReactNode;
   onArtist?: (artist: Artist) => void;
 }) {
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
-  const { state, receipt, unreadable, known, busy, bookmarking } = useWork(work, collecting);
+  const { state, receipt, unreadable, known, busy, bookmarking } = now;
   const { artist } = work;
   // pixiv 只给第一页的尺寸：别的页只在托盘量过预览图时写比例，没量过就只写第几页，不借第一页的。
   const size = page === 0 ? work : page === undefined ? undefined : knownPageSizes(work)?.[page];
@@ -605,6 +606,7 @@ export function ManyDetails({
   collecting: Collecting;
 }) {
   const { t } = useTranslation(["subscriptions", "inspector"]);
+  const batch = batchActions(works, pagesByWork, collecting.collectMany);
   const states = works.map((work) => workState(work, collecting.collected.get(work.id)));
   const held = states.filter((state) => state.allCollected).length;
   const { resolved, unreadable } = collecting.lookup;
@@ -642,7 +644,7 @@ export function ManyDetails({
                   data-kubai-trigger
                   aria-label={t("browse.collectElsewhere")}
                   disabled={collecting.batchDisabled}
-                  onClick={() => collecting.collectMany(works, "collect", { pagesByWork, choose: true })}
+                  onClick={batch.onCollectElsewhere}
                 >
                   <FolderInput size={14} strokeWidth={1.75} trigger="parent" />
                 </button>
@@ -653,7 +655,7 @@ export function ManyDetails({
                   tip={t("browse.onlyLocal")}
                   disabled={collecting.batchDisabled}
                   pending={false}
-                  onCollect={() => collecting.collectMany(works, "collect", { pagesByWork })}
+                  onCollect={batch.onCollect}
                 />
               )}
             </>

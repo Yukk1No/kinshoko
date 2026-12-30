@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 
@@ -37,8 +37,8 @@ export function useArtistDirectoryView(rows: readonly DirectoryArtist[] | null) 
     });
   }, [rows, sort, collator]);
 
+  const word = search.trim().toLowerCase();
   const { filtered, unsubscribedMatches } = useMemo(() => {
-    const word = search.trim().toLowerCase();
     const quietMonths = Number(quiet);
     const cutoff = quietMonths > 0 ? Date.now() - quietMonths * 30 * 86_400_000 : null;
     const filtered: DirectoryArtist[] = [];
@@ -56,7 +56,14 @@ export function useArtistDirectoryView(rows: readonly DirectoryArtist[] | null) 
       filtered.push(row);
     }
     return { filtered, unsubscribedMatches };
-  }, [index, relation, search, library, quiet]);
+  }, [index, relation, word, library, quiet]);
+
+  const reset = useCallback((next: "all" | "unsubscribed") => {
+    setLibrary("");
+    setQuiet("0");
+    setRelation(next);
+    if (next === "all") setSearch("");
+  }, []);
 
   return useMemo(
     () => ({
@@ -74,11 +81,14 @@ export function useArtistDirectoryView(rows: readonly DirectoryArtist[] | null) 
       setSelecting,
       search,
       setSearch,
+      filtering: !!search.trim() || relation !== "all" || !!library || quiet !== "0",
+      clearFilters: () => reset("all"),
+      showUnsubscribed: () => reset("unsubscribed"),
       counts,
       filtered,
       unsubscribedMatches,
     }),
-    [relation, library, quiet, sort, mode, selecting, search, counts, filtered, unsubscribedMatches],
+    [relation, library, quiet, sort, mode, selecting, search, counts, filtered, unsubscribedMatches, reset],
   );
 }
 

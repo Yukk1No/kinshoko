@@ -275,12 +275,7 @@ export function ArtistIndex({
     return <PixivStatus loading />;
   }
   if (rows.length === 0) {
-    const none =
-      control.rows.length === 0 &&
-      view.relation === "all" &&
-      !view.search.trim() &&
-      !view.library &&
-      view.quiet === "0";
+    const none = control.rows.length === 0 && !view.filtering;
     // 整页空状态，在顶上的筛选岛下面居中；一位也没有时给“订阅画师”，筛完了给“清空筛选”（有未订阅的匹配时再给看它们）。
     return (
       <PixivEmpty
@@ -296,30 +291,13 @@ export function ArtistIndex({
           ) : (
             <>
               {view.unsubscribedMatches > 0 && (
-                <button
-                  type="button"
-                  className="k-btn"
-                  onClick={() => {
-                    view.setLibrary("");
-                    view.setQuiet("0");
-                    view.setRelation("unsubscribed");
-                  }}
-                >
+                <button type="button" className="k-btn" onClick={view.showUnsubscribed}>
                   <span className="k-label">
                     {t("browse.showUnsubscribedMatches", { count: view.unsubscribedMatches })}
                   </span>
                 </button>
               )}
-              <button
-                type="button"
-                className="k-btn"
-                onClick={() => {
-                  view.setSearch("");
-                  view.setLibrary("");
-                  view.setQuiet("0");
-                  view.setRelation("all");
-                }}
-              >
+              <button type="button" className="k-btn" onClick={view.clearFilters}>
                 <span className="k-label">{t("compass.clearFilter")}</span>
               </button>
             </>

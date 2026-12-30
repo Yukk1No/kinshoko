@@ -70,3 +70,21 @@ it("语言、排序方式和原数据变化后按新顺序筛选", async () => {
   rerender([rows[0]]);
   expect(result.current.filtered).toEqual([rows[0]]);
 });
+
+it("看未订阅匹配时保留关键词，清空筛选时保留排序和视图", () => {
+  const rows = [artist("1", "A"), artist("2", "B")];
+  const { result } = renderHook(() => useArtistDirectoryView(rows));
+  act(() => {
+    result.current.setLibrary("library");
+    result.current.setQuiet("3");
+    result.current.setSearch("A");
+    result.current.setSort("most");
+    result.current.setMode("list");
+  });
+  expect(result.current.filtered).toEqual([]);
+  act(() => result.current.showUnsubscribed());
+  expect(result.current.filtered).toEqual([rows[0]]);
+  act(() => result.current.clearFilters());
+  expect(result.current.filtered).toEqual(rows);
+  expect(result.current).toMatchObject({ filtering: false, sort: "most", mode: "list" });
+});

@@ -24,9 +24,7 @@ export function usePixivSearch({
 }) {
   const { t } = useTranslation("subscriptions");
   const toast = useToast();
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
-  const [kind, setKind] = useState<SearchKind>("works");
+  const [draft, setDraft] = useState({ open: false, text: "", kind: "works" as SearchKind });
   // 收起编辑条时保留结果胶囊，清除搜索时才一起移走。
   const [result, setResult] = useState<Extract<SearchQuery, { word: string }> | null>(null);
 
@@ -38,12 +36,18 @@ export function usePixivSearch({
   // biome-ignore lint/correctness/useExhaustiveDependencies: 切换账号、安全视角和卸载时都要作废旧查询。
   useLayoutEffect(() => invalidate, [safe, owner, invalidate]);
 
+  const edit = useCallback(
+    (patch: Partial<typeof draft>) => {
+      invalidate();
+      setDraft((previous) => ({ ...previous, ...patch }));
+    },
+    [invalidate],
+  );
+
   const clear = useCallback(() => {
-    invalidate();
-    setOpen(false);
-    setText("");
+    edit({ open: false, text: "" });
     setResult(null);
-  }, [invalidate]);
+  }, [edit]);
 
   async function submit(query: SearchQuery) {
     const ask = ++lookup.current;
@@ -52,7 +56,7 @@ export function usePixivSearch({
       rememberSearch(query);
       onKeyword();
       setResult(query);
-      setOpen(false);
+      edit({ open: false });
       return;
     }
 
@@ -71,7 +75,7 @@ export function usePixivSearch({
         return;
       }
       setResult(null);
-      setOpen(false);
+      edit({ open: false });
       onWork(work);
     } catch (error) {
       if (ask !== lookup.current) return;
@@ -81,37 +85,17 @@ export function usePixivSearch({
   }
 
   const editor: SearchControls = {
-    open,
-    text,
-    kind,
-    onOpen: () => setOpen(true),
-    onText: (value) => {
-      invalidate();
-      setText(value);
-    },
-    onKind: (value) => {
-      invalidate();
-      setKind(value);
-    },
+    ...draft,
+    onOpen: () => edit({ open: true }),
+    onText: (text) => edit({ text }),
+    onKind: (kind) => edit({ kind }),
     onSubmit: submit,
-    onClose: () => {
-      invalidate();
-      setOpen(false);
-    },
+    onClose: () => edit({ open: false }),
   };
 
-  function findArtists() {
-    invalidate();
-    setKind("artists");
-    setText("");
-    setOpen(true);
-  }
-
+  const findArtists = () => edit({ kind: "artists", text: "", open: true });
   function restore(query: NonNullable<typeof result>) {
-    invalidate();
-    setOpen(false);
-    setText(query.word);
-    setKind(query.kind);
+    edit({ open: false, text: query.word, kind: query.kind });
     setResult(query);
   }
 
