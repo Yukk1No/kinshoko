@@ -48,13 +48,14 @@ pub(super) fn get(inner: &Inner, image_id: &str, target_px: u32) -> Result<PathB
         .optional()?
         .ok_or(Error::UnknownImage)?;
     let key = (sha, px);
-    let remembered = inner
-        .readers
-        .materialized
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&key)
-        .cloned();
+    let cache = || {
+        inner
+            .readers
+            .materialized
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    };
+    let remembered = cache().get(&key).cloned();
     if let Some(proof) = remembered
         && let Ok(bytes) = std::fs::read(&proof.path)
     {
@@ -65,12 +66,7 @@ pub(super) fn get(inner: &Inner, image_id: &str, target_px: u32) -> Result<PathB
         } else if Sha256::digest(&bytes)[..] == proof.digest {
             if let Some(small) =
                 pack(&inner.root).remember_file(&format!("{}-{px}", key.0), &bytes, epoch)
-                && let Some(stored) = inner
-                    .readers
-                    .materialized
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .get_mut(&key)
+                && let Some(stored) = cache().get_mut(&key)
                 && stored.digest == proof.digest
             {
                 stored.small = Some(small);
@@ -82,11 +78,7 @@ pub(super) fn get(inner: &Inner, image_id: &str, target_px: u32) -> Result<PathB
     let digest = Sha256::digest(&derivative.bytes).into();
     let small = pack(&inner.root).remember_file(&derivative.key, &derivative.bytes, epoch);
     let path = derivative.materialize(inner, image_id)?;
-    let mut remembered = inner
-        .readers
-        .materialized
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut remembered = cache();
     if remembered.len() >= 256 {
         remembered.clear();
     }
@@ -112,14 +104,12 @@ pub(super) struct PathProof {
     small: Option<std::sync::Weak<[u8]>>,
 }
 
+fn pipeline_dir(root: &Path) -> PathBuf {
+    root.join(CACHE_DIR).join(THUMBS_DIR).join(PIPELINE)
+}
+
 pub(super) fn pack(root: &Path) -> MediaCachePack {
-    MediaCachePack::new(
-        root.join(CACHE_DIR)
-            .join(THUMBS_DIR)
-            .join(PIPELINE)
-            .join(SDR)
-            .join("pack"),
-    )
+    MediaCachePack::new(pipeline_dir(root).join(SDR).join("pack"))
 }
 
 fn valid_sha(sha: &str) -> bool {
@@ -178,23 +168,7 @@ pub(super) fn placeholder_width(width: u32, height: u32) -> u32 {
 }
 
 fn placeholder_dir(root: &Path, sha: &str) -> PathBuf {
-    root.join(CACHE_DIR)
-        .join(THUMBS_DIR)
-        .join(PIPELINE)
-        .join(SDR)
-        .join(&sha[..2])
-}
-
-/// 旧版存成文件的占位图；容器随来源分档（`webp` 或 `png`），两种都找。
-fn placeholder_file(root: &Path, sha: &str) -> Option<(PathBuf, &'static str)> {
-    if sha.len() < 2 {
-        return None;
-    }
-    let dir = placeholder_dir(root, sha);
-    [("webp", "image/webp"), ("png", "image/png")]
-        .into_iter()
-        .map(|(ext, mime)| (dir.join(format!("{sha}-{PLACEHOLDER}.{ext}")), mime))
-        .find(|(path, _)| path.is_file())
+    pipeline_dir(root).join(SDR).join(&sha[..2])
 }
 
 /// 这些原图（按 SHA-256）已生成的占位图，作为 `data:` 地址；还没有的不在结果里。一条查询，只读，
@@ -213,9 +187,11 @@ pub(super) fn placeholders(
     )?;
     let wanted = serde_json::to_string(shas).map_err(std::io::Error::other)?;
     let rows = stmt.query_map(rusqlite::params![wanted, PIPELINE], |row| {
-        let (sha, mime, bytes): (String, String, Vec<u8>) = (row.get(0)?, row.get(1)?, row.get(2)?);
-        let payload = base64::engine::general_purpose::STANDARD.encode(bytes);
-        Ok((sha, format!("data:{mime};base64,{payload}")))
+        let mime = row.get_ref(1)?.as_str()?;
+        let bytes = row.get_ref(2)?.as_blob()?;
+        let mut url = format!("data:{mime};base64,");
+        base64::engine::general_purpose::STANDARD.encode_string(bytes, &mut url);
+        Ok((row.get(0)?, url))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
@@ -237,10 +213,14 @@ fn load_placeholder(
     root: &Path,
     source: &PlaceholderSource,
 ) -> Result<(PlaceholderRow, Option<PathBuf>), Error> {
-    if let Some((path, mime)) = placeholder_file(root, &source.sha)
-        && let Ok(bytes) = std::fs::read(&path)
-    {
-        return Ok(((source.sha.clone(), mime, bytes), Some(path)));
+    if valid_sha(&source.sha) {
+        let dir = placeholder_dir(root, &source.sha);
+        for (ext, mime) in [("webp", "image/webp"), ("png", "image/png")] {
+            let path = dir.join(format!("{}-{PLACEHOLDER}.{ext}", source.sha));
+            if let Ok(bytes) = std::fs::read(&path) {
+                return Ok(((source.sha.clone(), mime, bytes), Some(path)));
+            }
+        }
     }
     let bytes = std::fs::read(root.join(&source.rel_path))?;
     let max_width = placeholder_width(source.width, source.height);

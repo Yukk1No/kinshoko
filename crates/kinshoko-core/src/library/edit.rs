@@ -162,12 +162,7 @@ fn edit_with<T: Send + 'static>(
     unscoped: bool,
     finish: impl FnOnce(&Connection, &str, &[String]) -> Result<T, Error> + Send + 'static,
 ) -> Result<T, Error> {
-    let mut seen = std::collections::HashSet::new();
-    let ids: Vec<_> = ids
-        .iter()
-        .filter(|id| seen.insert(id.as_str()))
-        .cloned()
-        .collect();
+    let ids = super::write::unique(ids);
     let edits = edits.to_vec();
     // 删除与恢复改变标签计数：词表修订号随之前进。人工分级跨过安全模式范围时，安全模式下
     // 可见的词表也变了，同样前进（见下方 `resealed`）。
@@ -188,14 +183,13 @@ fn edit_with<T: Send + 'static>(
         if recount {
             effects.vocabulary();
         }
-        for id in &ids {
-            lens::require_visible(tx, &lens, id)?;
-        }
+        let batches = super::write::batches(&ids)?;
+        super::write::require_images(tx, &batches, &lens, false)?;
         // 正在换位置的图（#149）：移动做完或撤回之前不接受整理与回收。
         super::capture_move::require_unreserved(tx, &ids)?;
         let mut resealed = false;
         for edit in &edits {
-            resealed |= apply(tx, &ids, edit, mode.scope)?;
+            resealed |= apply(tx, &ids, &batches, edit, mode.scope)?;
         }
         // 人工分级跨过安全模式范围：安全模式下这些图被封印或放出，浏览结果与计数都过期。
         if resealed {
@@ -203,24 +197,6 @@ fn edit_with<T: Send + 'static>(
         }
         finish(tx, &lens, &ids)
     })
-}
-
-/// 记下画师的文件夹决定：之后 Eagle 重导不再改这些归属。
-fn record_folder_decision(
-    conn: &Connection,
-    folder_id: &str,
-    ids: &[String],
-    member: bool,
-) -> Result<(), Error> {
-    let mut stmt = conn.prepare_cached(
-        "INSERT INTO folder_decision (folder_id, image_id, member)
-         SELECT ?1, id, ?3 FROM image WHERE id = ?2 AND (?3 = 0 OR deleted_at IS NULL)
-         ON CONFLICT (folder_id, image_id) DO UPDATE SET member = excluded.member",
-    )?;
-    for id in ids {
-        stmt.execute(params![folder_id, id, member])?;
-    }
-    Ok(())
 }
 
 /// 把 `ids` 放进 `folder_id`，并离开 `from` 和它下面的子文件夹（画师正看着的那一支）；`from` 为空时
@@ -231,21 +207,14 @@ pub(super) fn move_to_folder(
     folder_id: &str,
     from: Option<&str>,
 ) -> Result<Vec<FolderMove>, Error> {
-    let mut seen = HashSet::new();
-    let ids: Vec<_> = ids
-        .iter()
-        .filter(|id| seen.insert(id.as_str()))
-        .cloned()
-        .collect();
+    let ids = super::write::unique(ids);
     let folder_id = folder_id.to_owned();
     let from = from.map(str::to_owned);
     let mode = inner.safe();
     // 加入文件夹不接收回收站里的图，移出原归属前要在同一事务里核对整批。
     let lens = format!("image.deleted_at IS NULL AND ({})", lens::lens_filter(mode));
     inner.commit(move |tx, effects| {
-        for id in &ids {
-            lens::require_visible(tx, &lens, id)?;
-        }
+        super::write::require_images(tx, &super::write::batches(&ids)?, &lens, false)?;
         super::capture_move::require_unreserved(tx, &ids)?;
         // Nonempty batches check the target in place() before changing any membership.
         if ids.is_empty() {
@@ -267,18 +236,12 @@ pub(super) fn move_to_folder(
         for id in &ids {
             let target = place(tx, &folder_id, id)?;
             let mut before = leaving(tx, &branch, id)?;
-            let image = std::slice::from_ref(id);
+            let image = serde_json::json!([id]).to_string();
             for left in &before {
-                let edit = ImageEdit::RemoveFromFolder {
-                    folder_id: left.folder_id.clone(),
-                };
-                apply(tx, image, &edit, mode.scope)?;
+                set_folder(tx, &left.folder_id, &image, false, now_ms())?;
             }
             if target.added_at.is_none() {
-                let edit = ImageEdit::AddToFolder {
-                    folder_id: folder_id.clone(),
-                };
-                apply(tx, image, &edit, mode.scope)?;
+                set_folder(tx, &folder_id, &image, true, now_ms())?;
                 before.push(target);
             }
             if !before.is_empty() {
@@ -422,72 +385,81 @@ fn restore_place(conn: &Connection, image_id: &str, was: &FolderPlace) -> Result
     Ok(current != *was)
 }
 
+/// 同时记下画师的文件夹决定，之后 Eagle 重导不再改这些归属。
+pub(super) fn set_folder(
+    conn: &Connection,
+    folder_id: &str,
+    batch: &str,
+    member: bool,
+    now: i64,
+) -> Result<(), Error> {
+    if member {
+        conn.prepare_cached(
+            "INSERT OR IGNORE INTO folder_member (folder_id, image_id, added_at)
+             SELECT ?1, id, ?3 FROM image WHERE id IN (SELECT value FROM json_each(?2))
+             AND deleted_at IS NULL",
+        )?
+        .execute(params![folder_id, batch, now])?;
+    } else {
+        conn.prepare_cached(
+            "DELETE FROM folder_member WHERE folder_id = ?1
+             AND image_id IN (SELECT value FROM json_each(?2))",
+        )?
+        .execute(params![folder_id, batch])?;
+    }
+    conn.prepare_cached(
+        "INSERT INTO folder_decision (folder_id, image_id, member)
+         SELECT ?1, id, ?3 FROM image WHERE id IN (SELECT value FROM json_each(?2))
+         AND (?3 = 0 OR deleted_at IS NULL)
+         ON CONFLICT (folder_id, image_id) DO UPDATE SET member = excluded.member",
+    )?
+    .execute(params![folder_id, batch, member])?;
+    Ok(())
+}
+
 /// 返回是否有图因分级改变跨过安全模式范围 `scope`（被安全模式封印或放出）。
 fn apply(
     conn: &Connection,
     ids: &[String],
+    batches: &[String],
     edit: &ImageEdit,
     scope: SafeModeScope,
 ) -> Result<bool, Error> {
+    let update = |sql: &str, value: &dyn rusqlite::ToSql| -> Result<(), Error> {
+        let mut stmt = conn.prepare_cached(sql)?;
+        for batch in batches {
+            stmt.execute(params![batch, value])?;
+        }
+        Ok(())
+    };
     match edit {
-        ImageEdit::AddToFolder { folder_id } => {
+        ImageEdit::AddToFolder { folder_id } | ImageEdit::RemoveFromFolder { folder_id } => {
             folders::ensure_folder(conn, folder_id)?;
-            let mut stmt = conn.prepare_cached(
-                "INSERT OR IGNORE INTO folder_member (folder_id, image_id, added_at)
-                 SELECT ?1, id, ?3 FROM image WHERE id = ?2 AND deleted_at IS NULL",
-            )?;
+            let member = matches!(edit, ImageEdit::AddToFolder { .. });
             let now = now_ms();
-            for id in ids {
-                stmt.execute(params![folder_id, id, now])?;
+            for batch in batches {
+                set_folder(conn, folder_id, batch, member, now)?;
             }
-            record_folder_decision(conn, folder_id, ids, true)?;
         }
-        ImageEdit::RemoveFromFolder { folder_id } => {
-            folders::ensure_folder(conn, folder_id)?;
-            let mut stmt = conn.prepare_cached(
-                "DELETE FROM folder_member WHERE folder_id = ?1 AND image_id = ?2",
+        ImageEdit::SetNote { .. } | ImageEdit::RevertNote => {
+            let note = match edit {
+                ImageEdit::SetNote { text } => Some(text),
+                _ => None,
+            };
+            update(
+                "UPDATE image SET note_manual = ?2 WHERE id IN (SELECT value FROM json_each(?1))",
+                &note,
             )?;
-            for id in ids {
-                stmt.execute(params![folder_id, id])?;
-            }
-            record_folder_decision(conn, folder_id, ids, false)?;
         }
-        ImageEdit::SetNote { text } => {
-            let mut stmt =
-                conn.prepare_cached("UPDATE image SET note_manual = ?1 WHERE id = ?2")?;
-            for id in ids {
-                stmt.execute(params![text, id])?;
-            }
-        }
-        ImageEdit::RevertNote => {
-            let mut stmt =
-                conn.prepare_cached("UPDATE image SET note_manual = NULL WHERE id = ?1")?;
-            for id in ids {
-                stmt.execute([id])?;
-            }
-        }
-        ImageEdit::Delete => {
-            let mut stmt = conn.prepare_cached(
-                "UPDATE image SET deleted_at = coalesce(deleted_at, ?1), eagle_initial_trash = 0
-                 WHERE id = ?2",
-            )?;
-            let now = now_ms();
-            for id in ids {
-                stmt.execute(params![now, id])?;
-            }
-        }
-        ImageEdit::Restore => {
-            let mut stmt = conn.prepare_cached(
-                "UPDATE image SET deleted_at = NULL, eagle_initial_trash = 0 WHERE id = ?1",
-            )?;
-            for id in ids {
-                stmt.execute([id])?;
-            }
-        }
+        ImageEdit::Delete | ImageEdit::Restore => update(
+            "UPDATE image SET deleted_at = CASE WHEN ?2 IS NOT NULL THEN coalesce(deleted_at, ?2) END,
+             eagle_initial_trash = 0 WHERE id IN (SELECT value FROM json_each(?1))",
+            &matches!(edit, ImageEdit::Delete).then(now_ms),
+        )?,
         ImageEdit::SetRating { rating } => {
-            return rating::set_manual(conn, ids, Some(*rating), scope);
+            return rating::set_manual(conn, batches, Some(*rating), scope);
         }
-        ImageEdit::RevertRating => return rating::set_manual(conn, ids, None, scope),
+        ImageEdit::RevertRating => return rating::set_manual(conn, batches, None, scope),
         ImageEdit::RetryTagging => tagging_state::retry_images(conn, ids)?,
     }
     Ok(false)
@@ -495,24 +467,26 @@ fn apply(
 
 /// `lens` 是浏览视角的过滤条件（安全模式），用于只列出看得见的新旧版本。
 pub(super) fn detail(conn: &Connection, lens: &str, id: &str) -> Result<ImageDetail, Error> {
-    let (width, height, manual_note, deleted_at, original_name, collected_at) = conn
-        .query_row(
-            "SELECT width, height, note_manual, deleted_at, original_name, coalesce(collected_at, imported_at) FROM image WHERE id = ?1",
-            [id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
-        )
+    let (width, height, manual_note, deleted_at, original_name, collected_at, previous) = conn
+        .prepare_cached(&format!(
+            "SELECT i.width, i.height, i.note_manual, i.deleted_at, i.original_name,
+                    coalesce(i.collected_at, i.imported_at), image.id
+             FROM image i LEFT JOIN image ON image.id = i.previous_image_id AND ({lens})
+             WHERE i.id = ?1"
+        ))?
+        .query_row([id], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+            ))
+        })
         .optional()?
         .ok_or(Error::UnknownImage)?;
-    let previous = conn
-        .query_row(
-            &format!(
-                "SELECT image.id FROM image JOIN image AS this ON this.previous_image_id = image.id
-                 WHERE this.id = ?1 AND {lens}"
-            ),
-            [id],
-            |row| row.get(0),
-        )
-        .optional()?;
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT image.id FROM image WHERE image.previous_image_id = ?1 AND {lens} ORDER BY image.seq"
     ))?;
@@ -596,6 +570,53 @@ mod tests {
         }).unwrap();
         let folder = library.create_folder("target", None).unwrap();
         (dir, library, folder)
+    }
+
+    #[test]
+    fn batch_rating_and_notes_roll_back_across_chunks() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::create(&dir.path().join("lib"), "test").unwrap();
+        library.inner.write(|tx| {
+            tx.execute_batch("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<257)
+                INSERT INTO image (id, sha256, size, format, rel_path, width, height, orientation, original_name, imported_at)
+                SELECT i,i,1,'png',i,1,1,1,i,0 FROM n;
+                CREATE TEMP TRIGGER deny_last BEFORE UPDATE OF note_manual ON image
+                WHEN new.id='257' BEGIN SELECT RAISE(ABORT,'permission denied'); END;")?;
+            Ok(())
+        }).unwrap();
+        let ids: Vec<_> = (1..=257).map(|i| i.to_string()).collect();
+        let edits = [
+            ImageEdit::SetRating {
+                rating: ContentRating::Explicit,
+            },
+            ImageEdit::SetNote { text: "x".into() },
+        ];
+        let count = || {
+            library.inner.readers.get().query_row(
+                "SELECT count(*) FROM image WHERE rating_manual IS NOT NULL OR note_manual IS NOT NULL",
+                [], |r| r.get::<_, i64>(0),
+            ).unwrap()
+        };
+        assert!(library.edit_batch(&ids, &edits).is_err());
+        assert_eq!(count(), 0);
+        library
+            .inner
+            .write(|tx| {
+                tx.execute_batch("DROP TRIGGER deny_last")?;
+                Ok(())
+            })
+            .unwrap();
+        library.edit_batch(&ids, &edits).unwrap();
+        assert_eq!(count(), 257);
+        assert!(matches!(
+            library.edit_batch(&ids, &[ImageEdit::RevertRating]),
+            Err(Error::UnknownImage)
+        ));
+        library.set_safe_mode(false);
+        library
+            .edit_batch(&ids, &[ImageEdit::RevertRating, ImageEdit::RevertNote])
+            .unwrap();
+        assert_eq!(count(), 0);
     }
 
     #[test]
@@ -797,7 +818,14 @@ mod tests {
             .unwrap();
         let ids = ["a".to_owned(), "b".to_owned()];
         let edit = |ids: &[String], edit| {
-            apply(&db, ids, &edit, SafeModeScope::default()).unwrap();
+            apply(
+                &db,
+                ids,
+                &crate::library::write::batches(ids).unwrap(),
+                &edit,
+                SafeModeScope::default(),
+            )
+            .unwrap();
         };
         edit(&ids[..1], ImageEdit::Delete);
         edit(

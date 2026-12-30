@@ -13,32 +13,23 @@ pub(super) fn original_exists(root: &Path, sha: &str) -> io::Result<bool> {
 }
 
 fn queue(root: &Path) -> PathBuf {
-    root.join(CACHE_DIR)
-        .join(THUMBS_DIR)
-        .join(PIPELINE)
-        .join("retire")
+    pipeline_dir(root).join("retire")
 }
 
-fn remove_loose(root: &Path, sha: &str) -> io::Result<()> {
-    let dir = placeholder_dir(root, sha);
-    if dir.try_exists()? {
-        for entry in fs::read_dir(dir)? {
-            let entry = entry?;
-            let path = entry.path();
-            let known_label = path
-                .file_stem()
-                .and_then(|n| n.to_str())
-                .and_then(|n| n.strip_prefix(sha))
-                .and_then(|s| s.strip_prefix('-'))
-                .is_some_and(|v| matches!(v, "p32" | "full") || v.parse::<u32>().is_ok());
-            if known_label
-                && matches!(
-                    path.extension().and_then(|n| n.to_str()),
-                    Some("png" | "webp")
-                )
-            {
-                fs::remove_file(path)?;
-            }
+fn remove_loose(root: &Path, shas: &[&str]) -> io::Result<()> {
+    let entries = match fs::read_dir(placeholder_dir(root, shas[0])) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        result => result?,
+    };
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        if let Some((sha, suffix)) = name.to_str().and_then(|s| s.split_once('-'))
+            && shas.binary_search(&sha).is_ok()
+            && let Some((label, "png" | "webp")) = suffix.rsplit_once('.')
+            && (matches!(label, "p32" | "full") || label.parse::<u32>().is_ok())
+        {
+            fs::remove_file(entry.path())?;
         }
     }
     Ok(())
@@ -61,9 +52,12 @@ fn finish<'a>(root: &Path, shas: impl IntoIterator<Item = &'a str>) {
     if pack(root).remove_prefixes(&prefixes).is_err() {
         return;
     }
-    for sha in absent {
-        if remove_loose(root, sha).is_ok() {
-            let _ = fs::remove_file(dir.join(sha));
+    absent.sort_unstable();
+    for shard in absent.chunk_by(|a, b| a[..2] == b[..2]) {
+        if remove_loose(root, shard).is_ok() {
+            for sha in shard {
+                let _ = fs::remove_file(dir.join(sha));
+            }
         }
     }
 }
@@ -74,8 +68,10 @@ pub(super) fn remove<'a>(root: &Path, shas: impl IntoIterator<Item = &'a str>) {
     if fs::create_dir_all(&dir).is_err() {
         return;
     }
+    let mut seen = std::collections::HashSet::new();
     let registered = shas.into_iter().filter(|sha| {
         valid_sha(sha)
+            && seen.insert(*sha)
             && fs::File::create(dir.join(sha))
                 .and_then(|file| file.sync_all())
                 .is_ok()
@@ -99,6 +95,28 @@ pub(super) fn retry(root: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn permanent_delete_retries_failed_loose_cleanup_without_touching_neighbors() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let a = "aa".repeat(32);
+        let b = format!("aa{}", "bb".repeat(31));
+        let dir = placeholder_dir(root, &a);
+        let blocked = dir.join(format!("{a}-128.png"));
+        let loose = dir.join(format!("{b}-full.webp"));
+        let keep = dir.join(format!("{b}-unknown.webp"));
+        fs::create_dir_all(&blocked).unwrap();
+        fs::write(&loose, []).unwrap();
+        fs::write(&keep, []).unwrap();
+        remove(root, [b.as_str(), a.as_str(), a.as_str()]);
+        assert!(queue(root).join(&a).is_file());
+        fs::remove_dir(blocked).unwrap();
+        retry(root);
+        assert!(!loose.exists());
+        assert!(keep.is_file());
+        assert_eq!(fs::read_dir(queue(root)).unwrap().count(), 0);
+    }
 
     #[test]
     fn failed_writer_lock_keeps_markers_and_retry_spares_reimported_files() {

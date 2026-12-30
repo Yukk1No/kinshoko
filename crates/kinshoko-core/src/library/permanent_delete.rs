@@ -12,7 +12,7 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, Transaction, params};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use ts_rs::TS;
@@ -33,26 +33,6 @@ pub struct PermanentDeletePreview {
     pub groups: Vec<GroupUsage>,
     /// 执行永久删除时交回；回收站、受影响的参考组或安全模式变化后失效。
     pub token: String,
-}
-
-fn unique(ids: &[String]) -> Vec<String> {
-    let mut seen = std::collections::HashSet::new();
-    ids.iter().filter(|id| seen.insert(*id)).cloned().collect()
-}
-
-/// 浏览视角下这张图存在且在回收站里。
-fn require_in_trash(conn: &Connection, lens: &str, image_id: &str) -> Result<(), Error> {
-    lens::require_visible(conn, lens, image_id)?;
-    let trashed: bool = conn.query_row(
-        "SELECT deleted_at IS NOT NULL FROM image WHERE id = ?1",
-        [image_id],
-        |r| r.get(0),
-    )?;
-    if trashed {
-        Ok(())
-    } else {
-        Err(Error::NotInTrash)
-    }
 }
 
 fn trash_revision(conn: &Connection) -> Result<i64, Error> {
@@ -109,15 +89,13 @@ pub(super) fn preview(
     ids: &[String],
     usage: &dyn ReferenceGroupUsage,
 ) -> Result<PermanentDeletePreview, Error> {
-    let ids = unique(ids);
+    let ids = super::write::unique(ids);
     let safe_mode = inner.safe();
     let lens = lens::lens_filter(safe_mode);
     let revision = {
         let mut conn = inner.readers.get();
         let tx = conn.transaction()?;
-        for id in &ids {
-            require_in_trash(&tx, &lens, id)?;
-        }
+        super::write::require_images(&tx, &super::write::batches(&ids)?, &lens, true)?;
         trash_revision(&tx)?
     };
     let groups = groups_using(inner, &ids, usage)?;
@@ -155,18 +133,24 @@ pub(super) fn execute(
     token: &str,
     usage: &dyn ReferenceGroupUsage,
 ) -> Result<(), Error> {
-    let ids = unique(ids);
+    let ids = super::write::unique(ids);
     let groups = groups_using(inner, &ids, usage)?;
     let safe_mode = inner.safe();
     let lens = lens::lens_filter(safe_mode);
     let library_id = inner.info.id.clone();
     let token = token.to_owned();
+    let batches = super::write::batches(&ids)?;
     let guard = super::import::lock_file(&inner.root, ".import.lock")?;
     guard.lock()?;
     {
         let conn = inner.readers.get();
-        for id in &ids {
-            ownership::remember_image(&conn, &inner.root, id)?;
+        let mut paths = conn.prepare_cached(
+            "SELECT rel_path FROM image WHERE id IN (SELECT value FROM json_each(?1))",
+        )?;
+        for batch in &batches {
+            for path in paths.query_map([batch], |row| row.get::<_, String>(0))? {
+                ownership::remember_path(&inner.root, &path?)?;
+            }
         }
     }
     let deleted = ids.clone();
@@ -182,19 +166,16 @@ pub(super) fn execute(
         if expected != token {
             return Err(Error::DeletePreviewStale);
         }
-        for id in &deleted {
-            require_in_trash(tx, &lens, id)?;
-        }
+        super::write::require_images(tx, &batches, &lens, true)?;
         super::capture_move::require_unreserved(tx, &deleted)?;
-        for id in &deleted {
-            remove_image(tx, id, true)?;
+        for batch in batches {
+            remove_batch(tx, &batch, true)?;
         }
         tags::bump_revision(tx)
     })?;
     drop(guard);
     fault::hit(fault::PERMANENT_DELETE_AFTER_COMMIT);
-    let removed = clear_after_commit(inner)?;
-    thumbnail::remove_many(&inner.root, &removed);
+    let removed = clear_after_commit(inner);
     let library_id = inner.info.id.clone();
     inner.hub.publish(LibraryEvent::ImagesChanged {
         library_id: library_id.clone(),
@@ -204,6 +185,7 @@ pub(super) fn execute(
         library_id,
         revision,
     });
+    thumbnail::remove_many(&inner.root, &removed?);
     Ok(())
 }
 
@@ -215,43 +197,42 @@ pub(crate) fn remove_image(
     id: &str,
     record_eagle_deletion: bool,
 ) -> Result<(), Error> {
-    let (rel_path, sha): (String, String) = tx
-        .query_row(
-            "SELECT rel_path, sha256 FROM image WHERE id = ?1",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?
-        .ok_or(Error::UnknownImage)?;
+    super::rating::require_image(tx, id)?;
+    remove_batch(
+        tx,
+        &serde_json::json!([id]).to_string(),
+        record_eagle_deletion,
+    )
+}
+
+fn remove_batch(tx: &Transaction, batch: &str, record_eagle_deletion: bool) -> Result<(), Error> {
     if record_eagle_deletion {
-        // 内容版本的删除决定与参考图、来源绑定的删除一起提交，不能留下已删但可重导的窗口。
-        tx.execute(
-            "INSERT INTO eagle_deleted_content (sha256, deleted_at) VALUES (?1, ?2)
+        tx.prepare_cached(
+            "INSERT INTO eagle_deleted_content (sha256, deleted_at)
+             SELECT sha256, ?2 FROM image WHERE id IN (SELECT value FROM json_each(?1))
              ON CONFLICT(sha256) DO UPDATE SET deleted_at = excluded.deleted_at",
-            params![sha, super::now_ms()],
-        )?;
+        )?
+        .execute(params![batch, super::now_ms()])?;
     }
-    tx.execute(
-        "INSERT OR IGNORE INTO original_removal (rel_path, sha256) VALUES (?1, ?2)",
-        params![rel_path, sha],
-    )?;
     for sql in [
+        "INSERT OR IGNORE INTO original_removal (rel_path, sha256)
+         SELECT rel_path, sha256 FROM image WHERE id IN (SELECT value FROM json_each(?1))",
         "DELETE FROM region_note WHERE (source_id, external_id, sha256) IN
-             (SELECT source_id, external_id, sha256 FROM source_binding WHERE image_id = ?1)",
-        "DELETE FROM source_binding WHERE image_id = ?1",
-        "DELETE FROM image_source WHERE image_id = ?1",
-        "DELETE FROM image_colour WHERE image_id = ?1",
-        "DELETE FROM folder_member WHERE image_id = ?1",
-        "DELETE FROM folder_decision WHERE image_id = ?1",
-        "DELETE FROM rating_fact WHERE image_id = ?1",
-        "DELETE FROM tagging_state WHERE image_id = ?1",
-        "DELETE FROM tag_fact WHERE image_id = ?1",
-        "DELETE FROM tag_decision WHERE image_id = ?1",
+             (SELECT source_id, external_id, sha256 FROM source_binding WHERE image_id IN (SELECT value FROM json_each(?1)))",
+        "DELETE FROM source_binding WHERE image_id IN (SELECT value FROM json_each(?1))",
+        "DELETE FROM image_source WHERE image_id IN (SELECT value FROM json_each(?1))",
+        "DELETE FROM image_colour WHERE image_id IN (SELECT value FROM json_each(?1))",
+        "DELETE FROM folder_member WHERE image_id IN (SELECT value FROM json_each(?1))",
+        "DELETE FROM folder_decision WHERE image_id IN (SELECT value FROM json_each(?1))",
+        "DELETE FROM rating_fact WHERE image_id IN (SELECT value FROM json_each(?1))",
+        "DELETE FROM tagging_state WHERE image_id IN (SELECT value FROM json_each(?1))",
+        "DELETE FROM tag_fact WHERE image_id IN (SELECT value FROM json_each(?1))",
+        "DELETE FROM tag_decision WHERE image_id IN (SELECT value FROM json_each(?1))",
         // 新版本不再指向被删的旧版本。
-        "UPDATE image SET previous_image_id = NULL WHERE previous_image_id = ?1",
-        "DELETE FROM image WHERE id = ?1",
+        "UPDATE image SET previous_image_id = NULL WHERE previous_image_id IN (SELECT value FROM json_each(?1))",
+        "DELETE FROM image WHERE id IN (SELECT value FROM json_each(?1))",
     ] {
-        tx.prepare_cached(sql)?.execute([id])?;
+        tx.prepare_cached(sql)?.execute([batch])?;
     }
     Ok(())
 }
@@ -308,34 +289,47 @@ pub(super) fn clear_removals(conn: &Connection, root: &Path) -> Result<Vec<Strin
     };
     #[cfg(test)]
     fault::interleave("after_owner_scan");
+    // Keep every debt until all withdrawals have durable witnesses, even on a partial failure.
+    let paths = pending
+        .iter()
+        .map(|(_, rel, sha)| {
+            let stamp = ownership::removal(root, rel)?;
+            super::recovery::retire(root, rel, sha, None, stamp.as_deref())
+        })
+        .collect::<std::io::Result<Vec<_>>>()?;
     let mut removed = Vec::new();
-    for (rowid, rel_path, sha) in pending {
-        let stamp = ownership::removal(root, &rel_path)?;
-        let Ok(path) = super::recovery::retire(root, &rel_path, &sha, None, stamp.as_deref())
-        else {
-            continue;
-        };
+    for ((rowid, rel_path, sha), path) in pending.into_iter().zip(paths) {
         // 占位图跟着原图走（#313）；缩略图等派生图文件由调用方按返回的 SHA-256 删除。
-        conn.execute(
+        conn.prepare_cached(
             "DELETE FROM placeholder WHERE sha256 = ?1
              AND NOT EXISTS (SELECT 1 FROM image WHERE sha256 = ?1)",
-            [&sha],
-        )?;
-        if conn.execute(
-            "DELETE FROM original_removal WHERE rowid=?1 AND rel_path=?2 AND sha256=?3",
-            params![rowid, rel_path, sha],
-        )? == 0
+        )?
+        .execute([&sha])?;
+        if conn
+            .prepare_cached(
+                "DELETE FROM original_removal WHERE rowid=?1 AND rel_path=?2 AND sha256=?3",
+            )?
+            .execute(params![rowid, rel_path, sha])?
+            == 0
         {
             continue;
         }
-        let _ = std::fs::remove_file(ownership::proof(root, &rel_path));
+        unlink(ownership::proof(root, &rel_path));
         removed.push(sha);
         if !fault::fail(fault::PERMANENT_DELETE_BEFORE_UNLINK) {
             // If unlink fails, the staging sweep or the next publication removes the witness.
-            let _ = std::fs::remove_file(path);
+            unlink(path);
         }
     }
     Ok(removed)
+}
+
+fn unlink(path: std::path::PathBuf) {
+    if let Err(e) = std::fs::remove_file(path)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        crate::diagnostics::warn("permanent_delete.unlink", e.kind());
+    }
 }
 
 #[cfg(test)]
@@ -345,6 +339,69 @@ mod tests {
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
+
+    #[test]
+    fn missing_original_and_thumbnail_do_not_block_batch_deletion() {
+        struct Groups;
+        impl ReferenceGroupUsage for Groups {
+            fn groups_using(
+                &self,
+                _: &str,
+                _: &[String],
+            ) -> Result<Vec<GroupUsage>, crate::reference_groups::GroupError> {
+                Ok(vec![])
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("lib");
+        let library = crate::library::Library::create(&root, "test").unwrap();
+        let sha = format!("{:x}", Sha256::digest(b"original"));
+        let rel = format!("originals/{}/{sha}.png", &sha[..2]);
+        let file = root.join(&rel);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, b"original").unwrap();
+        library.inner.write(move |tx| {
+            tx.execute(
+                "INSERT INTO image (id,sha256,size,format,rel_path,width,height,orientation,original_name,imported_at,deleted_at)
+                 VALUES ('a',?1,8,'png',?2,1,1,1,'a',0,1), ('b',?3,8,'png',?4,1,1,1,'b',0,1)",
+                params![sha, rel, "cd".repeat(32), format!("originals/cd/{}.png", "cd".repeat(32))],
+            )?;
+            Ok(())
+        }).unwrap();
+        library
+            .inner
+            .write(|tx| {
+                tx.execute_batch(
+                    "CREATE TEMP TRIGGER deny_b BEFORE DELETE ON image
+                WHEN old.id='b' BEGIN SELECT RAISE(ABORT,'permission denied'); END;",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let ids = ["a".into(), "b".into(), "a".into()];
+        let preview = library.preview_permanent_delete(&ids, &Groups).unwrap();
+        assert_eq!(preview.image_ids, ["a", "b"]);
+        assert!(
+            library
+                .permanent_delete(&ids, &preview.token, &Groups)
+                .is_err()
+        );
+        assert_eq!(library.trash_ids().unwrap().len(), 2);
+        assert!(file.is_file());
+        library
+            .inner
+            .write(|tx| {
+                tx.execute_batch("DROP TRIGGER deny_b")?;
+                Ok(())
+            })
+            .unwrap();
+        library
+            .permanent_delete(&ids, &preview.token, &Groups)
+            .unwrap();
+        assert!(!file.exists());
+        assert!(library.trash_ids().unwrap().is_empty());
+        assert!(clear_after_commit(&library.inner).unwrap().is_empty());
+    }
 
     #[test]
     fn removal_scans_each_owner_once_and_retries_pending_imports() {

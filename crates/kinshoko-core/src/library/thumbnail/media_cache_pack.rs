@@ -359,10 +359,10 @@ impl MediaCachePack {
         Ok(())
     }
     pub(crate) fn remove_prefix(&self, prefix: &str) -> io::Result<()> {
-        self.remove_prefixes(&[prefix])
+        self.remove_prefixes(&[prefix.to_owned()])
     }
 
-    pub(super) fn remove_prefixes(&self, prefixes: &[impl AsRef<str>]) -> io::Result<()> {
+    pub(super) fn remove_prefixes(&self, prefixes: &[String]) -> io::Result<()> {
         if prefixes.is_empty() {
             return Ok(());
         }
@@ -374,17 +374,21 @@ impl MediaCachePack {
             // ASCII key ranges use the primary key. The compact primary key coalesces
             // all hits on the same generation before post-commit maintenance.
             let mut schedule = db
-                .prepare(
-                    "INSERT OR IGNORE INTO compact SELECT generation FROM entry
-                 WHERE key>=?1 AND key < ?1 || char(127)",
+                .prepare_cached(
+                    "INSERT OR IGNORE INTO compact SELECT generation FROM json_each(?1) p
+                 CROSS JOIN entry e WHERE e.key >= p.value AND e.key < p.value || char(127)",
                 )
                 .map_err(sql)?;
             let mut delete = db
-                .prepare("DELETE FROM entry WHERE key>=?1 AND key < ?1 || char(127)")
+                .prepare_cached(
+                    "DELETE FROM entry WHERE key IN (SELECT e.key FROM json_each(?1) p
+                 CROSS JOIN entry e WHERE e.key >= p.value AND e.key < p.value || char(127))",
+                )
                 .map_err(sql)?;
-            for prefix in prefixes {
-                schedule.execute([prefix.as_ref()]).map_err(sql)?;
-                delete.execute([prefix.as_ref()]).map_err(sql)?;
+            for chunk in prefixes.chunks(256) {
+                let batch = serde_json::to_string(chunk).map_err(io::Error::other)?;
+                schedule.execute([&batch]).map_err(sql)?;
+                delete.execute([&batch]).map_err(sql)?;
             }
             Ok(())
         })

@@ -27,3 +27,38 @@ impl Inner {
         })
     }
 }
+
+pub(super) fn batches(ids: &[String]) -> Result<Vec<String>, Error> {
+    ids.chunks(256)
+        .map(|chunk| Ok(serde_json::to_string(chunk).map_err(std::io::Error::other)?))
+        .collect()
+}
+
+pub(super) fn require_images(
+    conn: &rusqlite::Connection,
+    batches: &[String],
+    lens: &str,
+    trash_only: bool,
+) -> Result<(), Error> {
+    let mut check = conn.prepare_cached(&format!(
+        "SELECT image.id IS NULL FROM json_each(?1) wanted
+         LEFT JOIN image ON image.id = wanted.value AND ({lens})
+         WHERE image.id IS NULL OR (?2 AND image.deleted_at IS NULL)
+         ORDER BY wanted.key LIMIT 1"
+    ))?;
+    for batch in batches {
+        if let Some(row) = check.query(rusqlite::params![batch, trash_only])?.next()? {
+            return Err(if row.get(0)? {
+                Error::UnknownImage
+            } else {
+                Error::NotInTrash
+            });
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn unique(ids: &[String]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    ids.iter().filter(|id| seen.insert(*id)).cloned().collect()
+}

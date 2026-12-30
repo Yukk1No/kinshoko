@@ -4,8 +4,7 @@ use std::path::Path;
 use std::sync::Weak;
 
 use super::{
-    CACHE_DIR, Inner, PIPELINE, PLACEHOLDER, PlaceholderSource, SDR, THUMBS_DIR,
-    insert_placeholders, load_placeholder,
+    Inner, PIPELINE, PLACEHOLDER, PlaceholderSource, SDR, insert_placeholders, load_placeholder,
 };
 
 /// 后台补齐时每攒这么多张写一次库。
@@ -108,11 +107,8 @@ fn sweep_placeholder_files(inner: &Weak<Inner>, root: &Path) {
         Ok(()) => true,
         Err(e) => e.kind() == std::io::ErrorKind::NotFound,
     };
-    let sdr = root
-        .join(CACHE_DIR)
-        .join(THUMBS_DIR)
-        .join(PIPELINE)
-        .join(SDR);
+    let sdr = super::pipeline_dir(root).join(SDR);
+    let marker = format!("-{PLACEHOLDER}.");
     let swept = (|| -> std::io::Result<bool> {
         let mut all = true;
         let dirs = match std::fs::read_dir(sdr) {
@@ -120,17 +116,13 @@ fn sweep_placeholder_files(inner: &Weak<Inner>, root: &Path) {
             dirs => dirs?,
         };
         for dir in dirs {
-            let dir = dir?.path();
-            if !dir.is_dir() {
+            let dir = dir?;
+            if !dir.file_type()?.is_dir() {
                 continue;
             }
-            for entry in std::fs::read_dir(&dir)? {
+            for entry in std::fs::read_dir(dir.path())? {
                 let entry = entry?;
-                if entry
-                    .file_name()
-                    .to_string_lossy()
-                    .contains(&format!("-{PLACEHOLDER}."))
-                {
+                if entry.file_name().to_string_lossy().contains(&marker) {
                     all &= gone(std::fs::remove_file(entry.path()));
                 }
             }
