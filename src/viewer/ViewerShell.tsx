@@ -5,6 +5,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -168,56 +169,32 @@ export function ViewerShell({
   const { viewport, left, top, width, height, manual } = geometry;
   const src = loaded?.src ?? null;
   const settled = loaded?.settled ?? false;
-  const known = !!loaded;
+  const known = !!loaded && viewport.width > 0;
+  const x = viewport.left + left;
+  const y = viewport.top + top;
+  const orientation = geometry.flipped ? "scaleX(-1)" : undefined;
+  const placement = useMemo(
+    () => (known ? { rect: { x, y, width, height }, src, settled, manual, grayscale, background, orientation } : null),
+    [known, x, y, width, height, src, settled, manual, grayscale, background, orientation],
+  );
   useLayoutEffect(() => {
-    if (!leaving && known && viewport.width > 0)
-      onPlaced?.({
-        rect: { x: viewport.left + left, y: viewport.top + top, width, height },
-        src,
-        settled,
-        manual,
-        grayscale,
-        background,
-        orientation: geometry.flipped ? "scaleX(-1)" : undefined,
-      });
-  }, [
-    leaving,
-    known,
-    viewport.width,
-    viewport.left,
-    viewport.top,
-    left,
-    top,
-    width,
-    height,
-    src,
-    settled,
-    manual,
-    grayscale,
-    background,
-    geometry.flipped,
-    onPlaced,
-  ]);
+    if (!leaving && placement) onPlaced?.(placement);
+  }, [leaving, placement, onPlaced]);
   const back = () => {
-    // Capture the displayed bitmap before restoring the wall layout (especially in focus mode).
-    // Geometry already includes the leading translate; keep the remaining centre transforms on the bitmap.
-    const images = stage.current?.querySelectorAll<HTMLImageElement>(".viewer-image, .viewer-stand-in");
-    const visible = images && Array.from(images).find((image) => image.style.visibility !== "hidden");
-    const bitmap = visible ?? images?.[0];
-    const origin = stage.current?.getBoundingClientRect() ?? viewport;
-    transition?.back(
-      known && viewport.width > 0
-        ? {
-            rect: { x: origin.left + left, y: origin.top + top, width, height },
-            src: visible?.getAttribute("src") ?? src,
-            settled,
-            grayscale,
-            background,
-            focus,
-            orientation: bitmap?.style.transform.replace(/^translate\([^)]+\)\s*/, ""),
-          }
-        : null,
-    );
+    // Focus restoration moves the stage. Capture the live origin and visible source before closing.
+    if (transition && placement) {
+      const images = stage.current?.querySelectorAll<HTMLImageElement>(".viewer-image, .viewer-stand-in");
+      const visible = images && Array.from(images).find((image) => image.style.visibility !== "hidden");
+      const bitmap = visible ?? images?.[0];
+      const origin = stage.current?.getBoundingClientRect() ?? viewport;
+      transition.back({
+        ...placement,
+        rect: { x: origin.left + left, y: origin.top + top, width, height },
+        src: visible?.getAttribute("src") ?? src,
+        focus,
+        orientation: bitmap?.style.transform.replace(/^translate\([^)]+\)\s*/, ""),
+      });
+    } else transition?.back(null);
     onBack();
   };
   const escapeViewer = () => {
@@ -320,7 +297,7 @@ export function ViewerShell({
         }}
         onKeyDown={keyDown}
         data-flight={flight}
-        inert={flight === "land" || flight === "fade-out"}
+        inert={leaving}
       >
         <ViewerBar
           name={name}

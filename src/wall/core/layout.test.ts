@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { layoutSections, masonry, visible } from "./layout";
+import { describe, expect, it, vi } from "vitest";
+import { appendPage } from "./wallPages";
+import { captureAnchor, resolveAnchor, layoutSections, masonry, visible } from "./layout";
 
 const o = { width: 3 * 100 + 2 * 10 + 2 * 20, target: 100, gap: 10, pad: 20, capRatio: null };
 const square = (n: number) => Array.from({ length: n }, () => ({ w: 1, h: 1 }));
@@ -197,4 +198,38 @@ describe("前缀增量复用（#713 性能不变量）", () => {
     const next = masonry(appended, o, bandBreak, prev);
     expect(next).toEqual(masonry(appended, o, bandBreak));
   });
+});
+
+it("shares the size prefix across pages and matches a fresh 50k layout and anchor", () => {
+  const items = Array.from({ length: 50000 }, (_, i) => ({ w: 100, h: 50 + (i % 170) }));
+  const base = masonry(items, o);
+  const next = appendPage(items, items.slice(0, 500));
+  const copy = vi.spyOn(Float64Array.prototype, "set");
+  const appended = masonry(next, o, null, base);
+  const copies = copy.mock.calls.length;
+  copy.mockRestore();
+  const full = masonry(next, o);
+  const ids = next.map((_, i) => String(i));
+  const anchor = (layout: typeof full) => captureAnchor(layout, ids, base.height - 321, 680);
+  expect(JSON.stringify(appended)).toBe(JSON.stringify(full));
+  expect(anchor(appended)).toEqual(anchor(full));
+  expect(resolveAnchor(appended, ids, anchor(full))).toBe(resolveAnchor(full, ids, anchor(full)));
+  expect(copies).toBe(0);
+});
+
+it("validates every block after an unproven append and invalidates changed geometry", () => {
+  const items = square(10);
+  let layout = masonry(items.slice(0, 4), o);
+  for (const end of [6, 8, 10]) layout = masonry(items.slice(0, end), o, null, layout);
+  for (const index of [0, 5, 9]) {
+    const changed = items.with(index, { w: 1, h: 2 });
+    expect(masonry(changed, o, null, layout)).toEqual(masonry(changed, o));
+  }
+  for (const options of [
+    { ...o, width: 370 },
+    { ...o, target: 200 },
+    { ...o, gap: 9 },
+  ]) {
+    expect(masonry(items, options, null, layout)).toEqual(masonry(items, options));
+  }
 });

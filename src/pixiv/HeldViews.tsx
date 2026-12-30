@@ -1,11 +1,11 @@
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { tokenMs } from "../ui/motion";
+import { createContext, memo, useCallback, useContext, useLayoutEffect, useState } from "react";
+import { useHeldView } from "../wall/useHeldView";
 import { reducedNow } from "../ui/reducedMotion";
 import { PageSurface } from "../ui/PageFrame";
 import { WallActiveContext } from "./PixivInspector";
 import { type Feedback, FeedbackContext } from "./useFeedback";
 
-export const HOLD_LIMIT_MS = 1000;
+export { HOLD_LIMIT_MS } from "../wall/useHeldView";
 type View = { key: string; node: React.ReactNode; keep?: boolean; group?: string };
 const ViewReadyContext = createContext<(ready: boolean) => void>(() => {});
 export const ViewReleasedContext = createContext<(() => void) | null>(null);
@@ -24,20 +24,14 @@ type Props = { views: View[]; current: string; resetKey: unknown; carried?: stri
 /** 连切时只保留最后一面已有内容的墙。安全范围变化立即丢弃旧面。 */
 export function HeldViews({ views, current, resetKey, carried }: Props) {
   const [ready, setReady] = useState(() => new Set<string>());
-  const [previous, setPrevious] = useState<(View & { away?: boolean }) | null>(null);
-  const held = previous?.away ? null : previous;
-  const [last, setLast] = useState({ current, resetKey, expired: false });
-  const latest = useRef<View | null>(null);
   const feedback = useContext(FeedbackContext);
-  if (last.current !== current || last.resetKey !== resetKey) {
-    const old = ready.has(last.current) ? latest.current : held;
-    setLast({ current, resetKey, expired: false });
-    setPrevious(last.resetKey !== resetKey || old?.key === current ? null : old);
-  }
   const shownView = views.find((view) => view.key === current) ?? null;
-  useLayoutEffect(() => {
-    latest.current = shownView;
-  }, [shownView]);
+  const carry = carried === current;
+  const loaded = ready.has(current);
+  const { previous, held, fading } = useHeldView(current, resetKey, loaded ? shownView : null, loaded || carry, {
+    group: shownView?.group,
+    calm: carry && reducedNow(),
+  });
   const report = useCallback((id: string, on: boolean) => {
     setReady((before) => {
       if (before.has(id) === on) return before;
@@ -47,10 +41,6 @@ export function HeldViews({ views, current, resetKey, carried }: Props) {
     });
   }, []);
 
-  // 同一组二级 Tab 最多多留上一个，离组、换账号或安全范围变化就释放。
-  const retain = held?.group && held.group === shownView?.group;
-  const carry = carried === current;
-  const fading = !!held && (last.expired || carry || ready.has(current));
   // 让画师卡片先交接焦点，再锁住被盖住的去处。
   const [laidOut, setLaidOut] = useState(current);
   const release = useContext(ViewReleasedContext);
@@ -58,15 +48,6 @@ export function HeldViews({ views, current, resetKey, carried }: Props) {
   useLayoutEffect(() => {
     if (!held) release?.();
   }, [held, release]);
-  useEffect(() => {
-    if (!held) return;
-    const finish = () => setPrevious(retain ? { ...held, away: true } : null);
-    const timer = fading
-      ? setTimeout(finish, tokenMs(carried === current && reducedNow() ? "--t-calm" : "--t-fast"))
-      : setTimeout(() => setLast((view) => ({ ...view, expired: true })), HOLD_LIMIT_MS);
-    return () => clearTimeout(timer);
-  }, [held, fading, carried, current, retain]);
-
   const mounted = views.filter((view) => view.keep || view.key === current);
   if (previous && !mounted.some((view) => view.key === previous.key)) mounted.push(previous);
   return mounted.map(({ key, node }) => {

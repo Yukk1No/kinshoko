@@ -72,15 +72,21 @@ export function sameBox(a: Box, b: Box): boolean {
   return a === b || (a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
 }
 
+// Link only the validation data, never earlier flat inputs or layouts.
+type SizeBlock = {
+  start: number;
+  items: LayoutInput;
+  sizes: Float64Array;
+  previous?: SizeBlock;
+};
+
 type MasonryMeta = {
   options: PlacementOptions;
   breakInput: LayoutBreak | null;
   count: number;
   heights: number[];
-  // Width, height and measured inset for each item, used to validate an appended page.
-  sizes: Float64Array;
+  block: SizeBlock;
   input: LayoutInput;
-  rawItems: LayoutInputItem[];
   canAppend: boolean;
 };
 
@@ -138,12 +144,15 @@ function canReusePrefix(
   if (!sameOptions(meta.options, o) || !sameBreak(meta.breakInput, layoutBreak)) return null;
   if (items.length < meta.count) return null;
   if (appendedBlock(items, meta.input)) return meta;
-  for (let i = 0; i < meta.count; i++) {
-    const item = items[i];
-    if (item === meta.rawItems[i]) continue;
-    const at = i * 3;
-    if (item.w !== meta.sizes[at] || item.h !== meta.sizes[at + 1]) return null;
-    if ((item.inset?.(previous.columnWidth) ?? 0) !== meta.sizes[at + 2]) return null;
+  for (let block: SizeBlock | undefined = meta.block; block; block = block.previous) {
+    const { start, sizes } = block;
+    for (let i = 0; i < block.items.length; i++) {
+      const item = items[start + i];
+      if (item === block.items[i]) continue;
+      const at = i * 3;
+      if (item.w !== sizes[at] || item.h !== sizes[at + 1]) return null;
+      if ((item.inset?.(previous.columnWidth) ?? 0) !== sizes[at + 2]) return null;
+    }
   }
   return meta;
 }
@@ -167,73 +176,28 @@ function placeMasonry(
   previous: Layout | null,
 ): Layout {
   const reusable = canReusePrefix(items, o, layoutBreak, previous);
-  if (reusable && previous) {
-    if (items.length === reusable.count) return previous;
-    const columns = previous.columns;
-    const columnWidth = previous.columnWidth;
-    const heights = reusable.heights.slice();
-    const lanes = previous.lanes.map((lane) => lane.slice());
-    const boxes = previous.boxes.slice();
-    const sizes = new Float64Array(items.length * 3);
-    sizes.set(reusable.sizes);
-    const rawItems = reusable.rawItems.slice();
-    boxes.length = items.length;
-    rawItems.length = items.length;
-    const xOf = (lane: number) => o.pad + lane * (columnWidth + o.gap);
-    for (let index = reusable.count; index < items.length; index++) {
-      const lane = shortestLane(heights);
-      const item = items[index];
-      const { h, inset } = computeHeight(item, columnWidth, o.capRatio);
-      boxes[index] = { x: xOf(lane), y: heights[lane], w: columnWidth, h };
-      heights[lane] += h + o.gap;
-      lanes[lane].push(index);
-      sizes[index * 3] = item.w;
-      sizes[index * 3 + 1] = item.h;
-      sizes[index * 3 + 2] = inset;
-      rawItems[index] = item;
-    }
-    const height = items.length ? Math.max(...heights) - o.gap + o.pad : 0;
-    const next: Layout = {
-      columns,
-      columnWidth,
-      height,
-      boxes,
-      lanes,
-      breakBox: previous.breakBox,
-      breakKind: previous.breakKind,
-    };
-    layoutMeta.set(next, {
-      options: { ...o },
-      breakInput: layoutBreak ? { ...layoutBreak } : null,
-      count: items.length,
-      heights,
-      sizes,
-      input: items,
-      rawItems,
-      canAppend: true,
-    });
-    return next;
-  }
+  const prefix = reusable && previous;
+  const start = reusable?.count ?? 0;
+  if (prefix && start === items.length) return prefix;
 
   const inner = Math.max(1, o.width - o.pad - (o.padEnd ?? o.pad));
   const columns = o.columns;
   const columnWidth = (inner - o.gap * (columns - 1)) / columns;
-  const heights = new Array<number>(columns).fill(o.pad);
-  if (o.lead && columns > 1) heights[0] += columnWidth * o.lead + o.gap;
-  const lanes: number[][] = Array.from({ length: columns }, () => []);
-  const boxes: Box[] = new Array(items.length);
-  const sizes = new Float64Array(items.length * 3);
-  const rawItems: LayoutInputItem[] = items.slice();
+  const heights = reusable?.heights.slice() ?? new Array<number>(columns).fill(o.pad);
+  if (!prefix && o.lead && columns > 1) heights[0] += columnWidth * o.lead + o.gap;
+  const lanes: number[][] = prefix?.lanes.map((lane) => lane.slice()) ?? Array.from({ length: columns }, () => []);
+  const boxes: Box[] = prefix?.boxes.slice() ?? [];
+  boxes.length = items.length;
+  const sizes = new Float64Array((items.length - start) * 3);
   const xOf = (lane: number) => o.pad + lane * (columnWidth + o.gap);
 
-  let breakBox: Box | null = null;
-  let breakKind: LayoutBreak["kind"] | null = null;
+  let breakBox = prefix?.breakBox ?? null;
+  let breakKind = prefix?.breakKind ?? null;
   let placedBand = false;
-  let traySettled = layoutBreak?.kind !== "tray";
+  let canAppend = !layoutBreak || !!prefix;
   const bandAt =
     layoutBreak?.kind === "band" && layoutBreak.at >= 0 && layoutBreak.at < items.length ? layoutBreak.at : -1;
   let bandReach: number | null = null;
-  let bandSettled = layoutBreak?.kind !== "band";
 
   const placeBand = () => {
     if (layoutBreak?.kind !== "band" || breakBox) return;
@@ -245,7 +209,7 @@ function placeMasonry(
     bandReach = null;
   };
 
-  for (let index = 0; index < items.length; index++) {
+  for (let index = start; index < items.length; index++) {
     if (layoutBreak?.kind === "tray" && index === layoutBreak.at && layoutBreak.count > 0) {
       const end = Math.min(items.length, index + layoutBreak.count);
       const top = Math.max(...heights);
@@ -256,7 +220,7 @@ function placeMasonry(
       }
       breakBox = { x: o.pad, y: top, w: inner, h: bottom - top };
       breakKind = "tray";
-      traySettled = index + layoutBreak.count <= items.length;
+      canAppend = index + layoutBreak.count <= items.length;
       heights.fill(bottom + o.gap);
       index = end - 1;
       continue;
@@ -265,7 +229,7 @@ function placeMasonry(
     const lane = shortestLane(heights);
     if (bandReach !== null && heights[lane] >= bandReach) {
       placeBand();
-      bandSettled = true;
+      canAppend = true;
     }
     const target = placedBand ? shortestLane(heights) : lane;
     const item = items[index];
@@ -273,35 +237,32 @@ function placeMasonry(
     boxes[index] = { x: xOf(target), y: heights[target], w: columnWidth, h };
     heights[target] += h + o.gap;
     lanes[target].push(index);
-    sizes[index * 3] = item.w;
-    sizes[index * 3 + 1] = item.h;
-    sizes[index * 3 + 2] = inset;
+    const at = (index - start) * 3;
+    sizes[at] = item.w;
+    sizes[at + 1] = item.h;
+    sizes[at + 2] = inset;
     if (index === bandAt) {
       bandReach = boxes[index].y + h;
-      bandSettled = false;
     }
   }
 
-  if (bandAt >= 0 && !breakBox) {
-    placeBand();
-    bandSettled = false;
-  }
+  // A band forced onto the last row may move when the next page fills the other lanes.
+  if (bandAt >= 0 && !breakBox) placeBand();
 
   const height = items.length ? Math.max(...heights) - o.gap + o.pad : 0;
   const result: Layout = { columns, columnWidth, height, boxes, lanes, breakBox, breakKind };
-  const canAppend =
-    items.length === 0
-      ? layoutBreak === null
-      : layoutBreak === null ||
-        (layoutBreak.kind === "tray" ? traySettled && layoutBreak.at < items.length : bandAt >= 0 && bandSettled);
   layoutMeta.set(result, {
     options: { ...o },
     breakInput: layoutBreak ? { ...layoutBreak } : null,
     count: items.length,
     heights,
-    sizes,
+    block: {
+      start,
+      sizes,
+      items: (reusable && appendedBlock(items, reusable.input)) ?? items.slice(start),
+      previous: reusable?.block,
+    },
     input: items,
-    rawItems,
     canAppend,
   });
   return result;

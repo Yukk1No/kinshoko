@@ -1,9 +1,9 @@
 import { Component, createRef } from "react";
 import { intersects } from "./core/motion";
-import { tokenMs } from "../ui/motion";
+import { useHeldView } from "./useHeldView";
 import { useReducedMotion } from "../ui/reducedMotion";
 
-export const HOLD_LIMIT_MS = 1000;
+export { HOLD_LIMIT_MS } from "./useHeldView";
 export const IMAGE_LIMIT_MS = 200;
 type Props = { viewKey: string; ready: boolean; resetKey: unknown; onHoldingChange: (holding: boolean) => void };
 
@@ -67,84 +67,76 @@ function snapshot(wall: HTMLElement) {
 }
 
 export function HeldWall(props: Props) {
-  return <Snapshot {...props} reduced={useReducedMotion()} />;
+  const { viewKey, resetKey, ready, onHoldingChange } = props;
+  const handoff = useHeldView(viewKey, resetKey, ready ? { key: viewKey } : null, ready, {
+    cancel: useReducedMotion(),
+    defer: true,
+  });
+  return <Snapshot {...handoff} viewKey={viewKey} onHoldingChange={onHoldingChange} />;
 }
 
-class Snapshot extends Component<Props & { reduced: boolean }> {
+type SnapshotProps = ReturnType<typeof useHeldView> & Pick<Props, "viewKey" | "onHoldingChange">;
+
+class Snapshot extends Component<SnapshotProps> {
   private layer = createRef<HTMLDivElement>();
-  private held: string | null = null;
-  private timer = 0;
   private stopWaiting?: () => void;
   private wall = () => this.layer.current?.parentElement?.querySelector<HTMLElement>("[data-wall-scroller]");
 
-  // The old wall still exists here. Keep the earliest visible copy across rapid switches.
-  getSnapshotBeforeUpdate(prev: Props) {
-    const { reduced, resetKey, viewKey } = this.props;
-    if (reduced || prev.resetKey !== resetKey || this.held !== null || viewKey === prev.viewKey || !prev.ready)
-      return null;
+  getSnapshotBeforeUpdate(prev: SnapshotProps) {
+    if (!this.props.held || prev.held === this.props.held) return null;
     const wall = this.wall();
     return wall?.clientHeight ? snapshot(wall) : null;
   }
-  componentDidUpdate(prev: Props, _state: unknown, copy: HTMLElement | null) {
-    const { reduced, resetKey, viewKey, ready } = this.props;
+  componentDidUpdate(prev: SnapshotProps, _state: unknown, copy: HTMLElement | null) {
+    const { held, fading, viewKey, wait, onHoldingChange, discard } = this.props;
     const layer = this.layer.current!;
-    if (reduced || prev.resetKey !== resetKey || this.held === viewKey) return this.end();
-    if (viewKey !== prev.viewKey) {
-      if (copy) {
-        delete layer.dataset.fading;
-        layer.replaceChildren(copy);
-        layer.dataset.over = "";
-        this.held = prev.viewKey;
-        this.props.onHoldingChange(true);
-      }
-      if (this.held === null) {
-        delete layer.dataset.over;
-        return this.end();
-      }
-      this.stop();
-      this.timer = window.setTimeout(this.fade, HOLD_LIMIT_MS);
+    if (!wait || viewKey !== prev.viewKey) this.stop();
+    if (prev.held && !prev.fading && (!held || fading) && layer.hasChildNodes()) onHoldingChange(false);
+    if (!held) {
+      layer.replaceChildren();
+      if (viewKey !== prev.viewKey) delete layer.dataset.over;
+      return;
     }
-    if (ready && this.held !== null && !this.stopWaiting) this.awaitImages(!!copy);
+    if (held !== prev.held) {
+      if (!copy) {
+        layer.replaceChildren();
+        delete layer.dataset.over;
+        return discard();
+      }
+      layer.replaceChildren(copy);
+      layer.dataset.over = "";
+      onHoldingChange(true);
+    }
+    if (wait && !this.stopWaiting) this.awaitImages(!!copy);
   }
-  componentWillUnmount = () => this.end();
+  componentWillUnmount() {
+    this.stop();
+    if (this.props.held && !this.props.fading) this.props.onHoldingChange(false);
+  }
   private stop() {
-    clearTimeout(this.timer);
     this.stopWaiting?.();
     this.stopWaiting = undefined;
   }
-  private fade = () => this.end(true);
-  private end(fade = false) {
-    this.stop();
-    const layer = this.layer.current!;
-    if (this.held !== null) this.props.onHoldingChange(false);
-    this.held = null;
-    if (fade) {
-      layer.dataset.fading = "";
-      this.timer = window.setTimeout(() => this.end(), tokenMs("--t-fast"));
-    } else {
-      layer.replaceChildren();
-      delete layer.dataset.fading;
-    }
-  }
   private awaitImages(first: boolean) {
-    const deadline = window.setTimeout(this.fade, IMAGE_LIMIT_MS);
+    const { fade } = this.props;
+    const deadline = window.setTimeout(fade, IMAGE_LIMIT_MS);
     let stop: (() => void) | undefined;
     let frame = requestAnimationFrame(() => {
       const wall = this.wall();
-      if (!wall) return this.fade();
+      if (!wall) return fade();
       const images = visibleCards(wall, true).map((c) =>
         c.querySelector<HTMLImageElement>("img:not(.stack-sheet img)"),
       );
       const pending = () => images.some((img) => img?.isConnected && !img.matches("[data-loaded],[data-failed]"));
       if (!pending()) {
-        if (first && images.some((img) => img?.dataset.loaded === "fade")) frame = requestAnimationFrame(this.fade);
-        else this.fade();
+        if (first && images.some((img) => img?.dataset.loaded === "fade")) frame = requestAnimationFrame(fade);
+        else fade();
         return;
       }
       frame = 0;
       const check = () => {
         frame = 0;
-        if (!pending()) this.fade();
+        if (!pending()) fade();
       };
       const schedule = () => (frame ||= requestAnimationFrame(check));
       const events = new AbortController();
@@ -164,6 +156,14 @@ class Snapshot extends Component<Props & { reduced: boolean }> {
     };
   }
   render() {
-    return <div ref={this.layer} className="wall-held" aria-hidden="true" inert />;
+    return (
+      <div
+        ref={this.layer}
+        className="wall-held"
+        data-fading={this.props.fading ? "" : undefined}
+        aria-hidden="true"
+        inert
+      />
+    );
   }
 }
