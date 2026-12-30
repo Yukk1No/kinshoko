@@ -289,16 +289,18 @@ pub(super) fn clear_removals(conn: &Connection, root: &Path) -> Result<Vec<Strin
     };
     #[cfg(test)]
     fault::interleave("after_owner_scan");
-    // Keep every debt until all withdrawals have durable witnesses, even on a partial failure.
-    let paths = pending
-        .iter()
-        .map(|(_, rel, sha)| {
-            let stamp = ownership::removal(root, rel)?;
-            super::recovery::retire(root, rel, sha, None, stamp.as_deref())
-        })
-        .collect::<std::io::Result<Vec<_>>>()?;
     let mut removed = Vec::new();
-    for ((rowid, rel_path, sha), path) in pending.into_iter().zip(paths) {
+    for (rowid, rel_path, sha) in pending {
+        let path = match ownership::removal(root, &rel_path).and_then(|stamp| {
+            super::recovery::retire(root, &rel_path, &sha, None, stamp.as_deref())
+        }) {
+            Ok(path) => path,
+            Err(e) => {
+                // Keep the debt and proof for retry without blocking library opening.
+                crate::diagnostics::warn("permanent_delete.retire", e.kind());
+                continue;
+            }
+        };
         // 占位图跟着原图走（#313）；缩略图等派生图文件由调用方按返回的 SHA-256 删除。
         conn.prepare_cached(
             "DELETE FROM placeholder WHERE sha256 = ?1
@@ -339,6 +341,57 @@ mod tests {
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
+
+    #[test]
+    fn opening_retries_only_the_original_that_could_not_be_retired() {
+        use crate::library::Library;
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("lib");
+        drop(Library::create(&root, "test").unwrap());
+        let blocked = "originals/aa/blocked.png";
+        let other = "originals/aa/other.png";
+        fs::create_dir_all(root.join("originals/aa")).unwrap();
+        let db = Connection::open(root.join("library.sqlite")).unwrap();
+        for rel in [blocked, other] {
+            fs::write(root.join(rel), rel).unwrap();
+            ownership::remember_path(&root, rel).unwrap();
+            db.execute(
+                "INSERT INTO original_removal (rel_path, sha256) VALUES (?1, ?2)",
+                params![rel, format!("{:x}", Sha256::digest(rel.as_bytes()))],
+            )
+            .unwrap();
+        }
+        drop(db);
+
+        // A directory at the original path forces withdrawal to fail on every platform.
+        let parked = dir.path().join("parked");
+        fs::rename(root.join(blocked), &parked).unwrap();
+        fs::create_dir(root.join(blocked)).unwrap();
+        let library = Library::open(&root).unwrap();
+        let pending = || {
+            library
+                .inner
+                .readers
+                .get()
+                .query_row(
+                    "SELECT group_concat(rel_path) FROM original_removal",
+                    [],
+                    |r| r.get::<_, Option<String>>(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(pending().as_deref(), Some(blocked));
+        assert!(ownership::proof(&root, blocked).is_file());
+        assert!(!root.join(other).exists());
+
+        fs::remove_dir(root.join(blocked)).unwrap();
+        fs::rename(parked, root.join(blocked)).unwrap();
+        assert_eq!(clear_after_commit(&library.inner).unwrap().len(), 1);
+        assert_eq!(pending(), None);
+        assert!(!root.join(blocked).exists());
+    }
 
     #[test]
     fn missing_original_and_thumbnail_do_not_block_batch_deletion() {
