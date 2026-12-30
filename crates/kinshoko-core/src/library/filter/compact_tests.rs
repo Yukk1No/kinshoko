@@ -459,3 +459,33 @@ fn search_oversized_key_bypasses_both_slots_and_writes_expire_them() {
     assert_eq!(read(&a).ids.len(), first.ids.len() + 1);
     assert_eq!(read(&b).ids.len(), second.ids.len() + 1);
 }
+
+#[test]
+fn orientation_refines_visible_tag_grade_and_time_matches() {
+    use super::orientation::Orientation;
+    let f = fixture();
+    f.db.execute("UPDATE image SET width=4 WHERE seq=10", [])
+        .unwrap();
+    let query = tree(vec![
+        any(vec![tag("t1", &[])]),
+        any(vec![rating(&[ContentRating::General])]),
+        any(vec![Term::Collected {
+            after: Some(10),
+            before: Some(30),
+        }]),
+    ]);
+    let ids = |shape| {
+        f.lib
+            .filter_image_ids(&BrowseScope::All, &query, shape)
+            .unwrap()
+    };
+    assert_eq!(ids(None), BTreeSet::from(["i10".into(), "i20".into()]));
+    assert_eq!(
+        ids(Some(Orientation::Landscape)),
+        BTreeSet::from(["i10".into()])
+    );
+    assert_eq!(
+        ids(Some(Orientation::Square)),
+        BTreeSet::from(["i20".into()])
+    );
+}
