@@ -20,6 +20,7 @@ export function ColorEntry({
   open,
   held,
   refused,
+  hidden = false,
   onOpen,
 }: {
   className: string;
@@ -27,6 +28,8 @@ export function ColorEntry({
   held: number | null;
   /** 没让打开过几次，变了就把原因显示出来。顶栏上的颜色块也从这里说明。 */
   refused: number;
+  /** 这一颗现在没露出来（窄窗口里顶栏另有一颗），不由它说明。 */
+  hidden?: boolean;
   onOpen: (open: boolean) => void;
 }) {
   const { t } = useTranslation(["colors", "tagging"]);
@@ -66,7 +69,7 @@ export function ColorEntry({
           t("title")
         )
       }
-      open={tip || said}
+      open={(tip || said) && !hidden}
       onOpenChange={setTip}
       closeOnClick={!off}
       offset={off ? CLEAR : undefined}

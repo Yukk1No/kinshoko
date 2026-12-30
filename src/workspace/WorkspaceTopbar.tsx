@@ -188,6 +188,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
           open={colorsOpen}
           held={colorsHeld}
           refused={colorsRefused}
+          hidden={folded && !finding}
           onOpen={onColorsOpen}
         />
         <TagGroupPicker
@@ -215,6 +216,8 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
       colorsOpen,
       colorsHeld,
       colorsRefused,
+      folded,
+      finding,
       onColorsOpen,
       onError,
       t,
@@ -336,6 +339,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
             open={colorsOpen}
             held={colorsHeld}
             refused={colorsRefused}
+            hidden={finding}
             onOpen={onColorsOpen}
           />
         )}
