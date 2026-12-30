@@ -28,6 +28,14 @@ export const GROUP_ROW = ".desk-group-head";
 /** 名单交给菜单的两件事：在这一行里改名；这一行要挪走（收藏、取消收藏）或消失（删除）时，把焦点留在名单里。 */
 export type RowActions = { rename: () => void; leaving: () => void };
 
+export function coverPositions(ids: readonly string[]) {
+  const positions = new Map<string, number>();
+  ids.forEach((id, index) => {
+    if (!positions.has(id)) positions.set(id, index);
+  });
+  return positions;
+}
+
 /** 封面：读回来之前、读不出来时都是一块安静的纸，不转圈；读不出来由名单统一报一次。 */
 function Cover({ group, view }: { group: GroupSummary; view: ReferenceGroupView | null }) {
   const cover = view ? coverOf(view) : null;
@@ -87,7 +95,8 @@ export function DeskGroupList({
     [generation, ids],
   );
   const covers = useBackendMirrors(deskGroupViewMirror, keys);
-  const viewOf = (id: string) => covers[ids.indexOf(id)]?.value ?? null;
+  const positions = useMemo(() => coverPositions(ids), [ids]);
+  const viewOf = (id: string) => covers[positions.get(id) ?? -1]?.value ?? null;
 
   // 错误提示要点掉才收，所以几张封面一起读不出来只报第一份，全好了再重新算。桌面上那组由面板自己报；
   // 刚删掉的组比名单先重读到时读不到，不算失败。
