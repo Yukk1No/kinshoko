@@ -25,6 +25,12 @@ const NOT_CURATION: &[&str] = &[
     "image_fts_idx",
     "image_fts_docsize",
     "image_fts_config",
+    "image_bigram_dirty",
+    "image_bigram",
+    "image_bigram_data",
+    "image_bigram_idx",
+    "image_bigram_docsize",
+    "image_bigram_config",
 ];
 
 /// Exclude former application settings and derived tables even for legacy manifests.

@@ -374,6 +374,9 @@ fn install_projections(tx: &rusqlite::Transaction<'_>) -> Result<(), Error> {
     // #149：换位置的准备行、资源预留与已应用标记。
     tx.execute_batch(super::capture_move::SCHEMA)?;
     install_catalog_input_revision(tx)?;
+    if !has_bigram_index(tx)? {
+        tx.execute_batch(include_str!("migrations/p4_search_bigram.sql"))?;
+    }
     super::provider_text::index_writer(tx)?;
     // Same contract as 1037. Reinstalling a lost trigger also writes a barrier row, so no
     // workspace continues across changes the log may have missed.
@@ -401,6 +404,16 @@ pub(super) fn inspect_db(path: &Path) -> Result<Connection, Error> {
 pub(super) fn has_search_index(conn: &Connection) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM main.sqlite_schema WHERE name='image_fts' AND type='table')",
+        [],
+        |row| row.get(0),
+    )
+}
+
+pub(super) fn has_bigram_index(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT count(*)=3 FROM main.sqlite_schema WHERE
+         (type='table' AND name IN ('image_bigram','image_bigram_dirty'))
+         OR (type='trigger' AND name='fts_bigram_dirty')",
         [],
         |row| row.get(0),
     )
