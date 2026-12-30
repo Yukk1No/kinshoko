@@ -428,9 +428,11 @@ fn last_page_arriving_inside_a_verification_scan_invalidates_that_scan() {
     let id = t.snapshot().feedback.unwrap().wave.unwrap().id;
     std::thread::sleep(Duration::from_millis(60));
     let weak = Arc::downgrade(&t);
+    // Keep the model and library directories alive through the verification pass.
+    let input = Arc::clone(&f);
     *libraries.hook.lock().unwrap() = Some(Box::new(move || {
         let _page = weak.upgrade().unwrap().begin_input();
-        f.import(8..9);
+        input.import(8..9);
     }));
     let last = completion(&t);
     assert_eq!((last.id, last.count), (id, 2));
