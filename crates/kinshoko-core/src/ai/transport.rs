@@ -259,8 +259,61 @@ impl Transport for Https {
         parse_http(&raw)
     }
 }
+const BODY_LIMIT: usize = 128 * 1024;
+
+fn take_line<'a>(raw: &mut &'a [u8]) -> Result<&'a [u8], Error> {
+    let end = raw
+        .windows(2)
+        .position(|pair| pair == b"\r\n")
+        .ok_or(Error::InvalidReply)?;
+    let line = &raw[..end];
+    *raw = &raw[end + 2..];
+    Ok(line)
+}
+
+fn decode_chunks(mut raw: &[u8]) -> Result<Vec<u8>, Error> {
+    let mut body = Vec::new();
+    loop {
+        let line = take_line(&mut raw)?;
+        let size = line
+            .split(|&b| b == b';')
+            .next()
+            .ok_or(Error::InvalidReply)?;
+        ensure(size.iter().all(u8::is_ascii_hexdigit))?;
+        let size = usize::from_str_radix(
+            std::str::from_utf8(size).map_err(|_| Error::InvalidReply)?,
+            16,
+        )
+        .map_err(|_| Error::InvalidReply)?;
+        if size == 0 {
+            // Ignore trailer fields, but require the terminating blank line.
+            loop {
+                let trailer = take_line(&mut raw)?;
+                if trailer.is_empty() {
+                    ensure(raw.is_empty())?;
+                    return Ok(body);
+                }
+                ensure(trailer.contains(&b':'))?;
+            }
+        }
+        if size > BODY_LIMIT - body.len() {
+            return Err(Error::TooLarge);
+        }
+        let (chunk, rest) = raw.split_at_checked(size).ok_or(Error::InvalidReply)?;
+        raw = rest.strip_prefix(b"\r\n").ok_or(Error::InvalidReply)?;
+        body.extend_from_slice(chunk);
+    }
+}
+
 fn parse_http(raw: &[u8]) -> Result<Response, Error> {
-    let r: ureq::Response = std::str::from_utf8(raw)
+    // ureq 2's FromStr can only parse UTF-8. Keep the wire body out of it:
+    // a chunk delimiter may occur between bytes of one Unicode scalar.
+    let end = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or(Error::InvalidReply)?;
+    let (head, payload) = raw.split_at(end + 4);
+    let r: ureq::Response = std::str::from_utf8(head)
         .map_err(|_| Error::InvalidReply)?
         .parse()
         .map_err(|_| Error::InvalidReply)?;
@@ -276,25 +329,38 @@ fn parse_http(raw: &[u8]) -> Result<Response, Error> {
         .map(|s| s.parse::<usize>())
         .transpose()
         .map_err(|_| Error::InvalidReply)?;
-    ensure(
-        r.all("Content-Length").len() <= 1
-            && ((len.is_some() && !r.has("Transfer-Encoding"))
-                || (len.is_none() && r.header("Transfer-Encoding") == Some("chunked"))),
-    )?;
-    r.into_reader()
-        .take(131073)
-        .read_to_end(&mut response.body)
-        .map_err(|_| Error::InvalidReply)?;
-    if response.body.len() > 131072 {
-        return Err(Error::TooLarge);
-    }
-    ensure(len.is_none_or(|n| response.body.len() == n))?;
+    ensure(r.all("Content-Length").len() <= 1 && r.all("Transfer-Encoding").len() <= 1)?;
+    response.body = match (len, r.header("Transfer-Encoding")) {
+        (Some(n), None) => {
+            if n > BODY_LIMIT {
+                return Err(Error::TooLarge);
+            }
+            ensure(payload.len() == n)?;
+            payload.to_vec()
+        }
+        (None, Some(encoding)) if encoding.eq_ignore_ascii_case("chunked") => {
+            decode_chunks(payload)?
+        }
+        _ => return Err(Error::InvalidReply),
+    };
+    std::str::from_utf8(&response.body).map_err(|_| Error::InvalidReply)?;
     Ok(response)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ai_chunked_utf8_split_inside_json_string() {
+        let raw=b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7\r\n{\"q\":\"\xe8\r\n4\r\n\x93\x9d\"}\r\n0\r\n\r\n";
+        let response = parse_http(raw).unwrap();
+        assert_eq!(unique(&response.body).unwrap(), json!({"q":"\u{84dd}"}));
+        let mut invalid = raw.to_vec();
+        let split = invalid.iter().position(|&b| b == 0x93).unwrap();
+        invalid[split] = 0xff;
+        assert!(matches!(parse_http(&invalid), Err(Error::InvalidReply)));
+        assert!(parse_http(&raw[..raw.len() - 3]).is_err());
+    }
     #[test]
     fn ai_http_framing_and_routing() {
         for ip in [

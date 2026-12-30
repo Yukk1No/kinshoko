@@ -89,7 +89,12 @@ fn no_tools(v: &Value) -> bool {
 pub(super) fn decode(p: &Provider, model: &str, r: &Request, v: &Value) -> Result<Reply, Error> {
     ensure(no_tools(v))?;
     if let Some(actual) = v.get("model") {
-        ensure(actual == model)?
+        // System One may resolve the requested alias to a versioned model.
+        if p == &Provider::Jev {
+            ensure(actual.as_str().is_some_and(vault::model_ok))?;
+        } else {
+            ensure(actual == model)?;
+        }
     }
     if let Some(b) = &r.batch {
         return b.decode(p, model, v).map(Reply::Decisions);
@@ -97,8 +102,18 @@ pub(super) fn decode(p: &Provider, model: &str, r: &Request, v: &Value) -> Resul
     let raw = match p {
         Provider::OpenAi => {
             ensure(v["status"] == "completed")?;
-            let m = only(&v["output"])?;
-            ensure(m["type"] == "message")?;
+            let mut message = None;
+            for item in v["output"].as_array().ok_or(Error::InvalidReply)? {
+                match item["type"].as_str() {
+                    Some("reasoning") => continue,
+                    Some("message") if message.is_none() && item["role"] == "assistant" => {
+                        ensure(item.get("status").is_none_or(|s| s == "completed"))?;
+                        message = Some(item);
+                    }
+                    _ => return Err(Error::InvalidReply),
+                }
+            }
+            let m = message.ok_or(Error::InvalidReply)?;
             let t = only(&m["content"])?;
             if t["type"] == "refusal" {
                 return Err(Error::Refused);

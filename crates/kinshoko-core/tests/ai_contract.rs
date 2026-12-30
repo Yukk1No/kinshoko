@@ -54,7 +54,7 @@ fn ai_understanding_envelopes() {
             Provider::OpenAi,
             "/responses",
             "Authorization",
-            json!({"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":DRAFT}]}]}),
+            json!({"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":DRAFT}]}]}),
         ),
         (
             Provider::Anthropic,
@@ -299,7 +299,7 @@ fn ai_vault_and_transport() {
             let draft = DRAFT
                 .replace("no text", "clouds")
                 .replace("exclude", "must");
-            let reply = json!({"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":draft}]}]});
+            let reply = json!({"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":draft}]}]});
             Ok(Response {
                 status: 200,
                 retry_after: None,
@@ -506,4 +506,59 @@ fn ai_colors_and_quotes() {
         draft["colors"]["all"] = invalid;
         assert!(parse(&draft).is_err())
     }
+}
+
+#[test]
+fn ai_jev_preserves_resolved_model_for_alias() {
+    let request = Request::decide("q", &[], Task::Predicate, &[candidate(), candidate()]).unwrap();
+    let mut reply = json!({"model":"jev-1.13.0","answers":{}});
+    for item in request.preview()["items"].as_array().unwrap() {
+        reply["answers"][item["ref"].as_str().unwrap()] = json!({"type":"noul","noul":0.7});
+    }
+    let Reply::Decisions(answers) =
+        providers::decode(&Provider::Jev, "jev-latest", &request, &reply).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(answers.requested_model, "jev-latest");
+    assert_eq!(answers.actual_model.as_deref(), Some("jev-1.13.0"));
+    assert!(providers::decode(&Provider::Gemini, "jev-latest", &request, &reply).is_err());
+    reply["model"] = json!(42);
+    assert!(providers::decode(&Provider::Jev, "jev-latest", &request, &reply).is_err());
+}
+
+#[test]
+fn ai_openai_reasoning_and_one_assistant_message() {
+    let request = Request::understand("no text", &[]).unwrap();
+    let message = json!({"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":DRAFT}]});
+    let reasoning = json!({"type":"reasoning","id":"rs_1","summary":[]});
+    let decode = |output: Value| {
+        providers::decode(
+            &Provider::OpenAi,
+            "model",
+            &request,
+            &json!({"status":"completed","output":output}),
+        )
+    };
+    assert!(matches!(
+        decode(json!([reasoning, message])),
+        Ok(Reply::Draft(_))
+    ));
+    for output in [
+        json!([reasoning]),
+        json!([message, message]),
+        json!([{"type":"function_call"},message]),
+        json!([message,{"type":"web_search_call"}]),
+    ] {
+        assert!(matches!(decode(output), Err(Error::InvalidReply)));
+    }
+    let mut wrong_role = message.clone();
+    wrong_role["role"] = json!("user");
+    assert!(decode(json!([reasoning, wrong_role])).is_err());
+    let mut refused = message;
+    refused["content"] = json!([{"type":"refusal"}]);
+    assert!(matches!(
+        decode(json!([reasoning, refused])),
+        Err(Error::Refused)
+    ));
 }
