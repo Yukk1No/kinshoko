@@ -1,5 +1,9 @@
-//! Pure retrieval over an already authorized, content-deduplicated page snapshot.
+//! Indexing and retrieval over an already authorized, content-deduplicated page snapshot.
 //! Callers supply upright SDR luma and recheck visibility before publishing hits.
+mod cache;
+mod indexer;
+pub use cache::{Cache, CacheUnavailable, Features, Key, Rows};
+pub use indexer::{Cancel, Progress};
 pub mod similar_ref;
 pub mod source_match;
 #[cfg(test)]

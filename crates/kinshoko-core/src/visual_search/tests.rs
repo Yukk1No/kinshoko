@@ -219,3 +219,198 @@ fn rejects_invalid_and_transparent_input() {
     let bank = [Fingerprint::extract(&decoded)];
     assert_eq!(Index::build(&bank).unwrap().search(&scene(2))[0].row, 0);
 }
+
+use super::{Cache, Cancel, Key};
+use sha2::{Digest, Sha256};
+
+fn key(id: usize, data: &[u8]) -> Key {
+    Key {
+        image_id: id.to_string(),
+        sha: Sha256::digest(data).into(),
+    }
+}
+
+fn png(id: u8) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    GrayImage::from_fn(64, 64, |x, y| Luma([(x * y + x + id as u32) as u8]))
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+    out.into_inner()
+}
+
+#[test]
+fn incremental_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cache = Cache::open(dir.path()).unwrap();
+    let a = png(1);
+    let keys = [key(1, &a), key(2, &a), key(3, b"bad")];
+    let token = Cancel::default();
+    let calls = std::sync::atomic::AtomicUsize::default();
+    let p = cache
+        .index(
+            &keys,
+            2,
+            &token,
+            |k| {
+                if k.image_id == "3" {
+                    return Some(b"bad".to_vec());
+                }
+                calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                Some(a.clone())
+            },
+            |_| {},
+        )
+        .unwrap();
+    assert_eq!((p.total, p.ready, p.pending, p.failed), (3, 2, 0, 1));
+    assert_eq!(calls.into_inner(), 1);
+    let b = png(2);
+    let changed = [key(1, &b)];
+    assert_eq!(
+        cache
+            .index(&changed, 1, &token, |_| Some(b.clone()), |_| {})
+            .unwrap()
+            .ready,
+        1
+    );
+    assert_eq!(cache.read(&keys).unwrap().len(), 1);
+    cache.prune(&changed).unwrap();
+    assert!(cache.read(&keys).unwrap().is_empty());
+    assert_eq!(cache.read(&changed).unwrap().len(), 1);
+}
+
+#[test]
+fn cancellation_discards_batch() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cache = Cache::open(dir.path()).unwrap();
+    let token = Cancel::default();
+    let keys = [key(0, &png(0)), key(1, &png(1))];
+    let p = cache
+        .index(
+            &keys,
+            1,
+            &token,
+            |k| {
+                if k.image_id == "1" {
+                    token.cancel();
+                }
+                Some(png(k.image_id.parse().unwrap()))
+            },
+            |_| {},
+        )
+        .unwrap();
+    assert_eq!(p.pending, 2);
+    assert!(cache.read(&keys).unwrap().is_empty());
+}
+
+#[test]
+fn rebuilds_damaged_and_old_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("visual-search.sqlite");
+    std::fs::write(&path, b"broken database").unwrap();
+    let keys = [key(0, &png(0))];
+    let mut cache = Cache::open(dir.path()).unwrap();
+    assert_eq!(
+        cache
+            .index(&keys, 1, &Cancel::default(), |_| Some(png(0)), |_| {})
+            .unwrap()
+            .ready,
+        1
+    );
+    drop(cache);
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .execute("UPDATE versions SET source_algo_version=0", [])
+        .unwrap();
+    assert!(
+        Cache::open(dir.path())
+            .unwrap()
+            .read(&keys)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn throughput_200() {
+    use std::time::Instant;
+    let dir = tempfile::tempdir().unwrap();
+    let images: Vec<_> = (0..200).map(png).collect();
+    let keys: Vec<_> = images
+        .iter()
+        .enumerate()
+        .map(|(i, data)| key(i, data))
+        .collect();
+    let token = Cancel::default();
+    let start = Instant::now();
+    let mut cache = Cache::open(dir.path()).unwrap();
+    let p = cache
+        .index(
+            &keys,
+            4,
+            &token,
+            |k| Some(images[k.image_id.parse::<usize>().unwrap()].clone()),
+            |_| {},
+        )
+        .unwrap();
+    assert_eq!(p.ready, 200);
+    drop(cache);
+    let cold = start.elapsed();
+    let start = Instant::now();
+    let mut cache = Cache::open(dir.path()).unwrap();
+    let rows = cache.read(&keys).unwrap();
+    assert_eq!(rows.len(), 200);
+    let read = start.elapsed();
+    let start = Instant::now();
+    cache.upsert(&rows).unwrap();
+    let write = start.elapsed();
+    let start = Instant::now();
+    assert_eq!(
+        cache
+            .index(&keys, 4, &token, |_| panic!(), |_| {})
+            .unwrap()
+            .ready,
+        200
+    );
+    eprintln!(
+        "200 PNG cold={cold:?} reopen+read={read:?} rewrite={write:?} skip={:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
+fn corrupt_record_and_changed_file_are_misses() {
+    let dir = tempfile::tempdir().unwrap();
+    let keys = [key(0, &png(0))];
+    let mut cache = Cache::open(dir.path()).unwrap();
+    let token = Cancel::default();
+    cache
+        .index(&keys, 1, &token, |_| Some(png(0)), |_| {})
+        .unwrap();
+    drop(cache);
+    let db = rusqlite::Connection::open(dir.path().join("visual-search.sqlite")).unwrap();
+    db.execute("UPDATE features SET similar=x'00'", []).unwrap();
+    drop(db);
+    let mut cache = Cache::open(dir.path()).unwrap();
+    assert!(cache.read(&keys).unwrap().is_empty());
+    assert_eq!(
+        cache
+            .index(&keys, 1, &token, |_| Some(png(1)), |_| {})
+            .unwrap()
+            .failed,
+        1
+    );
+    assert_eq!(
+        cache
+            .index(&keys, 1, &token, |_| None, |_| {})
+            .unwrap()
+            .failed,
+        1
+    );
+    assert_eq!(
+        cache
+            .index(&keys, 1, &token, |_| Some(png(0)), |_| {})
+            .unwrap()
+            .ready,
+        1
+    );
+}
