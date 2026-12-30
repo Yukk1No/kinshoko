@@ -72,7 +72,7 @@ type Entry<Value> = {
 
 type ReadResult<Value> = { kind: "value"; value: Value } | { kind: "error"; error: unknown } | { kind: "cancelled" };
 
-const EMPTY: MirrorSnapshot<never> = Object.freeze({
+export const EMPTY: MirrorSnapshot<never> = Object.freeze({
   value: null,
   error: null,
   loading: false,
@@ -93,11 +93,20 @@ export function createBackendMirror<Key extends string, Value>(
   type Attachment = { stop?: Unlisten; stopTopics?: Unlisten };
   let attachment: Attachment | null = null;
 
-  const publish = (key: Key, entry: Entry<Value>, snapshot: MirrorSnapshot<Value>) => {
-    if (entries.get(key) !== entry) return;
-    entry.snapshot = snapshot;
+  function publish(entry: Entry<Value>, value: Value | null, error: unknown, starting = false) {
+    const old = entry.snapshot;
+    const refreshing = entry.reads > 0;
+    const loading = value === null && refreshing && starting;
+    const same =
+      Object.is(old.value, value) &&
+      Object.is(old.error, error) &&
+      old.loading === loading &&
+      old.refreshing === refreshing;
+    // Imperative listeners observe each invalidation, even during an existing read.
+    if (same && !starting) return;
+    if (!same) entry.snapshot = { value, error, loading, refreshing };
     for (const listener of [...entry.listeners]) listener();
-  };
+  }
 
   const current = (key: Key, entry: Entry<Value>, generation: number) =>
     entries.get(key) === entry && entry.generation === generation;
@@ -122,38 +131,18 @@ export function createBackendMirror<Key extends string, Value>(
     if (throttleMs > 0) entry.lastRead = performance.now();
     const generation = ++entry.generation;
     entry.reads++;
-    publish(key, entry, {
-      ...(clear ? EMPTY : entry.snapshot),
-      loading: clear || entry.snapshot.value === null,
-      refreshing: true,
-    });
+    const initial = clear ? EMPTY : entry.snapshot;
+    publish(entry, initial.value, initial.error, true);
     void readOnce(key, entry, generation).then((result) => {
       entry.reads--;
       if (entries.get(key) !== entry) return;
-      const refreshing = entry.reads > 0;
       if (generation !== entry.generation || result.kind === "cancelled") {
-        publish(key, entry, {
-          ...entry.snapshot,
-          loading: entry.snapshot.value === null && refreshing,
-          refreshing,
-        });
-        return;
+        if (!entry.reads) publish(entry, entry.snapshot.value, entry.snapshot.error);
+      } else if (result.kind === "error") {
+        publish(entry, entry.snapshot.value, result.error);
+      } else {
+        publish(entry, result.value, null);
       }
-      if (result.kind === "error") {
-        publish(key, entry, {
-          ...entry.snapshot,
-          error: result.error,
-          loading: false,
-          refreshing,
-        });
-        return;
-      }
-      publish(key, entry, {
-        value: result.value,
-        error: null,
-        loading: false,
-        refreshing,
-      });
     });
   }
 
@@ -175,12 +164,7 @@ export function createBackendMirror<Key extends string, Value>(
     const entry = entries.get(key);
     if (!entry) return;
     entry.generation++;
-    publish(key, entry, {
-      value,
-      error: null,
-      loading: false,
-      refreshing: entry.reads > 0,
-    });
+    publish(entry, value, null);
   }
 
   function onTopics(changed: readonly StateTopic[]) {

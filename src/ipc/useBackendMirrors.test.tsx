@@ -69,3 +69,28 @@ it("keeps duplicate slots in order and leaves the previous snapshot intact on ac
   expect(before[0].value).toBe("v:a");
   expect(reads).toEqual(["a", "b"]);
 });
+
+it("keeps selected slots stable across refreshes and unrelated writes", async () => {
+  const mirror = createBackendMirror<string, { id: string; revision: number }>({
+    read: async (id) => ({ id, revision: 0 }),
+  });
+  let renders = 0;
+  const { result, rerender } = renderHook(() => {
+    renders++;
+    return useBackendMirrors(mirror, ["a", "b", "a"], (s) => s.value?.id);
+  });
+  await waitFor(() => expect(mirror.snapshot("b").refreshing).toBe(false));
+  const before = result.current;
+  const count = renders;
+  const snapshot = mirror.snapshot("a");
+  act(() => mirror.accept("a", snapshot.value!));
+  expect(mirror.snapshot("a")).toBe(snapshot);
+  act(() => mirror.accept("a", { id: "a", revision: 1 }));
+  await act(async () => mirror.invalidate("b"));
+  expect(renders).toBe(count);
+  rerender();
+  expect(result.current).toBe(before);
+  act(() => mirror.accept("a", { id: "c", revision: 2 }));
+  expect(result.current).toEqual(["c", "b", "c"]);
+  expect(before).toEqual(["a", "b", "a"]);
+});

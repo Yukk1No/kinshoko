@@ -1,12 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { BackendMirror, MirrorSnapshot } from "./backendMirror";
-
-const EMPTY: MirrorSnapshot<never> = Object.freeze({
-  value: null,
-  error: null,
-  loading: false,
-  refreshing: false,
-});
+import { useCallback, useEffect, useLayoutEffect, useRef, useMemo, useSyncExternalStore } from "react";
+import { type BackendMirror, EMPTY, type MirrorSnapshot } from "./backendMirror";
 
 const NO_SIGNAL: readonly unknown[] = [];
 
@@ -46,60 +39,68 @@ export function useBackendMirror<Key extends string, Value>(
 }
 
 /**
- * 同一个镜像的一组键（例如订阅墙的每一页作品各是一个键）。键随时增减：新来的键订阅、走掉的键退订，留下的键
- * 一直订阅着，不因为键表换了新数组而重读。返回的快照与 `keys` 一一对应；没有一个快照变化时是同一个数组。
+ * 同一镜像只订阅新增的键，移除时退订。结果与 keys 一一对应，重复的键共用订阅。
+ * select 必须是纯函数，各项结果按 Object.is 比较，全部相等时复用数组。
  */
-export function useBackendMirrors<Key extends string, Value>(
+export function useBackendMirrors<K extends string, V>(
+  mirror: BackendMirror<K, V>,
+  keys: readonly K[],
+): readonly MirrorSnapshot<V>[];
+export function useBackendMirrors<K extends string, V, S>(
+  mirror: BackendMirror<K, V>,
+  keys: readonly K[],
+  select: (snapshot: MirrorSnapshot<V>) => S,
+): readonly S[];
+export function useBackendMirrors<Key extends string, Value, S>(
   mirror: BackendMirror<Key, Value>,
   keys: readonly Key[],
-): readonly MirrorSnapshot<Value>[] {
-  const [hub] = useState(() => {
-    const listeners = new Set<() => void>();
+  select?: (snapshot: MirrorSnapshot<Value>) => S,
+) {
+  type Selected = S | MirrorSnapshot<Value>;
+  const store = useMemo(() => {
+    const held = new Map<Key, () => void>();
+    let notify = () => {};
     return {
       subscribe(listener: () => void) {
-        listeners.add(listener);
+        notify = listener;
         return () => {
-          listeners.delete(listener);
+          for (const stop of held.values()) stop();
+          held.clear();
         };
       },
-      notify: () => {
-        for (const listener of [...listeners]) listener();
+      sync(keys: readonly Key[]) {
+        const want = new Set(keys);
+        for (const key of want) if (!held.has(key)) held.set(key, mirror.subscribe(key, notify));
+        for (const [key, stop] of held) {
+          if (want.has(key)) continue;
+          held.delete(key);
+          stop();
+        }
       },
     };
-  });
-  const held = useRef(new Map<Key, () => void>());
-  useEffect(() => {
-    const want = new Set(keys);
-    for (const key of want) if (!held.current.has(key)) held.current.set(key, mirror.subscribe(key, hub.notify));
-    for (const [key, stop] of held.current) {
-      if (want.has(key)) continue;
-      held.current.delete(key);
-      stop();
-    }
-  }, [mirror, keys, hub]);
-  // 换了镜像（或卸载）时退订全部：持有的退订函数属于旧镜像，上面的 effect 随后在新镜像上重新订阅。
-  // biome-ignore lint/correctness/useExhaustiveDependencies(mirror): 镜像一换，旧镜像上的订阅都要退
-  useEffect(
-    () => () => {
-      for (const stop of held.current.values()) stop();
-      held.current.clear();
-    },
-    [mirror],
-  );
-  const cache = useRef<readonly MirrorSnapshot<Value>[]>([]);
-  const snapshot = useCallback(() => {
-    const last = cache.current;
-    // Copy only on the first changed slot. Repeated keys retain their positions.
-    let next = keys.length === last.length ? null : new Array<MirrorSnapshot<Value>>(keys.length);
-    for (let i = 0; i < keys.length; i++) {
-      const value = mirror.snapshot(keys[i]);
-      if (!next && value !== last[i]) next = last.slice(0, i);
-      if (next) next[i] = value;
-    }
-    if (next) cache.current = next;
-    return cache.current;
-  }, [mirror, keys]);
-  return useSyncExternalStore(hub.subscribe, snapshot);
+  }, [mirror]);
+  // Keep speculative renders separate from the committed subscription.
+  const committed = useRef<readonly Selected[]>([]);
+  const snapshot = useMemo(() => {
+    let last = committed.current;
+    return () => {
+      let next = keys.length === last.length ? null : new Array<Selected>(keys.length);
+      for (let i = 0; i < keys.length; i++) {
+        const slot = mirror.snapshot(keys[i]);
+        const value = select ? select(slot) : slot;
+        if (!next && !Object.is(value, last[i])) next = last.slice(0, i);
+        if (next) next[i] = value;
+      }
+      if (next) last = next;
+      return last;
+    };
+  }, [mirror, keys, select]);
+  const values = useSyncExternalStore(store.subscribe, snapshot);
+  useLayoutEffect(() => {
+    committed.current = values;
+  }, [values]);
+  useEffect(() => store.sync(keys), [store, keys]);
+  return values;
 }
 
 /**
