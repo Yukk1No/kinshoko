@@ -1,4 +1,4 @@
-import { invoke } from "./ipc/invoke";
+import { invoke, type RenderSurface, sendRenderError } from "./ipc/invoke";
 import { CommandFailure } from "./ipc/commandError";
 
 /** 每次界面加载最多记这么多条，出错循环时不挤掉别的日志。 */
@@ -6,12 +6,14 @@ const LIMIT = 100;
 const MAX_DETAIL = 240;
 
 let errorCount = 0;
-/** 记过的渲染错误。重试、换页会让同一个错误反复出现，只记第一次。 */
-const renderErrors = new Set<string>();
 
 /** 没接住的错误与渲染错误共用一个上限。 */
+function takeErrorSlot(): boolean {
+  return ++errorCount <= LIMIT;
+}
+
 function sendError(message: string): void {
-  if (++errorCount > LIMIT) return;
+  if (!takeErrorSlot()) return;
   // 忽略失败：写日志本身失败时没有别处可记。
   void invoke("log_frontend", { level: "error", message }).catch(() => {});
 }
@@ -33,7 +35,7 @@ function withoutPaths(text: string, reason: unknown): string {
   return react?.[1] ?? `${reason instanceof Error ? reason.name : typeof reason} [redacted]`;
 }
 
-/** 兼容错误边界和警告的 IPC 消息。落盘由后端只提取固定事件和错误代码。 */
+/** 兼容警告的 IPC 消息。落盘由后端只提取固定事件和错误代码。 */
 function describe(reason: unknown, text = reason instanceof Error ? reason.message : String(reason)): string {
   if (reason instanceof CommandFailure) return reason.code;
   const line = text.trim().split(/\r?\n/, 1)[0].replace(/\s+/g, " ");
@@ -41,18 +43,16 @@ function describe(reason: unknown, text = reason instanceof Error ? reason.messa
   return safe.length > MAX_DETAIL ? `${safe.slice(0, MAX_DETAIL)}...` : safe;
 }
 
-/** 错误边界接住的渲染错误：记区域名与脱敏后的单行说明，同一区域的同一个错误只记一次。 */
-export function logRenderError(surface: string, error: unknown): void {
-  const message = `render:${surface}: ${describe(error)}`;
-  if (renderErrors.has(message)) return;
-  renderErrors.add(message);
-  sendError(message);
+export type { RenderSurface };
+
+/** 由错误边界在捕获时记录，不跨故障记住区域。未知区域只传固定事件。 */
+export function logRenderError(surface: RenderSurface): void {
+  if (takeErrorSlot()) void sendRenderError(surface);
 }
 
 /** 测试用：回到页面刚加载时。 */
 export function resetErrorLogForTest(): void {
   errorCount = 0;
-  renderErrors.clear();
 }
 
 /**
