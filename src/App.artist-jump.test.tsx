@@ -382,3 +382,100 @@ it("返回动画中聚焦查找框后不再抢回焦点", async () => {
   await act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
   expect(document.activeElement === field).toBe(true);
 });
+
+it("navigates between the wall, folder and artist once per side button gesture", async () => {
+  const fake = start();
+  fireEvent.click((await screen.findAllByRole("button", { name: "甲库（2 张）" }))[1]!);
+  fireEvent.click(await screen.findByRole("button", { name: "人物（1 张）" }));
+  await select(target.id);
+  fireEvent.click(await button());
+  await screen.findAllByRole("button", { name: "返回图库" });
+  for (const type of ["pointerup", "mouseup", "auxclick"])
+    expect(fireEvent(window, new MouseEvent(type, { button: 3, cancelable: true }))).toBe(false);
+  await button();
+  const folder = lastQuery(fake).scope;
+  expect(folder).toMatchObject({ scope: { kind: "folderTree" } });
+  const alt = (key: string) => fireEvent.keyDown(window, { key, altKey: true });
+  expect(alt("ArrowLeft")).toBe(false);
+  await waitFor(() => expect(lastQuery(fake).scope).toMatchObject({ scope: { kind: "all" } }));
+  alt("ArrowLeft");
+  await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "all" }));
+  alt("ArrowRight");
+  await waitFor(() => expect(lastQuery(fake).scope).toMatchObject({ scope: { kind: "all" } }));
+  fireEvent.mouseUp(window, { button: 4 });
+  await waitFor(() => expect(lastQuery(fake).scope).toEqual(folder));
+  const before = fake.calls("subscription_browse").length;
+  fireEvent.mouseUp(window, { button: 4 });
+  await waitFor(() => expect(fake.calls("subscription_browse").length).toBeGreaterThan(before));
+  expect(fake.calls("subscription_browse").at(-1)?.args.feed).toMatchObject({ kind: "artist", userId: "9" });
+});
+
+it("keeps input and modal focus, then closes the viewer without moving the history cursor", async () => {
+  const fake = start();
+  fireEvent.click((await screen.findAllByRole("button", { name: "甲库（2 张）" }))[1]!);
+  await waitFor(() => expect(lastQuery(fake).scope).toMatchObject({ libraryId: "L2" }));
+  const field = screen.getByRole("combobox", { name: "查找参考图" });
+  act(() => field.focus());
+  expect(fireEvent.keyDown(field, { key: "ArrowLeft", altKey: true })).toBe(false);
+  expect(fireEvent.mouseUp(window, { button: 3 })).toBe(false);
+  act(() => field.blur());
+  const modal = document.createElement("div");
+  modal.setAttribute("role", "dialog");
+  document.body.append(modal);
+  try {
+    expect(fireEvent.mouseUp(window, { button: 3 })).toBe(false);
+  } finally {
+    modal.remove();
+  }
+  await select(target.id);
+  fireEvent.keyDown(tile(target.id), { key: "Enter" });
+  await waitFor(() => expect(document.querySelector(".viewer")).toBeTruthy());
+  fireEvent.mouseUp(window, { button: 4 });
+  expect(document.querySelector(".viewer")).toBeTruthy();
+  fireEvent.mouseUp(window, { button: 3 });
+  await waitFor(() => expect(document.querySelector(".viewer")).toBeNull());
+  expect(lastQuery(fake).scope).toMatchObject({ libraryId: "L2" });
+  fireEvent.mouseUp(window, { button: 3 });
+  await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "all" }));
+});
+
+it("discards a restricted folder when safe mode changes", async () => {
+  const fake = start();
+  fireEvent.click((await screen.findAllByRole("button", { name: "甲库（2 张）" }))[1]!);
+  fireEvent.click(await screen.findByRole("button", { name: "人物（1 张）" }));
+  await waitFor(() => expect(lastQuery(fake).scope).toMatchObject({ scope: { kind: "folderTree" } }));
+  fireEvent.click(screen.getByRole("button", { name: /全部图片/ }));
+  await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "all" }));
+  fake.on("safe_mode", true);
+  await act(() => emit("safe-mode-setting", true));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: /安全模式/ }).getAttribute("aria-pressed")).toBe("true"),
+  );
+  fireEvent.mouseUp(window, { button: 3 });
+  fireEvent.keyDown(window, { key: "ArrowRight", altKey: true });
+  expect(lastQuery(fake).scope).toEqual({ kind: "all" });
+});
+
+it("returns to a smart folder after traversing subscription tabs", async () => {
+  const fake = start();
+  fireEvent.click((await screen.findAllByRole("button", { name: "甲库（2 张）" }))[1]!);
+  const smart = () => document.querySelector('button[data-folder-id="SF1"]');
+  await waitFor(() => expect(smart()).toBeTruthy());
+  fireEvent.click(smart()!);
+  const scope = { kind: "smartFolder", libraryId: "L2", id: "SF1" };
+  await waitFor(() => expect(lastQuery(fake).scope).toEqual(scope));
+  fireEvent.keyDown(window, { ctrlKey: true, key: "4" });
+  const tab = (name: string) => document.querySelector(`.pw-main button[aria-label="${name}"]`);
+  await waitFor(() => expect(tab("新作")?.getAttribute("aria-current")).toBe("page"));
+  fireEvent.click(tab("推荐")!);
+  expect(tab("推荐")?.getAttribute("aria-current")).toBe("page");
+  fireEvent.mouseUp(window, { button: 3 });
+  expect(tab("新作")?.getAttribute("aria-current")).toBe("page");
+  fireEvent.mouseUp(window, { button: 3 });
+  await waitFor(() => expect(document.querySelector(".pw-main")).toBeNull());
+  expect(lastQuery(fake).scope).toEqual(scope);
+  fireEvent.mouseUp(window, { button: 3 });
+  await waitFor(() => expect(lastQuery(fake).scope).toMatchObject({ kind: "library", libraryId: "L2" }));
+  fireEvent.mouseUp(window, { button: 4 });
+  await waitFor(() => expect(lastQuery(fake).scope).toEqual(scope));
+});

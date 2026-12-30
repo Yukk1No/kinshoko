@@ -12,6 +12,20 @@ const gesture = (textKey: string): GestureBinding => ({ kind: "gesture", textKey
  * 未标出的条目是已经接入注册表、但设置页原来就没有列出的动作。
  */
 export const KEYMAP_ENTRIES = [
+  {
+    scope: "main",
+    action: "main.back",
+    labelKey: "settings:keys.back",
+    editable: "allow",
+    bindings: [key("ArrowLeft", { alt: true, shift: false })],
+  },
+  {
+    scope: "main",
+    action: "main.forward",
+    labelKey: "settings:keys.forward",
+    editable: "allow",
+    bindings: [key("ArrowRight", { alt: true, shift: false })],
+  },
   // 主窗口的固定按键（设置页第一组）。
   {
     scope: "main",
