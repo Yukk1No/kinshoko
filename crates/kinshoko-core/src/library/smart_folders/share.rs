@@ -2,8 +2,8 @@
 //! and written into a new library once its tags and folders have their new IDs.
 
 use super::{
-    ACTIVE, Error, Library, ScopePlans, SmartFolderReferenceKind, SmartFolderScope, now_ms, query,
-    valid_name,
+    ACTIVE, Error, Library, STORED_COLUMNS, SmartFolderReferenceKind, SmartFolderScope, now_ms,
+    query, valid_name,
 };
 use crate::library::tag_definitions;
 use crate::portable_tags::PortableTagDefinition;
@@ -34,26 +34,13 @@ pub(in crate::library) fn references(
 
 /// Smart folders that are not deleted, without resolving their references.
 pub(in crate::library) fn stored(conn: &Connection) -> Result<Vec<StoredSmartFolder>, Error> {
-    let plans = ScopePlans::read(conn)?;
     let mut stmt = conn.prepare(&format!(
-        "{ACTIVE} SELECT f.id,f.name,f.parent_id,f.ord,f.query,f.folder_id FROM smart_folder f
+        "{ACTIVE} SELECT {STORED_COLUMNS} FROM smart_folder f
           JOIN active a ON a.id=f.id ORDER BY f.parent_id,f.ord,f.id"
     ))?;
-    let mut rows = stmt.query([])?;
-    let mut result = Vec::new();
-    while let Some(row) = rows.next()? {
-        let id: String = row.get(0)?;
-        result.push(StoredSmartFolder {
-            scope: plans.scope(&id).clone(),
-            id,
-            name: row.get(1)?,
-            parent_id: row.get(2)?,
-            folder_id: row.get(5)?,
-            ord: row.get(3)?,
-            query: query::decode(row.get_ref(4)?.as_str().map_err(rusqlite::Error::from)?)?,
-        });
-    }
-    Ok(result)
+    stmt.query([])?
+        .and_then(StoredSmartFolder::decode)
+        .collect()
 }
 
 /// The definition a saved tag reference is bound to, as the smart folder reads it.
