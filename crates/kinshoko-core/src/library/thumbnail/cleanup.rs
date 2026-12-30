@@ -16,7 +16,7 @@ fn queue(root: &Path) -> PathBuf {
     pipeline_dir(root).join("retire")
 }
 
-fn remove_loose(root: &Path, shas: &[&str]) -> io::Result<()> {
+fn remove_loose(root: &Path, shas: &[&str], failed: &mut [bool]) -> io::Result<()> {
     let entries = match fs::read_dir(placeholder_dir(root, shas[0])) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         result => result?,
@@ -25,11 +25,13 @@ fn remove_loose(root: &Path, shas: &[&str]) -> io::Result<()> {
         let entry = entry?;
         let name = entry.file_name();
         if let Some((sha, suffix)) = name.to_str().and_then(|s| s.split_once('-'))
-            && shas.binary_search(&sha).is_ok()
+            && let Ok(index) = shas.binary_search(&sha)
             && let Some((label, "png" | "webp")) = suffix.rsplit_once('.')
             && (matches!(label, "p32" | "full") || label.parse::<u32>().is_ok())
+            && let Err(error) = fs::remove_file(entry.path())
+            && error.kind() != io::ErrorKind::NotFound
         {
-            fs::remove_file(entry.path())?;
+            failed[index] = true;
         }
     }
     Ok(())
@@ -54,9 +56,12 @@ fn finish<'a>(root: &Path, shas: impl IntoIterator<Item = &'a str>) {
     }
     absent.sort_unstable();
     for shard in absent.chunk_by(|a, b| a[..2] == b[..2]) {
-        if remove_loose(root, shard).is_ok() {
-            for sha in shard {
-                let _ = fs::remove_file(dir.join(sha));
+        let mut failed = vec![false; shard.len()];
+        if remove_loose(root, shard, &mut failed).is_ok() {
+            for (sha, blocked) in shard.iter().zip(failed) {
+                if !blocked {
+                    let _ = fs::remove_file(dir.join(sha));
+                }
             }
         }
     }
@@ -111,6 +116,8 @@ mod tests {
         fs::write(&keep, []).unwrap();
         remove(root, [b.as_str(), a.as_str(), a.as_str()]);
         assert!(queue(root).join(&a).is_file());
+        assert!(!queue(root).join(&b).exists());
+        assert!(!loose.exists());
         fs::remove_dir(blocked).unwrap();
         retry(root);
         assert!(!loose.exists());

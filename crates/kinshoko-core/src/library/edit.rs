@@ -186,7 +186,7 @@ fn edit_with<T: Send + 'static>(
         let batches = super::write::batches(&ids)?;
         super::write::require_images(tx, &batches, &lens, false)?;
         // 正在换位置的图（#149）：移动做完或撤回之前不接受整理与回收。
-        super::capture_move::require_unreserved(tx, &ids)?;
+        super::capture_move::require_unreserved_batches(tx, &batches)?;
         let mut resealed = false;
         for edit in &edits {
             resealed |= apply(tx, &ids, &batches, edit, mode.scope)?;
@@ -214,8 +214,9 @@ pub(super) fn move_to_folder(
     // 加入文件夹不接收回收站里的图，移出原归属前要在同一事务里核对整批。
     let lens = format!("image.deleted_at IS NULL AND ({})", lens::lens_filter(mode));
     inner.commit(move |tx, effects| {
-        super::write::require_images(tx, &super::write::batches(&ids)?, &lens, false)?;
-        super::capture_move::require_unreserved(tx, &ids)?;
+        let batches = super::write::batches(&ids)?;
+        super::write::require_images(tx, &batches, &lens, false)?;
+        super::capture_move::require_unreserved_batches(tx, &batches)?;
         // Nonempty batches check the target in place() before changing any membership.
         if ids.is_empty() {
             folders::ensure_folder(tx, &folder_id)?;
@@ -323,10 +324,9 @@ fn restore_folder_moves(inner: &Inner, moves: Vec<FolderMove>) -> Result<bool, E
     let ids: Vec<String> = moves.iter().map(|moved| moved.image_id.clone()).collect();
     let lens = lens::lens_filter(inner.safe());
     inner.commit(move |tx, effects| {
-        for id in &ids {
-            lens::require_visible(tx, &lens, id)?;
-        }
-        super::capture_move::require_unreserved(tx, &ids)?;
+        let batches = super::write::batches(&ids)?;
+        super::write::require_images(tx, &batches, &lens, false)?;
+        super::capture_move::require_unreserved_batches(tx, &batches)?;
         let mut changed = Vec::new();
         for FolderMove { image_id, before } in moves {
             let mut restored = false;
@@ -573,6 +573,44 @@ mod tests {
     }
 
     #[test]
+    fn moving_images_reject_standalone_rating_updates_until_applied() {
+        use crate::library::{FactSource, RatingFact};
+
+        let (_dir, library, _) = folder_library();
+        library
+            .inner
+            .write(|tx| {
+                tx.execute_batch(
+                    "INSERT INTO capture_move VALUES
+                ('move','source','prepared','placement','a','hash-a','{}',0)",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let rate = || {
+            library.replace_source_rating(
+                &FactSource::model("test"),
+                "a",
+                Some(RatingFact {
+                    rating: ContentRating::Explicit,
+                    score: None,
+                }),
+            )
+        };
+        assert!(matches!(rate(), Err(Error::CaptureMoveConflict)));
+        assert_eq!(library.image_rating("a").unwrap().effective, None);
+        library
+            .inner
+            .write(|tx| {
+                tx.execute_batch("UPDATE capture_move SET phase='applied'")?;
+                Ok(())
+            })
+            .unwrap();
+        rate().unwrap();
+        assert!(matches!(library.image("a"), Err(Error::UnknownImage)));
+    }
+
+    #[test]
     fn batch_rating_and_notes_roll_back_across_chunks() {
         let dir = tempfile::tempdir().unwrap();
         let library = Library::create(&dir.path().join("lib"), "test").unwrap();
@@ -603,6 +641,28 @@ mod tests {
             .inner
             .write(|tx| {
                 tx.execute_batch("DROP TRIGGER deny_last")?;
+                Ok(())
+            })
+            .unwrap();
+        library
+            .inner
+            .write(|tx| {
+                tx.execute_batch(
+                    "INSERT INTO capture_move VALUES
+                ('move','target','published','placement','257','257','{}',0)",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        assert!(matches!(
+            library.edit_batch(&ids, &edits),
+            Err(Error::CaptureMoveConflict)
+        ));
+        assert_eq!(count(), 0);
+        library
+            .inner
+            .write(|tx| {
+                tx.execute_batch("UPDATE capture_move SET phase='applied'")?;
                 Ok(())
             })
             .unwrap();

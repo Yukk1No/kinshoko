@@ -50,8 +50,15 @@ impl Library {
 
     fn clipboard_source(&self, image_id: &str) -> Result<Vec<u8>, Error> {
         let original = self.reveal_original(image_id)?;
-        let display = self.display(image_id)?;
-        std::fs::read(&display.path).map_err(|e| missing_or(e, &original))
+        let (_, bytes) = super::thumbnail::full_bytes(&self.inner, image_id, None).map_err(
+            |error| match error {
+                Error::Io(e) => missing_or(e, &original),
+                other => other,
+            },
+        )?;
+        self.inner
+            .require_visible(&self.inner.readers.get(), image_id)?;
+        Ok(bytes)
     }
 
     /// 在资源管理器中显示：原文件的位置。文件已不在（被移走或删除）时为

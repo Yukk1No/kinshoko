@@ -22,7 +22,7 @@ impl VerifiedSource {
     }
 }
 
-fn read_source(path: &Path, sha: &str) -> Result<VerifiedSource, Error> {
+pub(super) fn read_source(path: &Path, sha: &str) -> Result<VerifiedSource, Error> {
     let mut file = std::fs::File::open(path)?;
     let size = file.metadata()?.len();
     let input = INPUT_BUDGET
@@ -47,6 +47,22 @@ fn read_source(path: &Path, sha: &str) -> Result<VerifiedSource, Error> {
         bytes,
         _input: input,
     })
+}
+
+pub(in crate::library) fn full_bytes(
+    inner: &Inner,
+    image_id: &str,
+    expected: Option<&str>,
+) -> Result<(&'static str, Vec<u8>), Error> {
+    let (description, sha, path) = colour::get(inner, image_id)?;
+    if expected.is_some_and(|expected| expected != sha) {
+        return Err(Error::SourceChanged);
+    }
+    if description.needs_sdr_derivative() {
+        return Ok(cached(inner, image_id, "full", u32::MAX, Some(&sha))?.into_bytes());
+    }
+    let bytes = read_source(&path, &sha)?.bytes;
+    Ok((media_type(&bytes), bytes))
 }
 
 impl crate::session::ImageAccess {
@@ -92,16 +108,7 @@ impl crate::session::ImageAccess {
                 return Ok(image.into_bytes());
             }
         }
-        let (description, sha, path) = colour::get(inner, &self.image_id)?;
-        if sha != self.sha256 {
-            return Err(Error::SourceChanged);
-        }
-        if description.needs_sdr_derivative() {
-            let image = cached(inner, &self.image_id, "full", u32::MAX, Some(&sha))?;
-            return Ok(image.into_bytes());
-        }
-        let bytes = read_source(&path, &sha)?.bytes;
-        Ok((media_type(&bytes), bytes))
+        full_bytes(inner, &self.image_id, Some(&self.sha256))
     }
 
     /// 登记的原图字节，不是派生图；在 [`crate::WorkspaceSession::read_image`] 里读。文件与登记的

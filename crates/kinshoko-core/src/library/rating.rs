@@ -267,6 +267,7 @@ pub(super) fn replace_source_rating(
     // 按当前的安全模式范围判断是否跨过；范围变化本身另让修订号前进（`Library::set_safe_mode_scope`）。
     let scope = inner.safe().scope;
     inner.commit(move |tx, effects| {
+        super::capture_move::require_unreserved(tx, std::slice::from_ref(&id))?;
         effects.images([id.clone()]);
         let resealed = replace_source_rating_in(tx, scope, &source, &id, fact)?;
         // 是否在安全模式范围内变了：安全模式下这张图被封印或放出，浏览结果与计数都过期。
@@ -340,9 +341,10 @@ pub(super) fn commit_tagging_result(
 }
 
 pub(super) fn image_rating(inner: &Inner, image_id: &str) -> Result<ImageRating, Error> {
-    let conn = inner.readers.get();
-    inner.require_visible(&conn, image_id)?;
-    rating_of(&conn, image_id)
+    let mut conn = inner.readers.get();
+    let tx = conn.transaction()?;
+    inner.require_visible(&tx, image_id)?;
+    rating_of(&tx, image_id)
 }
 
 /// 一张图的分级：自动、人工与有效（有效分级由 [`effective_rank_sql`] 算出）。
@@ -400,7 +402,8 @@ pub(super) fn set_manual(
 }
 
 pub(super) fn require_image(tx: &rusqlite::Transaction, image_id: &str) -> Result<(), Error> {
-    tx.query_row("SELECT 1 FROM image WHERE id = ?1", [image_id], |_| Ok(()))
+    tx.prepare_cached("SELECT 1 FROM image WHERE id = ?1")?
+        .query_row([image_id], |_| Ok(()))
         .optional()?
         .ok_or(Error::UnknownImage)
 }
