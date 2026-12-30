@@ -11,6 +11,7 @@ import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { type CardSeed, workspacePage } from "../test/workspacePage";
 import { Wall, type WallHandle } from "./Wall";
 import { ObservedWall } from "./Wall.results.fixtures";
+import { appendedBlock } from "./core/wallPages";
 import { PAGE, type BrowsePageDelivery, type BrowsePager } from "./wallShared";
 import { fakeBackend } from "../test/backend";
 
@@ -136,6 +137,9 @@ it.each(["accept", "invalidate", "retry"])("深滚追两页只交付一批，过
   }
   expect(deliveries).toHaveLength(2);
   expect(layouts).toHaveBeenCalledOnce();
+  const block = appendedBlock(deliveries[1].cards, deliveries[0].cards);
+  expect(block).toHaveLength(limit * 2);
+  expect(Object.isFrozen(block)).toBe(true);
   expect(deliveries[1].cards.map((c) => c.id)).toEqual(cards(0, size + limit * 2).map((c) => c.id));
   expect(calls).toHaveLength(3);
   act(() => wall.current!.loadMore());
@@ -349,4 +353,19 @@ it("加载多页但锚点停在首屏顶部时，重新浏览只拉取首屏所�
   await act(async () => calls[3].resolve(workspacePage(makePage("new0_"), PAGE * 3, "c1")));
   await settle();
   expect(calls).toHaveLength(4);
+});
+
+it("replaces the prefix when a load-more cursor expires", async () => {
+  const deliveries: BrowsePageDelivery[] = [];
+  const wall = createRef<WallHandle>();
+  render(<Wall ref={wall} {...base} browsePager={recordingPager(deliveries)} />);
+  const initial = Array.from({ length: PAGE }, (_, i) => card(String(i)));
+  await act(async () => calls[0].resolve(workspacePage(initial, PAGE + 1, "old")));
+  act(() => wall.current!.loadMore());
+  await act(async () => calls[1].reject(EXPIRED));
+  expect(calls[2].query.cursor).toBeNull();
+  await act(async () => calls[2].resolve(workspacePage([card("replacement")])));
+  expect(deliveries).toHaveLength(2);
+  expect(appendedBlock(deliveries[1].cards, deliveries[0].cards)).toBeUndefined();
+  expect(shown()).toEqual(["replacement"]);
 });

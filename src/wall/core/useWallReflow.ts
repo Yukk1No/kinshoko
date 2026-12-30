@@ -4,6 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useSta
 import type { MutableRefObject } from "react";
 import { flushSync } from "react-dom";
 import { remeasureScrollbar } from "../../ui/ScrollArea";
+import type { Positions } from "./wallPages";
 import { reducedNow } from "../../ui/reducedMotion";
 import { doubleClickSettings } from "./doubleClick";
 import { captureAnchor, resolveAnchor, zoomScrollTop, visible, type Anchor, type Layout } from "./layout";
@@ -31,7 +32,7 @@ export type ReflowState = {
 export type LiveGeometry = {
   layout: Layout | null;
   ids: string[];
-  position: ReadonlyMap<string, number>;
+  position: Positions;
 };
 
 type ReflowGeometry = LiveGeometry & { scrollTop: number; left: number; top: number; height: number };

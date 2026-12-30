@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { KeyboardEvent, MouseEvent, MutableRefObject } from "react";
 import { keymapRegistry } from "../../keymap/registry";
 import { isMenuKey, openMenuAt } from "../../ui/menuKey";
+import type { Positions } from "./wallPages";
 import {
   anchorSelection,
   clearSelection,
@@ -78,7 +79,7 @@ export function useWallInteractions<T extends WallItem>({
   reflowRef: MutableRefObject<ReflowState>;
   ids: string[];
   items: readonly T[];
-  position: ReadonlyMap<string, number>;
+  position: Positions;
   layout: Layout;
   tray: WallTrayConfig | null;
   trayIds: ReadonlySet<string>;
