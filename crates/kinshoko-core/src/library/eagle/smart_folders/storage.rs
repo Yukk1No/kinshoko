@@ -103,7 +103,7 @@ impl Source<'_, '_> {
             let existing = self.previous.remove(&node.id);
             let local_id = match existing {
                 Some(existing) if existing.edited => {
-                    self.mark_present(node)?;
+                    self.set_deleted(&node.id, false)?;
                     existing.id
                 }
                 prior => self.upsert(node, parent, prior)?,
@@ -141,7 +141,7 @@ impl Source<'_, '_> {
         } else {
             (None, None)
         };
-        let (id, parent) = if let Some(existing) = existing {
+        let id = if let Some(existing) = existing {
             if existing.parent.as_deref() != parent {
                 self.reparented.push(existing.id.clone());
             }
@@ -155,7 +155,7 @@ impl Source<'_, '_> {
                  WHERE id=?1 AND (name IS NOT ?2 OR (?3 IS NOT NULL AND query IS NOT ?3) OR parent_id IS NOT ?4)",
                 params![existing.id, name, query, parent, next_ord(self.tx, parent)?],
             )?;
-            (existing.id, parent.map(str::to_owned))
+            existing.id
         } else {
             let id = uuid::Uuid::now_v7().simple().to_string();
             self.tx.execute(
@@ -163,9 +163,12 @@ impl Source<'_, '_> {
                  VALUES (?1,?2,?3,?4,?5,?6,NULL,?3)",
                 params![id, name, parent, next_ord(self.tx, parent)?, query, now_ms()],
             )?;
-            (id, parent.map(str::to_owned))
+            id
         };
-        self.order.entry(parent).or_default().push(id.clone());
+        self.order
+            .entry(parent.map(str::to_owned))
+            .or_default()
+            .push(id.clone());
         if let Some(report) = report {
             self.tx.execute(
                 "INSERT INTO eagle_smart_folder(source_id,external_id,smart_folder_id,report,source_query_hash) VALUES (?1,?2,?3,?4,?5)
@@ -173,25 +176,22 @@ impl Source<'_, '_> {
                 params![self.id, node.id, id, report, hash],
             )?;
         } else {
-            self.mark_present(node)?;
+            self.set_deleted(&node.id, false)?;
         }
         Ok(id)
     }
 
-    fn mark_present(&self, node: &Node) -> Result<(), Error> {
+    fn set_deleted(&self, external_id: &str, deleted: bool) -> Result<(), Error> {
         self.tx.execute(
-            "UPDATE eagle_smart_folder SET source_deleted=0 WHERE source_id=?1 AND external_id=?2 AND source_deleted<>0",
-            params![self.id, node.id],
+            "UPDATE eagle_smart_folder SET source_deleted=?3 WHERE source_id=?1 AND external_id=?2 AND source_deleted<>?3",
+            params![self.id, external_id, deleted],
         )?;
         Ok(())
     }
 
     fn finish(self) -> Result<(), Error> {
         for external_id in self.previous.keys() {
-            self.tx.execute(
-                "UPDATE eagle_smart_folder SET source_deleted=1 WHERE source_id=?1 AND external_id=?2 AND source_deleted<>1",
-                params![self.id, external_id],
-            )?;
+            self.set_deleted(external_id, true)?;
         }
         for (parent, ids) in self.order {
             // Reorder this source's untouched siblings in their existing slots.
@@ -200,15 +200,9 @@ impl Source<'_, '_> {
                 "SELECT id FROM smart_folder WHERE parent_id IS ?1 AND folder_id IS NULL AND deleted_at IS NULL ORDER BY ord,id"
             )?.query_map([parent], |row| row.get(0))?.collect::<Result<_, _>>()?;
             let managed: BTreeSet<_> = ids.iter().collect();
-            let mut desired = ids.iter();
-            for slot in &mut current {
-                if managed.contains(slot) {
-                    slot.clone_from(
-                        desired
-                            .next()
-                            .expect("managed siblings have one slot per ID"),
-                    );
-                }
+            let slots = current.iter_mut().filter(|id| managed.contains(*id));
+            for (slot, desired) in slots.zip(&ids) {
+                slot.clone_from(desired);
             }
             smart_folders::renumber(self.tx, &current)?;
         }
@@ -227,18 +221,19 @@ pub(super) fn reports(tx: &Transaction) -> Result<Vec<EagleSmartFolderReport>, E
          JOIN active a ON a.id=f.id ORDER BY e.source_id,f.parent_id,f.ord,f.id",
         smart_folders::ACTIVE,
     ))?;
-    let mut rows = stmt.query([])?;
-    let mut reports = Vec::new();
-    while let Some(row) = rows.next()? {
-        reports.push(EagleSmartFolderReport {
-            source_id: row.get(0)?,
-            external_id: row.get(1)?,
-            smart_folder_id: row.get(2)?,
-            name: row.get(3)?,
-            source_deleted: row.get(4)?,
-            issues: serde_json::from_str(row.get_ref(5)?.as_str().map_err(rusqlite::Error::from)?)
+    stmt.query([])?
+        .and_then(|row| {
+            Ok(EagleSmartFolderReport {
+                source_id: row.get(0)?,
+                external_id: row.get(1)?,
+                smart_folder_id: row.get(2)?,
+                name: row.get(3)?,
+                source_deleted: row.get(4)?,
+                issues: serde_json::from_str(
+                    row.get_ref(5)?.as_str().map_err(rusqlite::Error::from)?,
+                )
                 .map_err(Error::SmartFolderQuery)?,
-        });
-    }
-    Ok(reports)
+            })
+        })
+        .collect()
 }

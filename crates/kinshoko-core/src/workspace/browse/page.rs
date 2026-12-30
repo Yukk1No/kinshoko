@@ -1,6 +1,20 @@
 use super::*;
 
 impl Workspace {
+    pub(super) fn with_selection<T>(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        query: &WorkspaceQuery,
+        safe: bool,
+        project: impl FnOnce(&BrowseResult) -> Result<T, CatalogError>,
+    ) -> Result<T, CatalogError> {
+        let window = self.browse_window(device, catalog, query, safe)?;
+        let value = project(&window.matches.rows)?;
+        self.confirm_page(device, catalog, window.matches.into_proof(window.revision))?;
+        Ok(value)
+    }
+
     /// 浏览一页：[`Self::browse_rows`]、读占位图、[`Self::confirm`] 连着做。应用壳在锁外读占位图，
     /// 分开调用这三步。
     pub fn browse(
@@ -85,15 +99,24 @@ pub(crate) struct BrowseWindow {
     revision: String,
 }
 
+impl Matches {
+    fn into_proof(self, revision: String) -> PageProof {
+        PageProof {
+            revision,
+            filters: self.filters,
+            built: self.cache_on_confirm.then_some((self.key, self.rows)),
+        }
+    }
+}
+
 impl BrowseWindow {
     pub(crate) fn materialize(self, query: &WorkspaceQuery) -> PendingPage {
         let Matches {
             offset,
-            key,
-            rows,
-            cache_on_confirm,
-            filters,
+            ref key,
+            ref rows,
             palettes,
+            ..
         } = self.matches;
         let total = rows.len() as u32;
         let images = query.stack_sets.then_some(rows.images() as u32);
@@ -106,11 +129,7 @@ impl BrowseWindow {
         });
         let cards = rows.window(offset, limit);
         PendingPage {
-            proof: PageProof {
-                revision: self.revision,
-                filters,
-                built: cache_on_confirm.then_some((key, rows)),
-            },
+            proof: self.matches.into_proof(self.revision),
             page: WorkspacePage {
                 cards,
                 total,

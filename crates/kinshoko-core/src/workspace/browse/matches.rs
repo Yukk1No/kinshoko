@@ -62,7 +62,7 @@ pub(super) struct Matches {
     pub(super) filters: TrackedFilters,
     pub(super) offset: usize,
     pub(super) key: String,
-    pub(super) rows: std::sync::Arc<BrowseResult>,
+    pub(super) rows: Arc<BrowseResult>,
     pub(super) cache_on_confirm: bool,
     /// 有颜色条件时，这个位置的色卡算完了多少。
     pub(super) palettes: Option<PaletteCoverage>,
@@ -75,18 +75,63 @@ pub(super) struct Place<'q> {
     pub(super) key: String,
 }
 
-fn query_key(
+pub(super) fn result_key(parts: impl Serialize) -> Result<String, CatalogError> {
+    Ok(digest(&serde_json::to_vec(&parts)?))
+}
+
+fn place_key(
     revision: &str,
-    scope: &WorkspaceScope,
+    query: &WorkspaceQuery,
     conditions: &ConditionTree,
-    stack_sets: bool,
 ) -> Result<String, CatalogError> {
-    Ok(digest(&serde_json::to_vec(&(
-        revision, scope, conditions, stack_sets,
-    ))?))
+    result_key((revision, &query.scope, conditions, query.stack_sets))
+}
+
+// Ordinary cursors check the key first. Color keys depend on the pool version,
+// so both numbers must be valid before we can even resolve the key.
+fn parse_page<'a>(raw: &'a str, known: Option<&str>) -> Result<(&'a str, usize), Error> {
+    let (key, offset) = raw.split_once(':').ok_or(Error::InvalidCursor)?;
+    if known.is_some_and(|expected| expected != key) {
+        return Err(Error::CursorExpired);
+    }
+    Ok((key, offset.parse().map_err(|_| Error::InvalidCursor)?))
+}
+
+pub(super) fn color_cursor(raw: &str) -> Result<(&str, usize, u32), Error> {
+    let (page, version) = raw.rsplit_once(':').ok_or(Error::InvalidCursor)?;
+    let (key, offset) = parse_page(page, None)?;
+    Ok((
+        key,
+        offset,
+        version.parse().map_err(|_| Error::InvalidCursor)?,
+    ))
 }
 
 impl Workspace {
+    pub(super) fn page_matches(
+        &mut self,
+        filters: TrackedFilters,
+        key: String,
+        offset: usize,
+        palettes: Option<PaletteCoverage>,
+        build: impl FnOnce(&mut Self, &TrackedFilters) -> Result<Arc<BrowseResult>, CatalogError>,
+    ) -> Result<Matches, CatalogError> {
+        let cached = self.browse_cache.get(&key);
+        let cache_on_confirm = cached.is_none();
+        let rows = match cached {
+            Some(rows) => rows,
+            None => build(self, &filters)?,
+        };
+        Ok(Matches {
+            filters,
+            offset,
+            key,
+            rows,
+            cache_on_confirm,
+            palettes,
+        })
+    }
+
     /// All cards in the browse result, in browse order, without reading placeholders.
     pub fn select_all(
         &mut self,
@@ -137,39 +182,11 @@ impl Workspace {
         })
     }
 
-    fn with_selection<T>(
-        &mut self,
-        device: &DeviceLibraries,
-        catalog: &mut TagCatalog,
-        query: &WorkspaceQuery,
-        safe: bool,
-        project: impl FnOnce(&BrowseResult) -> Result<T, CatalogError>,
-    ) -> Result<T, CatalogError> {
-        let snapshot = self.snapshot(device, catalog)?;
-        let matches = self.matching_rows(
-            device,
-            catalog,
-            &snapshot,
-            &snapshot.status(safe).revision,
-            query,
-            safe,
-        )?;
-        let value = project(&matches.rows)?;
-        if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
-            return Err(Error::CursorExpired.into());
-        }
-        matches.filters.confirm()?;
-        if matches.cache_on_confirm {
-            self.browse_cache.put(matches.key, matches.rows);
-        }
-        Ok(value)
-    }
-
     pub(super) fn matching_rows(
         &mut self,
         device: &DeviceLibraries,
         catalog: &mut TagCatalog,
-        snapshot: &std::sync::Arc<Snapshot>,
+        snapshot: &Arc<Snapshot>,
         revision: &str,
         query: &WorkspaceQuery,
         safe: bool,
@@ -179,40 +196,32 @@ impl Workspace {
         {
             return self.colored_rows(device, catalog, snapshot, query, &colors, safe);
         }
+        let place = self.resolve_place(device, catalog, snapshot, revision, query, safe)?;
+        self.place_rows(device, snapshot, revision, place, safe)
+    }
+
+    pub(super) fn place_rows(
+        &mut self,
+        device: &DeviceLibraries,
+        snapshot: &Arc<Snapshot>,
+        revision: &str,
+        place: Place<'_>,
+        safe: bool,
+    ) -> Result<Matches, CatalogError> {
         let Place {
             query,
             filters,
             key,
-        } = self.resolve_place(device, catalog, snapshot, revision, query, safe)?;
-        let query = query.as_ref();
+        } = place;
         let offset = match &query.cursor {
             None => 0,
-            Some(cursor) => {
-                let (revision, offset) = cursor.split_once(':').ok_or(Error::InvalidCursor)?;
-                if revision != key {
-                    return Err(Error::CursorExpired.into());
-                }
-                offset.parse::<usize>().map_err(|_| Error::InvalidCursor)?
-            }
+            Some(raw) => parse_page(raw, Some(&key))?.1,
         };
-        let cached = self.browse_cache.get(&key);
-        let hit = cached.is_some();
-        let collecting = std::time::Instant::now();
-        let rows = match cached {
-            Some(rows) => rows,
-            None => {
-                let rows = self.sorted_rows(device, snapshot, revision, query, safe, &filters)?;
-                crate::diagnostics::took("浏览：排出结果", collecting, Some(rows.len()));
-                rows
-            }
-        };
-        Ok(Matches {
-            offset,
-            key,
-            rows,
-            cache_on_confirm: !hit,
-            filters,
-            palettes: None,
+        self.page_matches(filters, key, offset, None, |workspace, filters| {
+            let collecting = std::time::Instant::now();
+            let rows = workspace.sorted_rows(device, snapshot, revision, &query, safe, filters)?;
+            crate::diagnostics::took("浏览：排出结果", collecting, Some(rows.len()));
+            Ok(rows)
         })
     }
 
@@ -220,7 +229,7 @@ impl Workspace {
         &mut self,
         device: &DeviceLibraries,
         catalog: &TagCatalog,
-        snapshot: &std::sync::Arc<Snapshot>,
+        snapshot: &Arc<Snapshot>,
         revision: &str,
         query: &'q WorkspaceQuery,
         safe: bool,
@@ -240,9 +249,9 @@ impl Workspace {
         } else {
             (Cow::Borrowed(query), None, None)
         };
-        let mut key = query_key(revision, &query.scope, &query.conditions, query.stack_sets)?;
+        let mut key = place_key(revision, &query, &query.conditions)?;
         if let Some(day) = day {
-            key = digest(&serde_json::to_vec(&(key, day))?);
+            key = result_key((key, day))?;
         }
         let saved_conditions = proof.is_some() && !query.conditions.conditions.is_empty();
         let mut filters = TrackedFilters(BTreeMap::new(), proof);
@@ -290,7 +299,7 @@ impl Workspace {
                 .iter()
                 .map(|(id, f)| (id, f.membership.fingerprint))
                 .collect();
-            key = digest(&serde_json::to_vec(&(key, versions))?);
+            key = result_key((key, versions))?;
         }
         Ok(Place {
             query,
@@ -299,7 +308,7 @@ impl Workspace {
         })
     }
 
-    pub(super) fn sorted_rows(
+    fn sorted_rows(
         &mut self,
         device: &DeviceLibraries,
         snapshot: &Arc<Snapshot>,
@@ -312,12 +321,7 @@ impl Workspace {
         let slot = 1 + u8::from(safe) * 2 + u8::from(query.stack_sets);
         let complete = query.scope == WorkspaceScope::All && filters.covers_live_sources(snapshot);
         if complete {
-            let key = query_key(
-                revision,
-                &query.scope,
-                &ConditionTree::default(),
-                query.stack_sets,
-            )?;
+            let key = place_key(revision, query, &ConditionTree::default())?;
             if let Some(rows) = self.browse_cache.get(&key) {
                 return Ok(rows);
             }
@@ -333,5 +337,27 @@ impl Workspace {
             rows.store(&self.conn, slot);
         }
         Ok(Arc::new(rows))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workspace_paging_cursor_formats_and_error_precedence() {
+        assert_eq!(parse_page("k:42", Some("k")).unwrap(), ("k", 42));
+        assert!(matches!(
+            parse_page("old:bad", Some("k")),
+            Err(Error::CursorExpired)
+        ));
+        assert!(matches!(
+            parse_page("k:2:3", Some("k")),
+            Err(Error::InvalidCursor)
+        ));
+        assert_eq!(color_cursor("k:2:3").unwrap(), ("k", 2, 3));
+        for invalid in ["k", "k:2", "k:bad:3", "k:2:3:4", "k:2:4294967296"] {
+            assert!(matches!(color_cursor(invalid), Err(Error::InvalidCursor)));
+        }
     }
 }
