@@ -12,10 +12,10 @@ function takeErrorSlot(): boolean {
   return ++errorCount <= LIMIT;
 }
 
-function sendError(message: string): void {
-  if (!takeErrorSlot()) return;
+function log(level: "error" | "warn", message: string): void {
+  if (level === "error" && !takeErrorSlot()) return;
   // 忽略失败：写日志本身失败时没有别处可记。
-  void invoke("log_frontend", { level: "error", message }).catch(() => {});
+  void invoke("log_frontend", { level, message }).catch(() => {});
 }
 
 /**
@@ -36,8 +36,9 @@ function withoutPaths(text: string, reason: unknown): string {
 }
 
 /** 兼容警告的 IPC 消息。落盘由后端只提取固定事件和错误代码。 */
-function describe(reason: unknown, text = reason instanceof Error ? reason.message : String(reason)): string {
+function describe(reason: unknown): string {
   if (reason instanceof CommandFailure) return reason.code;
+  const text = reason instanceof Error ? reason.message : String(reason);
   const line = text.trim().split(/\r?\n/, 1)[0].replace(/\s+/g, " ");
   const safe = withoutPaths(line, reason) || "unknown error";
   return safe.length > MAX_DETAIL ? `${safe.slice(0, MAX_DETAIL)}...` : safe;
@@ -59,14 +60,13 @@ export function resetErrorLogForTest(): void {
  * 界面无从提示、但排查要用的失败（#529）：记一条警告进运行日志。
  */
 export function logFailure(what: string, reason: unknown): void {
-  // 忽略失败：写日志本身失败时没有别处可记。
-  void invoke("log_frontend", { level: "warn", message: `${what}: ${describe(reason)}` }).catch(() => {});
+  log("warn", `${what}: ${describe(reason)}`);
 }
 
 /** 未捕获错误和 Promise 拒绝只传事件，不读取错误对象、消息或调用栈。 */
 export function recordUncaughtErrors(target: Window): () => void {
-  const onError = () => sendError("uncaught");
-  const onRejection = () => sendError("rejection");
+  const onError = () => log("error", "uncaught");
+  const onRejection = () => log("error", "rejection");
   target.addEventListener("error", onError);
   target.addEventListener("unhandledrejection", onRejection);
   return () => {

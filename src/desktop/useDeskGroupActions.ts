@@ -35,15 +35,6 @@ const lastOf =
   };
 const tilesOf = (region: TileRegion) => (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(TILES(region))];
 const memberOf = (el: HTMLElement) => el.closest<HTMLElement>(".desk-plate")?.dataset.member;
-const either =
-  (...picks: FocusPick[]): FocusPick =>
-  (root) => {
-    for (const pick of picks) {
-      const found = pick(root);
-      if (found) return found;
-    }
-    return null;
-  };
 
 /** 撤销记录各只有最近一次那份：移出（一张或不在桌面上的）共用一份，移到新参考组一份。 */
 type UndoSlot = "prune" | "split";
@@ -56,13 +47,23 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
   const { t } = useTranslation("desktop");
   const toast = useToast();
 
+  const run = async <T>(action: () => Promise<T>, done?: (value: T) => string | null) => {
+    try {
+      const value = await action();
+      const text = done?.(value);
+      if (text) toast.show({ title: text, tone: "success" });
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  };
+
   /** 批量动作做完之前不再接同一个（连点两下）；按钮不变灰，免得焦点先掉出去。 */
   const busy = useRef(false);
   const once = async (action: () => Promise<void>) => {
     if (busy.current) return;
     busy.current = true;
     try {
-      await action();
+      await run(action);
     } finally {
       busy.current = false;
     }
@@ -106,44 +107,45 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
 
   const repinAll = (groupId: string) =>
     once(async () => {
-      focusAfter(either(firstOf(TILES("pinned")), firstOf(TITLE)));
-      try {
-        const { failed } = await repinAllGroupMembers(groupId);
-        if (failed > 0) toast.error(t("deskPanel.repinFailed", { count: failed }));
-      } catch (e) {
-        toast.error(errorText(e));
-      }
+      focusAfter(firstOf(TILES("pinned"), TITLE));
+      const { failed } = await repinAllGroupMembers(groupId);
+      if (failed > 0) toast.error(t("deskPanel.repinFailed", { count: failed }));
     });
 
   const prune = (groupId: string, captures: number) =>
     once(async () => {
-      focusAfter(either(lastOf(TILES("pinned")), firstOf(TITLE, ...HOME)));
-      try {
-        const { count, token } = await pruneUnpinnedMembers(groupId);
-        if (count > 0 && token) {
-          offerPruneUndo(
-            token,
-            t("deskPanel.pruned", { count }),
-            captures > 0 ? t("deskPanel.prunedCaptures", { count: captures }) : undefined,
-          );
-        }
-      } catch (e) {
-        toast.error(errorText(e));
+      focusAfter(firstOf(lastOf(TILES("pinned")), TITLE, ...HOME));
+      const { count, token } = await pruneUnpinnedMembers(groupId);
+      if (count > 0 && token) {
+        offerPruneUndo(
+          token,
+          t("deskPanel.pruned", { count }),
+          captures > 0 ? t("deskPanel.prunedCaptures", { count: captures }) : undefined,
+        );
       }
     });
 
-  const removeMember = async (groupId: string, entry: Entry, region: TileRegion) => {
+  const neighbour = (region: TileRegion, id: string, missing: FocusPick): FocusPick => {
     const tiles = tilesOf(region);
-    const at = tiles(paneRef.current ?? document.body).findIndex((el) => memberOf(el) === entry.member.id);
-    // 同一块的下一张（卸载后它占了这个位置）、上一张；这一块空了到另一块、页标题；参考组随之消失时到名单。
-    focusAfter(
-      either(
-        (root) => tiles(root)[Math.max(0, at)] ?? tiles(root)[at - 1] ?? null,
-        lastOf(TILES(region === "pinned" ? "closed" : "pinned")),
-        firstOf(TITLE, ...HOME),
-      ),
-    );
-    try {
+    const at = tiles(paneRef.current ?? document.body).findIndex((el) => memberOf(el) === id);
+    if (at < 0) return missing;
+    return (root) => {
+      const remaining = tiles(root);
+      return remaining[at] ?? remaining[at - 1] ?? null;
+    };
+  };
+
+  const removeMember = (groupId: string, entry: Entry, region: TileRegion) =>
+    run(async () => {
+      // 同一块的下一张（卸载后它占了这个位置）、上一张；这一块空了到另一块、页标题；参考组随之消失时到名单。
+      focusAfter(
+        firstOf(
+          neighbour(region, entry.member.id, firstOf(TILES(region))),
+          lastOf(TILES(region === "pinned" ? "closed" : "pinned")),
+          TITLE,
+          ...HOME,
+        ),
+      );
       const token = await removeDeskGroupMember(groupId, entry.member.id);
       // 那组已经不在桌面上时没有撤销记录，不给“撤销”。
       if (token) {
@@ -154,38 +156,32 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
           isCapture ? t("deskPanel.prunedCaptures", { count: 1 }) : undefined,
         );
       }
-    } catch (e) {
-      toast.error(errorText(e));
-    }
-  };
+    });
 
   /**
    * 显示一张：不在桌面上的那张钉出来后，它原来那格卸载。焦点到托盘里的下一张、上一张；托盘空了到桌面上那块的
    * 同一张；都没有时到桌面上的第一张、页标题、名单。
    */
-  const showMember = async (groupId: string, entry: Entry) => {
-    if (isClosed(entry)) {
-      const closed = tilesOf("closed");
-      const at = closed(paneRef.current ?? document.body).findIndex((el) => memberOf(el) === entry.member.id);
-      focusAfter(
-        either(
-          (root) => (at < 0 ? null : (closed(root)[at] ?? closed(root)[at - 1] ?? null)),
-          (root) => tilesOf("pinned")(root).find((el) => memberOf(el) === entry.member.id) ?? null,
-          firstOf(TILES("pinned"), TITLE, ...HOME),
-        ),
-      );
-    }
-    try {
+  const showMember = (groupId: string, entry: Entry) =>
+    run(async () => {
+      if (isClosed(entry)) {
+        focusAfter(
+          firstOf(
+            neighbour("closed", entry.member.id, () => null),
+            (root) => tilesOf("pinned")(root).find((el) => memberOf(el) === entry.member.id) ?? null,
+            TILES("pinned"),
+            TITLE,
+            ...HOME,
+          ),
+        );
+      }
       await showGroupMember(groupId, entry.member.id);
-    } catch (e) {
-      toast.error(errorText(e));
-    }
-  };
+    });
 
-  const split = async (day: string) => {
-    // 换到新的那组：落在它的页标题上，读屏先报出是哪一组。
-    focusAfter(firstOf(TITLE));
-    try {
+  const split = (day: string) =>
+    run(async () => {
+      // 换到新的那组：落在它的页标题上，读屏先报出是哪一组。
+      focusAfter(firstOf(TITLE));
       const done = await splitOffReferenceGroup(day);
       if (!done) return;
       offerUndo(
@@ -195,14 +191,11 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
           : { title: t("deskPanel.splitDone") },
         undoSplitOff,
       );
-    } catch (e) {
-      toast.error(errorText(e));
-    }
-  };
+    });
 
   /** 删除能撤销，所以不先确认：直接删，再给带“撤销”的轻提示。提示关了还没撤销就真正删除暂放的那份。 */
-  const removeGroup = async (g: GroupSummary) => {
-    try {
+  const removeGroup = (g: GroupSummary) =>
+    run(async () => {
       const deleted = await deleteReferenceGroup(g.id);
       const description = groupLabel(g);
       let state: "deleted" | "restoring" | "restored" | "retry" = "deleted";
@@ -228,10 +221,7 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
           if (state === "deleted") void purgeDeletedReferenceGroup(deleted.groupId).catch(() => {});
         },
       });
-    } catch (e) {
-      toast.error(errorText(e));
-    }
-  };
+    });
 
-  return { repinAll, prune, removeMember, showMember, split, removeGroup };
+  return { run, repinAll, prune, removeMember, showMember, split, removeGroup };
 }

@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
+import type { DeleteReceipt } from "../bindings/DeleteReceipt";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
 import type { PinCaptureMode } from "../bindings/PinCaptureMode";
 import {
@@ -42,13 +43,10 @@ export function useCaptureActions(entries: readonly CaptureEntry[] | null, focus
   };
 
   const pinMany = async (ids: readonly string[]) => {
-    for (const id of ids) {
-      try {
-        await pinCapture(id, "recallOrPin");
-      } catch (error) {
-        failed(error);
-        return;
-      }
+    try {
+      for (const id of ids) await pinCapture(id, "recallOrPin");
+    } catch (error) {
+      failed(error);
     }
   };
 
@@ -58,7 +56,10 @@ export function useCaptureActions(entries: readonly CaptureEntry[] | null, focus
 
   /** 撤销槽只有一个：新的删除顶掉旧提示，旧提示上的“撤销”不会撤到新的那批上。 */
   const undoToast = useRef<{ token: string; id: string } | null>(null);
-  const offerUndo = (token: string, expiresAtMs: number | null, title: string, description: string | undefined) => {
+  const offerUndo = ({ token, expiresAtMs }: DeleteReceipt, gone: ReadonlySet<string>, title: string) => {
+    if (!token) return;
+    const pinned = entries?.some((entry) => entry.pinned && gone.has(entry.id));
+    const description = pinned ? t("deletedPinnedNote") : undefined;
     if (undoToast.current) toast.close(undoToast.current.id);
     const expired = () => expiresAtMs !== null && Date.now() >= expiresAtMs;
     // 每次点击都会关掉当前提示。重试有自己的关闭回调和计时器，但沿用原回执的截止时间。
@@ -109,17 +110,10 @@ export function useCaptureActions(entries: readonly CaptureEntry[] | null, focus
     const order = entries?.map((entry) => entry.id) ?? [];
     const gone = new Set(ids);
     const next = neighbourAfter(order, gone);
-    const pinned = entries?.some((entry) => gone.has(entry.id) && entry.pinned) ?? false;
     try {
       const receipt = await deleteCaptures([...ids]);
       focusAfter(next ? tileOpen(next) : emptyStart);
-      if (receipt.token)
-        offerUndo(
-          receipt.token,
-          receipt.expiresAtMs,
-          receipt.count === 1 ? t("deleted") : t("deletedCount", { count: receipt.count }),
-          pinned ? t("deletedPinnedNote") : undefined,
-        );
+      offerUndo(receipt, gone, receipt.count === 1 ? t("deleted") : t("deletedCount", { count: receipt.count }));
       return true;
     } catch (error) {
       failed(error);
@@ -131,15 +125,7 @@ export function useCaptureActions(entries: readonly CaptureEntry[] | null, focus
   const clearUncollected = async () => {
     try {
       const receipt = await clearUncollectedCaptures();
-      const gone = new Set(receipt.removedIds);
-      const pinned = entries?.some((entry) => gone.has(entry.id) && entry.pinned) ?? false;
-      if (receipt.token)
-        offerUndo(
-          receipt.token,
-          receipt.expiresAtMs,
-          t("cleaned", { count: receipt.count }),
-          pinned ? t("deletedPinnedNote") : undefined,
-        );
+      offerUndo(receipt, new Set(receipt.removedIds), t("cleaned", { count: receipt.count }));
     } catch (error) {
       failed(error);
     }

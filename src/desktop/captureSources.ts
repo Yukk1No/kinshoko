@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent } from "react";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { listen } from "@tauri-apps/api/event";
 import { reportCaptureReferences } from "../ipc";
 import { logFailure } from "../runLog";
 import type { CaptureReference } from "../bindings/CaptureReference";
@@ -9,7 +9,6 @@ type Provider = { priority: number; read: () => CaptureReference[] | null };
 const providers = new Set<Provider>();
 const instance = crypto.randomUUID();
 let generation = 0;
-let installation = 0;
 
 /**
  * Every element with its rectangle, read once per collection (#216). Each captured image used to walk the whole
@@ -18,10 +17,17 @@ let installation = 0;
  */
 type Painted = { node: HTMLElement; rect: DOMRect }[];
 /** Inside `readCaptureFrame`: the shared rectangles, read on first use; `null` until then. */
-let frame: { nodes: Painted | null } | null = null;
+let frame: { nodes: Painted | null; rects: Map<HTMLElement, DOMRect> } | null = null;
+function bounds(node: HTMLElement) {
+  const cached = frame?.rects.get(node);
+  if (cached) return cached;
+  const rect = node.getBoundingClientRect();
+  frame?.rects.set(node, rect);
+  return rect;
+}
 function paintedNodes(): Painted {
   const read = () =>
-    [...document.querySelectorAll<HTMLElement>("body *")].map((node) => ({ node, rect: node.getBoundingClientRect() }));
+    [...document.querySelectorAll<HTMLElement>("body *")].map((node) => ({ node, rect: bounds(node) }));
   if (!frame) return read();
   return (frame.nodes ??= read());
 }
@@ -30,11 +36,12 @@ function paintedNodes(): Painted {
  * A report with no visible image (a modal covers the wall, nothing is loaded) reads none.
  */
 export function readCaptureFrame<T>(read: () => T): T {
-  frame = { nodes: null };
+  const previous = frame;
+  frame = { nodes: null, rects: new Map() };
   try {
     return read();
   } finally {
-    frame = null;
+    frame = previous;
   }
 }
 
@@ -57,8 +64,8 @@ export function captureImage(
     Number(style.opacity || 1) === 0
   )
     return null;
-  const box = image.getBoundingClientRect();
-  const limit = clip.getBoundingClientRect();
+  const box = bounds(image);
+  const limit = bounds(clip);
   if (box.width <= 0 || box.height <= 0 || limit.width <= 0 || limit.height <= 0) return null;
   const scale = Math.min(box.width / width, box.height / height);
   const shown = {
@@ -152,20 +159,15 @@ const DOM_DIRTY_EVENTS = [
 ] as const;
 
 function install() {
-  const version = ++installation;
-  let unlisten: UnlistenFn | null = null;
   let requestGeneration = 0;
   let observer: MutationObserver | null = null;
   let resize: ResizeObserver | null = null;
-  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
   const dirty = () => {
     generation += 1;
   };
   const stopWatching = () => {
-    if (idleTimer !== null) {
-      clearTimeout(idleTimer);
-      idleTimer = null;
-    }
+    clearTimeout(idleTimer);
     if (!observer && !resize) return;
     observer?.disconnect();
     observer = null;
@@ -183,17 +185,24 @@ function install() {
       resize.observe(document.documentElement);
       for (const name of DOM_DIRTY_EVENTS) window.addEventListener(name, dirty, true);
     }
-    if (idleTimer !== null) clearTimeout(idleTimer);
+    clearTimeout(idleTimer);
     idleTimer = setTimeout(stopWatching, WATCH_IDLE_MS);
   };
   const frame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
-  void listen<{ request: string }>("capture-reference-request", async ({ payload }) => {
+  function dispose() {
+    stop = null;
+    void listening.then((off) => off?.());
+    stopWatching();
+  }
+  stop = dispose;
+  const listening = listen<{ request: string }>("capture-reference-request", async ({ payload }) => {
+    if (stop !== dispose) return;
     const request = ++requestGeneration;
     touchWatch();
     // Let committed layout and image paint reach the compositor before the native grab.
     await frame();
     await frame();
-    if (version !== installation || request !== requestGeneration || !providers.size) return;
+    if (stop !== dispose || request !== requestGeneration || !providers.size) return;
     if (
       observer?.takeRecords().length ||
       document
@@ -217,17 +226,5 @@ function install() {
       // 忽略失败：交不上时后端等满 3 秒自己报错，截图那边会提示。
     });
     // 装不上时每次截图都等满 3 秒、由后端报错；记一条，排查时知道是这边没在听。
-  })
-    .then((off) => {
-      if (version === installation) unlisten = off;
-      else off();
-    })
-    .catch((e) => logFailure("listen capture-reference-request", e));
-  stop = () => {
-    installation += 1;
-    requestGeneration += 1;
-    unlisten?.();
-    stopWatching();
-    stop = null;
-  };
+  }).catch((e) => logFailure("listen capture-reference-request", e));
 }

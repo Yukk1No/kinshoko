@@ -64,8 +64,8 @@ it("一次报告里所有参考图共用同一份元素矩形，读取次数不�
   const nodes = document.querySelectorAll("body *").length;
   reads = 0;
   readCaptureFrame(() => read(clip, images));
-  // 每张图自己与裁切范围各读一次，加上整页一遍。
-  expect(reads).toBeLessThanOrEqual(nodes + images.length * 2);
+  // 图和裁切范围也在整页里，每个节点只读一次。
+  expect(reads).toBeLessThanOrEqual(nodes);
 });
 
 it("报告里没有可见的参考图时不读元素矩形", () => {

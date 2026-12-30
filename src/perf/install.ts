@@ -2,7 +2,7 @@
 // 只由 main.tsx 在 perfEnabled() 为真时动态导入；发行构建不包含本目录。
 
 import { estimateRefresh, summarizeFrames, type FrameReport } from "./frameStats";
-import { browserEnv, createFrameProbe, type ProbeEnv } from "./frameProbe";
+import { browserEnv, nextFrame, createFrameProbe, type ProbeEnv } from "./frameProbe";
 import { PROBE_VERSION, SCENARIOS, runWallScenarios, type RunOptions, type WallPerfReport } from "./wallScenarios";
 import { measureSelections, type InspectorReport, type SelectionOptions } from "./inspector";
 
@@ -36,7 +36,7 @@ export function installPerfProbe(target: Window & { __kinshokoPerf?: KinshokoPer
       const probe = createFrameProbe(env);
       probe.start();
       const start = env.now();
-      while (env.now() - start < ms) await new Promise((resolve) => env.raf(resolve));
+      while (env.now() - start < ms) await nextFrame(env);
       const capture = probe.stop();
       const refreshMs = options?.refreshMs ?? estimateRefresh(capture.stamps) ?? 1000 / 60;
       return {

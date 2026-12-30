@@ -100,3 +100,8 @@ describe("summarizeFrames", () => {
     expect(report.pass.all).toBe(false);
   });
 });
+
+it("summarizes long recordings without spreading all intervals as arguments", () => {
+  const stamps = Array.from({ length: 200_000 }, (_, i) => i * 16);
+  expect(summarizeFrames(stamps, { refreshMs: 16 })).toMatchObject({ max: 16, p99: 16 });
+});

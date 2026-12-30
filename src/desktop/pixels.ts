@@ -10,12 +10,12 @@ export interface Point {
   y: number;
 }
 
-export interface Rect {
-  x: number;
-  y: number;
+export interface Rect extends Point {
   width: number;
   height: number;
 }
+
+type ScreenSize = Pick<Rect, "width" | "height">;
 
 /** 拖动起点与当前点围成的选区，单位与输入相同。 */
 export function selectionRect(a: Point, b: Point): Rect {
@@ -30,9 +30,10 @@ export function selectionRect(a: Point, b: Point): Rect {
 /**
  * 拖动中的选区。按下后没有移动（例如双击钉住）时保留原来的选区，免得第二次按下把它清掉。
  */
-export function dragSelection(previous: Rect | null, start: Point, current: Point): Rect | null {
+export function dragSelection(previous: Rect | null, start: Point, current: Point, screen?: ScreenSize): Rect | null {
   if (start.x === current.x && start.y === current.y) return previous;
-  return selectionRect(start, current);
+  const rect = selectionRect(start, current);
+  return screen ? reachEdges(rect, screen) : rect;
 }
 
 /** 选区的一条边或一个角，按方位命名（n 上、s 下、w 左、e 右），也是对应的 CSS 缩放光标名。 */
@@ -61,13 +62,7 @@ export function selectionPart(rect: Rect, at: Point, reach: number): SelectionPa
  * 按住选区的一部分拖动 (dx, dy) 后的选区。内部是平移，整个选区夹在显示器（冻结屏幕 `screen`）里；
  * 边或角只动那几条边，拖过对边时翻过去，右、下边照框选一样补到边缘（[`reachEdges`]）。没有移动时原样返回。
  */
-export function editSelection(
-  rect: Rect,
-  part: Grip | "inside",
-  dx: number,
-  dy: number,
-  screen: { width: number; height: number },
-): Rect {
+export function editSelection(rect: Rect, part: Grip | "inside", dx: number, dy: number, screen: ScreenSize): Rect {
   if (dx === 0 && dy === 0) return rect;
   if (part === "inside") {
     const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), Math.max(max, 0));
@@ -92,7 +87,7 @@ const EDGE_REACH = 2;
  * 而选区不含指针所在的那一列／行，所以最后一列、一行原本选不到；框选窗口又让出了最下面一行
  * （#230，ADR 0011），从下往上拖时起点最低只到倒数第二行。
  */
-export function reachEdges(rect: Rect, screen: { width: number; height: number }): Rect {
+export function reachEdges(rect: Rect, screen: ScreenSize): Rect {
   const x = Math.max(0, rect.x);
   const y = Math.max(0, rect.y);
   let right = Math.min(screen.width, rect.x + rect.width);

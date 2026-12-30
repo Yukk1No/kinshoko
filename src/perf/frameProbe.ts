@@ -12,6 +12,8 @@ export type ProbeEnv = {
   observe: (types: string[], cb: PerformanceObserverCallback) => { types: string[]; disconnect: () => void };
 };
 
+export const nextFrame = (env: ProbeEnv) => new Promise<number>((resolve) => env.raf(resolve));
+
 export type FrameCapture = {
   stamps: number[];
   longTasks: LongTask[];

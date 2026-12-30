@@ -5,7 +5,7 @@
 // WebView2 performance trace 加真实滚轮另测（见 docs/implementation/spec-102-t07.md）。
 
 import { BUDGET, estimateRefresh, summarizeFrames, type FrameReport } from "./frameStats";
-import { browserEnv, createFrameProbe, type ProbeEnv } from "./frameProbe";
+import { browserEnv, nextFrame, createFrameProbe, type ProbeEnv } from "./frameProbe";
 import { zoomDensity } from "../wall/zoom";
 import { createReplacementProbe, type ReplacementReport } from "./replacement";
 
@@ -120,8 +120,6 @@ export type RunOptions = {
   /** 滚动场景同时观察每个可见区间的缩略图替换时间（#123）。会给卡片挂观察器，帧时间另跑一轮不开它的。 */
   observeReplacement?: boolean;
 };
-
-const nextFrame = (env: ProbeEnv) => new Promise<number>((resolve) => env.raf(resolve));
 
 async function wait(env: ProbeEnv, ms: number) {
   const until = env.now() + ms;
