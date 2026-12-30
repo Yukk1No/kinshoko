@@ -2,12 +2,12 @@
 
 基线为 `origin/main` 的 `f088d0fc5fd9ca96c9d828d56f672f4d61aceeca`（2026-12-31，北京时间）。下文行号均指这个提交。片段是建议的修改，仓库中只新增本报告。
 
-共 32 项，按可复现的前端时序、恢复、线程与时钟、Windows 清理、预算与退出、端口分组。先修 **F1–F3**。三条都能在不改产品代码的情况下让正常实现报错，控制同一处时间后通过。再补 **B1–B3** 对恢复写入、回滚、再次启动的断言。否则一处 Windows 文件占用既可以把正确实现打红，也可以让故障注入根本没跑到目标点就变绿。
+共 33 项，按可复现的前端时序、恢复、线程与时钟、Windows 清理、预算与退出、端口分组。先修 **F1–F3**。三条都能在不改产品代码的情况下让正常实现报错，控制同一处时间后通过。**B5** 在两个窗口交错完成时实测丢失焦点，可直接按给出的事件次序补回归测试。再补 **B1–B3** 对恢复写入、回滚、再次启动的断言。否则一处 Windows 文件占用既可以把正确实现打红，也可以让故障注入根本没跑到目标点就变绿。
 
 - **高** 表示会误判恢复、数据持久化或安全模式等关键保证，或已有同一断言的 CI 红灯和本地复现。**中** 表示可让功能测试误报或漏掉指定回归，**低** 表示影响限于手动验收或性能采样。
 - **复现** 指明确给出了本次实际观测的结果与扰动；**静态** 给出能越过断言边界的具体次序，不代表已在 CI 发生。**盲区** 按一个可独立触发的分支或事件顺序计，列出最接近的现有测试和它少验证的那一步，不把整个模块说成零覆盖。
 - 扫描 `git ls-files` 中 909 个 Rust 文件（488 个含 `#[test…]` 或同类带命名空间的测试标注）、552 个 `src` 测试、33 个 `scripts/*.test.mjs`、31 个 `e2e` 模块及 1 个设计原型测试。核过 `crates/kinshoko-core/Cargo.toml:9-14`、`crates/kinshoko-core/tests/integration.rs:1-274`、`#[path]` / `include!` 和 `vite.config.ts:31-39` 的入口。仅用于卡死保护、轮询已发出的信号、显式虚拟时间、URL 样本和 `bind("127.0.0.1:0")` 不单独算缺陷。
-- 复核入口见文末。前端扰动通过 Vitest 的 Vite `transform` 在内存改测试，未写回源码。Linux 环境没有 Cargo 或 Windows 桌面，Rust 与 Win32 结论按代码路径给出，未声称实机复现。
+- 复核入口见文末。前端扰动通过 Vitest 的 Vite `transform` 在内存改测试，B5 修复对照还临时替换了组件片段，均未写回源码。Linux 环境没有 Cargo 或 Windows 桌面，Rust 与 Win32 结论按代码路径给出，未声称实机复现。
 
 [前端](#一前端时序) · [恢复](#二恢复链上的失败与漏测) · [Rust](#三rust-的时间与线程交错) · [Windows](#四windows-句柄与后台清理) · [预算与退出](#五预算误判与退出盲区) · [固定端口](#六固定端口) · [复核命令](#七复核记录)
 
@@ -223,6 +223,9 @@ fn rollback_can_finish_after_the_journal_is_unlocked() {
 
 ```rust
 fn mark_rolled_back(path: &Path, source: &Journal) -> Result<Journal, BackupError> {
+    if !source.staged.is_empty() && !stage::inventory(source)?.is_subset(&source.staged) {
+        return Err(RestoreProblem::StageNotOwned.into());
+    }
     let cleanup = Journal {
         version: REGISTERING,
         id: source.id.clone(),
@@ -331,6 +334,74 @@ it("H08 文件恢复取消请求晚失败，完成按钮仍保留焦点", async 
   expect(document.activeElement).toBe(done);
   expect(fake.calls("restore_backup_file")).toHaveLength(1);
 });
+```
+
+### B5 · 中 · 另一窗口先登记成功、当前窗口设置重试后失败，焦点实际落到 BODY（盲区，已复现）
+
+`src/backup/BackupFileRestore.test.tsx:517-543` 先让设置重试成功，`:669-683` 在重开的备份中接收另一窗口的登记，`:741-782` 轮流点两个按钮。三者都缺少下面的交错。它不依赖 sleep；让两个 IPC 按指定顺序完成即可。
+
+1. 图库已恢复但登记失败，偏好设置也失败。聚焦“重试设置”并点击，把这次请求挂起。`src/backup/BackupFileRestore.tsx:200-204,215-232` 持有 busy。
+2. 另一窗口完成登记并发 `workspace-changed`。`src/backup/RestoreSession.tsx:71-80` 只用 `joining.busy` 阻止更新，文件设置重试没有挡住登记回执。`:113-118` 的次按钮消失，`:81-89` 主按钮的 key 从 `add` 变为 `settings`。挂载时仍禁用，`autoFocus` 不能聚焦。
+3. 设置重试失败，主按钮变为可用，key 不再变化。原始实现实收 `BODY`，键盘用户失去当前操作位置。恢复命令仍只有一次。与 B4 的迟到取消错误是两条独立路径。
+
+在 `src/backup/BackupFileRestore.test.tsx` 末尾补下面的用例。未修改组件时最后的标签名断言报 `expected 'BODY' to be 'BUTTON'`。以 Vite 内存替换下方组件片段后，先定向回跑本例和六条相邻用例，7/7 通过。再运行该文件全部 32 条原用例及 B4、B5，34/34 通过。此处验证的是 jsdom，尚未在真实 WebView2 验收。
+
+```tsx
+it("H08 另一窗口登记成功而设置重试仍未结束，失败后焦点回到重试", async () => {
+  const library = report.libraries[0].library;
+  const pending = { restoreId: "r1", libraries: [
+    { ...library, reason: { code: "restoreRegistrationPending" as const } },
+  ] };
+  const failure = { code: "io", detail: "busy" };
+  const later = Promise.withResolvers<never>();
+  const fake = fakeBackend.typed({
+    plan_restore_names: planNames(), registered_libraries: [],
+    restore_backup_file: { ...report, unregistered: pending },
+    preview_application_settings: settingsPreview,
+    restore_application_settings: vi.fn().mockRejectedValueOnce(failure).mockReturnValue(later.promise),
+  });
+  render(<BackupFileRestore view={view()} onClose={vi.fn()} />);
+  await chooseLocation();
+  await restoreWhenReady();
+  const first = await screen.findByRole("button", { name: "重试设置" });
+  act(() => first.focus());
+  fireEvent.click(first);
+  await waitFor(() => expect(fake.calls("restore_application_settings")).toHaveLength(2));
+  await act(() => emit("workspace-changed", {
+    revision: "r2", libraries: [{ library, unavailable: null }],
+  }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "加入列表" })).toBeNull());
+  const retry = screen.getByRole<HTMLButtonElement>("button", { name: "重试设置" });
+  expect(retry.disabled).toBe(true);
+  await act(async () => later.reject(failure));
+  await waitFor(() => expect(retry.disabled).toBe(false));
+  expect(fake.calls("restore_backup_file")).toHaveLength(1);
+  expect(document.activeElement?.tagName).toBe("BUTTON");
+  expect(document.activeElement).toBe(retry);
+});
+```
+
+在 `src/backup/RestoreSession.tsx:81` 前插入下段，83 行换成 `ref={primaryRef} key={step}`，保留原有 `autoFocus`。只为忙碌中刚换过步骤的那个节点补一次焦点；已转到另一个可聚焦控件时不抢回来。
+
+```tsx
+  const primaryRef = useRef<HTMLButtonElement>(null);
+  const pendingFocus = useRef<HTMLButtonElement | null>(null);
+  const step = waiting ? (retry ? "add" : "add-only") : retry ? "settings" : "done";
+  const previousStep = useRef(step);
+  const receiptVisible = !!file && !!done;
+  useLayoutEffect(() => {
+    const button = primaryRef.current;
+    if (previousStep.current !== step) {
+      previousStep.current = step;
+      pendingFocus.current = receiptVisible && busy ? button : null;
+    }
+    if (!receiptVisible) pendingFocus.current = null;
+    if (busy || !button || pendingFocus.current !== button) return;
+    pendingFocus.current = null;
+    if (document.activeElement === document.body && !button.closest("[hidden], [inert]")) {
+      button.focus();
+    }
+  }, [step, busy, receiptVisible]);
 ```
 
 ## 三、Rust 的时间与线程交错
