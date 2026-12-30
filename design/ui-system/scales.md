@@ -172,7 +172,7 @@
 | `--t-progress` | 600 ms | 打标进度环的弧长变化（`src/wall/wall-floats.css`）；水彩盘一格上色（`src/colors/colors.css`） |
 | `--t-wash` | 480 ms | 选色区展开时色谱从左往右化开（`src/colors/colors.css`） |
 | `--t-indicator` | 360 ms | 左栏选中短条滑动（`src/library/useIndicatorSlide.ts`） |
-| `--t-island` | 560 ms | 右下角的后台进度胶囊变形、进出（`src/ui/Island.tsx`、`src/wall/wall-floats.css`）；水彩盘各格落下、长满和收笔，顶栏打不开时的一格颜料与说明（`src/colors/colors.css`） |
+| `--t-island` | 560 ms | 右下角的后台进度胶囊变形、进出（`src/ui/Island.tsx`、`src/wall/wall-floats.css`）；水彩盘各格落下、长满和收笔，顶栏打不开时的一格颜料与说明（`src/colors/colors.css`）；补完后图片墙自己换新时，其余的图让开（`src/workspace/LibraryWorkspace.tsx`） |
 | `--t-fold` | 400 ms | 选色区往下展开，收起仍用 `--t-slow`（`src/colors/colors.css`） |
 | `--t-stagger` | 18 ms | 侧栏目录展开时各行依次落下，每行晚这么多（`src/shell/sidebar.css`）；选色区展开时的试色、水彩盘的各格也按它错开（`src/colors/colors.css`） |
 | `--t-toast` | 400 ms | 轻提示叠放与展开时的位移（`src/ui/toast.css`） |
