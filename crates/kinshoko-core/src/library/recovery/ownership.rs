@@ -58,7 +58,7 @@ pub(in crate::library) fn proof(root: &Path, rel: &str) -> PathBuf {
 
 // original_removal has no intent id. Persist its proof before the transaction
 // under the same publication lock. A rolled-back proof is swept like a stage.
-pub(super) fn remember(root: &Path, rel: &str, stamp: Option<&str>) -> io::Result<()> {
+fn remember(root: &Path, rel: &str, stamp: Option<&str>) -> io::Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(root.join(STAGING_DIR))?;
     file.write_all(stamp.unwrap_or_default().as_bytes())?;
     file.as_file().sync_all()?;
@@ -81,12 +81,30 @@ pub(in crate::library) fn remember_image(
 }
 
 pub(in crate::library) fn remember_path(root: &Path, rel: &str) -> io::Result<()> {
-    let stamp = match File::open(root.join(rel)) {
-        Ok(file) => identity(&file)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
-    };
+    let stamp = identity_at(&root.join(rel))?;
     remember(root, rel, stamp.as_deref())
+}
+
+fn identity_at(path: &Path) -> io::Result<Option<String>> {
+    match File::open(path) {
+        Ok(file) => identity(&file),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Multiple stages can register before any of them publishes. Only the
+/// stage whose file actually won the public name can transfer its proof.
+pub(super) fn defer(root: &Path, pending: &Pending) -> io::Result<bool> {
+    let Some(stamp) = owner(&pending.id) else {
+        return Ok(false);
+    };
+    let target = root.join(&pending.rel_path);
+    if !detached(&target, stamp).try_exists()? && identity_at(&target)?.as_deref() != Some(stamp) {
+        return Ok(false);
+    }
+    remember(root, &pending.rel_path, Some(stamp))?;
+    Ok(true)
 }
 
 pub(in crate::library) fn removal(root: &Path, rel: &str) -> io::Result<Option<String>> {
@@ -114,38 +132,43 @@ pub(in crate::library) fn move_without_overwrite(from: &Path, to: &Path) -> io::
     source.persist_noclobber(to).map_err(|e| e.error)
 }
 
-pub(super) fn detached(target: &Path) -> PathBuf {
-    let mut name = std::ffi::OsString::from(".withdrawing-");
-    name.push(target.file_name().unwrap_or_default());
-    target.with_file_name(name)
+// NTFS can tunnel the previous creation time onto a file renamed to a
+// recently vacated name. Never reuse that name for another file generation.
+// Derive it from the durable proof so crash recovery can find it again.
+fn detached(target: &Path, stamp: &str) -> PathBuf {
+    target.with_file_name(format!(
+        ".withdrawing-{:x}",
+        Sha256::digest(stamp.as_bytes())
+    ))
 }
 
 /// Another open writer may arrive before the next reconciliation. Finish
 /// checking the old generation before its evidence can be superseded.
 pub(super) fn resume_detached(inner: &crate::library::Inner, rel: &str) -> Result<bool, Error> {
-    if !detached(&inner.root.join(rel)).try_exists()? {
-        return Ok(false);
-    }
-    let debt = inner
-        .readers
-        .get()
-        .query_row(
+    let debts = {
+        let conn = inner.readers.get();
+        let mut stmt = conn.prepare_cached(
             "SELECT sha256, NULL FROM original_removal WHERE rel_path=?1
-         UNION ALL SELECT sha256, id FROM import_pending WHERE rel_path=?1 AND target_existed=0
-         LIMIT 1",
-            [rel],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
-        )
-        .optional()?;
-    let Some((sha, id)) = debt else {
-        return Ok(false);
+             UNION ALL SELECT sha256, id FROM import_pending WHERE rel_path=?1 AND target_existed=0",
+        )?;
+        stmt.query_map([rel], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?
     };
-    let stamp = match id {
-        Some(id) => owner(&id).map(str::to_owned),
-        None => removal(&inner.root, rel)?,
-    };
-    super::retire(&inner.root, rel, &sha, None, stamp.as_deref())?;
-    Ok(true)
+    for (sha, id) in debts {
+        let stamp = match id {
+            Some(id) => owner(&id).map(str::to_owned),
+            None => removal(&inner.root, rel)?,
+        };
+        if let Some(stamp) = stamp
+            && detached(&inner.root.join(rel), &stamp).try_exists()?
+        {
+            super::retire(&inner.root, rel, &sha, None, Some(&stamp))?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Never put an unchecked object in the sweepable staging area. A crash here
@@ -158,9 +181,9 @@ pub(super) fn withdraw(
     size: Option<i64>,
     stamp: Option<&str>,
 ) -> io::Result<bool> {
-    let checking = detached(target);
+    let Some(stamp) = stamp else { return Ok(false) };
+    let checking = detached(target, stamp);
     if !checking.try_exists()? {
-        let Some(stamp) = stamp else { return Ok(false) };
         match target.symlink_metadata() {
             Ok(meta) if meta.is_dir() => return Err(io::ErrorKind::IsADirectory.into()),
             Ok(_) if matches(target, stamp, sha, size)? => {}
@@ -173,9 +196,7 @@ pub(super) fn withdraw(
         move_without_overwrite(target, &checking)?;
         crate::library::fault::hit("recovery_after_detach");
     }
-    if let Some(stamp) = stamp
-        && matches(&checking, stamp, sha, size)?
-    {
+    if matches(&checking, stamp, sha, size)? {
         move_without_overwrite(&checking, private)?;
         return Ok(true);
     }

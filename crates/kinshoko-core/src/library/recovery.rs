@@ -247,9 +247,7 @@ fn withdraw(
                 |r| r.get::<_, bool>(0),
             )?;
         if shared || cleanup.is_none() {
-            let target = root.join(&p.rel_path);
-            if target.try_exists()? || ownership::detached(&target).try_exists()? {
-                ownership::remember(root, &p.rel_path, ownership::owner(&p.id))?;
+            if ownership::defer(root, p)? {
                 deferred.push(*p);
             }
         } else {

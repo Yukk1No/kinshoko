@@ -182,6 +182,38 @@ fn a_lease_defers_cleanup_until_release() {
 }
 
 #[test]
+fn a_lease_keeps_the_publisher_proof_when_a_batch_reuses_its_original() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = std::path::absolute(temp.path().join("library")).unwrap();
+    let paths = write_inputs(&root);
+    std::fs::copy(&paths[1], &paths[2]).unwrap();
+    let writer = Library::create(&root, "batch").unwrap();
+    import_one(&writer, &paths[0]);
+    let lease =
+        Library::snapshot_at(&root, &writer.info().id, &temp.path().join("snapshot")).unwrap();
+    drop(writer);
+
+    // Both intents precede publication. Only the first stage becomes the original.
+    crash_batch(&root, fault::IMPORT_AFTER_PUBLISH, 2);
+    let target = first_pending_original(&root);
+    let opened = Library::open(&root).unwrap();
+    assert_eq!(opened.recovery().interrupted, paths[1..]);
+    assert_eq!(
+        std::fs::read(&target).unwrap(),
+        std::fs::read(&paths[1]).unwrap()
+    );
+    drop((opened, lease));
+
+    let reopened = Library::open(&root).unwrap();
+    assert_eq!(reopened.recovery().interrupted, paths[1..]);
+    assert!(
+        !target.exists(),
+        "the reused stage displaced the publisher's proof"
+    );
+    assert!(reopened.recovery().orphans.is_empty());
+}
+
+#[test]
 fn an_old_report_cannot_recreate_deleted_content_but_manual_import_can() {
     let (_temp, root, paths, target) = interrupted();
     let library = Library::open(&root).unwrap();
@@ -430,6 +462,44 @@ fn a_blocked_second_original_does_not_rearm_the_first() {
 #[test]
 fn ownership_crash_before_verifying_detached_file_never_replays_the_public_name() {
     check_replacement(|root| crash_batch(root, "recovery_after_detach", 1));
+}
+
+#[test]
+fn repeated_withdrawals_do_not_reuse_a_tunneled_name_across_generations() {
+    let (_temp, root, paths, target) = interrupted();
+    let detach = || {
+        crash_batch(&root, "recovery_after_detach", 1);
+        assert!(!target.exists());
+        let files = std::fs::read_dir(target.parent().unwrap()).unwrap();
+        files
+            .map(|item| item.unwrap().path())
+            .find(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with(".withdrawing-")
+            })
+            .unwrap()
+    };
+    let first = detach();
+    let reopened = Library::open(&root).unwrap();
+    assert!(reopened.recovery().orphans.is_empty());
+    assert!(!first.exists());
+    drop(reopened);
+
+    crash_batch(&root, fault::IMPORT_AFTER_PUBLISH, 1);
+    assert_eq!(
+        std::fs::read(&target).unwrap(),
+        std::fs::read(&paths[1]).unwrap()
+    );
+    let second = detach();
+    assert_ne!(
+        first, second,
+        "NTFS can restore a previous name's creation time"
+    );
+    let reopened = Library::open(&root).unwrap();
+    assert!(reopened.recovery().orphans.is_empty());
+    assert!(!second.exists());
 }
 
 #[test]

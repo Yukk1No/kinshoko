@@ -1366,6 +1366,7 @@ dependencies = [
  "unicode-normalization",
  "ureq",
  "uuid",
+ "winapi-util",
  "zip",
  "zune-core",
  "zune-jpeg",
