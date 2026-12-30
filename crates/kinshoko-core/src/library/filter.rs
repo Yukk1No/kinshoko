@@ -136,6 +136,23 @@ pub(super) fn single_filter(
 }
 
 impl Library {
+    fn current_ratings(
+        &self,
+        tx: &Connection,
+        version: i64,
+    ) -> Result<Option<Arc<RatingIndex>>, Error> {
+        CachedRatings::current(
+            &mut self
+                .inner
+                .readers
+                .ratings
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+            tx,
+            version,
+        )
+    }
+
     pub(super) fn membership_in(
         &self,
         tx: &rusqlite::Connection,
@@ -144,6 +161,8 @@ impl Library {
         tree: &ConditionTree,
     ) -> Result<(MatchIds, [u8; 32]), Error> {
         use sha2::{Digest, Sha256};
+        #[cfg(test)]
+        super::MEMBERSHIP_READS.update(|n| n + 1);
         let filter = single_filter(scope, tree);
         let plans = if *scope == BrowseScope::All {
             compact::plan(tree)
@@ -151,16 +170,7 @@ impl Library {
             None
         };
         let index = if filter.is_some() || plans.is_some() {
-            CachedRatings::current(
-                &mut self
-                    .inner
-                    .readers
-                    .ratings
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()),
-                tx,
-                version,
-            )?
+            self.current_ratings(tx, version)?
         } else {
             None
         };

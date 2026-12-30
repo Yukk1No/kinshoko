@@ -413,6 +413,7 @@ impl Workspace {
             catalog: inspection,
             projected,
             safe_projected: Default::default(),
+            local_ids: Default::default(),
             status,
             scope,
             adult,

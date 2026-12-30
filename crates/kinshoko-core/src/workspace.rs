@@ -101,6 +101,7 @@ struct Snapshot {
     // Derived read model. The persisted IDs remain available to saved conditions.
     projected: std::sync::Arc<CatalogInspection>,
     safe_projected: std::sync::OnceLock<std::sync::Arc<CatalogInspection>>,
+    local_ids: [std::sync::OnceLock<vocabulary::LocalIds>; 2],
     status: WorkspaceStatus,
     /// 快照所用的安全模式范围（#223）：`adult` 按它算出，快照的修订号也随它变。
     scope: crate::library::SafeModeScope,

@@ -201,7 +201,7 @@ pub(crate) struct Inner {
     writer: Writer,
     readers: Readers,
     tracks_eagle_paths: bool,
-    match_cache: Mutex<Option<provider::CachedMembership>>,
+    match_cache: Mutex<std::collections::VecDeque<provider::CachedMembership>>,
     text_matches: Mutex<Option<provider_text::TextMatches>>,
     hub: Hub,
     recovery: recovery::Recovery,
@@ -470,4 +470,12 @@ pub(crate) fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static MEMBERSHIP_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(crate) static COUNT_INTERSECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(crate) static TAG_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(crate) static MATCH_TRANSACTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

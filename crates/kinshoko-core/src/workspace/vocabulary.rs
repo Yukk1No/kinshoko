@@ -11,40 +11,60 @@ pub(super) use count::merged_tags;
 use count::{Lens, Source, aggregate_by_sets, local_counts, presence};
 pub(super) use count::{library_shared_counts, shared_ids};
 
-/// 一个资料库里各统一标签对应的本库标签，按映射顺序；每次展开条件树建一次，不再逐个标签扫全部映射。
-struct LocalIds<'a> {
-    by_catalog: crate::search::fast_hash::FastMap<&'a str, Vec<&'a str>>,
-}
+/// Positions in the immutable catalog, bucketed by library then query ID.
+/// Raw mappings precede aliases, preserving saved IDs and expansion order.
+#[derive(Default)]
+pub(super) struct LocalIds(FastMap<String, FastMap<String, Vec<usize>>>);
 
-impl<'a> LocalIds<'a> {
-    fn new(catalog: &'a CatalogInspection, library: &str) -> Self {
-        let mut by_catalog = crate::search::fast_hash::FastMap::<&str, Vec<&str>>::default();
-        for mapping in catalog.mappings.iter().filter(|m| m.library_id == library) {
-            by_catalog
-                .entry(mapping.catalog_id.as_str())
+impl LocalIds {
+    fn new(raw: &CatalogInspection, projected: &CatalogInspection) -> Self {
+        #[cfg(test)]
+        LOCAL_BUILDS.update(|n| n + 1);
+        let mut ids = Self::default();
+        let mut add = |i, m: &crate::tag_catalog::LibraryTagMapping| {
+            ids.0
+                .entry(m.library_id.clone())
                 .or_default()
-                .push(mapping.local_tag_id.as_str());
+                .entry(m.catalog_id.clone())
+                .or_default()
+                .push(i);
+        };
+        for (i, m) in raw.mappings.iter().enumerate() {
+            add(i, m);
         }
-        LocalIds { by_catalog }
+        if !std::ptr::eq(raw, projected) {
+            for (i, m) in projected.mappings.iter().enumerate() {
+                if m.catalog_id != raw.mappings[i].catalog_id {
+                    add(i, m);
+                }
+            }
+        }
+        ids
     }
 
-    fn local_labels(&self, tag: &TagLabel) -> Vec<TagLabel> {
-        self.by_catalog
-            .get(tag.id.as_str())
+    fn local_labels(
+        &self,
+        catalog: &CatalogInspection,
+        library: &str,
+        tag: &TagLabel,
+    ) -> Vec<TagLabel> {
+        self.0
+            .get(library)
+            .and_then(|ids| ids.get(&tag.id))
             .into_iter()
             .flatten()
-            .map(|local| TagLabel {
-                id: (*local).to_owned(),
+            .map(|&i| TagLabel {
+                id: catalog.mappings[i].local_tag_id.clone(),
                 ..tag.clone()
             })
             .collect()
     }
 }
 
-pub(super) fn local_tree(
+fn local_tree(
     tree: &ConditionTree,
-    catalog: &CatalogInspection,
-    projected: &CatalogInspection,
+    snapshot: &Snapshot,
+    safe: bool,
     library: &str,
 ) -> ConditionTree {
     let terms = || tree.conditions.iter().flat_map(|c| &c.any);
@@ -67,25 +87,15 @@ pub(super) fn local_tree(
     {
         return tree.clone();
     }
+    let empty = LocalIds::default();
     let locals = if uses_local_tags {
-        let mut locals = LocalIds::new(catalog, library);
-        if !std::ptr::eq(catalog, projected) {
-            for (m, raw) in projected.mappings.iter().zip(&catalog.mappings) {
-                if m.library_id == library && m.catalog_id != raw.catalog_id {
-                    locals
-                        .by_catalog
-                        .entry(&m.catalog_id)
-                        .or_default()
-                        .push(&m.local_tag_id);
-                }
-            }
-        }
-        locals
+        let projected = snapshot.query_catalog(safe);
+        let slot = usize::from(!std::ptr::eq(projected, snapshot.projected.as_ref()));
+        snapshot.local_ids[slot].get_or_init(|| LocalIds::new(&snapshot.catalog, projected))
     } else {
-        LocalIds {
-            by_catalog: Default::default(),
-        }
+        &empty
     };
+    let labels = |tag: &TagLabel| locals.local_labels(&snapshot.catalog, library, tag);
     ConditionTree {
         conditions: tree
             .conditions
@@ -113,14 +123,11 @@ pub(super) fn local_tree(
                             .collect(),
                         Term::Group { id, tags } => vec![Term::Group {
                             id: id.clone(),
-                            tags: tags
-                                .iter()
-                                .flat_map(|tag| locals.local_labels(tag))
-                                .collect(),
+                            tags: tags.iter().flat_map(labels).collect(),
                         }],
                         Term::Tag { tag, similar } => std::iter::once(tag)
                             .chain(similar.iter().map(|s| &s.tag))
-                            .flat_map(|label| locals.local_labels(label))
+                            .flat_map(labels)
                             .map(|tag| Term::Tag {
                                 tag,
                                 similar: vec![],
@@ -137,7 +144,7 @@ pub(super) fn local_tree(
                             tags: tags
                                 .iter()
                                 .chain(similar.iter().map(|s| &s.tag))
-                                .flat_map(|label| locals.local_labels(label))
+                                .flat_map(labels)
                                 .collect(),
                             similar: vec![],
                         }],
@@ -512,3 +519,8 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static LOCAL_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}

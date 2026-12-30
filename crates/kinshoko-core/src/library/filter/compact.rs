@@ -66,11 +66,67 @@ pub(super) fn evaluate(
     index: Arc<RatingIndex>,
     plans: &[Plan<'_>],
 ) -> Result<(MatchIds, [u8; 32]), Error> {
-    let live = index.words_where(LIVE_BIT);
-    let mut members = live.clone();
+    let mut members = index.words_where(LIVE_BIT);
+    intersect(conn, &index, plans, &mut members, &mut Masks::default())?;
+    let count = members.iter().map(|w| w.count_ones() as usize).sum();
+    let proof = index.proof_of(&members);
+    Ok((
+        MatchIds::SeqBits {
+            index,
+            words: members,
+            count,
+            cursor: change_cursor(conn)?,
+        },
+        proof,
+    ))
+}
+
+fn mark_tag(
+    conn: &Connection,
+    index: &RatingIndex,
+    tag: &str,
+    words: &mut [u64],
+) -> Result<(), Error> {
+    #[cfg(test)]
+    super::super::TAG_READS.update(|n| n + 1);
+    mark(
+        conn,
+        "SELECT image_id FROM effective_tag_mat WHERE tag_id = ?1",
+        [tag],
+        index,
+        words,
+    )
+}
+
+/// Only sidebar batches allocate slots. Once full, evaluate directly into the scratch mask.
+#[derive(Default)]
+struct Masks<'a> {
+    remaining: usize,
+    tags: std::collections::HashMap<&'a str, Vec<u64>>,
+    prefixes: std::collections::HashMap<&'a str, Vec<u64>>,
+}
+
+impl Masks<'_> {
+    fn reserve(&mut self) -> bool {
+        if self.remaining == 0 {
+            return false;
+        }
+        self.remaining -= 1;
+        true
+    }
+}
+
+/// Members start live (and, for counts, visible). Negation can only remove bits.
+fn intersect<'a>(
+    conn: &Connection,
+    index: &RatingIndex,
+    plans: &[Plan<'a>],
+    members: &mut [u64],
+    cache: &mut Masks<'a>,
+) -> Result<(), Error> {
     for plan in plans {
         let mut any = if plan.ranks == 0 {
-            vec![0; live.len()]
+            vec![0; members.len()]
         } else {
             index.words_where(plan.ranks)
         };
@@ -79,23 +135,30 @@ pub(super) fn evaluate(
                 conn,
                 "SELECT image_id FROM tagging_state WHERE status = 'failed'",
                 rusqlite::params![],
-                &index,
+                index,
                 &mut any,
             )?;
         }
-        for tag in &plan.tags {
-            mark(
-                conn,
-                "SELECT image_id FROM effective_tag_mat WHERE tag_id = ?1",
-                rusqlite::params![tag],
-                &index,
-                &mut any,
-            )?;
+        for &tag in &plan.tags {
+            if let Some(bits) = cache.tags.get(tag) {
+                for (word, mask) in any.iter_mut().zip(bits) {
+                    *word |= mask;
+                }
+            } else if cache.reserve() {
+                let mut bits = vec![0; members.len()];
+                mark_tag(conn, index, tag, &mut bits)?;
+                for (word, mask) in any.iter_mut().zip(&bits) {
+                    *word |= mask;
+                }
+                cache.tags.insert(tag, bits);
+            } else {
+                mark_tag(conn, index, tag, &mut any)?;
+            }
         }
         if !plan.folders.is_empty() {
             let members = folder_tree_members("?1");
             for folder in &plan.folders {
-                mark(conn, &members, [folder], &index, &mut any)?;
+                mark(conn, &members, [folder], index, &mut any)?;
             }
         }
         if !plan.collected.is_empty() {
@@ -115,21 +178,11 @@ pub(super) fn evaluate(
                 }
             }
         }
-        for ((word, any), live) in members.iter_mut().zip(&any).zip(&live) {
-            *word &= if plan.negate { live & !any } else { *any };
+        for (word, any) in members.iter_mut().zip(&any) {
+            *word &= if plan.negate { !any } else { *any };
         }
     }
-    let count = members.iter().map(|w| w.count_ones() as usize).sum();
-    let proof = index.proof_of(&members);
-    Ok((
-        MatchIds::SeqBits {
-            index,
-            words: members,
-            count,
-            cursor: change_cursor(conn)?,
-        },
-        proof,
-    ))
+    Ok(())
 }
 
 /// Set the slot of every live image the query names. An image named twice
@@ -188,5 +241,99 @@ impl RatingIndex {
             }
         }
         proof
+    }
+}
+
+impl Library {
+    /// Trees contain only each folder's own conditions, in sidebar order.
+    /// Keep all membership reads on the independent count reader's transaction.
+    pub(crate) fn smart_folder_totals(
+        &self,
+        trees: &[(&str, ConditionTree)],
+        scopes: &crate::library::ScopePlans,
+        sealed: &[&String],
+        all: usize,
+    ) -> Result<Vec<usize>, Error> {
+        use std::collections::HashMap;
+        let plans: HashMap<_, _> = trees
+            .iter()
+            .map(|(id, tree)| (*id, (tree, plan(tree))))
+            .collect();
+        #[cfg(test)]
+        super::super::MATCH_TRANSACTIONS.update(|n| n + 1);
+        let mut conn = self.inner.readers.first();
+        let tx = conn.transaction()?;
+        let index = if plans.values().any(|(_, p)| p.is_some()) {
+            let version = tx.query_row("PRAGMA data_version", [], |r| r.get(0))?;
+            self.current_ratings(&tx, version)?
+        } else {
+            None
+        };
+        let mut cache = Masks::default();
+        let visible = index.as_ref().map(|index| {
+            let mut words = index.words_where(LIVE_BIT);
+            for id in sealed {
+                if let Some(seq) = index.live_seq(id) {
+                    let n = index.slot(seq);
+                    words[n / 64] &= !(1 << (n % 64));
+                }
+            }
+            // Bound retained tag and ancestor bitmaps, including small-map overhead.
+            cache.remaining = 16 * 1024 * 1024 / (size_of_val(words.as_slice()) + 128);
+            words
+        });
+        let parents: BTreeSet<_> = trees
+            .iter()
+            .filter_map(|(id, _)| match scopes.scope(id) {
+                crate::library::SmartFolderScope::SmartFolder { id } => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        trees
+            .iter()
+            .map(|(id, _)| {
+                let chain = scopes.chain(id)?;
+                if chain.iter().all(|key| plans[key].0.conditions.is_empty()) {
+                    return Ok(all);
+                }
+                if let (Some(index), Some(visible)) = (&index, &visible)
+                    && chain
+                        .iter()
+                        .all(|key| plans[key].1.is_some() || plans[key].0.conditions.is_empty())
+                {
+                    let (base, rest) = match chain
+                        .iter()
+                        .rposition(|key| cache.prefixes.contains_key(key))
+                    {
+                        Some(i) => (&cache.prefixes[chain[i]], &chain[i + 1..]),
+                        None => (visible, chain.as_slice()),
+                    };
+                    let mut members = base.clone();
+                    for &key in rest {
+                        if let Some(plan) = &plans[key].1 {
+                            #[cfg(test)]
+                            super::super::COUNT_INTERSECTIONS.update(|n| n + 1);
+                            intersect(&tx, index, plan, &mut members, &mut cache)?;
+                        }
+                        if parents.contains(key) && cache.reserve() {
+                            cache.prefixes.insert(key, members.clone());
+                        }
+                    }
+                    return Ok(members.iter().map(|w| w.count_ones() as usize).sum());
+                }
+                // Sparse sequences and mixed text chains keep the full SQL semantics.
+                let conditions = chain
+                    .into_iter()
+                    .flat_map(|key| plans[key].0.conditions.iter().cloned())
+                    .collect();
+                let ids = Self::read_matches(
+                    &tx,
+                    &BrowseScope::All,
+                    &ConditionTree { conditions },
+                    None,
+                )?;
+                Ok(ids.len() - sealed.iter().filter(|id| ids.contains(**id)).count())
+            })
+            .collect()
     }
 }
