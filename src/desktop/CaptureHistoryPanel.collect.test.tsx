@@ -1,18 +1,24 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
+import { acceptSafeMode } from "../state/settings";
 import { tipText } from "../test/tip";
 import type { CaptureRequest } from "./captureRequest";
 import { card, collectReceipt, entry, ipc, now, saving, settle, tile } from "./CaptureHistoryPanel.fixtures";
 
 // 截图收藏（#149）：直存与回执、换位置、收不了时的说明、已收藏的卡片、钉图送来的请求。
-vi.mock("../ipc", async () => (await import("./CaptureHistoryPanel.fixtures")).ipcModule);
+vi.mock("../ipc", async () => ({
+  ...(await import("./CaptureHistoryPanel.fixtures")).ipcModule,
+  safeMode: async () => false,
+  onSafeModeSetting: () => () => {},
+}));
 vi.mock("../library/SaveDestination", async () => (await import("./CaptureHistoryPanel.fixtures")).savingModule);
 vi.mock(
   "../library/workspaceDirectoriesMirror",
   async () => (await import("./CaptureHistoryPanel.fixtures")).memoryModule,
 );
 
+import { DeskViewGeneration } from "./desktopMirrors";
 import { CaptureHistoryPanel } from "./CaptureHistoryPanel";
 
 beforeEach(() => {
@@ -292,6 +298,80 @@ describe("截图侧栏：收藏", () => {
     }
     await waitFor(() => expect(tile("s1").dataset.selected).toBeUndefined());
     expect(tile("s2").dataset.selected).toBe("true");
+  });
+
+  const partialReceipt = (saved: string, captureId: string, library: string) =>
+    collectReceipt([saved], {
+      placeLabelParts: { library, folders: ["背景"] },
+      items: [
+        ...collectReceipt([saved]).items,
+        { status: "failed", captureId, error: { code: "message", message: "写不进" } },
+      ],
+    });
+
+  it.each(["提示出现后", "等待回执时"])("%s开启安全模式，画面和读屏都只保留张数和原因", async (when) => {
+    const pending = Promise.withResolvers<ReturnType<typeof collectReceipt>>();
+    ipc.collect.mockReturnValueOnce(pending.promise);
+    ipc.history.mockResolvedValue([entry("a", 1), entry("b", 2)]);
+    const panel = (generation: number | null) => (
+      <DeskViewGeneration value={generation}>
+        <CaptureHistoryPanel />
+      </DeskViewGeneration>
+    );
+    const view = render(panel(0));
+    await settle();
+    fireEvent.keyDown(card("a"), { key: "a", ctrlKey: true });
+    await saveSelected();
+    const finish = () => act(async () => pending.resolve(partialReceipt("a", "b", "私人图库")));
+    const check = () => {
+      for (const result of [document.querySelector(".k-toast[data-front]"), screen.getByRole("alert")]) {
+        expect(result?.textContent).toContain("已收藏 1 张，1 张没存下");
+        expect(result?.textContent).toContain("写不进");
+        expect(result?.textContent).not.toMatch(/私人图库|背景/);
+      }
+    };
+    if (when === "提示出现后") {
+      await finish();
+      expect((await screen.findByRole("alert")).textContent).toContain("私人图库 / 背景");
+    }
+    view.rerender(panel(null));
+    if (when === "提示出现后") check();
+    act(() => acceptSafeMode(true));
+    view.rerender(panel(1));
+    if (when === "等待回执时") await finish();
+    await screen.findByRole("alert");
+    check();
+  });
+
+  it("同一组选图连续收藏，先返回的新批次决定提示和选择，旧回执不能覆盖", async () => {
+    const first = Promise.withResolvers<ReturnType<typeof collectReceipt>>();
+    ipc.collect.mockReturnValueOnce(first.promise).mockResolvedValueOnce(partialReceipt("b", "a", "新图库"));
+    await show([entry("a", 1), entry("b", 2)]);
+    fireEvent.keyDown(card("a"), { key: "a", ctrlKey: true });
+    await saveSelected();
+    await saveSelected();
+    expect((await screen.findByRole("alert")).textContent).toContain("新图库");
+    await act(async () => first.resolve(partialReceipt("a", "b", "旧图库")));
+    expect(document.querySelector(".k-toast[data-front]")?.textContent).toContain("新图库");
+    expect(screen.getByRole("alert").textContent).toContain("新图库");
+    expect(document.body.textContent).not.toContain("旧图库");
+    expect(tile("a").dataset.selected).toBe("true");
+    expect(tile("b").dataset.selected).toBeUndefined();
+  });
+
+  it("第二批整批失败时，旧回执不能盖住重试提示或改动选择", async () => {
+    const first = Promise.withResolvers<ReturnType<typeof collectReceipt>>();
+    ipc.collect.mockReturnValueOnce(first.promise).mockRejectedValueOnce({ code: "message", message: "第二批失败" });
+    await show([entry("a", 1), entry("b", 2)]);
+    fireEvent.keyDown(card("a"), { key: "a", ctrlKey: true });
+    await saveSelected();
+    await saveSelected();
+    expect((await screen.findByRole("alert")).textContent).toContain("第二批失败");
+    await act(async () => first.resolve(partialReceipt("a", "b", "旧图库")));
+    expect(document.querySelector(".k-toast[data-front]")?.textContent).toContain("第二批失败");
+    expect(toastAction("重试")).toBeTruthy();
+    expect(tile("a").dataset.selected).toBe("true");
+    expect(tile("b").dataset.selected).toBe("true");
   });
 
   it("只补存没存下的截图，同一位置全部补完才收起本批提示，别的警告仍留着", async () => {

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CaptureCollectReceipt } from "../bindings/CaptureCollectReceipt";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
@@ -8,9 +8,11 @@ import { errorText, isErrorCode } from "../ipc/commandError";
 import { destinationLabel, SaveDestinationDialog, useSaveDestination } from "../library/SaveDestination";
 import { capturePrefill } from "../library/savePrefill";
 import { beginCaptureMemorySync, type CaptureMemorySync } from "../library/workspaceDirectoriesMirror";
+import { useSafeModeSetting } from "../shell/useShellSettings";
 import { ObjectSummary } from "../ui/ObjectSummary";
 import { type ToastApi, useToast } from "../ui/Toast";
 import { captureTime, placeLabel } from "./captureGallery";
+import { DeskViewGeneration } from "./desktopMirrors";
 
 type Dialog =
   | { kind: "collect"; ids: string[]; onDone?: (failed: string[]) => void }
@@ -34,8 +36,37 @@ function useDialogRequestIds() {
 }
 
 // 切到别的侧栏会卸载截图面板，常驻提示仍归同一窗口的 ToastProvider 管理。
-type PartialNotices = Map<string, { destination: string; pending: Set<string> }>;
+type PartialNotices = Map<string, { destination: string; pending: Set<string>; title: string; reason?: string }>;
 const partialByWindow = new WeakMap<ToastApi, PartialNotices>();
+
+// 回执可能跨侧栏乱序到达。记忆仍交给镜像处理，提示和选择不回到更早的批次。
+const lastResult = new WeakMap<ToastApi, number>();
+let nextBatch = 0;
+
+function acceptBatch(toast: ToastApi, batch: number) {
+  if (batch < (lastResult.get(toast) ?? 0)) return false;
+  lastResult.set(toast, batch);
+  return true;
+}
+
+function useVisiblePlace(toast: ToastApi) {
+  const generation = useContext(DeskViewGeneration);
+  const { value, error } = useSafeModeSetting();
+  const visible = error === null && value?.on === false && generation === value.generation ? generation : null;
+  const current = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    current.current = visible;
+    return () => {
+      current.current = null;
+      // 提示比侧栏活得久。切换视角或离开侧栏时，在绘制前同时去掉画面和播报里的位置。
+      if (visible === null) return;
+      for (const [id, notice] of partialByWindow.get(toast) ?? []) {
+        toast.update(id, { tone: "error", title: notice.title, description: notice.reason });
+      }
+    };
+  }, [toast, visible]);
+  return () => visible !== null && current.current === visible;
+}
 
 const destinationKey = (d: SaveDestination | null) => (d ? `${d.libraryId}/${d.folderId ?? ""}` : "direct");
 
@@ -46,6 +77,7 @@ const destinationKey = (d: SaveDestination | null) => (d ? `${d.libraryId}/${d.f
 export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
   const { t } = useTranslation("desktop", { keyPrefix: "history" });
   const toast = useToast();
+  const canShowPlace = useVisiblePlace(toast);
   const saving = useSaveDestination();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const requests = useDialogRequestIds();
@@ -60,9 +92,15 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
   });
 
   /** 读回执：写后的记忆、内容已存下后的警告、成功提示；返回没收成的截图（多选时它们保持选中）。 */
-  const settle = (receipt: CaptureCollectReceipt, offer: boolean, sync: CaptureMemorySync): string[] => {
+  const settle = (
+    receipt: CaptureCollectReceipt,
+    offer: boolean,
+    sync: CaptureMemorySync,
+    batch: number,
+  ): string[] | null => {
     sync.settle(receipt.memory);
     for (const warning of receipt.warnings) toast.error(errorText(warning));
+    if (!acceptBatch(toast, batch)) return null;
     const done = receipt.items.filter((item) => item.status !== "failed" && item.status !== "skipped");
     const failed = receipt.items.filter((item) => item.status === "failed" || item.status === "skipped");
     const failure = failed.find((item) => item.status === "failed");
@@ -82,16 +120,18 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
       if (failure) toast.error(errorText(failure.error));
     } else if (failed.length) {
       // 同一批只提示一次。等待时可能改选，张数以回执为准。
-      const id = toast.error(t("partlyCollected", { saved: done.length, remaining: failed.length }), {
+      const title = t("partlyCollected", { saved: done.length, remaining: failed.length });
+      const reason = failure && errorText(failure.error);
+      const id = toast.error(title, {
         onClose: () => notices.delete(id),
         description: (
           <span className="k-parts">
-            {failure && <span>{errorText(failure.error)}</span>}
-            {place && <span>{place}</span>}
+            {reason && <span>{reason}</span>}
+            {place && canShowPlace() && <span>{place}</span>}
           </span>
         ),
       });
-      notices.set(id, { destination, pending: new Set(failedIds) });
+      notices.set(id, { destination, pending: new Set(failedIds), title, reason });
       partialByWindow.set(toast, notices);
     } else {
       const single = done.length === 1 ? done[0] : null;
@@ -117,11 +157,13 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
   const collect = (ids: string[], onDone?: (failed: string[]) => void) => {
     const requestId = crypto.randomUUID();
     const attempt = async () => {
+      const batch = ++nextBatch;
       const sync = beginCaptureMemorySync(requestId);
       try {
-        const failed = settle(await collectCaptures(ids, null, requestId), true, sync);
-        onDone?.(failed);
+        const failed = settle(await collectCaptures(ids, null, requestId), true, sync, batch);
+        if (failed) onDone?.(failed);
       } catch (error) {
+        if (!acceptBatch(toast, batch)) return;
         // 退场中的按钮还能收到第二次点击。每条失败提示只发起一次重试。
         let retried = false;
         const retry = () => {
@@ -177,14 +219,17 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
         onConfirm={async (destination) => {
           const requestId = requests.id(`${dialog.ids.join(",")}:${destinationKey(destination)}`);
           const sync = beginCaptureMemorySync(requestId);
+          const batch = ++nextBatch;
           try {
             const receipt = await collectCaptures(dialog.ids, destination, requestId);
             // 一张都没收成：留在对话框里写出原因，可以换个位置再试。
             const first = receipt.items.find((item) => item.status === "failed");
             if (first && "error" in first && receipt.items.every((item) => item.status === "failed")) throw first.error;
             // 先读回执（记忆、警告、提示），再交给调用方；不能写成 onDone?.(settle(…))，没有回调时 settle 不会执行。
-            const failed = settle(receipt, false, sync);
-            dialog.onDone?.(failed);
+            const failed = settle(receipt, false, sync, batch);
+            if (failed) dialog.onDone?.(failed);
+          } catch (error) {
+            if (acceptBatch(toast, batch)) throw error;
           } finally {
             sync.cancel();
           }
