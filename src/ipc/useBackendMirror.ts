@@ -56,7 +56,12 @@ export function useBackendMirrors<Key extends string, Value>(
   const [hub] = useState(() => {
     const listeners = new Set<() => void>();
     return {
-      listeners,
+      subscribe(listener: () => void) {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
       notify: () => {
         for (const listener of [...listeners]) listener();
       },
@@ -82,22 +87,19 @@ export function useBackendMirrors<Key extends string, Value>(
     [mirror],
   );
   const cache = useRef<readonly MirrorSnapshot<Value>[]>([]);
-  const subscribe = useCallback(
-    (listener: () => void) => {
-      hub.listeners.add(listener);
-      return () => {
-        hub.listeners.delete(listener);
-      };
-    },
-    [hub],
-  );
   const snapshot = useCallback(() => {
-    const next = keys.map((key) => mirror.snapshot(key));
     const last = cache.current;
-    if (next.length !== last.length || next.some((value, i) => value !== last[i])) cache.current = next;
+    // Copy only on the first changed slot. Repeated keys retain their positions.
+    let next = keys.length === last.length ? null : new Array<MirrorSnapshot<Value>>(keys.length);
+    for (let i = 0; i < keys.length; i++) {
+      const value = mirror.snapshot(keys[i]);
+      if (!next && value !== last[i]) next = last.slice(0, i);
+      if (next) next[i] = value;
+    }
+    if (next) cache.current = next;
     return cache.current;
   }, [mirror, keys]);
-  return useSyncExternalStore(subscribe, snapshot);
+  return useSyncExternalStore(hub.subscribe, snapshot);
 }
 
 /**

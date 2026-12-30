@@ -15,21 +15,28 @@ export function useHostBox(root: RefObject<HTMLElement | null>, host: HTMLElemen
   useLayoutEffect(() => {
     const el = host ?? root.current?.parentElement ?? null;
     if (!el) return;
+    // 托盘压在 Dock 那一排上面；最近搜索压在搜索条上面。
+    const bar = tray ? root.current?.querySelector(".pw-dock-bar") : null;
+    let row: Element | null = null;
+    let search: Element | null = null;
     const measure = () => {
       const width = el.clientWidth;
       let room: number | null = null;
-      const host = el.getBoundingClientRect();
-      if (tray && root.current && host.height > 0) {
-        // 托盘压在 Dock 那一排上面；最近搜索压在搜索条上面。
-        const base = root.current.querySelector(".pw-dock-search") ?? root.current.querySelector(".pw-dock-bar");
-        const top = base?.getBoundingClientRect().top ?? host.bottom;
-        room = Math.max(MIN_ROOM, Math.floor(top - host.top - TOP_MARGIN - GAP));
+      const bounds = tray && el.getBoundingClientRect();
+      if (bounds && bounds.height > 0) {
+        if (bar && row !== bar.firstElementChild) {
+          row = bar.firstElementChild;
+          search = row?.querySelector(".pw-dock-search") ?? null;
+        }
+        const top = (search ?? bar)?.getBoundingClientRect().top ?? bounds.bottom;
+        room = Math.max(MIN_ROOM, Math.floor(top - bounds.top - TOP_MARGIN - GAP));
       }
       setBox((old) => (old.width === width && old.room === room ? old : { width, room }));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
+    if (bar) observer.observe(bar);
     return () => observer.disconnect();
   }, [root, host, tray]);
   return box;

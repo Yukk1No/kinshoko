@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { RetryNotice } from "../ui/RetryNotice";
 
@@ -10,11 +11,7 @@ export function SettingsLoading({ error = null, onRetry }: { error?: string | nu
   return (
     <section className="k-settings" aria-label={t("label")}>
       <div className="k-set-body">
-        <div className="k-set-nav" data-tauri-drag-region>
-          <h2 className="k-title" data-tauri-drag-region="deep">
-            {t("heading")}
-          </h2>
-        </div>
+        <SettingsNav />
         <div className="k-dialog-swap k-set-loading" data-tauri-drag-region>
           {error === null ? (
             <p className="k-description" role="status">
@@ -26,5 +23,18 @@ export function SettingsLoading({ error = null, onRetry }: { error?: string | nu
         </div>
       </div>
     </section>
+  );
+}
+
+export function SettingsNav({ children }: { children?: ReactNode }) {
+  const { t } = useTranslation("settings");
+  const Container = children ? "nav" : "div";
+  return (
+    <Container className="k-set-nav" data-tauri-drag-region>
+      <h2 className="k-title" data-tauri-drag-region="deep">
+        {t("heading")}
+      </h2>
+      {children}
+    </Container>
   );
 }

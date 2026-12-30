@@ -46,15 +46,21 @@ const isEntry = (item: DockItem): item is DockEntry => item !== "sep";
 /** Where a tray grows from and shrinks back to: just above its button, slightly smaller (#455). */
 const trayRest = { opacity: 0, y: 6, scale: 0.96 };
 
-/** `centre` (in the dock's coordinates) moved so that a `width` wide label stays inside whatever clips the dock. */
-function withinClip(dock: HTMLElement, centre: number, width: number): number {
+function clippingParent(dock: HTMLElement) {
   let clip: HTMLElement | null = dock.parentElement;
   while (clip && !/hidden|clip|auto|scroll/.test(getComputedStyle(clip).overflowX)) clip = clip.parentElement;
-  const bounds = (clip ?? document.documentElement).getBoundingClientRect();
+  return clip ?? document.documentElement;
+}
+
+/** Keep the label centred on its slot unless the clipping pane cuts it off. */
+function withinClip(dock: HTMLElement, clip: HTMLElement, cell: HTMLElement, width: number) {
+  const centre = cell.offsetLeft + cell.offsetWidth / 2;
+  if (!width) return centre;
+  const bounds = clip.getBoundingClientRect();
   const left = dock.getBoundingClientRect().left;
   const min = bounds.left - left + TIP_MARGIN + width / 2;
   const max = bounds.right - left - TIP_MARGIN - width / 2;
-  return width && min <= max ? Math.min(max, Math.max(min, centre)) : centre;
+  return min <= max ? Math.min(max, Math.max(min, centre)) : centre;
 }
 
 /**
@@ -99,25 +105,30 @@ export function Dock({
   const [tipX, setTipX] = useState(0);
   const tipRef = useRef<HTMLDivElement>(null);
   const entries = items.filter(isEntry);
-  const tip = entries.find((item) => item.id === hovered);
+  const tip = entries.find(
+    (item) => item.id === hovered && open !== hovered && trayShown !== hovered && !item.expanded,
+  );
+  const tipId = tip?.id;
   // The label rides over the centre of the hovered slot, measured from the real layout. At either end of a dock in a
   // narrow pane it moves inwards just far enough not to be cut off.
   // biome-ignore lint/correctness/useExhaustiveDependencies(items.length): 项数变了各格位置会变，重新量
   // biome-ignore lint/correctness/useExhaustiveDependencies(tip?.label): 换了名称（换语言）宽度会变，重新量
-  // biome-ignore lint/correctness/useExhaustiveDependencies(trayShown): 托盘收完标签才回来，回来时重新量
+  // biome-ignore lint/correctness/useExhaustiveDependencies(tip?.shortcut): Shortcut and note affect the measured width.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(tip?.note): The disabled reason can change independently.
   useLayoutEffect(() => {
     const dock = root.current;
-    const cell = hovered ? dock?.querySelector<HTMLElement>(`[data-dock-id="${hovered}"]`) : null;
-    if (!dock || !cell) return;
-    const measure = () => {
-      const centre = cell.offsetLeft + cell.offsetWidth / 2;
-      setTipX(withinClip(dock, centre, tipRef.current?.offsetWidth ?? 0));
-    };
+    const label = tipRef.current;
+    if (!tipId || !dock || !label) return;
+    const cell = dock.querySelector<HTMLElement>(`[data-dock-id="${tipId}"]`);
+    if (!cell) return;
+    const clip = clippingParent(dock);
+    const measure = () => setTipX(withinClip(dock, clip, cell, label.offsetWidth));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(dock);
+    observer.observe(clip);
     return () => observer.disconnect();
-  }, [hovered, items.length, tip?.label, trayShown]);
+  }, [tipId, items.length, tip?.label, tip?.shortcut, tip?.note]);
   const focusItem = (id: string) =>
     root.current?.querySelector<HTMLElement>(`[data-dock-id="${id}"] > .k-dock-item`)?.focus();
   const run = (item: DockEntry) => {
@@ -159,6 +170,14 @@ export function Dock({
         break;
     }
   };
+  const controls = (item: DockEntry) => ({
+    ref: buttonRef,
+    "data-kubai-trigger": "",
+    disabled: item.disabled,
+    onFocus: () => setHovered(item.id),
+    onBlur: () => setHovered((h) => (h === item.id ? null : h)),
+    onKeyDown: keys(item),
+  });
   return (
     <LayoutGroup id={`dock-${label}`}>
       <div
@@ -185,14 +204,9 @@ export function Dock({
                   onOpenChange={(next) => setOpen(next ? item.id : null)}
                 >
                   <Menu.Trigger
-                    ref={buttonRef}
-                    data-kubai-trigger=""
+                    {...controls(item)}
                     className={`k-dock-item${item.tone ? ` is-${item.tone}` : ""}`}
                     aria-label={item.label}
-                    disabled={item.disabled}
-                    onFocus={() => setHovered(item.id)}
-                    onBlur={() => setHovered((h) => (h === item.id ? null : h))}
-                    onKeyDown={keys(item)}
                   >
                     <span className="k-dock-icon">{item.icon}</span>
                   </Menu.Trigger>
@@ -202,22 +216,17 @@ export function Dock({
                 </Menu.Root>
               ) : (
                 <motion.button
-                  ref={buttonRef}
+                  {...controls(item)}
                   type="button"
-                  data-kubai-trigger=""
                   className={`k-dock-item${item.tone ? ` is-${item.tone}` : ""}${item.expanded ? " is-open" : ""}`}
                   aria-pressed={item.tray || item.popup || current ? undefined : (item.pressed ?? value === item.id)}
                   aria-current={current && value === item.id ? "page" : undefined}
                   aria-label={
                     item.shortcut ? t("dockItem", { label: item.label, shortcut: item.shortcut }) : item.label
                   }
-                  disabled={item.disabled}
                   aria-haspopup={item.tray ? "true" : item.popup}
                   aria-expanded={item.tray ? open === item.id : item.expanded}
-                  onFocus={() => setHovered(item.id)}
-                  onBlur={() => setHovered((h) => (h === item.id ? null : h))}
                   onClick={() => run(item)}
-                  onKeyDown={keys(item)}
                   whileTap={item.disabled ? undefined : { scale: 0.9 }}
                   transition={reduced ? instant : arcSpring.snappy}
                 >
@@ -278,7 +287,7 @@ export function Dock({
           ),
         )}
         <AnimatePresence>
-          {tip && open !== tip.id && trayShown !== tip.id && !tip.expanded && (
+          {tip && (
             <motion.div
               ref={tipRef}
               layoutId={reduced ? undefined : "k-dock-tip"}

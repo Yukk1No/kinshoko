@@ -52,3 +52,20 @@ it("卸载时全部退订", async () => {
   unmount();
   expect(mirror.snapshot("a").value).toBeNull();
 });
+
+it("keeps duplicate slots in order and leaves the previous snapshot intact on accept", async () => {
+  const { mirror, reads } = counting();
+  const { result, rerender } = renderHook((keys) => useBackendMirrors(mirror, keys), {
+    initialProps: ["a", "b", "a"],
+  });
+  await waitFor(() => expect(result.current.every((s) => s.value !== null)).toBe(true));
+  const before = result.current;
+  rerender(["b", "a", "a"]);
+  expect(result.current).toEqual([before[1], before[0], before[0]]);
+  act(() => mirror.accept("a", "written"));
+  expect(result.current[0]).toBe(before[1]);
+  expect(result.current[1]).toBe(result.current[2]);
+  expect(result.current[2].value).toBe("written");
+  expect(before[0].value).toBe("v:a");
+  expect(reads).toEqual(["a", "b"]);
+});

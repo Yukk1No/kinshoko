@@ -111,23 +111,8 @@ export function WorkspaceInspector({
 }
 
 /** 工作区右侧的详情面板：明确打开的来源整理，或当前选择的整理；没有可整理的内容时留空，宽度不变。收起时不读详情。 */
-function WorkspaceInspectorPanel({
-  inspector,
-  status,
-  safe,
-  safeModeScope,
-  reloadKey,
-  vocabularyKey,
-  clearCurrentSelection,
-  selectionIsCurrent,
-  onError,
-  onInspectorWidth,
-  onRestoreFocus,
-  floating,
-  picked,
-  pick,
-  idle,
-}: PanelProps & { picked?: string; pick: (source: string) => void }) {
+function WorkspaceInspectorPanel(props: PanelProps & { picked?: string; pick: (source: string) => void }) {
+  const { inspector, status, safe, safeModeScope, reloadKey, vocabularyKey, clearCurrentSelection, onError } = props;
   const { t } = useTranslation("inspector");
   const owner = useFrozenOwner();
   const {
@@ -141,72 +126,72 @@ function WorkspaceInspectorPanel({
     selectionLibrary,
     eligible,
     panelIds,
+    frozen,
   } = inspector;
   // 收起时不读详情；但开着时已经在看的内容收起后留着，没保存的备注草稿再打开还在。换了内容才放下。
-  const content = inspected?.id ?? inspector.frozen?.revision ?? selected;
+  const content = inspected?.id ?? frozen?.revision ?? selected;
   const shown = useRef<InspectorContent | null>(null);
   // 收起期间内容一换就忘掉：再换回原来那张时不在收起的面板里重新挂载、去读详情。
   if (inspectorOpen || sameInspectorContent(shown.current, content)) shown.current = content;
   else shown.current = null;
   const keepContent = shown.current !== null;
+  const selection = { onError, generation: vocabularyKey };
   return (
     <InspectorFrame
       ref={setInspectorElement}
       data-selection={inspected?.id ?? (selected.size === 1 ? selected.values().next().value : undefined)}
       open={inspectorOpen}
-      floating={floating}
+      floating={props.floating}
       drag={drag}
-      onWidth={onInspectorWidth}
+      onWidth={props.onInspectorWidth}
       onCollapse={closeInspector}
-      onRestoreFocus={onRestoreFocus}
+      onRestoreFocus={props.onRestoreFocus}
     >
       {!keepContent ? null : inspector.imageSet ? (
         <ImageSetTags {...inspector.imageSet} safe={safe} safeModeScope={safeModeScope} onError={onError} />
       ) : inspected ? (
         <WorkspaceSources
           key={inspected.id}
-          picked={picked}
-          onPick={pick}
+          picked={props.picked}
+          onPick={props.pick}
           card={inspected}
           registrations={status?.libraries ?? []}
           safe={safe}
           safeModeScope={safeModeScope}
           reloadKey={reloadKey}
           onClose={() => {
-            if (selectionIsCurrent()) closeSources(clearCurrentSelection);
+            if (props.selectionIsCurrent()) closeSources(clearCurrentSelection);
           }}
         />
-      ) : owner && inspector.frozen && selectionLibrary && !(inspector.frozen.count === 1 && panelIds.length === 1) ? (
+      ) : owner && frozen && selectionLibrary && !(frozen.count === 1 && panelIds.length === 1) ? (
         <InspectorDetails>
           <TagPanel
             libraryId={selectionLibrary}
             ids={[]}
-            lead={<ManyHeading count={inspector.frozen.count} note={t("shared.uncounted")} />}
+            lead={<ManyHeading count={frozen.count} note={t("shared.uncounted")} />}
             frozen={{
-              count: inspector.frozen.count,
-              revision: inspector.frozen.revision,
+              count: frozen.count,
+              revision: frozen.revision,
               edit: (edits) => tagFrozen(owner, selectionLibrary, edits),
             }}
             safe={safe}
-            generation={vocabularyKey}
-            onError={onError}
+            {...selection}
           />
         </InspectorDetails>
       ) : inspector.across ? (
         <InspectorAcross {...inspector.across} safe={safe} onKeep={inspector.keepShare} />
       ) : panelIds.length === 0 ? (
-        <InspectorIdle {...idle} safe={safe} onError={onError} />
+        <InspectorIdle {...props.idle} safe={safe} onError={onError} />
       ) : (
         eligible && (
           <SelectionPanel
             libraryId={selectionLibrary ?? ""}
             selected={new Set(panelIds)}
             onClear={clearCurrentSelection}
-            reloadKey={reloadKey}
-            onError={onError}
             safeMode={safe}
             safeModeScope={safeModeScope}
-            generation={vocabularyKey}
+            reloadKey={reloadKey}
+            {...selection}
           />
         )
       )}

@@ -6,7 +6,7 @@ import type { SettingsSource } from "../bindings/SettingsSource";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { ShortcutAction } from "../bindings/ShortcutAction";
 import { errorText } from "../ipc";
-import { useShellSettings, type ShellSettings, type ShellSettingsIntent } from "../shell/useShellSettings";
+import { useShellSettings, type ShellSettings } from "../shell/useShellSettings";
 import { SharedPersonalApproxSettings } from "../search/SharedPersonalApproxSettings";
 import { LegacyNameEntry, LegacyNamePage } from "../library/LegacyNameMigrationPanel";
 import { EagleSmartFolderEntry, EagleSmartFolderReportPage } from "../library/EagleSmartFolderReport";
@@ -35,7 +35,7 @@ import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { KeysPage } from "./SettingsKeysPage";
 import { SafetyPage } from "./SettingsSafetyPage";
 import { DiagPage } from "./SettingsDiagPage";
-import { SettingsLoading } from "./SettingsLoading";
+import { SettingsLoading, SettingsNav } from "./SettingsLoading";
 import { SubscriptionSettings } from "../subscriptions/SubscriptionSettings";
 
 export type { SettingsTab };
@@ -103,7 +103,8 @@ export function SettingsPanel({
   const [recording, setRecording] = useState<ShortcutAction | null>(null);
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [tagView, setTagView] = useState<TagView>("names");
-  const diagnostics = useDiagnosticsReport((e) => setError(errorText(e)));
+  const reportError = (e: unknown) => setError(errorText(e));
+  const diagnostics = useDiagnosticsReport(reportError);
 
   // 从备份页选的备份文件在右栏里恢复；关掉设置或切到别的页就算放弃。
   const restoring = usePackageRequest("settings");
@@ -135,9 +136,19 @@ export function SettingsPanel({
   }, [subpage]);
 
   /** 提交一项改动；返回是否成功，失败时说明原因，界面留在已接受的设置上。 */
-  const apply = (intent: ShellSettingsIntent) => settings.submit(intent);
+  const apply = settings.submit;
 
   if (view === null) return <SettingsLoading error={loadError} onRetry={settings.retryLoad} />;
+  const toggle = (
+    kind: "autostart" | "pinEdgeContrast" | "showApproxSource",
+    Icon: typeof Power,
+    title: string,
+    hint: string,
+  ) => (
+    <SettingsRow icon={<Icon size={16} strokeWidth={1.75} trigger="none" />} title={title} hint={hint}>
+      <Switch label={title} checked={view[kind]} onCheckedChange={(on) => void apply({ kind, on })} />
+    </SettingsRow>
+  );
   const restore = async (source: SettingsSource, fingerprint: string) => {
     const restored = await settings.restore(source, fingerprint);
     onRestored?.();
@@ -181,10 +192,7 @@ export function SettingsPanel({
         orientation="vertical"
         className="k-set-body"
       >
-        <nav className="k-set-nav" data-tauri-drag-region>
-          <h2 className="k-title" data-tauri-drag-region="deep">
-            {t("heading")}
-          </h2>
+        <SettingsNav>
           <ScrollArea lane="menu" className="k-set-tabs-area">
             <Tabs.List className="k-set-tabs" aria-label={t("tabsLabel")} activateOnFocus>
               <Tabs.Indicator className="k-set-tab-indicator" />
@@ -198,7 +206,7 @@ export function SettingsPanel({
           </ScrollArea>
           <span className="k-grow" />
           {version && <p className="k-set-version">{version}</p>}
-        </nav>
+        </SettingsNav>
         {/* 序号按含订阅的完整顺序算：订阅状态晚到时，当前页的序号不变，不会多播一次交替。 */}
         {/* 二级页是所在分页的下一层：序号落在这一页和后一页之间，进入时往前、返回时往回。 */}
         <DialogSwap step={tabsWith(true).findIndex((entry) => entry.value === tab) + (deeper ? 0.5 : 0)} axis="y">
@@ -208,17 +216,7 @@ export function SettingsPanel({
                 "general",
                 <>
                   <SettingsGroup label={t("general.group")}>
-                    <SettingsRow
-                      icon={<Power size={16} strokeWidth={1.75} trigger="none" />}
-                      title={t("general.autostart")}
-                      hint={t("general.autostartHint")}
-                    >
-                      <Switch
-                        label={t("general.autostart")}
-                        checked={view.autostart}
-                        onCheckedChange={(on) => void apply({ kind: "autostart", on })}
-                      />
-                    </SettingsRow>
+                    {toggle("autostart", Power, t("general.autostart"), t("general.autostartHint"))}
                     <InterfaceLanguageSetting onError={setError} />
                     {uiScale !== undefined && onUiScale && (
                       <SettingsRow
@@ -237,17 +235,7 @@ export function SettingsPanel({
                     )}
                   </SettingsGroup>
                   <SettingsGroup label={t("general.pinsGroup")}>
-                    <SettingsRow
-                      icon={<Pin size={16} strokeWidth={1.75} trigger="none" />}
-                      title={t("general.pinEdge")}
-                      hint={t("general.pinEdgeHint")}
-                    >
-                      <Switch
-                        label={t("general.pinEdge")}
-                        checked={view.pinEdgeContrast}
-                        onCheckedChange={(on) => void apply({ kind: "pinEdgeContrast", on })}
-                      />
-                    </SettingsRow>
+                    {toggle("pinEdgeContrast", Pin, t("general.pinEdge"), t("general.pinEdgeHint"))}
                   </SettingsGroup>
                   <EagleSmartFolderEntry safe={lensSafe} onOpen={() => enterSubpage("eagleReport")} />
                 </>,
@@ -293,30 +281,14 @@ export function SettingsPanel({
                     </>
                   )}
                   {tagView === "groups" && (
-                    <SharedTagGroupsSettings
-                      key={`groups/${settingsGeneration}`}
-                      onError={(e) => setError(errorText(e))}
-                    />
+                    <SharedTagGroupsSettings key={`groups/${settingsGeneration}`} onError={reportError} />
                   )}
                   {tagView === "approx" && (
                     <>
                       <SettingsGroup label={t("tags.approxGroup")}>
-                        <SettingsRow
-                          icon={<Tags size={16} strokeWidth={1.75} trigger="none" />}
-                          title={t("tags.showSource")}
-                          hint={t("tags.showSourceHint")}
-                        >
-                          <Switch
-                            label={t("tags.showSource")}
-                            checked={view.showApproxSource}
-                            onCheckedChange={(on) => void apply({ kind: "showApproxSource", on })}
-                          />
-                        </SettingsRow>
+                        {toggle("showApproxSource", Tags, t("tags.showSource"), t("tags.showSourceHint"))}
                       </SettingsGroup>
-                      <SharedPersonalApproxSettings
-                        key={`approx/${settingsGeneration}`}
-                        onError={(e) => setError(errorText(e))}
-                      />
+                      <SharedPersonalApproxSettings key={`approx/${settingsGeneration}`} onError={reportError} />
                     </>
                   )}
                   {tagView === "mapping" && <TagIdentityPanel key={`identity/${settingsGeneration}`} />}

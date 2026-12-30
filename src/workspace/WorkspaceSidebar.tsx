@@ -1,8 +1,6 @@
 import { PanelLeftClose } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { ComponentProps, ReactNode } from "react";
-import type { WorkspaceScope } from "../bindings/WorkspaceScope";
-import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { CaptureHistoryPanel } from "../desktop/CaptureHistoryPanel";
 import { ReferenceGroups } from "../desktop/DeskGroupsPanel";
 import { WorkspacePane } from "../library/WorkspacePane";
@@ -11,37 +9,30 @@ import type { Section } from "../shell/Rail";
 import { SideSheet } from "../shell/WindowSheets";
 import { Tip } from "../ui/Tip";
 
+type PaneProps = ComponentProps<typeof WorkspacePane>;
+
 /** 工作区左栏：文件夹（图库与查找范围）、参考组或截图历史。 */
 export function WorkspaceSidebar({
   section,
   onPaneOpen,
   libraryControls,
-  status,
   workspaceScope,
   safe,
-  reloadKey,
-  onError,
-  onMessage,
   recheck,
   onLibraryRemoved,
   onLibraryRestore,
-  onScope,
   capture,
   smartFolders = null,
-}: {
+  ...pane
+}: Pick<PaneProps, "status" | "reloadKey" | "onError" | "onMessage" | "onScope"> & {
   section: Section;
   onPaneOpen: (open: boolean) => void;
   libraryControls: ReactNode;
-  status: WorkspaceStatus | null;
-  workspaceScope: WorkspaceScope;
+  workspaceScope: PaneProps["scope"];
   safe: boolean;
-  reloadKey: number;
-  onError: (error: unknown) => void;
-  onMessage?: (message: string) => void;
   recheck: () => void;
-  onLibraryRemoved?: (libraryId: string) => void;
-  onLibraryRestore?: (root: string) => Promise<void>;
-  onScope: (next: WorkspaceScope) => void;
+  onLibraryRemoved?: PaneProps["onRemoved"];
+  onLibraryRestore?: PaneProps["onRestore"];
   capture?: ComponentProps<typeof CaptureHistoryPanel>;
   /** 智能文件夹的新建与编辑（挡板关着时为 null）。 */
   smartFolders?: SmartFolderActions | null;
@@ -81,17 +72,13 @@ export function WorkspaceSidebar({
       <div className="pane-body" hidden={section !== "browse"}>
         <SmartFolderContext value={smartFolders}>
           <WorkspacePane
-            status={status}
+            {...pane}
             scope={workspaceScope}
             safeMode={safe}
-            reloadKey={reloadKey}
-            onError={onError}
-            onMessage={onMessage}
             onRecheck={recheck}
             onRemoved={onLibraryRemoved}
             onRestore={onLibraryRestore}
-            onScope={onScope}
-          ></WorkspacePane>
+          />
         </SmartFolderContext>
       </div>
       {section === "groups" && <ReferenceGroups collapse={collapse} />}
