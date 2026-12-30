@@ -32,7 +32,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("一路解码失败时，已创建的 Object URL 仍随卸载回收（#716）", async () => {
+function setup(mode: "context" | "draw" | "thumbnail" | "late" | "unmount" | "success") {
+  const pending = Promise.withResolvers<void>();
+  const closes = [vi.fn(), vi.fn()];
   let nextUrl = 0;
   const create = vi.fn(() => `blob:gate-${++nextUrl}`);
   const revoke = vi.fn();
@@ -41,12 +43,16 @@ it("一路解码失败时，已创建的 Object URL 仍随卸载回收（#716）
   vi.stubGlobal(
     "createImageBitmap",
     vi.fn(async (blob: Blob) => {
-      if (blob.size === 1) throw new Error("bad thumbnail");
-      return { width: 2, height: 2, close: vi.fn() };
+      const thumbnail = blob.size === 1;
+      if (!thumbnail && (mode === "late" || mode === "unmount")) await pending.promise;
+      if (thumbnail && (mode === "thumbnail" || mode === "late")) throw new Error("bad thumbnail");
+      return { width: 2, height: 2, close: closes[Number(thumbnail)] };
     }),
   );
   const context = {
-    drawImage: vi.fn(),
+    drawImage: () => {
+      if (mode === "draw") throw new Error("draw failed");
+    },
     getImageData: vi.fn((_x: number, _y: number, width: number, height: number) => ({
       width,
       height,
@@ -54,7 +60,9 @@ it("一路解码失败时，已创建的 Object URL 仍随卸载回收（#716）
     })),
     getContextAttributes: vi.fn(() => ({ colorSpace: "display-p3" })),
   };
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => context as never);
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() =>
+    mode === "context" ? null : (context as never),
+  );
   const fake = fakeBackend.typed({
     gate_plan: { items: [item], environment: {}, library: "D:/samples", autoSave: false },
     gate_image: (args) => ((args.what as string) === "thumbnail" ? [0] : [1, 2, 3, 4]),
@@ -62,10 +70,46 @@ it("一路解码失败时，已创建的 Object URL 仍随卸载回收（#716）
   });
 
   const view = render(<FidelityGate />);
-  await waitFor(() => expect(fake.calls("gate_pins")).toHaveLength(1));
+  const complete = () => waitFor(() => expect(fake.calls("gate_pins")).toHaveLength(1));
+  return { view, create, revoke, closes, pending, complete };
+}
+
+it.each(["context", "draw"] as const)("closes each bitmap once on %s failure", async (mode) => {
+  const { complete, closes, create } = setup(mode);
+  await complete();
+  for (const close of closes) expect(close).toHaveBeenCalledTimes(1);
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("revokes a failed sample before unmount (#716)", async () => {
+  const { view, complete, create, revoke } = setup("thumbnail");
+  await complete();
   expect(create).toHaveBeenCalledTimes(1);
   // 整页在滚动区里滚（design/ui-system/scroll-area.md）。
   expect(document.querySelector(".k-scroll.gate-area > main.gate[data-k-scroll-viewport]")).not.toBeNull();
+  expect(revoke).toHaveBeenCalledWith("blob:gate-1");
+  view.unmount();
+  expect(revoke).toHaveBeenCalledTimes(1);
+});
+
+it("revokes a sibling URL arriving after the sample failed", async () => {
+  const { view, complete, pending, revoke, closes } = setup("late");
+  await complete();
+  pending.resolve();
+  await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:gate-1"));
+  view.unmount();
+  expect(revoke).toHaveBeenCalledTimes(1);
+  expect(closes[0]).toHaveBeenCalledTimes(1);
+});
+
+it.each(["unmount", "success"] as const)("releases both URLs exactly once on %s", async (mode) => {
+  const { view, complete, create, pending, revoke, closes } = setup(mode);
+  if (mode === "success") await complete();
+  else await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+  expect(revoke).not.toHaveBeenCalled();
   view.unmount();
   expect(revoke).toHaveBeenCalledWith("blob:gate-1");
+  pending.resolve();
+  await waitFor(() => expect(revoke.mock.calls.flat()).toEqual(["blob:gate-1", "blob:gate-2"]));
+  for (const close of closes) expect(close).toHaveBeenCalledTimes(1);
 });

@@ -86,7 +86,7 @@ export function useWallInteractions<T extends WallItem>({
   selection: WallSelectionConfig<T> | undefined;
   suspended: WallSuspension;
   margin: number;
-  syncMount: (el: HTMLElement) => void;
+  syncMount: (el: HTMLElement) => boolean;
   prepareReflow: (keepScheduled?: boolean) => void;
   holdForDoubleClick: () => void;
   onContainerKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void;
@@ -113,19 +113,31 @@ export function useWallInteractions<T extends WallItem>({
     state.returnFocusToWall = suspended === true;
   }, [suspended, interactionRef, viewportRef]);
 
+  // A virtual target may appear only in the commit scheduled by syncMount.
+  const retryFocus = useRef<string | null>(null);
   useLayoutEffect(() => {
     const state = interactionRef.current;
-    const id = state.returnTo;
-    const el = scrollerRef.current;
-    if (!id || !el) return;
+    const retry = retryFocus.current;
+    retryFocus.current = null;
+    const id = state.returnTo ?? retry;
     state.returnTo = null;
+    const el = scrollerRef.current;
+    if (!id || !el || suspended || el.closest("[inert],[hidden]")) return;
     const i = position.get(id);
     const box = i === undefined ? undefined : layout.boxes[i];
-    if (box && el.clientHeight > 0 && (box.y + box.h <= el.scrollTop || box.y >= el.scrollTop + el.clientHeight)) {
+    if (!box) return;
+    if (retry === id) {
+      const { activeElement, body } = el.ownerDocument;
+      if (activeElement !== body && activeElement !== el) return;
+    } else if (el.clientHeight > 0 && (box.y + box.h <= el.scrollTop || box.y >= el.scrollTop + el.clientHeight)) {
       el.scrollTop = Math.max(0, box.y - Math.max(0, (el.clientHeight - box.h) / 2));
-      syncMount(el);
+      if (syncMount(el)) retryFocus.current = id;
     }
-    findWallItem(el, id)?.focus({ preventScroll: true });
+    const node = findWallItem(el, id);
+    if (node) {
+      retryFocus.current = null;
+      node.focus({ preventScroll: true });
+    }
   });
 
   const liveRef = useRef({

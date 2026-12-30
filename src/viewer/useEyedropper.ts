@@ -24,6 +24,8 @@ export function useEyedropper({ url, stage, onFailed }: { url: string; stage: Vi
   failed.current = onFailed;
 
   useEffect(() => {
+    setPicture(null);
+    setDrop(null);
     if (!on) return;
     const image = new Image();
     image.crossOrigin = "anonymous";
@@ -35,6 +37,7 @@ export function useEyedropper({ url, stage, onFailed }: { url: string; stage: Vi
     image.src = url;
     return () => {
       image.onload = image.onerror = null;
+      image.removeAttribute("src");
     };
   }, [on, url]);
 

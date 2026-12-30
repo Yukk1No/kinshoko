@@ -46,7 +46,7 @@ type Area = {
   clipped: boolean;
   paging: Paging | null;
   hover: boolean;
-  dragging: boolean;
+  endDrag?: () => void;
   idleTimer: number;
   mutations: MutationObserver;
 };
@@ -109,7 +109,7 @@ function step(area: Area, now: number, dt: number): boolean {
   const length = area.length === null || reducedNow() || !overflow ? target : easeLength(area.length, target, dt);
   area.length = length;
   area.easing = length !== target;
-  if (area.dragging && area.bubble) {
+  if (area.endDrag && area.bubble) {
     const offset = thumbOffset({ scroll: viewport.scrollTop, client, content, track, length });
     showBubble(area, area.bubble, TRACK_END + offset + length / 2);
   }
@@ -150,7 +150,7 @@ function activate(area: Area) {
   toggle(area.frame, "active", true);
   clearTimeout(area.idleTimer);
   area.idleTimer = window.setTimeout(() => {
-    if (!area.hover && !area.dragging) toggle(area.frame, "active", false);
+    if (!area.hover && !area.endDrag) toggle(area.frame, "active", false);
   }, SCROLLBAR_TIMING.idle);
 }
 
@@ -210,7 +210,6 @@ export function attachScrollbar(parts: {
     clipped: false,
     paging: null,
     hover: false,
-    dragging: false,
     idleTimer: 0,
     mutations: new MutationObserver((records) => {
       for (const record of records) {
@@ -236,7 +235,7 @@ export function attachScrollbar(parts: {
   // 滑块跟着时间线走，滚动时不用量：只亮起滑块；拖动时气泡要跟着改字。
   const onScroll = () => {
     activate(area);
-    if (!area.dragging || !area.bubble) return;
+    if (!area.endDrag || !area.bubble) return;
     area.dirty = true;
     wake();
   };
@@ -267,7 +266,7 @@ export function attachScrollbar(parts: {
   // 不抢焦点：组合框的输入框、菜单的当前行在按住滑块时保持原样。
   const keepFocus = (event: MouseEvent) => event.preventDefault();
   const onDown = (event: PointerEvent) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || area.endDrag) return;
     event.preventDefault();
     area.beforeScroll?.();
     area.paging = null;
@@ -295,6 +294,7 @@ export function attachScrollbar(parts: {
     bar.removeEventListener("pointerdown", onDown);
     bar.removeEventListener("mousedown", keepFocus);
     bar.removeEventListener("wheel", onWheel);
+    area.endDrag?.();
     clearTimeout(area.idleTimer);
     area.mutations.disconnect();
     resizes?.unobserve(viewport);
@@ -313,12 +313,15 @@ function startDrag(area: Area, event: PointerEvent) {
   const { viewport, thumb, frame: root } = area;
   const from = viewport.scrollTop;
   const startY = event.clientY;
-  area.dragging = true;
+  const { pointerId } = event;
+  thumb.setPointerCapture(pointerId);
+  const events = new AbortController();
+  const options = { signal: events.signal };
   area.dirty = true;
   wake();
   toggle(root, "drag", true);
-  thumb.setPointerCapture(event.pointerId);
   const move = (e: PointerEvent) => {
+    if (e.pointerId !== pointerId) return;
     const client = viewport.clientHeight;
     const content = viewport.scrollHeight;
     const track = trackOf(area, client);
@@ -327,18 +330,20 @@ function startDrag(area: Area, event: PointerEvent) {
     area.dirty = true;
     wake();
   };
-  const end = () => {
-    area.dragging = false;
+  const end = (e?: PointerEvent) => {
+    if (events.signal.aborted || (e && e.pointerId !== pointerId)) return;
+    events.abort();
+    area.endDrag = undefined;
     toggle(root, "drag", false);
     toggle(root, "bubble", false);
-    activate(area);
-    thumb.removeEventListener("pointermove", move);
-    thumb.removeEventListener("pointerup", end);
-    thumb.removeEventListener("pointercancel", end);
+    if (e) activate(area);
+    else if (thumb.hasPointerCapture(pointerId)) thumb.releasePointerCapture(pointerId);
   };
-  thumb.addEventListener("pointermove", move);
-  thumb.addEventListener("pointerup", end);
-  thumb.addEventListener("pointercancel", end);
+  area.endDrag = end;
+  thumb.addEventListener("pointermove", move, options);
+  thumb.addEventListener("pointerup", end, options);
+  thumb.addEventListener("pointercancel", end, options);
+  thumb.addEventListener("lostpointercapture", end, options);
 }
 
 /** 点在滑块上方向上翻一页，下方向下翻一页；减弱动效时直接到位。 */

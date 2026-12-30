@@ -26,6 +26,7 @@ export function createPrefetcher(
   let disposed = false;
   let limitedWhile: (() => boolean) | null = null;
   const pump = () => {
+    if (disposed) return;
     // Keep the next scroll landing warm without refilling all four slots
     // alongside the foreground selection chunks.
     const limit = limitedWhile?.() ? 1 : concurrency;
@@ -33,13 +34,21 @@ export function createPrefetcher(
       const url = queue.shift()!;
       if (done.has(url) || running.has(url)) continue;
       running.add(url);
-      const settle = () => {
+      const settle = (success: boolean) => {
         running.delete(url);
-        done.add(url);
-        if (done.size > remember) done.delete(done.values().next().value!);
+        if (disposed) return;
+        if (success) {
+          done.add(url);
+          if (done.size > remember) done.delete(done.values().next().value!);
+        } else {
+          queue = queue.filter((next) => next !== url);
+        }
         pump();
       };
-      load(url).then(settle, settle);
+      load(url).then(
+        () => settle(true),
+        () => settle(false),
+      );
     }
   };
   return {

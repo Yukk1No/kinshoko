@@ -448,3 +448,37 @@ it("让出第一格时侧栏正在滑开，格子仍从原位置滑过去", () =
   rerender(view(4 / 3));
   expect(first.getAnimations()).toHaveLength(1);
 });
+
+it.each(["wall", "dialog"])("respects %s focus when a virtual return target mounts", (owner) => {
+  const sections = [
+    { key: "a", items: makeItems(80) },
+    { key: "b", items: makeItems(80, 80) },
+  ];
+  const external = createRef<HTMLButtonElement>();
+  const wall = (suspended: boolean) => (
+    <>
+      <button type="button" ref={external} />
+      <MasonryWall
+        sections={sections}
+        density={240}
+        suspended={suspended}
+        selection={{ selected: new Set(["m-100"]), onSelectionChange: vi.fn(), onActivate: vi.fn() }}
+        cardAdapter={{ renderCard: ({ item, itemProps }) => <div key={item.id} {...itemProps} tabIndex={0} /> }}
+      />
+    </>
+  );
+  const { rerender, container } = render(wall(true));
+  const target = () => container.querySelector<HTMLElement>('[data-wall-item="m-100"]');
+  expect(target()).toBeNull();
+  if (owner === "dialog") external.current!.focus();
+  rerender(wall(false));
+  expect(target()).not.toBeNull();
+  if (owner === "dialog") {
+    expect(document.activeElement).toBe(external.current);
+    return;
+  }
+  expect(document.activeElement).toBe(target());
+  fireEvent.keyDown(target()!, { key: "ArrowDown" });
+  expect((document.activeElement as HTMLElement).dataset.wallItem).toBeDefined();
+  expect(document.activeElement).not.toBe(target());
+});

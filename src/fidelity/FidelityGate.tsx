@@ -73,19 +73,22 @@ async function decode(
     const head = Array.from(bytes.subarray(0, 8), (b) => b.toString(16).padStart(2, "0")).join(" ");
     throw new Error(`${String(e)} (${bytes.length} bytes, starting ${head})`);
   });
-  const canvas = document.createElement("canvas");
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
-  const ctx = canvas.getContext("2d", { colorSpace: "display-p3", willReadFrequently: true });
-  if (!ctx) throw new Error("cannot create canvas");
-  ctx.drawImage(bitmap, 0, 0);
-  bitmap.close();
-  const image = ctx.getImageData(0, 0, canvas.width, canvas.height, { colorSpace: "display-p3" });
-  return {
-    image,
-    url: needUrl ? URL.createObjectURL(blob) : undefined,
-    canvas: { colorSpace: ctx.getContextAttributes().colorSpace ?? "srgb" },
-  };
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext("2d", { colorSpace: "display-p3", willReadFrequently: true });
+    if (!ctx) throw new Error("cannot create canvas");
+    ctx.drawImage(bitmap, 0, 0);
+    const image = ctx.getImageData(0, 0, canvas.width, canvas.height, { colorSpace: "display-p3" });
+    return {
+      image,
+      canvas: { colorSpace: ctx.getContextAttributes().colorSpace ?? "srgb" },
+      url: needUrl ? URL.createObjectURL(blob) : undefined,
+    };
+  } finally {
+    bitmap.close();
+  }
 }
 
 async function measure(item: GateItem, track: (url?: string) => void): Promise<SampleResult & { canvas: Canvas }> {
@@ -246,17 +249,23 @@ export function FidelityGate() {
 
   useEffect(() => {
     let cancelled = false;
-    const createdUrls: string[] = [];
-    const track = (url?: string) => {
-      if (!url) return;
-      if (cancelled) URL.revokeObjectURL(url);
-      else createdUrls.push(url);
-    };
+    const createdUrls = new Set<string>();
     (async () => {
       const p = await gatePlan();
       if (cancelled) return;
       setPlan(p);
       for (const item of p.items) {
+        // Promise.all may reject before another decode hands back its URL.
+        const sampleUrls: string[] = [];
+        let failed = false;
+        const track = (url?: string) => {
+          if (!url) return;
+          if (failed || cancelled) URL.revokeObjectURL(url);
+          else {
+            sampleUrls.push(url);
+            createdUrls.add(url);
+          }
+        };
         let result: SampleResult;
         try {
           const { canvas, ...r } = await measure(item, track);
@@ -264,6 +273,10 @@ export function FidelityGate() {
           setCanvasSpace(canvas.colorSpace);
           result = r;
         } catch (e) {
+          failed = true;
+          for (const url of sampleUrls) {
+            if (createdUrls.delete(url)) URL.revokeObjectURL(url);
+          }
           result = {
             fileName: item.fileName,
             group: item.group,
@@ -289,6 +302,7 @@ export function FidelityGate() {
     return () => {
       cancelled = true;
       for (const url of createdUrls) URL.revokeObjectURL(url);
+      createdUrls.clear();
     };
   }, []);
 

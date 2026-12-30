@@ -165,9 +165,10 @@ export function useWallViewport({
   const syncMount = useCallback(
     (el: HTMLElement) => {
       const next = mountAt(el.scrollTop, el.clientHeight);
-      if (next === viewportRef.current.mountWindow) return;
+      if (next === viewportRef.current.mountWindow) return false;
       viewportRef.current.mountWindow = next;
       setMount(next);
+      return true;
     },
     [mountAt, viewportRef],
   );
