@@ -28,10 +28,13 @@ export class NavigationHistory {
     if (this.entries.length > this.limit) this.entries.shift();
     this.index = this.entries.length - 1;
   }
-  move(step: -1 | 1, available: (target: Destination) => boolean) {
+  move(step: -1 | 1, available: (target: Destination) => boolean | "pending") {
     for (let i = this.index + step; i >= 0 && i < this.entries.length; i += step) {
       const target = this.entries[i];
-      if (!same(this.current, target) && available(target)) {
+      if (same(this.current, target)) continue;
+      const result = available(target);
+      if (result === "pending") return;
+      if (result) {
         this.index = i;
         return target;
       }

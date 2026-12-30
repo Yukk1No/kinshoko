@@ -1,3 +1,4 @@
+import * as smartFolders from "../state/smartFolders";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, expect, it } from "vitest";
@@ -25,7 +26,7 @@ function Wall() {
 }
 function Shell({ safe = false }: { safe?: boolean }) {
   const [section, setSection] = useState<Section>("browse");
-  const nav = useNavigationHistory(section, setSection, safe, 0, "explicit", status(), false);
+  const nav = useNavigationHistory(section, setSection, safe, 0, "explicit", status(), false, smartFolders);
   return (
     <NavigationContext value={nav}>
       <Wall />

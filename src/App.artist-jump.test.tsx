@@ -6,6 +6,7 @@ import { setMedia } from "./test/platform";
 import { work } from "./pixiv/PixivHome.fixtures";
 import { App } from "./App";
 import { backend, select, target, other, lastQuery, tile } from "./App.folder-directory.fixtures";
+import { smartFoldersMirror } from "./state/smartFolders";
 import { status, account } from "./subscriptions/subscriptions.fixtures";
 import "./test/subscriptionsPage";
 import type { Artist } from "./bindings/Artist";
@@ -479,3 +480,41 @@ it("returns to a smart folder after traversing subscription tabs", async () => {
   fireEvent.mouseUp(window, { button: 4 });
   await waitFor(() => expect(lastQuery(fake).scope).toEqual(scope));
 });
+
+it.each(["all", "other library", "deleted", "safe mode"])(
+  "validates smart-folder history after leaving for %s",
+  async (destination) => {
+    const fake = start();
+    const libraries = () => screen.findAllByRole("button", { name: "甲库（2 张）" });
+    fireEvent.click((await libraries())[1]!);
+    const smart = () => document.querySelector('button[data-folder-id="SF1"]');
+    await waitFor(() => expect(smart()).toBeTruthy());
+    fireEvent.click(smart()!);
+    const scope = { kind: "smartFolder", libraryId: "L2", id: "SF1" };
+    await waitFor(() => expect(lastQuery(fake).scope).toEqual(scope));
+    const rows = smartFoldersMirror.snapshot("L2").value!;
+    expect(rows.map((row) => row.id)).toContain("SF1");
+    if (destination === "other library") fireEvent.click((await libraries())[0]!);
+    else fireEvent.click(screen.getByRole("button", { name: /全部图片/ }));
+    await waitFor(() => expect(smart()).toBeNull());
+    expect(smartFoldersMirror.snapshot("L2").value).toBeNull();
+    const reload = Promise.withResolvers<typeof rows>();
+    fake.on("smart_folders", ({ libraryId }) => (libraryId === "L2" ? reload.promise : []));
+    const before = lastQuery(fake).scope;
+    if (destination === "other library") fireEvent.keyDown(window, { altKey: true, key: "ArrowLeft" });
+    else fireEvent.mouseUp(window, { button: 3 });
+    await waitFor(() => expect(smartFoldersMirror.snapshot("L2").loading).toBe(true));
+    expect(lastQuery(fake).scope).toEqual(before);
+    if (destination === "safe mode") {
+      fake.on("safe_mode", true);
+      await act(() => emit("safe-mode-setting", true));
+    }
+    await act(async () => reload.resolve(destination === "deleted" ? [] : rows));
+    if (destination === "safe mode") {
+      expect(lastQuery(fake).scope).toEqual({ kind: "all" });
+      return;
+    }
+    const expected = destination === "deleted" ? { kind: "library", libraryId: "L2", scope: { kind: "all" } } : scope;
+    await waitFor(() => expect(lastQuery(fake).scope).toEqual(expected));
+  },
+);

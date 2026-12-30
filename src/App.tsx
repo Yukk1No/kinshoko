@@ -1,3 +1,4 @@
+import * as smartFolders from "./state/smartFolders";
 import { NavigationContext, useNavigationHistory } from "./shell/useNavigationHistory";
 import { ArtistJump } from "./subscriptions/artistJump";
 import { useCaptureSources } from "./desktop/captureSources";
@@ -289,6 +290,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
     safeModeScope,
     subscriptions.status,
     showSettings || showCreate || nameWizard || safe !== lensSafe,
+    smartFolders,
   );
   const shell = (
     <UiScaleContext value={uiScalePercent / 100}>

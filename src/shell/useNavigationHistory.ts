@@ -1,4 +1,13 @@
-import { createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, type RefObject } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type RefObject,
+} from "react";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
@@ -7,24 +16,23 @@ import { overlayOpen } from "../keymap/overlay";
 import { usePageKeymap } from "../keymap/usePageKeymap";
 import { folderPath } from "../library/WorkspacePaneRows";
 import { workspaceDirectoriesKey, workspaceDirectoriesMirror } from "../state/library";
-import { smartFoldersMirror, SMART_FOLDERS_VISIBLE } from "../state/smartFolders";
+import { useBackendMirrors } from "../ipc/useBackendMirror";
 import type { Section } from "./Rail";
-import { NavigationHistory, type SubscriptionDestination } from "./navigationHistory";
+import { NavigationHistory, type Destination, type SubscriptionDestination } from "./navigationHistory";
 
-function visible(scope: WorkspaceScope, safe: boolean) {
+type SmartFolders = Pick<typeof import("../state/smartFolders"), "smartFoldersMirror" | "SMART_FOLDERS_VISIBLE">;
+
+function visible(scope: WorkspaceScope, safe: boolean, smartFolders: SmartFolders) {
   if (scope.kind === "all" || scope.kind === "trash") return true;
   const dirs = workspaceDirectoriesMirror.snapshot(workspaceDirectoriesKey(safe));
   if (dirs.error || dirs.refreshing) return false;
   const provider = dirs.value?.providers.find((p) => p.registration.library.id === scope.libraryId);
   if (!provider?.sidebar || provider.registration.unavailable) return false;
   if (scope.kind === "smartFolder") {
-    const list = smartFoldersMirror.snapshot(scope.libraryId);
-    return (
-      SMART_FOLDERS_VISIBLE &&
-      !list.error &&
-      !list.refreshing &&
-      !!list.value?.some((f) => f.id === scope.id && f.scopeBase.kind !== "unavailable")
-    );
+    if (!smartFolders.SMART_FOLDERS_VISIBLE) return false;
+    const list = smartFolders.smartFoldersMirror.snapshot(scope.libraryId);
+    if (list.refreshing || (list.value === null && list.error === null)) return "pending";
+    return !list.error && !!list.value?.some((f) => f.id === scope.id && f.scopeBase.kind !== "unavailable");
   }
   return !("id" in scope.scope) || !!folderPath(provider.sidebar.folders, scope.scope.id);
 }
@@ -89,6 +97,8 @@ export function useViewerBack(root: RefObject<HTMLElement | null>, back: () => v
   }, [nav, root, back]);
 }
 
+type PendingMove = { source: Destination; step: -1 | 1; libraries: string[] };
+
 const keys = ["main.back", "main.forward"] as const;
 export function useNavigationHistory(
   section: Section,
@@ -98,6 +108,7 @@ export function useNavigationHistory(
   safeModeScope: SafeModeScope,
   status: SubscriptionStatus | null,
   blocked: boolean,
+  smartFolders: SmartFolders,
 ) {
   const login = status?.login;
   const account = login && login.state !== "loggedOut" ? login.account.userId : null;
@@ -109,22 +120,47 @@ export function useNavigationHistory(
     if (section === "subscriptions" && login?.state === "loggedOut")
       session.history.record({ section, place: "following", artist: null });
   }, [session, section, login?.state]);
-  const navigate = useEffectEvent((step: -1 | 1, event: Event) => {
-    if (blocked || overlayOpen() || isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
+  // A collapsed sidebar releases its mirror. Hold only the libraries needed by
+  // this traversal, including earlier misses while checking the next candidate.
+  const [pending, setPending] = useState<PendingMove | null>(null);
+  const lists = useBackendMirrors(smartFolders.smartFoldersMirror, pending?.libraries ?? []);
+  const navigate = useEffectEvent((step: -1 | 1, event?: Event) => {
+    const retry = event ? null : pending;
+    const source = session.history.current;
+    setPending(null);
+    if (!event && retry?.source !== source) return;
+    if (blocked || overlayOpen() || isEditableTarget(event?.target ?? null) || isEditableTarget(document.activeElement))
+      return;
     for (const [element, back] of session.viewers) {
       if (element.closest('[hidden],[inert],[aria-hidden="true"]')) continue;
       if (element.classList.contains("pw-viewer") !== (section === "subscriptions")) continue;
-      if (step === -1) back();
+      if (event && step === -1) back();
       return;
     }
-    const target = session.history.move(step, (d) =>
-      d.section === "subscriptions" ? !!status?.enabled : !!session.workspace && visible(d.scope, safe),
-    );
+    if (!source) return;
+    const target = session.history.move(step, (d) => {
+      if (d.section === "subscriptions") return !!status?.enabled;
+      if (!session.workspace) return false;
+      const result = visible(d.scope, safe, smartFolders);
+      if (result === "pending" && d.scope.kind === "smartFolder") {
+        const libraries = retry?.libraries ?? [];
+        setPending(
+          libraries.includes(d.scope.libraryId)
+            ? retry
+            : { source, step, libraries: [...libraries, d.scope.libraryId] },
+        );
+      }
+      return result;
+    });
     if (!target) return;
     if (target.section === "subscriptions") session.subscriptions?.(target);
     else session.workspace?.(target.scope);
     setSection(target.section);
   });
+  useEffect(() => {
+    if (pending && lists.every((list) => !list.refreshing && (list.value !== null || list.error !== null)))
+      navigate(pending.step);
+  }, [pending, lists]);
   usePageKeymap(keys, (action, event) => {
     if (!event.repeat) navigate(action === "main.back" ? -1 : 1, event);
   });
