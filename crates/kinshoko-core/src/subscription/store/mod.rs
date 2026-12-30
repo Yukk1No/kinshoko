@@ -57,6 +57,9 @@ fn migrations() -> Migrations<'static> {
         )),
         M::up(include_str!("../migrations/1053_pixiv_first_page.sql")),
         M::up(include_str!("../migrations/1054_bookmark_owner.sql")),
+        M::up(include_str!(
+            "../migrations/1055_received_page_by_image.sql"
+        )),
     ])
 }
 

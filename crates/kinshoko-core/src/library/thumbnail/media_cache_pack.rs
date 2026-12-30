@@ -76,6 +76,7 @@ fn uuid(id: &str) -> io::Result<Uuid> {
         .ok_or_else(invalid)
 }
 
+const OLDEST: &str = "SELECT key,generation,bytes FROM entry ORDER BY used,key LIMIT 1";
 const SELECT: &str =
     "SELECT key,generation,pos,bytes,used,size FROM entry JOIN segment ON id=generation";
 
@@ -244,7 +245,9 @@ impl MediaCachePack {
     }
 
     fn schedule_compaction(db: &Connection, id: &str) -> io::Result<()> {
-        db.execute("INSERT OR IGNORE INTO compact VALUES(?1)", [id])
+        db.prepare_cached("INSERT OR IGNORE INTO compact VALUES(?1)")
+            .map_err(sql)?
+            .execute([id])
             .map_err(sql)?;
         Ok(())
     }
@@ -255,7 +258,7 @@ impl MediaCachePack {
         reads: &std::collections::HashMap<String, i64>,
     ) -> io::Result<()> {
         let mut touch = db
-            .prepare("UPDATE entry SET used=max(used,?1) WHERE key=?2")
+            .prepare("UPDATE entry SET used=?1 WHERE key=?2 AND used<?1")
             .map_err(sql)?;
         for (key, time) in reads {
             touch.execute(params![time, key]).map_err(sql)?;
@@ -267,15 +270,13 @@ impl MediaCachePack {
         if total <= cap {
             return Ok(());
         }
-        let mut oldest = db
-            .prepare("SELECT key,generation,bytes FROM entry ORDER BY used,key LIMIT 1")
-            .map_err(sql)?;
+        let mut oldest = db.prepare(OLDEST).map_err(sql)?;
+        let mut delete = db.prepare("DELETE FROM entry WHERE key=?1").map_err(sql)?;
         while total > cap / 10 * 9 {
             let (key, id, len): (String, String, u32) = oldest
                 .query_row([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
                 .map_err(sql)?;
-            db.execute("DELETE FROM entry WHERE key=?1", [key])
-                .map_err(sql)?;
+            delete.execute([key]).map_err(sql)?;
             Self::schedule_compaction(db, &id)?;
             total = total.checked_sub(u64::from(len)).ok_or_else(invalid)?;
         }
