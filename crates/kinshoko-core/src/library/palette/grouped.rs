@@ -2,7 +2,19 @@
 use std::ops::Range;
 
 use super::super::{SLOTS, WHOLE};
-use super::{ColorTolerance, CompactPaletteRow, LINEAR};
+use super::{ColorTolerance, CompactPaletteRow};
+
+// 分组用 f64；从取色的 f32 表转换会改变边界。
+static LINEAR: std::sync::LazyLock<[f64; 256]> = std::sync::LazyLock::new(|| {
+    std::array::from_fn(|i| {
+        let v = i as f64 / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    })
+});
 
 pub(super) const GREY: f64 = 0.03;
 const MUTED: f64 = 0.066;
@@ -38,7 +50,7 @@ pub(super) struct Lch {
 impl Lch {
     // 48 字节色卡已经是 sRGB。以原型的精度换算，不再舍入到样图的小数位。
     pub(super) fn from_rgb(rgb: [u8; 3]) -> Self {
-        let [r, g, b] = rgb.map(|v| LINEAR[usize::from(v)].grouped);
+        let [r, g, b] = rgb.map(|v| LINEAR[usize::from(v)]);
         let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
         let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
         let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
@@ -132,10 +144,14 @@ impl Reach {
             }
             reach.lights = std::array::from_fn(|i| {
                 let mid = (i as f64 + 0.5) / LIGHTS as f64;
-                coverage((centre.l - mid).abs(), dl, 0.5 / LIGHTS as f64)
+                reach.light(mid, 0.5 / LIGHTS as f64)
             });
         }
         reach
+    }
+
+    fn light(&self, l: f64, half_bin: f64) -> Coverage {
+        coverage((self.centre.l - l).abs(), self.dl, half_bin)
     }
 
     fn hue(&self, h: f64, c: f64, half_bin: f64) -> Coverage {
@@ -159,7 +175,7 @@ impl Reach {
             return self.colours[usize::from(on.step())] == Coverage::Inside;
         }
         self.centre.c >= GREY
-            && (on.l - self.centre.l).abs() <= self.dl
+            && self.light(on.l, 0.0) == Coverage::Inside
             && self.hue(on.h, on.c, 0.0) == Coverage::Inside
     }
 }
@@ -171,12 +187,10 @@ pub(super) fn score(ranges: &[Reach], all: usize, row: &CompactPaletteRow) -> Op
     let mut amounts = [0_u16; SLOTS];
     // 第 i 槽能占的必选色。只在必选色多于一项时使用。
     let mut eligible = [0_u8; SLOTS];
-    for (i, &rgb) in row.rgb.iter().enumerate() {
-        if row.searchable & (1 << i) == 0 {
-            continue;
-        }
+    for i in row.indices() {
+        let rgb = row.rgb[i];
         let mut on = None;
-        let area = row.area_light[i] & WHOLE;
+        let area = row.area(i);
         let light = usize::from(row.area_light[i] >> 12);
         for (j, range) in ranges.iter().enumerate() {
             if !range.matches(row.bins[i], light, || {
@@ -218,8 +232,8 @@ fn assign(eligible: &[u8; SLOTS], all: usize, row: &CompactPaletteRow) -> Option
     // best[集合] 记录已处理的槽覆盖这组必选色时，最小面积的最大值。
     let mut best = [0_u16; 1 << SLOTS];
     best[0] = WHOLE;
-    for (on, area_light) in eligible.iter().zip(row.area_light) {
-        let area = area_light & WHOLE;
+    for (i, on) in eligible.iter().enumerate().filter(|(_, on)| **on != 0) {
+        let area = row.area(i);
         // 倒序更新使当前槽只能用一次。保留所有可行子集，后来的槽仍能改变分法。
         for used in (0..full).rev() {
             if best[used] == 0 {

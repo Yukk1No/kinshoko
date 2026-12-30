@@ -73,24 +73,26 @@ pub enum PrepareError {
 #[derive(Clone)]
 pub struct PreparedPalette {
     key: PaletteKey,
+    palette: ImagePalette,
     card: [u8; ENCODED_PALETTE_LEN],
 }
 
 impl PreparedPalette {
-    pub(crate) fn imported(frame: crate::library::ImportedPalette) -> (PaletteKey, Self) {
-        let (key, card) = frame.into_parts();
-        (
+    fn new(key: PaletteKey, palette: ImagePalette) -> Self {
+        Self {
             key,
-            Self {
-                key,
-                card: card.encode(),
-            },
-        )
+            palette,
+            card: palette.encode(),
+        }
     }
 
-    /// 刚算好的色卡与它属于哪份内容。编码由本机刚写出，解不开只会是程序错误，按没有算。
-    pub(crate) fn card(&self) -> Option<(PaletteKey, ImagePalette)> {
-        Some((self.key, ImagePalette::decode(&self.card).ok()?))
+    pub(crate) fn entry(&self) -> (PaletteKey, &ImagePalette) {
+        (self.key, &self.palette)
+    }
+
+    pub(crate) fn imported(frame: crate::library::ImportedPalette) -> Self {
+        let (key, card) = frame.into_parts();
+        Self::new(key, card)
     }
 
     /// The caller obtains a collected original under its current source lease.
@@ -111,12 +113,10 @@ impl PreparedPalette {
         if actual != key {
             return Err(PrepareError::IdentityMismatch);
         }
-        Ok(Self {
+        Ok(Self::new(
             key,
-            card: extract_palette(original)
-                .map_err(PrepareError::Extract)?
-                .encode(),
-        })
+            extract_palette(original).map_err(PrepareError::Extract)?,
+        ))
     }
 }
 

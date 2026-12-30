@@ -2,7 +2,6 @@
 //!
 //! 颜色的换算、可搜的槽与面积都和分组查询是同一套；黑白灰的一级就是最窄一档点它找到的张数。
 
-use super::super::{SLOTS, WHOLE};
 use super::CompactPaletteRow;
 use super::grouped::{GREY, Lch};
 
@@ -36,9 +35,9 @@ impl PaletteSpread {
         for row in rows {
             let mut hues = [0_u16; SPREAD_HUES];
             let mut greys = [0_u16; SPREAD_GREYS];
-            for i in (0..SLOTS).filter(|i| row.searchable & (1 << i) != 0) {
+            for i in row.indices() {
                 let on = Lch::from_rgb(row.rgb[i]);
-                let area = row.area_light[i] & WHOLE;
+                let area = row.area(i);
                 if on.c < GREY {
                     greys[usize::from(on.step())] += area;
                     continue;

@@ -344,3 +344,26 @@ fn queued_fill_cannot_reacquire_a_grant_after_switching_back() {
     f.session.run_palette_fill(job, || {});
     assert_eq!(f.pending(), 3);
 }
+
+#[test]
+fn dropped_and_late_jobs_cannot_cancel_or_notify_for_their_replacement() {
+    let f = Fixture::new();
+    f.library("a", 0..3);
+    let queue = || {
+        f.session
+            .start_palette_fill(true, &everywhere())
+            .unwrap()
+            .unwrap()
+    };
+    let dropped = queue();
+    f.session.cancel_palette_fill();
+    let late = queue();
+    f.session.cancel_palette_fill();
+    let current = queue();
+    drop(dropped);
+    f.session
+        .run_palette_fill(late, || panic!("stale progress"));
+    assert_eq!(f.step(), (PaletteFillState::Running, 0, 0, 3));
+    f.session.run_palette_fill(current, || {});
+    assert_eq!(f.step(), (PaletteFillState::Completed, 3, 0, 0));
+}

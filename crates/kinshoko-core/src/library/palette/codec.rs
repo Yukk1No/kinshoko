@@ -12,7 +12,7 @@
 
 use std::fmt;
 
-use super::{ImagePalette, MAIN, PaletteSlot, SLOTS, SlotKind, WHOLE};
+use super::{ImagePalette, PaletteSlot, SLOTS, SlotKind, WHOLE};
 
 /// 编码后的长度。
 pub const ENCODED_PALETTE_LEN: usize = 48;
@@ -60,6 +60,10 @@ impl fmt::Display for PaletteDecodeError {
 
 impl std::error::Error for PaletteDecodeError {}
 
+fn layout(i: usize) -> (usize, usize, usize) {
+    (FLAGS + i / 2, i % 2 * 4, BODY + i * SLOT_BYTES)
+}
+
 impl ImagePalette {
     pub fn encode(&self) -> [u8; ENCODED_PALETTE_LEN] {
         let mut out = [0; ENCODED_PALETTE_LEN];
@@ -67,8 +71,8 @@ impl ImagePalette {
         out[1] = if self.is_colourless() { 0 } else { COLOURED };
         for (i, slot) in self.slots.iter().enumerate() {
             let Some(slot) = slot else { continue };
-            out[FLAGS + i / 2] |= flags(slot) << (i % 2 * 4);
-            let at = BODY + i * SLOT_BYTES;
+            let (flag, shift, at) = layout(i);
+            out[flag] |= flags(slot) << shift;
             out[at..at + 3].copy_from_slice(&slot.rgb);
             let parts = u32::from(slot.area) | u32::from(slot.share) << 12;
             out[at + 3..at + 6].copy_from_slice(&parts.to_le_bytes()[..3]);
@@ -97,26 +101,15 @@ impl ImagePalette {
 
     /// 取色只会产生这样的色卡。
     fn is_consistent(&self) -> bool {
-        let main = &self.slots[..MAIN];
-        let filled = main.iter().flatten().count();
-        let ordered = main[..filled].is_sorted_by(|a, b| match (a, b) {
-            (Some(a), Some(b)) => a.share >= b.share,
-            _ => false,
-        });
         let sums_to_whole = |part: fn(&PaletteSlot) -> u16| {
             self.slots().map(|slot| u32::from(part(slot))).sum::<u32>() == u32::from(WHOLE)
         };
         if self.slots().next().is_none() {
             return true;
         }
-        main[..filled].iter().all(Option::is_some)
-            && filled > 0
-            && ordered
-            && main.iter().flatten().all(|slot| !slot.is_accent())
-            && main.iter().flatten().filter(|s| s.is_backdrop()).count() <= 1
-            && self
-                .accent()
-                .is_none_or(|slot| slot.is_accent() && slot.searchable)
+        !self.is_colourless()
+            && self.slots().filter(|s| s.is_backdrop()).count() <= 1
+            && self.accent().is_none_or(|slot| slot.searchable)
             && self
                 .slots()
                 .all(|slot| slot.area > 0 && slot.share > 0 && slot.weight > 0)
@@ -136,9 +129,10 @@ fn flags(slot: &PaletteSlot) -> u8 {
 
 /// 逐槽读出；标志组合不存在时是 `None`。
 fn parse(bytes: &[u8; ENCODED_PALETTE_LEN]) -> Option<ImagePalette> {
-    let mut palette = ImagePalette::COLOURLESS;
-    for (i, place) in palette.slots.iter_mut().enumerate() {
-        let flags = bytes[FLAGS + i / 2] >> (i % 2 * 4) & 0xF;
+    let mut slots = [None; SLOTS];
+    for (i, place) in slots.iter_mut().enumerate() {
+        let (flag, shift, at) = layout(i);
+        let flags = bytes[flag] >> shift & 0xF;
         if flags & VALID == 0 {
             continue;
         }
@@ -148,7 +142,6 @@ fn parse(bytes: &[u8; ENCODED_PALETTE_LEN]) -> Option<ImagePalette> {
             BACKDROP => SlotKind::Backdrop,
             _ => return None,
         };
-        let at = BODY + i * SLOT_BYTES;
         let slot = &bytes[at..at + SLOT_BYTES];
         let parts = u32::from_le_bytes([slot[3], slot[4], slot[5], 0]);
         *place = Some(PaletteSlot {
@@ -160,7 +153,7 @@ fn parse(bytes: &[u8; ENCODED_PALETTE_LEN]) -> Option<ImagePalette> {
             searchable: flags & SEARCHABLE != 0,
         });
     }
-    Some(palette)
+    ImagePalette::from_slots(slots.into_iter().flatten())
 }
 
 /// 校验字节以外全部字节的 CRC-8（多项式 0x07）：任何一个字节单独损坏都查得出。

@@ -56,43 +56,32 @@ pub(super) struct PaletteTask(Mutex<Option<Batch>>);
 
 struct Batch {
     grant: Grant,
-    place: Place,
-    cancel: Arc<AtomicBool>,
+    place: (WorkspaceScope, ConditionTree),
+    // The same token identifies the job and cancels its execution lease.
+    ticket: Arc<AtomicBool>,
     status: PaletteFillStatus,
 }
 
-type Place = (WorkspaceScope, ConditionTree);
-
 impl Batch {
-    fn is_running(&self) -> bool {
-        self.status.state == PaletteFillState::Running && !self.cancel.load(Ordering::SeqCst)
+    fn running(&self) -> bool {
+        self.status.state == PaletteFillState::Running && !self.ticket.load(Ordering::SeqCst)
     }
 
     fn stop(&self) {
-        self.cancel.store(true, Ordering::SeqCst);
-    }
-
-    fn status(&self) -> PaletteFillStatus {
-        let mut status = self.status.clone();
-        if status.state == PaletteFillState::Running && !self.is_running() {
-            status.state = PaletteFillState::Cancelled;
-        }
-        status
+        self.ticket.store(true, Ordering::SeqCst);
     }
 }
 
 /// 排好了还没开始补的一批，交给 [`WorkspaceSession::run_palette_fill`]。没跑完就放下（线程没起来，
 /// 或中途崩溃）算取消，状态不会一直停在“正在补”。
 pub struct PaletteFillJob {
-    grant: Grant,
     sources: Vec<WorkspaceSourceTarget>,
-    /// 同时是这一批的身份。
-    cancel: Arc<AtomicBool>,
+    ticket: Arc<AtomicBool>,
 }
 
 impl Drop for PaletteFillJob {
     fn drop(&mut self) {
-        self.cancel.store(true, Ordering::SeqCst);
+        self.ticket.store(true, Ordering::SeqCst);
     }
 }
 
@@ -107,16 +96,13 @@ impl WorkspaceSession {
     ) -> Result<Option<PaletteFillJob>, WorkspaceLensError> {
         let grant = self.grant_expecting(safe)?;
         let place = (query.scope.clone(), query.conditions.clone());
-        let same =
-            |batch: &Batch| batch.is_running() && batch.grant == grant && batch.place == place;
+        let same = |batch: &Batch| batch.running() && batch.grant == grant && batch.place == place;
         if lock(&self.palette_task.0).as_ref().is_some_and(same) {
             return Ok(None);
         }
         let sources = self.uncoloured_sources(safe, query)?;
-        let remaining = sources
-            .iter()
-            .map(|source| &source.content_id)
-            .collect::<std::collections::HashSet<_>>()
+        let remaining = super::palettes::content_index(sources.iter().map(|s| &s.content_id))
+            .0
             .len() as u32;
         let mut slot = lock(&self.palette_task.0);
         // 清点的时候另一个请求可能已经起了同样的一批。
@@ -126,7 +112,7 @@ impl WorkspaceSession {
         if let Some(old) = slot.as_ref() {
             old.stop();
         }
-        let cancel = Arc::new(AtomicBool::new(false));
+        let ticket = Arc::new(AtomicBool::new(false));
         let state = if remaining == 0 {
             PaletteFillState::Completed
         } else {
@@ -135,30 +121,31 @@ impl WorkspaceSession {
         *slot = Some(Batch {
             grant,
             place,
-            cancel: cancel.clone(),
+            ticket: ticket.clone(),
             status: PaletteFillStatus {
                 state,
                 remaining,
                 ..Default::default()
             },
         });
-        Ok((remaining > 0).then_some(PaletteFillJob {
-            grant,
-            sources,
-            cancel,
-        }))
+        Ok((remaining > 0).then_some(PaletteFillJob { sources, ticket }))
     }
 
     /// 补完这一批，会阻塞到补完或停下；只在后台线程调用，不能拿着会话的锁。状态每变一次调用一次
     /// `changed`，不持锁。
     pub fn run_palette_fill(&self, mut job: PaletteFillJob, changed: impl Fn()) {
+        // 只从仍在排队的作业取原始授权，晚到的线程不能重新授权或发布。
+        let task = &self.palette_task;
+        let Some(grant) = task.current(&job, |batch| batch.grant) else {
+            return;
+        };
         let sources = std::mem::take(&mut job.sources);
-        let ended = self.fill_granted(job.grant, sources, &job.cancel, |step| {
-            if self.update_batch(&job.cancel, |status| status.advance(step)) {
+        let ended = self.fill_granted(grant, sources, &job.ticket, |step| {
+            if task.current(&job, |b| b.status.advance(step)).is_some() {
                 changed();
             }
         });
-        if self.update_batch(&job.cancel, |status| status.finish(ended)) {
+        if task.current(&job, |b| b.status.finish(ended)).is_some() {
             changed();
         }
     }
@@ -176,27 +163,25 @@ impl WorkspaceSession {
         let mut status = lock(&self.palette_task.0)
             .as_ref()
             .filter(|batch| batch.grant == grant)
-            .map(Batch::status)
+            .map(|batch| {
+                let mut status = batch.status.clone();
+                if status.state == PaletteFillState::Running && !batch.running() {
+                    status.state = PaletteFillState::Cancelled;
+                }
+                status
+            })
             .unwrap_or_default();
         status.version = self.palettes.table.version();
         Ok(status)
     }
+}
 
-    /// 改这一批的状态；它已经停下或被取代时不改。
-    fn update_batch(
-        &self,
-        cancel: &Arc<AtomicBool>,
-        change: impl FnOnce(&mut PaletteFillStatus),
-    ) -> bool {
-        let mut slot = lock(&self.palette_task.0);
-        let Some(batch) = slot
+impl PaletteTask {
+    fn current<T>(&self, job: &PaletteFillJob, apply: impl FnOnce(&mut Batch) -> T) -> Option<T> {
+        lock(&self.0)
             .as_mut()
-            .filter(|batch| Arc::ptr_eq(&batch.cancel, cancel) && batch.is_running())
-        else {
-            return false;
-        };
-        change(&mut batch.status);
-        true
+            .filter(|b| Arc::ptr_eq(&b.ticket, &job.ticket) && b.running())
+            .map(apply)
     }
 }
 
