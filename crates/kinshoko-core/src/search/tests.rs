@@ -347,3 +347,64 @@ fn generated_vocabularies_match_the_full_scan() {
         assert_same_as_reference(&search, &["zh-CN", "en"], &[1, 3, usize::MAX]);
     }
 }
+
+#[test]
+fn large_ids_keep_first_occurrence_and_wide_groups_do_not_leak_marks() {
+    let mut v = vocabulary(
+        (0..25859)
+            .map(|i| tag(&i.to_string(), vec![], vec![], 1))
+            .collect(),
+    );
+    v.tags[1].id = "0".into();
+    for (a, b) in [(2, 101), (2, 102), (101, 103), (2, 3)] {
+        v.personal_approx.push(PersonalApprox {
+            a: a.to_string(),
+            b: b.to_string(),
+            relation: crate::approx::ApproxRelation::Similar,
+        });
+    }
+    let s = Search::new(&v, &BuiltinApproxTable::default());
+    assert_eq!(s.position("0"), Some(0));
+    let mut comparisons = 0;
+    for i in 25759..25859 {
+        let id = i.to_string();
+        let linear = s.entries.iter().position(|e| {
+            comparisons += 1;
+            e.id == id
+        });
+        assert_eq!(s.position(&id), linear);
+    }
+    assert_eq!(comparisons, 2_580_950);
+    assert_eq!(s.position("missing"), None);
+    let dismissed: Vec<_> = (102..202).map(|i| i.to_string()).collect();
+    for start in [2, 3, 2] {
+        let near = s.similar(&(start..101).collect::<Vec<_>>(), &dismissed, false, "en");
+        assert_eq!(near.len(), 1);
+        assert_eq!(near[0].tag.id, if start == 2 { "101" } else { "2" });
+    }
+}
+
+#[test]
+fn wide_search_checks_only_direct_edges_and_preserves_primary_order() {
+    let mut v = vocabulary(
+        (0..300)
+            .map(|i| tag(&i.to_string(), vec![], vec![], 1))
+            .collect(),
+    );
+    for p in 0..100 {
+        for n in 200..300 {
+            v.personal_approx.push(PersonalApprox {
+                a: p.to_string(),
+                b: n.to_string(),
+                relation: crate::approx::ApproxRelation::Similar,
+            });
+        }
+    }
+    let s = Search::new(&v, &BuiltinApproxTable::default());
+    let primary = (0..100).rev().collect::<Vec<_>>();
+    let ignored = (100..200).map(|i| i.to_string()).collect::<Vec<_>>();
+    let hits = s.similar(&primary, &ignored, false, "en");
+    let of = primary.iter().map(usize::to_string).collect::<Vec<_>>();
+    assert_eq!(hits.len(), 100);
+    assert!(hits.iter().all(|hit| hit.of == of));
+}

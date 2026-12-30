@@ -152,6 +152,8 @@ pub struct Search {
     /// 词表快照所用的视角：安全模式开启时范围内的分级查不到；“R18”按范围。
     safe: SafeMode,
     entries: Vec<Entry>,
+    ids: OnceLock<HashMap<String, usize>>,
+    marks: std::sync::Mutex<similar::Marks>,
     /// 每个标签的相近标签（`entries` 下标）及来源，已按个人近似对应表优先合并。
     neighbours: HashMap<String, Vec<(usize, ApproxSource)>>,
     /// 候选的前置索引：第一次查候选时建立，之后同一份 Search 的每次击键都复用；只给解析条件用的
@@ -190,9 +192,27 @@ impl Search {
         Search {
             safe: vocabulary.safe(),
             entries,
+            ids: Default::default(),
+            marks: Default::default(),
             neighbours,
             index: OnceLock::new(),
         }
+    }
+
+    fn position(&self, id: &str) -> Option<usize> {
+        if self.entries.len() < 64 {
+            return self.entries.iter().position(|e| e.id == id);
+        }
+        self.ids
+            .get_or_init(|| {
+                let mut first = HashMap::with_capacity(self.entries.len());
+                for (i, e) in self.entries.iter().enumerate() {
+                    first.entry(e.id.clone()).or_insert(i);
+                }
+                first
+            })
+            .get(id)
+            .copied()
     }
 
     /// 打字时的候选：名称或别名含 `text` 的标签，最多 `limit` 个。同一个词命中多个命名空间
@@ -203,6 +223,9 @@ impl Search {
         if needle.is_empty() || limit == 0 {
             return Vec::new();
         }
+        if self.entries.len() < 64 {
+            return self.scan(&needle, lang, limit);
+        }
         match self
             .index
             .get_or_init(|| CandidateIndex::new(&self.entries))
@@ -212,6 +235,7 @@ impl Search {
         }
     }
 
+    #[cfg(test)]
     /// 同 [`Self::candidates`]，但逐个比对、不建前置索引：给只查一次就丢掉的 Search 用。
     pub(crate) fn scan_candidates(&self, text: &str, lang: &str, limit: usize) -> Vec<Candidate> {
         let needle = fold(text.trim());
@@ -344,7 +368,7 @@ impl Search {
                 }
                 TermInput::Tag { id, dismissed } => {
                     expressed = true;
-                    if let Some(i) = self.entries.iter().position(|e| &e.id == id) {
+                    if let Some(i) = self.position(id) {
                         any.push(Term::Tag {
                             tag: self.entries[i].label(lang),
                             similar: self.similar(&[i], dismissed, exact, lang),

@@ -5,6 +5,12 @@ use crate::approx::{ApproxRelation, ApproxSource, BuiltinApproxTable, ordered};
 use crate::library::Vocabulary;
 use std::collections::{BTreeMap, HashMap};
 
+#[derive(Default)]
+pub(super) struct Marks {
+    generation: u32,
+    seen: Vec<u32>,
+}
+
 impl Search {
     /// `primary`（`entries` 下标）各自的相近标签，去掉 `primary` 本身、“只这次”不展开的与
     /// 没有可见的图的；按张数从多到少、再按命名空间与名称排序。
@@ -15,9 +21,24 @@ impl Search {
         exact: bool,
         lang: &str,
     ) -> Vec<SimilarTag> {
-        if exact {
+        if exact || primary.is_empty() || self.neighbours.is_empty() {
             return Vec::new();
         }
+        let marks = (primary.len() > 16).then(|| {
+            let mut marks = self.marks.lock().unwrap_or_else(|e| e.into_inner());
+            marks.seen.resize(self.entries.len(), 0);
+            marks.generation = marks.generation.wrapping_add(1);
+            if marks.generation == 0 {
+                marks.seen.fill(0);
+                marks.generation = 1;
+            }
+            for &i in primary {
+                marks.seen[i] = marks.generation;
+            }
+            marks
+        });
+        let ignored = (dismissed.len() > 16)
+            .then(|| dismissed.iter().collect::<std::collections::HashSet<_>>());
         let mut found: BTreeMap<usize, (ApproxSource, Vec<String>)> = BTreeMap::new();
         for &p in primary {
             let Some(near) = self.neighbours.get(&self.entries[p].id) else {
@@ -25,7 +46,15 @@ impl Search {
             };
             for &(n, source) in near {
                 let entry = &self.entries[n];
-                if primary.contains(&n) || entry.count == 0 || dismissed.contains(&entry.id) {
+                if entry.count == 0
+                    || marks
+                        .as_ref()
+                        .map_or_else(|| primary.contains(&n), |m| m.seen[n] == m.generation)
+                    || ignored.as_ref().map_or_else(
+                        || dismissed.contains(&entry.id),
+                        |ids| ids.contains(&entry.id),
+                    )
+                {
                     continue;
                 }
                 let slot = found.entry(n).or_insert((source, Vec::new()));
@@ -35,6 +64,7 @@ impl Search {
                 slot.1.push(self.entries[p].id.clone());
             }
         }
+        drop(marks);
         let mut similar: Vec<(u32, SimilarTag)> = found
             .into_iter()
             .map(|(n, (source, of))| {

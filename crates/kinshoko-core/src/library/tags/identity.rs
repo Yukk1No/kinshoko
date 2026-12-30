@@ -22,26 +22,17 @@ impl TranslationIndex {
     pub(crate) fn owner(&self, text: &str) -> Option<&Owner> {
         self.1
             .get_or_init(|| {
-                fn record(map: &mut Spellings, text: &str, owner: &Owner) {
-                    map.entry(key(text))
-                        .and_modify(|old| {
-                            if old.as_ref() != Some(owner) {
-                                *old = None;
-                            }
-                        })
-                        .or_insert_with(|| Some(owner.clone()));
-                }
                 let mut primary = Spellings::new();
                 let mut all = Spellings::new();
                 for entries in self.0.values() {
                     for entry in entries.by_external.values() {
                         let owner = (entry.namespace, entry.external.clone());
                         for text in std::iter::once(&entry.external).chain(entry.names.values()) {
-                            record(&mut primary, text, &owner);
-                            record(&mut all, text, &owner);
+                            record(&mut primary, key(text), &owner);
+                            record(&mut all, key(text), &owner);
                         }
                         for alias in &entry.aliases {
-                            record(&mut all, &alias.name, &owner);
+                            record(&mut all, key(&alias.name), &owner);
                         }
                     }
                 }
@@ -135,4 +126,22 @@ pub(crate) fn collapse_by<K: Eq + std::hash::Hash>(
         out.push(item);
     }
     *tags = out;
+}
+
+#[test]
+fn ambiguous_punctuation_requires_an_explicit_external() {
+    let index = TranslationIndex::bundled();
+    let ns = TagNamespace::General;
+    assert!(index.named(ns, "!?").is_none());
+    assert!(index.owner("!?").is_none());
+    assert!(index.owner(" ! _ ? ").is_none());
+    assert_eq!(
+        index.automatic_owner(ns, &["!?".into()], &[]),
+        Some((ns, "!?".into()))
+    );
+    assert!(
+        index
+            .automatic_owner(TagNamespace::Artist, &["!?".into()], &[])
+            .is_none()
+    );
 }

@@ -1,5 +1,94 @@
 //! 工作区的标签目录与词表：按安全模式与实际使用决定哪些定义可见，以及用它们的整理入口。
 use super::*;
+use std::sync::{Arc, Mutex, OnceLock};
+
+#[derive(Default)]
+pub(super) struct LocalIds {
+    labels: OnceLock<LocalLabels>,
+    pub(super) pages: OnceLock<Vec<OnceLock<SetPages>>>,
+    shared: OnceLock<MappingSlots>,
+    pickers: Pickers,
+    sources: OnceLock<candidates::Sources>,
+}
+
+type MappingSlots = FastMap<String, FastMap<String, usize>>;
+
+fn mapping_slots(catalog: &CatalogInspection) -> MappingSlots {
+    let mut keys = MappingSlots::default();
+    for (i, m) in catalog.mappings.iter().enumerate() {
+        keys.entry(m.library_id.clone())
+            .or_default()
+            .insert(m.local_tag_id.clone(), i);
+    }
+    keys
+}
+
+impl Snapshot {
+    // Projection only changes catalog IDs, so both lenses share the offsets.
+    pub(super) fn mapping_slots(&self) -> &MappingSlots {
+        self.local_view(false)
+            .shared
+            .get_or_init(|| mapping_slots(&self.catalog))
+    }
+
+    pub(super) fn local_view(&self, safe: bool) -> &LocalIds {
+        self.local_ids[usize::from(safe)].get_or_init(LocalIds::default)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct SetPages(FastMap<String, Vec<usize>>);
+impl SetPages {
+    pub(super) fn new<'a>(keys: impl Iterator<Item = Option<&'a str>>) -> Self {
+        let mut pages = Self::default();
+        for (i, key) in keys.enumerate() {
+            if let Some(key) = key {
+                pages.0.entry(key.to_owned()).or_default().push(i);
+            }
+        }
+        pages
+    }
+    pub(super) fn members(&self, key: &str) -> &[usize] {
+        self.0.get(key).map_or(&[], Vec::as_slice)
+    }
+}
+
+#[derive(Default)]
+struct Pickers(Mutex<Vec<Picker>>);
+struct Picker {
+    library: String,
+    views: [Option<(BuiltinApproxTable, Arc<Search>)>; 2],
+}
+
+impl Pickers {
+    fn get(
+        &self,
+        library: &str,
+        safe: bool,
+        builtin: &BuiltinApproxTable,
+        build: impl FnOnce() -> Search,
+    ) -> Arc<Search> {
+        let mut recent = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut picker = if let Some(i) = recent.iter().position(|p| p.library == library) {
+            recent.remove(i)
+        } else {
+            if recent.len() == 2 {
+                recent.remove(0);
+            }
+            Picker {
+                library: library.into(),
+                views: Default::default(),
+            }
+        };
+        let view = &mut picker.views[usize::from(safe)];
+        if view.as_ref().is_none_or(|(table, _)| table != builtin) {
+            *view = Some((builtin.clone(), Arc::new(build())));
+        }
+        let search = view.as_ref().unwrap().1.clone();
+        recent.push(picker);
+        search
+    }
+}
 
 mod projection;
 pub(super) use projection::project_catalog;
@@ -14,9 +103,9 @@ pub(super) use count::{library_shared_counts, shared_ids};
 /// Positions in the immutable catalog, bucketed by library then query ID.
 /// Raw mappings precede aliases, preserving saved IDs and expansion order.
 #[derive(Default)]
-pub(super) struct LocalIds(FastMap<String, FastMap<String, Vec<usize>>>);
+struct LocalLabels(FastMap<String, FastMap<String, Vec<usize>>>);
 
-impl LocalIds {
+impl LocalLabels {
     fn new(raw: &CatalogInspection, projected: &CatalogInspection) -> Self {
         #[cfg(test)]
         LOCAL_BUILDS.update(|n| n + 1);
@@ -87,11 +176,14 @@ fn local_tree(
     {
         return tree.clone();
     }
-    let empty = LocalIds::default();
+    let empty = LocalLabels::default();
     let locals = if uses_local_tags {
         let projected = snapshot.query_catalog(safe);
-        let slot = usize::from(!std::ptr::eq(projected, snapshot.projected.as_ref()));
-        snapshot.local_ids[slot].get_or_init(|| LocalIds::new(&snapshot.catalog, projected))
+        let separate = !std::ptr::eq(projected, snapshot.projected.as_ref());
+        snapshot
+            .local_view(separate)
+            .labels
+            .get_or_init(|| LocalLabels::new(&snapshot.catalog, projected))
     } else {
         &empty
     };
@@ -242,23 +334,27 @@ pub(super) fn unattached_preset_tags(snapshot: &Snapshot) -> Vec<VocabularyTag> 
         .cloned()
         .map(|mut tag| {
             crate::tag_catalog::fill_names(&mut tag, std::iter::empty());
-            VocabularyTag {
-                id: tag.id,
-                namespace: tag.namespace,
-                names: tag.names,
-                aliases: tag.aliases,
-                external: tag
-                    .external
-                    .into_iter()
-                    .filter(|entry| entry.vocabulary == "danbooru")
-                    .map(|entry| entry.name)
-                    .collect(),
-                count: 0,
-                source_names: Vec::new(),
-            }
+            unused_tag(tag)
         })
         .collect()
 }
+fn unused_tag(tag: crate::tag_catalog::CatalogTag) -> VocabularyTag {
+    VocabularyTag {
+        id: tag.id,
+        namespace: tag.namespace,
+        names: tag.names,
+        aliases: tag.aliases,
+        external: tag
+            .external
+            .into_iter()
+            .filter(|entry| entry.vocabulary == "danbooru")
+            .map(|entry| entry.name)
+            .collect(),
+        count: 0,
+        source_names: Vec::new(),
+    }
+}
+
 /// Search candidates remain tied to live effective usage. Management also retains legitimate zero-use definitions.
 pub(super) fn management_vocabulary(snapshot: &Snapshot, safe: bool) -> &Vocabulary {
     let cache = if safe {
@@ -277,32 +373,18 @@ pub(super) fn management_vocabulary(snapshot: &Snapshot, safe: bool) -> &Vocabul
             .map(|tag| tag.id.clone())
             .collect::<BTreeSet<_>>();
         // Explicit groups and saved conditions store the original identity.
-        for tag in catalog_view(snapshot, safe, &snapshot.catalog)
-            .tags
-            .into_iter()
-        {
-            if !present.contains(&tag.id) {
-                vocabulary.tags.push(VocabularyTag {
-                    id: tag.id,
-                    namespace: tag.namespace,
-                    names: tag.names,
-                    aliases: tag.aliases,
-                    external: tag
-                        .external
-                        .into_iter()
-                        .filter(|entry| entry.vocabulary == "danbooru")
-                        .map(|entry| entry.name)
-                        .collect(),
-                    count: 0,
-                    source_names: Vec::new(),
-                });
-            }
-        }
-        for tag in unattached_preset_tags(snapshot) {
-            if !present.contains(&tag.id) {
-                vocabulary.tags.push(tag);
-            }
-        }
+        let definitions = catalog_view(snapshot, safe, &snapshot.catalog).tags;
+        vocabulary.tags.extend(
+            definitions
+                .into_iter()
+                .filter(|t| !present.contains(&t.id))
+                .map(unused_tag),
+        );
+        vocabulary.tags.extend(
+            unattached_preset_tags(snapshot)
+                .into_iter()
+                .filter(|t| !present.contains(&t.id)),
+        );
         vocabulary.tags.sort_by(|a, b| a.id.cmp(&b.id));
         vocabulary
     })
@@ -395,9 +477,7 @@ impl Workspace {
         let snapshot = self.snapshot(device, catalog)?;
         catalog.edit_group(edit, management_vocabulary(&snapshot, safe))
     }
-}
 
-impl Workspace {
     pub fn edit_approx(
         &mut self,
         device: &DeviceLibraries,
@@ -408,9 +488,7 @@ impl Workspace {
         let snapshot = self.snapshot(device, catalog)?;
         catalog.edit_approx(edit, management_vocabulary(&snapshot, safe))
     }
-}
 
-impl Workspace {
     pub fn personal_approx(
         &mut self,
         device: &DeviceLibraries,
@@ -421,9 +499,7 @@ impl Workspace {
         let snapshot = self.snapshot(device, catalog)?;
         catalog.approx_view(management_vocabulary(&snapshot, safe), lang)
     }
-}
 
-impl Workspace {
     /// 给 `library_id` 里的图挑标签的候选（#425）：标签 id 是这个资料库的，计数不算回收站和封印的图。
     /// 封印按全部来源算：只用在被封印的图上的标签不列出，没有用过的定义照常列出，同 `visible_catalog`。
     #[allow(clippy::too_many_arguments)]
@@ -448,73 +524,88 @@ impl Workspace {
             return Err(CatalogError::Projected(Box::new(reason.clone())));
         }
         let raw = provider.vocabulary.as_ref().ok_or(Error::SourceChanged)?;
-        let mut vocabulary = snapshot.catalog.search_vocabulary(library_id, raw);
-        let source = Source {
-            library: library_id,
-            vocabulary: raw,
-            images: &provider.images,
-            tags: provider.images.tags(),
-        };
-        let seals = |sha: &str| snapshot.adult.contains(sha);
-        let lens = Lens::new(safe, snapshot.scope, &seals);
-        let counts = local_counts(&source, &lens);
-        let (sealed, unsealed) = if safe {
-            presence(&source, &lens)
-        } else {
-            Default::default()
-        };
-        vocabulary.tags.retain_mut(|tag| {
-            tag.count = counts.get(tag.id.as_str()).copied().unwrap_or(0);
-            !sealed.contains(tag.id.as_str()) || unsealed.contains(tag.id.as_str())
-        });
-        let projected = snapshot.query_catalog(safe);
-        if !std::ptr::eq(projected, snapshot.catalog.as_ref()) {
-            // Reuse the aggregate for its union counts, keeping the real local
-            // ID of the representative for edits. Never offer a sealed alias.
-            let mut changed = BTreeSet::new();
-            let available = vocabulary
-                .tags
-                .iter()
-                .map(|tag| &tag.id)
-                .collect::<BTreeSet<_>>();
-            // The global representative can belong to another library.
-            // Prefer its local mapping, then a stable visible local alias.
-            let mut representatives = FastMap::default();
-            let mut mappings = FastMap::default();
-            for (m, raw) in projected.mappings.iter().zip(&snapshot.catalog.mappings) {
-                if m.library_id != library_id || !available.contains(&m.local_tag_id) {
-                    continue;
-                }
-                let redirected = m.catalog_id != raw.catalog_id;
-                if redirected {
-                    changed.insert(&m.catalog_id);
-                }
-                let candidate = (redirected, &m.local_tag_id);
-                let best = representatives.entry(&m.catalog_id).or_insert(candidate);
-                *best = candidate.min(*best);
-                mappings.insert(&m.local_tag_id, &m.catalog_id);
-            }
-            let merged = count::aggregate_by_sets(projected, &[source], &lens)
-                .into_iter()
-                .map(|t| (t.id.clone(), t))
-                .collect::<FastMap<_, _>>();
-            vocabulary.tags.retain_mut(|t| {
-                if let Some(&owner) = mappings.get(&t.id)
-                    && changed.contains(owner)
-                    && let Some(group) = merged.get(owner)
-                {
-                    if representatives[owner].1 != &t.id {
-                        return false;
-                    }
-                    t.count = group.count;
-                    merge(t, group);
-                }
-                true
+        let search = snapshot
+            .local_view(false)
+            .pickers
+            .get(library_id, safe, builtin, || {
+                let vocabulary = picker_vocabulary(&snapshot, provider, raw, safe);
+                Search::new(&vocabulary, builtin)
             });
-        }
-        // 这份 Search 只查这一次，不建前置索引。
-        Ok(Search::new(&vocabulary, builtin).scan_candidates(text, lang, limit))
+        Ok(search.candidates(text, lang, limit))
     }
+}
+
+fn picker_vocabulary(
+    snapshot: &Snapshot,
+    provider: &Provider,
+    raw: &Vocabulary,
+    safe: bool,
+) -> Vocabulary {
+    let library_id = provider.registration.library.id.as_str();
+    let mut vocabulary = snapshot.catalog.search_vocabulary(library_id, raw);
+    let source = Source {
+        library: library_id,
+        vocabulary: raw,
+        images: &provider.images,
+        tags: provider.images.tags(),
+    };
+    let seals = |sha: &str| snapshot.adult.contains(sha);
+    let lens = Lens::new(safe, snapshot.scope, &seals);
+    let counts = local_counts(&source, &lens);
+    let (sealed, unsealed) = if safe {
+        presence(&source, &lens)
+    } else {
+        Default::default()
+    };
+    vocabulary.tags.retain_mut(|tag| {
+        tag.count = counts.get(tag.id.as_str()).copied().unwrap_or(0);
+        !sealed.contains(tag.id.as_str()) || unsealed.contains(tag.id.as_str())
+    });
+    let projected = snapshot.query_catalog(safe);
+    if !std::ptr::eq(projected, snapshot.catalog.as_ref()) {
+        // Reuse the aggregate for its union counts, keeping the real local
+        // ID of the representative for edits. Never offer a sealed alias.
+        let mut changed = BTreeSet::new();
+        // Prefer the global representative if visible here, then a stable local alias.
+        let Some(slots) = snapshot.mapping_slots().get(library_id) else {
+            return vocabulary;
+        };
+        let mut representatives = FastMap::default();
+        for tag in &vocabulary.tags {
+            let Some(&i) = slots.get(&tag.id) else {
+                continue;
+            };
+            let owner = &projected.mappings[i].catalog_id;
+            let redirected = *owner != snapshot.catalog.mappings[i].catalog_id;
+            if redirected {
+                changed.insert(owner);
+            }
+            let candidate = (redirected, &projected.mappings[i].local_tag_id);
+            let best = representatives.entry(owner).or_insert(candidate);
+            *best = candidate.min(*best);
+        }
+        if changed.is_empty() {
+            return vocabulary;
+        }
+        let merged = count::aggregate_by_sets(projected, &[source], &lens)
+            .into_iter()
+            .map(|t| (t.id.clone(), t))
+            .collect::<FastMap<_, _>>();
+        vocabulary.tags.retain_mut(|t| {
+            if let Some(owner) = slots.get(&t.id).map(|&i| &projected.mappings[i].catalog_id)
+                && changed.contains(owner)
+                && let Some(group) = merged.get(owner)
+            {
+                if representatives[owner].1 != &t.id {
+                    return false;
+                }
+                t.count = group.count;
+                merge(t, group);
+            }
+            true
+        });
+    }
+    vocabulary
 }
 
 #[cfg(test)]

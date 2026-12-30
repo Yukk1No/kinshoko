@@ -8,74 +8,125 @@ pub(in crate::library) fn find_named(
     namespace: TagNamespace,
     name: &str,
 ) -> Result<Option<String>, Error> {
-    for sql in [
-        "SELECT t.id FROM tag t JOIN tag_name n ON n.tag_id = t.id
-         WHERE t.namespace = ?1 AND n.name = ?2
-         UNION SELECT t.id FROM tag t JOIN tag_source_name s ON s.tag_id = t.id
-         WHERE t.namespace = ?1 AND s.name = ?2",
-        "SELECT DISTINCT t.id FROM tag t JOIN tag_alias a ON a.tag_id = t.id
-         WHERE t.namespace = ?1 AND a.name = ?2",
-    ] {
-        let mut stmt = tx.prepare_cached(sql)?;
-        let ids = stmt
-            .query_map(params![namespace.as_str(), name], |r| r.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        match ids.len() {
-            0 => continue,
-            1 => return Ok(ids.into_iter().next()),
-            _ => return Err(Error::AmbiguousTag(name.to_owned())),
-        }
-    }
-    Ok(None)
+    claims(tx, &[name])?.named(namespace, name)
 }
 
-/// 本命名空间里除 `tag_id` 以外的标签是否已用 `text` 作名称、来源名称或别名。
+// One bound parameter even for a full batch. Keep primary and alias claims
+// separate for lookup, but consider both when reserving new spellings.
+const CLAIMS: &str = "WITH wanted AS (SELECT value FROM json_each(?1)),
+    spellings AS (
+    SELECT tag_id,name,0 AS alias FROM tag_name WHERE name IN wanted
+    UNION ALL SELECT tag_id,name,0 FROM tag_source_name WHERE name IN wanted
+    UNION ALL SELECT tag_id,name,1 FROM tag_alias WHERE name IN wanted)
+    SELECT t.namespace,s.name,s.alias,s.tag_id FROM spellings s JOIN tag t ON t.id=s.tag_id";
+
+type Owners = HashMap<String, Option<String>>;
+#[derive(Default)]
+pub(super) struct Claims(HashMap<TagNamespace, [Owners; 2]>);
+
+pub(super) fn claims(tx: &Transaction, texts: &[&str]) -> Result<Claims, Error> {
+    let mut out = Claims::default();
+    if texts.is_empty() {
+        return Ok(out);
+    }
+    let mut stmt = tx.prepare_cached(CLAIMS)?;
+    for chunk in texts.chunks(TAG_BATCH) {
+        let mut rows =
+            stmt.query([serde_json::to_string(chunk).map_err(std::io::Error::other)?])?;
+        while let Some(row) = rows.next()? {
+            let namespace = TagNamespace::parse(&row.get::<_, String>(0)?)?;
+            let alias = row.get::<_, bool>(2)?;
+            record(
+                &mut out.0.entry(namespace).or_default()[usize::from(alias)],
+                row.get(1)?,
+                &row.get(3)?,
+            );
+        }
+    }
+    Ok(out)
+}
+
+impl Claims {
+    fn owners<'a>(
+        &'a self,
+        ns: TagNamespace,
+        text: &'a str,
+    ) -> impl Iterator<Item = &'a Option<String>> {
+        self.0
+            .get(&ns)
+            .into_iter()
+            .flatten()
+            .filter_map(move |map| map.get(text))
+    }
+
+    pub(super) fn named(&self, ns: TagNamespace, text: &str) -> Result<Option<String>, Error> {
+        match self.owners(ns, text).next() {
+            None => Ok(None),
+            Some(Some(id)) => Ok(Some(id.clone())),
+            Some(None) => Err(Error::AmbiguousTag(text.into())),
+        }
+    }
+
+    pub(super) fn taken(&self, ns: TagNamespace, id: &str, text: &str) -> bool {
+        self.owners(ns, text)
+            .any(|other| other.as_deref() != Some(id))
+    }
+}
+
 pub(in crate::library) fn text_taken(
     tx: &Transaction,
     namespace: TagNamespace,
     tag_id: &str,
     text: &str,
 ) -> Result<bool, Error> {
-    Ok(tx
-        .query_row(
-            "SELECT 1 FROM tag t WHERE t.namespace = ?1 AND t.id <> ?2 AND (
-                 EXISTS (SELECT 1 FROM tag_name n WHERE n.tag_id = t.id AND n.name = ?3)
-                 OR EXISTS (SELECT 1 FROM tag_source_name s WHERE s.tag_id = t.id AND s.name = ?3)
-                 OR EXISTS (SELECT 1 FROM tag_alias a WHERE a.tag_id = t.id AND a.name = ?3))",
-            params![namespace.as_str(), tag_id, text],
-            |_| Ok(()),
-        )
-        .optional()?
-        .is_some())
+    Ok(claims(tx, &[text])?.taken(namespace, tag_id, text))
 }
 
-/// 标签的首次初始化：按翻译表写入各语言名称与别名。已有的名称、别名不动；与本命名空间
-/// 其他标签的名称或别名相同的跳过（否则画师输入它时对不上唯一的标签），留给画师处理。
-/// 返回是否写入了任何内容。
 pub(in crate::library) fn initialise_names(
     tx: &Transaction,
     namespace: TagNamespace,
     tag_id: &str,
     translation: &TagTranslation,
 ) -> Result<bool, Error> {
-    let mut changed = false;
-    for (lang, name) in &translation.names {
-        if text_taken(tx, namespace, tag_id, name)? {
-            continue;
-        }
-        changed |= tx.execute(
-            "INSERT OR IGNORE INTO tag_name (tag_id, lang, name) VALUES (?1, ?2, ?3)",
-            params![tag_id, lang, name],
-        )? > 0;
+    initialise_batch(tx, &[(namespace, tag_id, translation)])
+}
+
+fn initialise_batch(
+    tx: &Transaction,
+    batch: &[(TagNamespace, &str, &TagTranslation)],
+) -> Result<bool, Error> {
+    if batch.is_empty() {
+        return Ok(false);
     }
-    for alias in &translation.aliases {
-        if text_taken(tx, namespace, tag_id, &alias.name)? {
-            continue;
+    let mut texts: Vec<_> = batch
+        .iter()
+        .flat_map(|(_, _, t)| t.names.values().chain(t.aliases.iter().map(|a| &a.name)))
+        .map(String::as_str)
+        .collect();
+    texts.sort_unstable();
+    texts.dedup();
+    let mut occupied = claims(tx, &texts)?;
+    let mut changed = false;
+    let mut names = tx.prepare_cached(
+        "INSERT OR IGNORE INTO tag_name (tag_id, name, lang) VALUES (?1, ?2, ?3)",
+    )?;
+    let mut aliases = tx.prepare_cached(
+        "INSERT OR IGNORE INTO tag_alias (tag_id, name, lang) VALUES (?1, ?2, ?3)",
+    )?;
+    for &(ns, id, t) in batch {
+        let primary = t.names.iter().map(|(lang, name)| (name, Some(lang), false));
+        let extra = t.aliases.iter().map(|a| (&a.name, a.lang.as_ref(), true));
+        for (text, lang, alias) in primary.chain(extra) {
+            if occupied.taken(ns, id, text) {
+                continue;
+            }
+            let stmt = if alias { &mut aliases } else { &mut names };
+            if stmt.execute(params![id, text, lang])? > 0 {
+                changed = true;
+                occupied.0.entry(ns).or_default()[usize::from(alias)]
+                    .insert(text.clone(), Some(id.into()));
+            }
         }
-        changed |= tx.execute(
-            "INSERT OR IGNORE INTO tag_alias (tag_id, name, lang) VALUES (?1, ?2, ?3)",
-            params![tag_id, alias.name, alias.lang],
-        )? > 0;
     }
     Ok(changed)
 }
@@ -99,20 +150,20 @@ pub(in crate::library) fn apply_translations(inner: &Inner) -> Result<(), Error>
             stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                 .collect::<Result<_, _>>()?
         };
-        let mut changed = false;
+        let mut batch = Vec::new();
         let mut done = std::collections::HashSet::new();
-        for (tag_id, namespace, external) in pending {
-            let namespace = TagNamespace::parse(&namespace)?;
-            let Some(translation) = translations.get(namespace, &external) else {
+        for (tag_id, namespace, external) in &pending {
+            let namespace = TagNamespace::parse(namespace)?;
+            let Some(translation) = translations.get(namespace, external) else {
                 continue;
             };
             // 一个标签有多个外部对应时，按名称序第一个有翻译的为准。
-            if !done.insert(tag_id.clone()) {
+            if !done.insert(tag_id) {
                 continue;
             }
-            changed |= initialise_names(&tx, namespace, &tag_id, translation)?;
+            batch.push((namespace, tag_id.as_str(), translation));
         }
-        if !changed {
+        if !initialise_batch(&tx, &batch)? {
             return Ok::<_, Error>(None);
         }
         let revision = bump_revision(&tx)?;
@@ -330,4 +381,49 @@ pub(in crate::library) fn add_tag_external(
             }
         }
     })
+}
+
+#[test]
+fn translation_claims_are_batched_and_only_successful_writes_reserve_text() {
+    let mut db = rusqlite::Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE tag(id TEXT PRIMARY KEY,namespace TEXT);
+    CREATE TABLE tag_name(tag_id TEXT,lang TEXT,name TEXT,PRIMARY KEY(tag_id,lang));
+    CREATE TABLE tag_alias(tag_id TEXT,name TEXT,lang TEXT,PRIMARY KEY(tag_id,name));
+    CREATE TABLE tag_source_name(tag_id TEXT,name TEXT);
+    INSERT INTO tag VALUES('a','general'),('b','general'),('c','artist');
+    INSERT INTO tag_name VALUES('a','en','old'),('c','en','free');
+    INSERT INTO tag_source_name VALUES('a','blocked');",
+    )
+    .unwrap();
+    let tx = db.transaction().unwrap();
+    let ns = TagNamespace::General;
+    let mut t = TagTranslation {
+        namespace: ns,
+        external: "x".into(),
+        names: BTreeMap::from([("en".into(), "free".into())]),
+        aliases: (0..255)
+            .map(|i| TagAlias {
+                name: i.to_string(),
+                lang: None,
+            })
+            .collect(),
+    };
+    t.aliases.push(TagAlias {
+        name: "blocked".into(),
+        lang: None,
+    });
+    assert!(initialise_batch(&tx, &[(ns, "a", &t), (ns, "b", &t)]).unwrap());
+    assert_eq!(
+        tx.prepare_cached(CLAIMS)
+            .unwrap()
+            .reset_status(rusqlite::StatementStatus::Run),
+        2
+    );
+    assert_eq!(find_named(&tx, ns, "free").unwrap().as_deref(), Some("b"));
+    assert_eq!(find_named(&tx, ns, "254").unwrap().as_deref(), Some("a"));
+    assert_eq!(
+        find_named(&tx, ns, "blocked").unwrap().as_deref(),
+        Some("a")
+    );
 }

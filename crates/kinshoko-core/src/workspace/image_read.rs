@@ -62,21 +62,33 @@ impl Workspace {
         let expected = safe_mode.snapshot();
         let safe = safe_mode.current().on;
         let snapshot = self.snapshot_for_library(device, catalog, library_id)?;
-        let provider = snapshot
+        let index = snapshot
             .providers
             .iter()
-            .find(|p| p.registration.library.id == library_id)
+            .position(|p| p.registration.library.id == library_id)
             .ok_or(Error::UnknownImage)?;
-        let ids: Vec<_> = provider
-            .images
+        let provider = &snapshot.providers[index];
+        // Membership is independent of the lens. Recheck visibility before reading tags.
+        let pages = snapshot.local_view(false).pages.get_or_init(|| {
+            snapshot
+                .providers
+                .iter()
+                .map(|_| Default::default())
+                .collect()
+        });
+        let sets = pages[index].get_or_init(|| {
+            SetPages::new(
+                provider
+                    .images
+                    .iter()
+                    .map(|image| snapshot.image_set_page(image).map(|set| set.key.as_str())),
+            )
+        });
+        let ids: Vec<_> = sets
+            .members(set_key)
             .iter()
-            .filter(|image| {
-                !image.deleted
-                    && snapshot
-                        .image_set_page(image)
-                        .is_some_and(|set| set.key == set_key)
-                    && snapshot.visible_source(library_id, &image.id, safe)
-            })
+            .map(|&i| &provider.images[i])
+            .filter(|image| !image.deleted && snapshot.visible_source(library_id, &image.id, safe))
             .map(|image| image.id.clone())
             .collect();
         let (first, rest) = ids.split_first().ok_or(Error::UnknownImage)?;
@@ -93,13 +105,13 @@ impl Workspace {
             .into_iter()
             .map(|entry| entry.tag)
             .collect();
-        let keys = snapshot
-            .query_catalog(safe)
-            .mappings
-            .iter()
-            .filter(|m| m.library_id == library_id)
-            .map(|m| (m.local_tag_id.as_str(), m.catalog_id.as_str()))
-            .collect::<FastMap<_, _>>();
+        let catalog_view = snapshot.query_catalog(safe);
+        let keys = snapshot.mapping_slots().get(library_id);
+        let key = |id: &str| {
+            keys?
+                .get(id)
+                .map(|&i| catalog_view.mappings[i].catalog_id.as_str())
+        };
         // Prefer a literal common membership to one present only as an alias.
         // The seed must retain every local ID until all other pages are read.
         let mut exact = tags
@@ -111,14 +123,11 @@ impl Workspace {
             let locals = member.iter().collect::<BTreeSet<_>>();
             let shared = member
                 .iter()
-                .filter_map(|local| keys.get(local.as_str()))
+                .filter_map(|local| key(local))
                 .collect::<BTreeSet<_>>();
             exact.retain(|local| locals.contains(local));
             tags.retain(|tag| {
-                locals.contains(&tag.id)
-                    || keys
-                        .get(tag.id.as_str())
-                        .is_some_and(|key| shared.contains(key))
+                locals.contains(&tag.id) || key(&tag.id).is_some_and(|key| shared.contains(key))
             });
             if tags.is_empty() {
                 break;
@@ -126,10 +135,7 @@ impl Workspace {
         }
         tags.sort_by_key(|tag| (!exact.contains(&tag.id), !tag.has_external));
         let mut seen = BTreeSet::new();
-        tags.retain(|tag| {
-            keys.get(tag.id.as_str())
-                .is_none_or(|key| seen.insert(*key))
-        });
+        tags.retain(|tag| key(&tag.id).is_none_or(|key| seen.insert(key)));
         tags.sort_by(|a, b| (a.namespace, &a.name, &a.id).cmp(&(b.namespace, &b.name, &b.id)));
         if !safe_mode.still(&expected) {
             return Err(Error::LensChanged.into());
