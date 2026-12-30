@@ -22,20 +22,7 @@ pub(super) fn at_cursor(
 
 /// 把剪贴板里的图片存进截图历史并钉在光标旁。
 pub(super) fn pin_from_clipboard(app: &AppHandle) -> Result<(), CommandError> {
-    let image = arboard::Clipboard::new()
-        .and_then(|mut c| c.get_image())
-        .map_err(|_| CommandError::new(ErrorKind::ClipboardNoImage, "剪贴板里没有图片"))?;
-    let image = RgbaImage::from_raw(
-        image.width as u32,
-        image.height as u32,
-        image.bytes.into_owned(),
-    )
-    .ok_or_else(|| {
-        CommandError::new(
-            ErrorKind::ClipboardImageUnrecognized,
-            "剪贴板里的图片无法识别",
-        )
-    })?;
+    let image = super::super::image_actions::clipboard_image()?;
     // 剪贴板图片不带显示器配置文件，按 sRGB 解释。
     let prepared =
         kinshoko_core::desktop::CaptureHistory::prepare(&Screenshot { image, icc: None })?;
