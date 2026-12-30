@@ -256,3 +256,23 @@ it.each([
   rerender({ here: A, active: true });
   await waitFor(() => expect(starts()).toBe(3));
 });
+
+// 界面上没有停下补色的地方：停下都是移除、切换图库时后端自己停的。
+it("补整个图库时移除了别的图库、后端停下：接着补剩下的，停在同一处不一直重来", async () => {
+  let everywhere = { ready: 50, pending: 200 };
+  covers(() => everywhere);
+  hook(A);
+  await waitFor(() => expect(starts()).toBe(1));
+  const cancel = async () => {
+    fill = { state: "cancelled", filled: 0, failed: 0, remaining: 100, version: 2 };
+    await act(() => pushStateChanged(["palette-fill", "workspace"]));
+    await act(async () => {});
+    await act(async () => {});
+  };
+  everywhere = { ready: 100, pending: 60 };
+  await cancel();
+  await waitFor(() => expect(starts()).toBe(2));
+  expect(asked()[1]).toBe(asked()[0]);
+  await cancel();
+  expect(starts()).toBe(2);
+});

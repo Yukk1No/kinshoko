@@ -129,7 +129,7 @@ export function usePaletteFill({
     if (!cover) return;
     const known = spared[at]?.count ?? 0;
     // 张数还是补完之前数的，等重数。
-    if (sweeping && (state === "cancelled" || cover.pending <= known || cover.version < fill.version)) return;
+    if (sweeping && (cover.pending <= known || cover.version < fill.version)) return;
 
     const stamp = JSON.stringify([at, cover.ready, cover.pending, known, state === "cancelled"]);
     if (last.stamp === stamp) return;
