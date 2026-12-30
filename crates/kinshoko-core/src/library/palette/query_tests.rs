@@ -451,7 +451,14 @@ fn grouped_band_of_the_query_sets_the_minimum_area() {
 }
 
 fn reaches(wanted: [u8; 3], on: [u8; 3], tolerance: ColorTolerance) -> bool {
-    score(&grouped(&[wanted], &[], tolerance), &card(&[on])).is_some()
+    let query = grouped(&[wanted], &[], tolerance);
+    let palette = card(&[on]);
+    let expected = score(&query, &palette).is_some();
+    assert_eq!(
+        query.indexed_count(&[(&palette).into()], &Default::default()),
+        usize::from(expected)
+    );
+    expected
 }
 
 #[test]
@@ -722,4 +729,65 @@ fn legacy_exact_match_keeps_the_original_channel_precision() {
     for level in LEVELS {
         assert_eq!(score(&query(&[blue], level), &on), Some(200.0 / 255.0));
     }
+}
+
+#[test]
+fn indexed_colors_match_every_scan_hit_and_score() {
+    let rows: Vec<_> = (0..4096u32)
+        .map(|i| {
+            let rgb = |n: u32| {
+                [
+                    (n % 16 * 17) as u8,
+                    (n / 16 % 16 * 17) as u8,
+                    (n / 256 % 16 * 17) as u8,
+                ]
+            };
+            CompactPaletteRow::from(&card(&[rgb(i), rgb(i * 37), rgb(i * 101)]))
+        })
+        .collect();
+    let index = std::sync::OnceLock::new();
+    let mut scored = 0;
+    let mut full = 0;
+    for level in LEVELS {
+        for target in [
+            RED,
+            NAVY,
+            WHITE,
+            BLACK,
+            [255, 0, 135],
+            [137, 105, 107],
+            [121, 123, 143],
+        ] {
+            for (all, any) in [
+                (vec![target], vec![]),
+                (vec![], vec![target, RED]),
+                (vec![target, RED], vec![NAVY]),
+                (vec![target, target], vec![]),
+            ] {
+                let q = ColorQuery::grouped(&all, &any, level).unwrap();
+                let candidates = q.candidates(&rows, &index);
+                if level == Broad || [WHITE, BLACK].contains(&target) {
+                    assert!(candidates.is_none());
+                }
+                let actual: Vec<_> = rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| {
+                        candidates
+                            .as_ref()
+                            .is_none_or(|bits| bits[i / 64] & (1 << (i % 64)) != 0)
+                    })
+                    .filter_map(|(i, row)| {
+                        scored += 1;
+                        Some((i, q.plan.score(row)?))
+                    })
+                    .collect();
+                assert_eq!(actual, q.scan(&rows).collect::<Vec<_>>());
+                assert_eq!(q.indexed_count(&rows, &index), actual.len());
+                full += rows.len();
+            }
+        }
+    }
+    eprintln!("colors scored {scored}/{full}");
+    assert!(scored < full);
 }

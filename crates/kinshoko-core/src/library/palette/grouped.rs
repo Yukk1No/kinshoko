@@ -249,3 +249,67 @@ fn assign(eligible: &[u8; SLOTS], all: usize, row: &CompactPaletteRow) -> Option
     }
     (best[full] != 0).then_some(best[full])
 }
+
+// One bit per ready row per bin. The pool owns both arrays for the same version.
+type BinIndex = std::sync::OnceLock<Vec<Vec<u64>>>;
+
+impl super::ColorQuery {
+    pub(crate) fn indexed_count(&self, rows: &[CompactPaletteRow], index: &BinIndex) -> usize {
+        let Some(words) = self.candidates(rows, index) else {
+            return self.scan(rows).count();
+        };
+        let mut hits = 0;
+        for (word, mut bits) in words.into_iter().enumerate() {
+            while bits != 0 {
+                let row = word * 64 + bits.trailing_zeros() as usize;
+                hits += usize::from(self.plan.score(&rows[row]).is_some());
+                bits &= bits - 1;
+            }
+        }
+        hits
+    }
+
+    pub(super) fn candidates(
+        &self,
+        rows: &[CompactPaletteRow],
+        index: &BinIndex,
+    ) -> Option<Vec<u64>> {
+        let super::Plan::Grouped { all, ranges } = &self.plan else {
+            return None;
+        };
+        if self.tolerance == ColorTolerance::Broad || ranges.iter().any(|r| r.centre.c < GREY) {
+            return None;
+        }
+        let words = rows.len().div_ceil(64);
+        let bins = index.get_or_init(|| {
+            let mut bins = vec![vec![0; words]; BINS + 1];
+            for (i, row) in rows.iter().enumerate() {
+                for slot in row.indices() {
+                    let bin = usize::from(row.bins[slot]).min(BINS);
+                    bins[bin][i / 64] |= 1 << (i % 64);
+                }
+            }
+            bins
+        });
+        // Keep every edge and unbinned slot. Only score can check light, area
+        // and whether overlapping required colours can occupy distinct slots.
+        let mut result = vec![u64::MAX; words];
+        let mut union = bins[BINS].clone();
+        for (i, range) in ranges.iter().enumerate() {
+            for (coverage, bin) in range.colours.iter().zip(bins) {
+                if *coverage != Coverage::Outside {
+                    for (word, mask) in union.iter_mut().zip(bin) {
+                        *word |= mask;
+                    }
+                }
+            }
+            if i < *all || i + 1 == ranges.len() {
+                for (word, mask) in result.iter_mut().zip(&union) {
+                    *word &= mask;
+                }
+                union.copy_from_slice(&bins[BINS]);
+            }
+        }
+        Some(result)
+    }
+}
