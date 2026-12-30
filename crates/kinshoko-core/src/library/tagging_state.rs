@@ -213,21 +213,18 @@ pub(super) fn add_tagging_failure(tx: &rusqlite::Transaction) -> rusqlite_migrat
 
 /// 这张图有没有打不上标、属于哪类；有几个模型来源都打不上时取最近记下的。
 pub(super) fn failure_of(conn: &Connection, id: &str) -> Result<Option<TaggingFailure>, Error> {
-    let failure: Option<String> = conn
-        .query_row(
-            "SELECT failure FROM tagging_state WHERE image_id = ?1 AND status = 'failed'
-             ORDER BY at DESC LIMIT 1",
-            [id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    Ok(failure.map(|f| {
-        if f == "crashed" {
-            TaggingFailure::Crashed
-        } else {
-            TaggingFailure::Unreadable
-        }
-    }))
+    let mut stmt = conn.prepare_cached(
+        "SELECT failure FROM tagging_state WHERE image_id = ?1 AND status = 'failed'
+         ORDER BY at DESC LIMIT 1",
+    )?;
+    Ok(stmt
+        .query_row([id], |row| {
+            Ok(match row.get_ref(0)?.as_str()? {
+                "crashed" => TaggingFailure::Crashed,
+                _ => TaggingFailure::Unreadable,
+            })
+        })
+        .optional()?)
 }
 
 /// 让这些图重新待打标（画师在详情里重试，#475）：只清掉打不上标的记录，打完的不重打。
@@ -322,4 +319,25 @@ pub(super) fn record_tagging_in(
         params![id, source.as_str(), status, failure, reason, now_ms()],
     )?;
     Ok(())
+}
+
+#[test]
+fn latest_failure_is_scoped_to_the_image_and_refreshes_after_retry() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE tagging_state(image_id TEXT, status TEXT, failure TEXT, at INTEGER);
+         INSERT INTO tagging_state VALUES ('a','failed','bad_image',1),
+         ('a','failed','crashed',2), ('a','done',NULL,3), ('b','failed','bad_image',4);",
+    )
+    .unwrap();
+    assert_eq!(
+        failure_of(&conn, "a").unwrap(),
+        Some(TaggingFailure::Crashed)
+    );
+    retry_images(&conn, &["a".into()]).unwrap();
+    assert_eq!(failure_of(&conn, "a").unwrap(), None);
+    assert_eq!(
+        failure_of(&conn, "b").unwrap(),
+        Some(TaggingFailure::Unreadable)
+    );
 }

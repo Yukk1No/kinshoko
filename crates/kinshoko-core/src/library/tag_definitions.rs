@@ -6,38 +6,27 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::collections::BTreeMap;
 
 pub(super) fn read(conn: &Connection) -> Result<Vec<PortableTagBinding>, Error> {
-    let mut stmt = conn.prepare("SELECT local_tag_id,definition,authoritative FROM tag_definition_dependency ORDER BY local_tag_id")?;
-    let rows = stmt.query_map([], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, bool>(2)?,
-        ))
-    })?;
-    rows.map(|row| {
-        let (local_tag_id, json, authoritative) = row?;
-        Ok(PortableTagBinding {
+    let mut stmt = conn.prepare_cached("SELECT local_tag_id,definition,authoritative FROM tag_definition_dependency ORDER BY local_tag_id")?;
+    let mut rows = stmt.query([])?;
+    let mut bindings = Vec::new();
+    while let Some(row) = rows.next()? {
+        let (local_tag_id, json, authoritative): (String, String, bool) = row.try_into()?;
+        bindings.push(PortableTagBinding {
             local_tag_id,
             definition: serde_json::from_str(&json).map_err(Error::tag_definitions)?,
             authoritative,
-        })
-    })
-    .collect()
+        });
+    }
+    Ok(bindings)
 }
 
 /// New local definitions are saved by the same transaction as their first tag fact/decision.
 /// A later explicit application publication owns those definitions and is never overwritten here.
 pub(super) fn seed(tx: &Transaction<'_>) -> Result<(), Error> {
-    let mut stmt = tx.prepare("SELECT t.id,t.namespace,d.definition FROM tag t LEFT JOIN tag_definition_dependency d ON d.local_tag_id=t.id JOIN tag_definition_dirty dirty ON dirty.local_tag_id=t.id WHERE coalesce(d.authoritative,0)=0 ORDER BY t.id")?;
+    let mut stmt = tx.prepare_cached("SELECT t.id,t.namespace,d.definition FROM tag t LEFT JOIN tag_definition_dependency d ON d.local_tag_id=t.id JOIN tag_definition_dirty dirty ON dirty.local_tag_id=t.id WHERE coalesce(d.authoritative,0)=0 ORDER BY t.id")?;
     let rows = stmt
-        .query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, Option<String>>(2)?,
-            ))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
+        .query_map([], |row| row.try_into())?
+        .collect::<Result<Vec<(String, String, Option<String>)>, _>>()?;
     drop(stmt);
     for (local, namespace, old) in rows {
         let mut definition = PortableTagDefinition {
@@ -55,7 +44,7 @@ pub(super) fn seed(tx: &Transaction<'_>) -> Result<(), Error> {
             external: Vec::new(),
         };
         let mut stmt =
-            tx.prepare("SELECT lang,name FROM tag_name WHERE tag_id=?1 ORDER BY lang")?;
+            tx.prepare_cached("SELECT lang,name FROM tag_name WHERE tag_id=?1 ORDER BY lang")?;
         definition.default_names = stmt
             .query_map([&local], |r| {
                 Ok(LocalizedName {
@@ -65,7 +54,7 @@ pub(super) fn seed(tx: &Transaction<'_>) -> Result<(), Error> {
             })?
             .collect::<Result<_, _>>()?;
         let mut stmt =
-            tx.prepare("SELECT name,lang FROM tag_alias WHERE tag_id=?1 ORDER BY name")?;
+            tx.prepare_cached("SELECT name,lang FROM tag_alias WHERE tag_id=?1 ORDER BY name")?;
         definition.aliases = stmt
             .query_map([&local], |r| {
                 Ok(TagAlias {
@@ -74,7 +63,8 @@ pub(super) fn seed(tx: &Transaction<'_>) -> Result<(), Error> {
                 })
             })?
             .collect::<Result<_, _>>()?;
-        let mut stmt = tx.prepare("SELECT name FROM tag_external WHERE tag_id=?1 ORDER BY name")?;
+        let mut stmt =
+            tx.prepare_cached("SELECT name FROM tag_external WHERE tag_id=?1 ORDER BY name")?;
         definition.external = stmt
             .query_map([&local], |r| {
                 Ok(ExternalTagIdentity {
@@ -108,6 +98,26 @@ impl Library {
     }
 }
 
+fn check_local_namespace(
+    conn: &Connection,
+    local: &str,
+    expected: TagNamespace,
+) -> Result<bool, Error> {
+    let Some(namespace) = conn
+        .prepare_cached("SELECT namespace FROM tag WHERE id=?1")?
+        .query_row([local], |r| r.get::<_, String>(0))
+        .optional()?
+    else {
+        return Ok(false);
+    };
+    if TagNamespace::parse(&namespace)? != expected {
+        return Err(Error::tag_definitions(
+            TagDefinitionsCause::NamespaceMismatch,
+        ));
+    }
+    Ok(true)
+}
+
 /// Write only the supplied connection; callers own the destination lifecycle.
 pub(super) fn publish(conn: &mut Connection, bindings: &[PortableTagBinding]) -> Result<(), Error> {
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -130,24 +140,19 @@ pub(super) fn publish(conn: &mut Connection, bindings: &[PortableTagBinding]) ->
                 TagDefinitionsCause::ConflictingDefinitions,
             ));
         }
-        let namespace = tx
-            .query_row(
-                "SELECT namespace FROM tag WHERE id=?1",
-                [&binding.local_tag_id],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()?
-            .ok_or(Error::UnknownTag)?;
-        if TagNamespace::parse(&namespace)? != binding.definition.namespace {
-            return Err(Error::tag_definitions(
-                TagDefinitionsCause::NamespaceMismatch,
-            ));
+        if !check_local_namespace(&tx, &binding.local_tag_id, binding.definition.namespace)? {
+            return Err(Error::UnknownTag);
         }
     }
     seed(&tx)?;
     for binding in bindings {
-        tx.execute("INSERT INTO tag_definition_dependency(local_tag_id,catalog_id,definition,authoritative) VALUES (?1,?2,?3,?4) ON CONFLICT(local_tag_id) DO UPDATE SET catalog_id=excluded.catalog_id,definition=excluded.definition,authoritative=excluded.authoritative",
-                    params![binding.local_tag_id,binding.definition.id,serde_json::to_string(&binding.definition).map_err(Error::tag_definitions)?,binding.authoritative])?;
+        let definition = &binding.definition;
+        let json = serde_json::to_string(definition).map_err(Error::tag_definitions)?;
+        tx.prepare_cached(
+            "INSERT INTO tag_definition_dependency(local_tag_id,catalog_id,definition,authoritative)
+             VALUES (?1,?2,?3,?4) ON CONFLICT(local_tag_id) DO UPDATE SET
+             catalog_id=excluded.catalog_id,definition=excluded.definition,authoritative=excluded.authoritative",
+        )?.execute(params![binding.local_tag_id, definition.id, json, binding.authoritative])?;
         super::fault::storage("portable_tags_publish_row")?;
     }
     tx.commit()?;
@@ -220,28 +225,18 @@ pub(super) fn bind_smart_folder_tag(
     is_unassigned: impl Fn(&str) -> bool,
 ) -> Result<(String, bool), Error> {
     definition.validate().map_err(Error::tag_definitions)?;
-    if let Some(local) = local_hint {
-        let namespace: Option<String> = tx
-            .query_row("SELECT namespace FROM tag WHERE id=?1", [local], |row| {
-                row.get(0)
-            })
-            .optional()?;
-        if let Some(namespace) = namespace {
-            if TagNamespace::parse(&namespace)? != definition.namespace {
-                return Err(Error::tag_definitions(
-                    TagDefinitionsCause::NamespaceMismatch,
-                ));
-            }
-            let json = serde_json::to_string(definition).map_err(Error::tag_definitions)?;
-            let changed = tx.execute(
+    if let Some(local) = local_hint
+        && check_local_namespace(tx, local, definition.namespace)?
+    {
+        let json = serde_json::to_string(definition).map_err(Error::tag_definitions)?;
+        let changed = tx.execute(
                 "INSERT INTO tag_definition_dependency(local_tag_id,catalog_id,definition,authoritative)
                  VALUES (?1,?2,?3,1) ON CONFLICT(local_tag_id) DO UPDATE SET
                      catalog_id=excluded.catalog_id,definition=excluded.definition,authoritative=1
                  WHERE catalog_id <> excluded.catalog_id OR definition <> excluded.definition OR authoritative=0",
                 params![local, definition.id, json],
             )?;
-            return Ok((local.to_owned(), changed > 0));
-        }
+        return Ok((local.to_owned(), changed > 0));
     }
     let mut stmt = tx.prepare_cached(
         "SELECT local_tag_id FROM tag_definition_dependency WHERE catalog_id=?1 AND authoritative=1 ORDER BY local_tag_id",

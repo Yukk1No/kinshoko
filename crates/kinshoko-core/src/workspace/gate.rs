@@ -209,6 +209,7 @@ impl ImageGate {
             registrations
                 .iter()
                 .filter(|r| !held.contains_key(&r.id))
+                .take(2)
                 .count()
         };
         let Some((first, rest)) = registrations.split_first().filter(|_| missing > 1) else {
@@ -304,7 +305,7 @@ impl ImageGate {
         }
         let sha256 = snapshot
             .identity(library_id, image_id)
-            .filter(|hash| !safe || !snapshot.adult.contains(hash));
+            .filter(|hash| snapshot.visible_hash(hash, safe));
         let Some((library, sha256)) = shown.zip(sha256) else {
             return Some(Err(Error::UnknownImage));
         };
@@ -313,6 +314,21 @@ impl ImageGate {
             library,
             sha256: sha256.clone(),
         }))
+    }
+}
+
+impl Provider {
+    pub(super) fn confirm_reader(&self, library: &crate::Library) -> Result<(), Error> {
+        if library.provider_revision()? != (self.list, self.revision) {
+            return Err(Error::CursorExpired);
+        }
+        Ok(())
+    }
+}
+
+impl Snapshot {
+    pub(super) fn visible_hash(&self, hash: &str, safe: bool) -> bool {
+        !safe || !self.adult.contains(hash)
     }
 }
 

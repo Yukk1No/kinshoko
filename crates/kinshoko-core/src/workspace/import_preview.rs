@@ -112,14 +112,11 @@ impl DeviceLibraries {
     /// Close this preview or revoke every preview when its UI context is lost.
     /// A late close for an older session cannot cancel newer explicit consent.
     pub fn close_import_preview(&mut self, session_id: Option<&str>) -> bool {
-        if self
+        if let Some(preview) = self
             .import_preview
-            .as_ref()
-            .is_some_and(|preview| session_id.is_none_or(|id| id == preview.id))
+            .take_if(|p| session_id.is_none_or(|id| id == p.id))
         {
-            if let Some(preview) = self.import_preview.take() {
-                preview.active.store(false, Ordering::SeqCst);
-            }
+            preview.active.store(false, Ordering::SeqCst);
             return true;
         }
         false
@@ -162,14 +159,13 @@ impl Workspace {
             .ok_or(Error::SourceChanged)?;
         let report = receipt.report.ok_or(Error::SourceChanged)?;
         let snapshot = self.snapshot(device, catalog)?;
-        let (provider_index, provider) = snapshot
-            .providers
-            .iter()
-            .enumerate()
-            .find(|(_, p)| {
-                p.registration.library.id == library_id && p.registration.unavailable.is_none()
-            })
+        let provider_index = snapshot
+            .provider_index(library_id)
             .ok_or(Error::SourceChanged)?;
+        let provider = &snapshot.providers[provider_index];
+        if provider.registration.unavailable.is_some() {
+            return Err(Error::SourceChanged.into());
+        }
         let mut entries = HashMap::new();
         let mut seen = HashSet::new();
         for item in report.items {

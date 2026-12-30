@@ -190,16 +190,9 @@ fn source_facts(conn: &Connection, p: &PlacementRecord) -> Result<MovedSource, E
     };
     let sha256 = text("sha256").ok_or(Error::CaptureMoveConflict)?;
     let rel_path = text("rel_path").ok_or(Error::CaptureMoveConflict)?;
-    let colour = read_rows(
-        conn,
-        "SELECT * FROM image_colour WHERE image_id = ?1",
-        &p.image_id,
-    )?;
-    let rating = read_rows(
-        conn,
-        "SELECT * FROM rating_fact WHERE image_id = ?1",
-        &p.image_id,
-    )?;
+    let by_image = |sql| read_rows(conn, sql, &p.image_id);
+    let colour = by_image("SELECT * FROM image_colour WHERE image_id = ?1")?;
+    let rating = by_image("SELECT * FROM rating_fact WHERE image_id = ?1")?;
     let placeholder = read_rows(conn, "SELECT * FROM placeholder WHERE sha256 = ?1", &sha256)?
         .into_iter()
         .next();

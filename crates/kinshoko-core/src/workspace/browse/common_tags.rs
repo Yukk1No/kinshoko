@@ -54,10 +54,7 @@ impl Workspace {
             // The snapshot already counts whole libraries; reading every membership is slow.
             library_shared_counts(&snapshot, library_id, safe)
         } else {
-            let at = snapshot
-                .providers
-                .iter()
-                .position(|p| p.registration.library.id == library_id);
+            let at = snapshot.provider_index(library_id);
             library.shared_tag_counts_among(
                 &at.map(|p| shown.image_ids(p)).unwrap_or_default(),
                 &shared_ids(snapshot.query_catalog(safe), library_id),

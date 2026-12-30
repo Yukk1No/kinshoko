@@ -12,9 +12,7 @@ impl Workspace {
     ) -> Result<TagCatalogWorkspace, CatalogError> {
         let snapshot = self.snapshot(device, catalog)?;
         let visible = visible_catalog(&snapshot, safe);
-        if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
-            return Err(Error::CursorExpired.into());
-        }
+        snapshot.confirm_revision(self.snapshot(device, catalog)?.as_ref())?;
         Ok(TagCatalogWorkspace {
             catalog: visible,
             libraries: snapshot.status.libraries.clone(),

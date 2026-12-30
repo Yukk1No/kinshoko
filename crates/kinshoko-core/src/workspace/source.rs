@@ -150,53 +150,23 @@ impl Workspace {
         results
     }
 
-    fn require_source(
-        &mut self,
-        device: &DeviceLibraries,
-        catalog: &mut TagCatalog,
-        target: &WorkspaceSourceTarget,
-        safe: bool,
-    ) -> Result<(), CatalogError> {
-        self.require_sources(device, catalog, std::slice::from_ref(target), safe)
-    }
-
-    /// 在同一份快照上核对每一份来源。
-    fn require_sources(
-        &mut self,
-        device: &DeviceLibraries,
-        catalog: &mut TagCatalog,
-        targets: &[WorkspaceSourceTarget],
-        safe: bool,
-    ) -> Result<(), CatalogError> {
-        let snapshot = self.snapshot(device, catalog)?;
-        for target in targets {
-            Self::require_in(&snapshot, target, safe)?;
-        }
-        Ok(())
-    }
-
     fn require_in(
         snapshot: &Snapshot,
         target: &WorkspaceSourceTarget,
         safe: bool,
     ) -> Result<(), CatalogError> {
         let provider = snapshot
-            .providers
-            .iter()
-            .find(|p| p.registration.library.id == target.library_id)
+            .provider(&target.library_id)
             .ok_or(Error::SourceChanged)?;
         if let Some(reason) = &provider.registration.unavailable {
             return Err(CatalogError::Projected(Box::new(reason.clone())));
         }
-        let (_, image) = provider
+        let image = provider
             .images
-            .locate(&target.image_id)
+            .by_id(&target.image_id)
+            .filter(|image| target.matches_image(image))
             .ok_or(Error::SourceChanged)?;
-        let hash = &image.sha256;
-        if !target.matches_image(image) {
-            return Err(Error::SourceChanged.into());
-        }
-        if safe && snapshot.adult.contains(hash) {
+        if !snapshot.visible_hash(&image.sha256, safe) {
             return Err(Error::UnknownImage.into());
         }
         Ok(())
@@ -210,10 +180,8 @@ impl Workspace {
         target: &WorkspaceSourceTarget,
         safe: bool,
     ) -> Result<Arc<Library>, CatalogError> {
-        self.require_source(device, catalog, target, safe)?;
-        let library = device
-            .read(&target.library_id)
-            .map_err(CatalogError::from)?;
+        Self::require_in(self.snapshot(device, catalog)?.as_ref(), target, safe)?;
+        let library = device.read(&target.library_id)?;
         library.set_safe_mode(safe);
         Ok(library)
     }
@@ -233,7 +201,10 @@ impl Workspace {
         if targets.iter().any(|t| writer.info().id != t.library_id) {
             return Err(Error::SourceChanged.into());
         }
-        self.require_sources(device, catalog, targets, safe)?;
+        let snapshot = self.snapshot(device, catalog)?;
+        for target in targets {
+            Self::require_in(&snapshot, target, safe)?;
+        }
         device.require_registered_writer(writer)?;
         writer.set_safe_mode(safe);
         let ids: Vec<String> = targets.iter().map(|t| t.image_id.clone()).collect();
