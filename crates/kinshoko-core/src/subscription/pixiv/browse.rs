@@ -7,7 +7,7 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use super::artist::{Artist, Get, next_url, user};
-use super::parse::{image_url, parse_rfc3339, source_pages};
+use super::parse::{self, image_url, source_pages};
 use super::{images, normalize_user_id, ranking};
 use crate::library::WorkTag;
 use crate::subscription::{RankingPeriod, SourceError, Work, WorkKind};
@@ -90,6 +90,14 @@ impl PixivWork {
     /// 收进资料库用的作品（#461 第 3 步）：每页的原图，作者与标签同订阅收进来的图。
     /// 页序不变；没有原图的页（例如动图）地址为空，收的时候算没收成。
     pub fn to_work(&self) -> Work {
+        let mut pages = Vec::new();
+        for page in &self.pages {
+            if page.source_page < self.page_count.min(65_536) {
+                let i = page.source_page as usize;
+                pages.resize_with(pages.len().max(i + 1), String::new);
+                pages[i] = page.original.clone().unwrap_or_default();
+            }
+        }
         Work {
             id: self.id.clone(),
             kind: self.kind,
@@ -99,20 +107,7 @@ impl PixivWork {
             page_url: self.page_url.clone(),
             page_count: self.page_count,
             pages_complete: self.pages_complete,
-            pages: {
-                let mut pages = Vec::new();
-                for page in &self.pages {
-                    if page.source_page >= self.page_count || page.source_page >= 65_536 {
-                        continue;
-                    }
-                    let index = page.source_page as usize;
-                    if index >= pages.len() {
-                        pages.resize(index + 1, String::new());
-                    }
-                    pages[index] = page.original.clone().unwrap_or_default();
-                }
-                pages
-            },
+            pages,
             posted_at: self.posted_at,
         }
     }
@@ -161,10 +156,8 @@ pub(super) fn first_page(feed: &Feed, self_id: &str) -> Result<String, SourceErr
                 .to_owned()
         }
         Feed::Related { illust_id } => {
-            format!(
-                "/v2/illust/related?illust_id={}&filter=for_ios",
-                id(illust_id)?
-            )
+            let id = id(illust_id)?;
+            format!("/v2/illust/related?illust_id={id}&filter=for_ios")
         }
         Feed::Artist { user_id, manga } => format!(
             "/v1/user/illusts?user_id={}&type={}&filter=for_ios",
@@ -182,17 +175,15 @@ pub(super) fn first_page(feed: &Feed, self_id: &str) -> Result<String, SourceErr
         Feed::Bookmarks { private } => format!(
             "/v1/user/bookmarks/illust?user_id={}&restrict={}&filter=for_ios",
             id(self_id)?,
-            if *private { "private" } else { "public" }
+            restrict(*private)
         ),
     })
 }
 
 /// 按名字找画师第一页的接口路径。
 pub(super) fn first_artists_page(word: &str) -> Result<String, SourceError> {
-    Ok(format!(
-        "/v1/search/user?word={}&filter=for_ios",
-        query(word)?
-    ))
+    let word = query(word)?;
+    Ok(format!("/v1/search/user?word={word}&filter=for_ios"))
 }
 
 /// 界面交回的下一页：只能是接口给过的那种客户端接口地址，免得带着登录凭据请求别处。
@@ -201,13 +192,18 @@ pub(super) fn checked_next(next: &str) -> Result<String, SourceError> {
     next_url(&page).ok_or(SourceError::Unsupported)
 }
 
+fn page_rows<'a>(page: &'a Value, key: &str) -> Result<(&'a [Value], Option<String>), SourceError> {
+    let rows = page[key].as_array().ok_or(SourceError::Unreadable)?;
+    Ok((rows, next_url(page)))
+}
+
 /// 读一页作品。读不懂的作品（已删除、看不到、小说）略过。
 pub(super) fn works_page(get: &mut Get<'_>, path: &str) -> Result<WorksPage, SourceError> {
     let page = get(path)?;
-    let illusts = page["illusts"].as_array().ok_or(SourceError::Unreadable)?;
+    let (illusts, next) = page_rows(&page, "illusts")?;
     Ok(WorksPage {
         works: illusts.iter().filter_map(pixiv_work).collect(),
-        next: next_url(&page),
+        next,
     })
 }
 
@@ -234,7 +230,7 @@ fn artist_preview(value: &Value, artist: &str) -> Option<PixivWork> {
         return None;
     }
     let url = &work.pages.first()?.preview;
-    images::image_url(url.strip_prefix(images::IMAGE_HOST)?)?;
+    images::image_path(url.strip_prefix(images::IMAGE_HOST)?)?;
     work.id = normalize_user_id(&work.id)?;
     Some(work)
 }
@@ -242,9 +238,7 @@ fn artist_preview(value: &Value, artist: &str) -> Option<PixivWork> {
 /// 读一页画师。
 pub(super) fn artists_page(get: &mut Get<'_>, path: &str) -> Result<ArtistsPage, SourceError> {
     let page = get(path)?;
-    let previews = page["user_previews"]
-        .as_array()
-        .ok_or(SourceError::Unreadable)?;
+    let (previews, next) = page_rows(&page, "user_previews")?;
     let artists = previews
         .iter()
         .filter_map(|preview| {
@@ -263,80 +257,65 @@ pub(super) fn artists_page(get: &mut Get<'_>, path: &str) -> Result<ArtistsPage,
             Some(PixivArtist {
                 user_id,
                 name: artist.name,
-                avatar: v["profile_image_urls"]["medium"]
-                    .as_str()
-                    .filter(|u| is_image(u))
-                    .map(str::to_owned),
+                avatar: image_url(&v["profile_image_urls"], "medium").map(str::to_owned),
                 followed: v["is_followed"].as_bool().unwrap_or(false),
                 works,
             })
         })
         .collect();
-    Ok(ArtistsPage {
-        artists,
-        next: next_url(&page),
-    })
+    Ok(ArtistsPage { artists, next })
 }
 
 /// pixiv 客户端接口里的一个作品（`illusts[]`）。字段缺失（接口变了）时为空。
 pub(super) fn pixiv_work(v: &Value) -> Option<PixivWork> {
-    let (id, kind) = super::parse::identity(v)?;
+    let (id, kind) = parse::identity(v)?;
     let (page_count, pages_complete, source_pages) = source_pages(v);
-    let mut pages = Vec::new();
-    for page in source_pages {
-        let mut preview = image_url(page.urls, "medium");
-        if preview.is_none() && page_count > 1 {
-            preview = image_url(page.urls, "large").or_else(|| page.original.clone());
-        }
-        let Some(preview) = preview else {
+    let mut pages = Vec::with_capacity(source_pages.size_hint().0);
+    for (number, (urls, original)) in source_pages.enumerate() {
+        let large = image_url(urls, "large");
+        let fallback = large.or(original).filter(|_| page_count > 1);
+        let Some(preview) = image_url(urls, "medium").or(fallback) else {
             continue;
         };
         pages.push(PixivPage {
-            source_page: page.number,
-            large: image_url(page.urls, "large").unwrap_or_else(|| preview.clone()),
-            preview,
-            original: if kind == WorkKind::Animation {
-                None
-            } else {
-                page.original
-            },
+            source_page: number as u32,
+            large: large.unwrap_or(preview).to_owned(),
+            preview: preview.to_owned(),
+            original: original
+                .filter(|_| kind != WorkKind::Animation)
+                .map(str::to_owned),
         });
     }
     if pages.is_empty() {
         return None;
     }
-    let size = |key: &str| v[key].as_u64().and_then(|n| u32::try_from(n).ok());
-    let tags = super::parse::tags(v);
+    let tags = parse::tags(v);
     let mut seen = std::collections::HashSet::new();
     let index = crate::library::TranslationIndex::bundled();
-    let names: Vec<_> = tags
-        .iter()
-        .filter(|t| {
-            seen.insert(index.owner(&t.name).map_or_else(
-                || (None, t.name.clone()),
-                |(ns, name)| (Some(*ns), name.clone()),
-            ))
-        })
-        .map(|t| t.name.clone())
-        .collect();
+    let mut names = Vec::with_capacity(tags.len());
+    for tag in &tags {
+        let key = index
+            .owner(&tag.name)
+            .map_or((None, &tag.name), |(ns, name)| (Some(*ns), name));
+        if seen.insert(key) {
+            names.push(&tag.name);
+        }
+    }
     Some(PixivWork {
         page_url: format!("https://www.pixiv.net/artworks/{id}"),
         id,
         kind,
         title: v["title"].as_str().unwrap_or_default().trim().to_owned(),
         artist: user(&v["user"])?,
-        display_tags: (names.len() != tags.len()).then_some(names),
+        display_tags: (names.len() != tags.len()).then(|| names.into_iter().cloned().collect()),
         tags,
-        explicit: v["x_restrict"].as_i64().unwrap_or(0) > 0,
-        width: size("width").unwrap_or(0),
-        height: size("height").unwrap_or(0),
+        explicit: parse::explicit(v),
+        width: parse::number(&v["width"]).unwrap_or(0),
+        height: parse::number(&v["height"]).unwrap_or(0),
         pages,
         page_count,
         pages_complete,
-        posted_at: v["create_date"]
-            .as_str()
-            .and_then(parse_rfc3339)
-            .unwrap_or(0),
+        posted_at: parse::posted_at(v),
         bookmarked: v["is_bookmarked"].as_bool().unwrap_or(false),
         followed: v["user"]["is_followed"].as_bool().unwrap_or(false),
     })
@@ -355,58 +334,41 @@ pub(super) fn bookmark_write(
     on: bool,
     private: bool,
 ) -> Result<Write, SourceError> {
-    let illust_id = id(illust_id)?.to_owned();
-    Ok(if on {
-        Write {
-            path: "/v2/illust/bookmark/add",
-            form: vec![
-                ("illust_id", illust_id),
-                ("restrict", restrict(private).to_owned()),
-            ],
-        }
-    } else {
-        Write {
-            path: "/v1/illust/bookmark/delete",
-            form: vec![("illust_id", illust_id)],
-        }
-    })
+    let paths = ("/v2/illust/bookmark/add", "/v1/illust/bookmark/delete");
+    write(paths, "illust_id", illust_id, on.then_some(private))
 }
 
 /// 在 pixiv 上关注或取消关注一位画师。
 pub(super) fn follow_write(user_id: &str, on: bool, private: bool) -> Result<Write, SourceError> {
-    let user_id = id(user_id)?.to_owned();
-    Ok(if on {
-        Write {
-            path: "/v1/user/follow/add",
-            form: vec![
-                ("user_id", user_id),
-                ("restrict", restrict(private).to_owned()),
-            ],
-        }
+    let paths = ("/v1/user/follow/add", "/v1/user/follow/delete");
+    write(paths, "user_id", user_id, on.then_some(private))
+}
+
+fn write(
+    (add, delete): (&'static str, &'static str),
+    key: &'static str,
+    value: &str,
+    private: Option<bool>,
+) -> Result<Write, SourceError> {
+    let mut form = vec![(key, id(value)?.to_owned())];
+    let path = if let Some(private) = private {
+        form.push(("restrict", restrict(private).to_owned()));
+        add
     } else {
-        Write {
-            path: "/v1/user/follow/delete",
-            form: vec![("user_id", user_id)],
-        }
-    })
+        delete
+    };
+    Ok(Write { path, form })
 }
 
 fn restrict(private: bool) -> &'static str {
     if private { "private" } else { "public" }
 }
 
-/// pixiv 图片地址都在这个主机上（`super::images` 只转发这里的图）。
-pub(super) fn is_image(url: &str) -> bool {
-    url.starts_with(super::images::IMAGE_HOST)
-}
-
 /// pixiv 的数字 ID。
 fn id(s: &str) -> Result<&str, SourceError> {
-    if !s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit()) {
-        Ok(s)
-    } else {
-        Err(SourceError::Unsupported)
-    }
+    ((1..=20).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()))
+        .then_some(s)
+        .ok_or(SourceError::Unsupported)
 }
 
 /// 查找词，百分号编码。空的报不支持。
@@ -415,12 +377,13 @@ fn query(word: &str) -> Result<String, SourceError> {
     if word.is_empty() {
         return Err(SourceError::Unsupported);
     }
-    let mut out = String::new();
+    use std::fmt::Write;
+    let mut out = String::with_capacity(word.len());
     for b in word.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
             out.push(b as char);
         } else {
-            out.push_str(&format!("%{b:02X}"));
+            write!(out, "%{b:02X}").unwrap();
         }
     }
     Ok(out)

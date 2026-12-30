@@ -64,18 +64,21 @@ impl PixivRequests {
         profile.into_read(reason)
     }
 
+    pub(super) fn check(&self, epoch: RequestEpoch, stop: &AtomicBool) -> Result<(), SourceError> {
+        let stopped = self
+            .account
+            .while_active(epoch, || stop.load(Ordering::SeqCst))?;
+        (!stopped).then_some(()).ok_or(SourceError::Cancelled)
+    }
+
     fn admit(&self, epoch: RequestEpoch, cancel: &AtomicBool) -> Result<Backoff, SourceError> {
         let _gate = self.gate.lock().unwrap_or_else(|e| e.into_inner());
         let observed = self.store.backoff(SourceId::Pixiv)?;
-        self.account.while_active(epoch, || {
-            if cancel.load(Ordering::SeqCst) {
-                return Err(SourceError::Cancelled);
-            }
-            if observed.is_some_and(|(until, _)| until > (self.now)()) {
-                return Err(SourceError::RateLimited);
-            }
-            Ok(observed)
-        })?
+        self.check(epoch, cancel)?;
+        if observed.is_some_and(|(until, _)| until > (self.now)()) {
+            return Err(SourceError::RateLimited);
+        }
+        Ok(observed)
     }
 
     pub(super) fn api<T>(
@@ -87,14 +90,11 @@ impl PixivRequests {
     ) -> Result<T, SourceError> {
         self.admit(epoch, cancel)?;
         if !self.pacers.api(priority, cancel) {
-            self.validate(epoch)?;
-            return Err(
-                if priority == Priority::Profile && !cancel.load(Ordering::SeqCst) {
-                    SourceError::Busy
-                } else {
-                    SourceError::Cancelled
-                },
-            );
+            self.check(epoch, cancel)?;
+            return Err(match priority {
+                Priority::Profile => SourceError::Busy,
+                _ => SourceError::Cancelled,
+            });
         }
         self.send(epoch, cancel, send)
     }
@@ -126,30 +126,16 @@ impl PixivRequests {
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc::channel;
-    use std::time::{Duration, SystemTime};
+    use std::time::Duration;
 
     use super::*;
     use crate::subscription::pace::{Pacer, Slots};
-    use crate::subscription::pixiv::{Account, Session};
 
     #[test]
     fn late_success_cannot_clear_a_new_429_and_paced_requests_recheck_before_sending() {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(dir.path()).unwrap());
-        let account = Arc::new(PixivAccount::open(dir.path(), true));
-        account
-            .logged_in(Session {
-                access_token: "token".into(),
-                refresh_token: "refresh".into(),
-                expires_at: SystemTime::now() + Duration::from_secs(600),
-                account: Account {
-                    user_id: "1".into(),
-                    name: "Name".into(),
-                    avatar: String::new(),
-                    explicit_allowed: false,
-                },
-            })
-            .unwrap();
+        let account = Arc::new(PixivAccount::for_image_test(dir.path()));
         let epoch = account.request_epoch().unwrap();
         let pacers = Arc::new(Pacers {
             // 间隔不会自己过去，由下面的 `pass_gap` 放行。

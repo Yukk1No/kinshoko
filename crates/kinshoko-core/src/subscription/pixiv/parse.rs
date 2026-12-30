@@ -25,8 +25,7 @@ pub fn work_from_illust(v: &Value) -> Option<Work> {
     let (id, kind) = identity(v)?;
     let (page_count, pages_complete, source_pages) = source_pages(v);
     let pages: Vec<_> = source_pages
-        .into_iter()
-        .map(|page| page.original.unwrap_or_default())
+        .map(|(_, original)| original.unwrap_or_default().to_owned())
         .collect();
     // 动图没有可收的页，照样返回，由检查记为“已跳过”。
     if page_count <= 1 && pages.iter().all(String::is_empty) && kind != WorkKind::Animation {
@@ -36,21 +35,18 @@ pub fn work_from_illust(v: &Value) -> Option<Work> {
         page_url: format!("https://www.pixiv.net/artworks/{id}"),
         id,
         kind,
-        explicit: v["x_restrict"].as_i64().unwrap_or(0) > 0,
-        author: v["user"]["name"]
-            .as_str()
-            .map(str::trim)
-            .filter(|n| !n.is_empty())
-            .map(str::to_owned),
+        explicit: explicit(v),
+        author: trimmed(&v["user"]["name"]).map(str::to_owned),
         tags: tags(v),
         page_count,
         pages_complete,
         pages,
-        posted_at: v["create_date"]
-            .as_str()
-            .and_then(parse_rfc3339)
-            .unwrap_or(0),
+        posted_at: posted_at(v),
     })
+}
+
+fn trimmed(value: &Value) -> Option<&str> {
+    value.as_str().map(str::trim).filter(|s| !s.is_empty())
 }
 
 /// 作品的标签：原文与 `translated_name`。译名去掉首尾空白，空的或与原文相同时不要。
@@ -61,10 +57,8 @@ pub(super) fn tags(v: &Value) -> Vec<WorkTag> {
         .flatten()
         .filter_map(|t| {
             let name = t["name"].as_str()?.to_owned();
-            let translated_name = t["translated_name"]
-                .as_str()
-                .map(str::trim)
-                .filter(|translated| !translated.is_empty() && *translated != name.trim())
+            let translated_name = trimmed(&t["translated_name"])
+                .filter(|translated| *translated != name.trim())
                 .map(str::to_owned);
             Some(WorkTag {
                 name,
@@ -74,52 +68,43 @@ pub(super) fn tags(v: &Value) -> Vec<WorkTag> {
         .collect()
 }
 
-pub(super) struct SourcePage<'a> {
-    pub number: u32,
-    pub urls: &'a Value,
-    pub original: Option<String>,
-}
-
-pub(super) fn image_url(urls: &Value, key: &str) -> Option<String> {
+pub(super) fn image_url<'a>(urls: &'a Value, key: &str) -> Option<&'a str> {
     urls[key]
         .as_str()
-        .filter(|url| super::browse::is_image(url))
-        .map(str::to_owned)
+        .filter(|url| url.starts_with(super::images::IMAGE_HOST))
 }
 
-pub(super) fn source_pages(v: &Value) -> (u32, bool, Vec<SourcePage<'_>>) {
-    let meta = v["meta_pages"].as_array().map_or(&[][..], Vec::as_slice);
-    let listed = u32::try_from(meta.len()).unwrap_or(u32::MAX);
-    let total = v["page_count"]
-        .as_u64()
-        .and_then(|n| u32::try_from(n).ok())
+pub(super) fn explicit(v: &Value) -> bool {
+    v["x_restrict"].as_i64().unwrap_or(0) > 0
+}
+
+pub(super) fn posted_at(v: &Value) -> i64 {
+    v["create_date"]
+        .as_str()
+        .and_then(parse_rfc3339)
+        .unwrap_or(0)
+}
+
+pub(super) fn number(v: &Value) -> Option<u32> {
+    v.as_u64()?.try_into().ok()
+}
+
+pub(super) fn source_pages(v: &Value) -> (u32, bool, impl Iterator<Item = (&Value, Option<&str>)>) {
+    let meta = v["meta_pages"].as_array().filter(|pages| !pages.is_empty());
+    let rows = meta.map_or(std::slice::from_ref(v), Vec::as_slice);
+    let listed = u32::try_from(rows.len()).unwrap_or(u32::MAX);
+    let total = number(&v["page_count"])
         .filter(|n| *n > 0)
-        .unwrap_or(listed.max(1));
-    if meta.is_empty() {
-        return (
-            total,
-            total == 1,
-            vec![SourcePage {
-                number: 0,
-                urls: &v["image_urls"],
-                original: if total == 1 {
-                    image_url(&v["meta_single_page"], "original_image_url")
-                } else {
-                    None
-                },
-            }],
-        );
-    }
-    let pages = meta
-        .iter()
-        .take(total as usize)
-        .enumerate()
-        .map(|(number, page)| SourcePage {
-            number: number as u32,
-            urls: &page["image_urls"],
-            original: image_url(&page["image_urls"], "original"),
-        })
-        .collect();
+        .unwrap_or(listed);
+    let pages = rows.iter().take(total as usize).map(move |row| {
+        let urls = &row["image_urls"];
+        let original = match meta {
+            Some(_) => image_url(urls, "original"),
+            None if total == 1 => image_url(&row["meta_single_page"], "original_image_url"),
+            None => None,
+        };
+        (urls, original)
+    });
     (total, listed == total, pages)
 }
 
@@ -209,5 +194,20 @@ mod tests {
         let ugoira = json!({ "id": 6, "type": "ugoira", "meta_pages": [], "meta_single_page": {} });
         assert_eq!(work_from_illust(&ugoira).unwrap().kind, WorkKind::Animation);
         assert!(work_from_illust(&json!({ "id": 7, "type": "novel" })).is_none());
+    }
+
+    #[test]
+    fn overflowing_count_uses_listed_pages_and_rejects_lookalike_hosts() {
+        let work = work_from_illust(&json!({
+            "id": 9, "type": "manga", "page_count": 4294967296_u64,
+            "meta_pages": [
+                {"image_urls": {"original": "https://i.pximg.net.evil/a"}},
+                {"image_urls": {"original": "https://i.pximg.net/b"}}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(work.page_count, 2);
+        assert!(work.pages_complete);
+        assert_eq!(work.pages, ["", "https://i.pximg.net/b"]);
     }
 }
