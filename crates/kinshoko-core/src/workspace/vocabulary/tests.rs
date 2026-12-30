@@ -194,7 +194,7 @@ fn indexed_local_labels_match_the_mapping_scan() {
         .mappings
         .push(mapping("library-a", "local-c", "shared", Vec::new()));
     for library in ["library-a", "library-b", "library-missing"] {
-        let locals = LocalIds::new(&catalog, &catalog);
+        let locals = LocalLabels::new(&catalog, &catalog);
         for id in ["shared", "other", "unused", "missing"] {
             let label = TagLabel {
                 id: id.into(),
@@ -210,7 +210,7 @@ fn indexed_local_labels_match_the_mapping_scan() {
             );
         }
     }
-    let locals = LocalIds::new(&catalog, &catalog);
+    let locals = LocalLabels::new(&catalog, &catalog);
     let shared = TagLabel {
         id: "shared".into(),
         namespace: crate::library::TagNamespace::General,
@@ -245,7 +245,7 @@ fn local_ids_keep_saved_ids_alongside_projected_aliases_in_each_library() {
     let raw = semantic_fixture();
     let mut projected = raw.clone();
     projected.mappings[1].catalog_id = "shared".into();
-    let index = LocalIds::new(&raw, &projected);
+    let index = LocalLabels::new(&raw, &projected);
     let ids = |library, id: &str| {
         index
             .local_labels(
@@ -267,4 +267,54 @@ fn local_ids_keep_saved_ids_alongside_projected_aliases_in_each_library() {
     assert_eq!(ids("library-a", "other"), ["local-b"]);
     assert_eq!(ids("library-b", "shared"), ["local-a"]);
     assert!(ids("library-b", "unused").is_empty());
+}
+
+#[test]
+fn picker_reuses_ten_prefixes_and_evicts_the_least_recent_library() {
+    let cache = Pickers::default();
+    let builds = std::cell::Cell::new(0);
+    let builtin = BuiltinApproxTable::default();
+    let query = |library, safe, text: &str| {
+        cache
+            .get(library, safe, &builtin, || {
+                builds.update(|n| n + 1);
+                let mut tag = legacy("local");
+                tag.names.push(name("en", "abcdefghij"));
+                tag.count = if safe { 1 } else { 2 };
+                Search::new(
+                    &Vocabulary {
+                        revision: 1,
+                        tags: vec![tag],
+                        personal_approx: vec![],
+                        safe_mode: safe,
+                        safe_mode_scope: Default::default(),
+                    },
+                    &builtin,
+                )
+            })
+            .candidates(text, "en", 8)[0]
+            .count
+    };
+    for n in 1..=10 {
+        assert_eq!(query("a", false, &"abcdefghij"[..n]), 2);
+    }
+    assert_eq!(builds.get(), 1);
+    assert_eq!(query("a", true, "a"), 1);
+    query("b", false, "a");
+    query("a", false, "a");
+    query("c", false, "a");
+    query("a", true, "a");
+    assert_eq!(builds.get(), 4);
+    query("b", false, "a");
+    assert_eq!(builds.get(), 5);
+}
+
+#[test]
+fn image_sets_index_preserves_provider_order() {
+    let pages = SetPages::new((0..100_000).map(|i| (i % 10_000 == 1).then_some("set")));
+    assert_eq!(
+        pages.members("set"),
+        (1..100_000).step_by(10_000).collect::<Vec<_>>()
+    );
+    assert!(pages.members("missing").is_empty());
 }

@@ -137,8 +137,12 @@ pub(in crate::library) fn resolve(
             // 叫这个名称的标签不止一个时不去猜，当作没有。
             let mut id = None;
             if let Some(t) = translation {
+                let known = claims(
+                    tx,
+                    &t.names.values().map(String::as_str).collect::<Vec<_>>(),
+                )?;
                 for translated in t.names.values() {
-                    match find_named(tx, *namespace, translated) {
+                    match known.named(*namespace, translated) {
                         Ok(Some(found)) => {
                             id = Some(found);
                             break;
@@ -316,23 +320,35 @@ pub(super) fn resolve_snapshot_tag(
         return Ok(Some(id));
     }
     let mut identity = None;
-    for external in &tag.external {
-        identity = resolve(
-            tx,
-            translations,
-            &TagRef::External {
-                namespace: tag.namespace,
-                name: external.clone(),
-            },
-            false,
+    for chunk in tag.external.chunks(TAG_BATCH) {
+        let names = chunk.iter().map(|s| s.trim()).collect::<Vec<_>>();
+        let mut stmt = tx.prepare_cached(
+            "SELECT e.tag_id FROM json_each(?1) j JOIN tag_external e ON e.name=j.value
+             ORDER BY j.key LIMIT 1",
         )?;
+        // Stop at the first invalid name just as the ordered lookup did.
+        let end = names
+            .iter()
+            .position(|n| n.is_empty())
+            .unwrap_or(names.len());
+        identity = stmt
+            .query_row(
+                [serde_json::to_string(&names[..end]).map_err(std::io::Error::other)?],
+                |r| r.get(0),
+            )
+            .optional()?;
         if identity.is_some() {
             break;
         }
+        if end < names.len() {
+            return Err(Error::InvalidTagName);
+        }
     }
+    let names = tag.names.iter().map(|n| n.name.trim()).collect::<Vec<_>>();
+    let known = claims(tx, &names)?;
     if identity.is_none() {
-        for name in &tag.names {
-            identity = find_named(tx, tag.namespace, &clean(&name.name)?)?;
+        for name in &names {
+            identity = known.named(tag.namespace, &clean(name)?)?;
             if identity.is_some() {
                 break;
             }
@@ -348,7 +364,7 @@ pub(super) fn resolve_snapshot_tag(
     let namespace = require_tag(tx, &id)?;
     for name in &tag.names {
         let text = clean(&name.name)?;
-        if !text_taken(tx, namespace, &id, &text)? {
+        if !known.taken(namespace, &id, &text) {
             tx.execute(
                 "INSERT OR IGNORE INTO tag_name (tag_id, lang, name) VALUES (?1, ?2, ?3)",
                 params![id, name.lang, text],

@@ -25,54 +25,65 @@ pub(in crate::workspace) fn describe_candidates(
     if wanted.is_empty() {
         return;
     }
-    let seals = |sha: &str| snapshot.adult.contains(sha);
-    let lens = Lens::new(safe, snapshot.scope, &seals);
+    let catalog = snapshot.query_catalog(safe);
+    let sources = snapshot.local_view(safe).sources.get_or_init(|| {
+        let seals = |sha: &str| snapshot.adult.contains(sha);
+        let lens = Lens::new(safe, snapshot.scope, &seals);
+        visible_sources(
+            catalog,
+            snapshot.mapping_slots(),
+            &Source::all(snapshot),
+            &lens,
+        )
+    });
     let names = snapshot
         .providers
         .iter()
         .map(|p| &p.registration.library)
         .map(|l| (l.id.as_str(), l.name.as_str()))
         .collect::<FastMap<_, _>>();
-    let sources = Source::all(snapshot);
-    describe_homonyms(
-        hits,
-        &wanted,
-        snapshot.query_catalog(safe),
-        sources.iter().map(|source| (source, names[source.library])),
-        &lens,
-    );
+    describe_homonyms(hits, &wanted, catalog, sources, &names);
 }
 
-/// Only mappings with a live match can describe a candidate. The management
-/// catalog also contains unused definitions and tags on deleted images.
-pub(super) fn describe_homonyms<'a>(
-    hits: &mut [Candidate],
-    wanted: &FastMap<String, usize>,
+pub(super) type Sources = FastMap<String, Vec<usize>>;
+
+/// Only mappings with live usage, in provider and local vocabulary order.
+pub(super) fn visible_sources(
     catalog: &CatalogInspection,
-    sources: impl Iterator<Item = (&'a Source<'a>, &'a str)>,
+    slots: &MappingSlots,
+    sources: &[Source<'_>],
     lens: &Lens<'_>,
-) {
-    let mut by_library = FastMap::default();
-    for m in &catalog.mappings {
-        if let Some(&i) = wanted.get(&m.catalog_id) {
-            by_library
-                .entry(m.library_id.as_str())
-                .or_insert_with(FastMap::default)
-                .insert(m.local_tag_id.as_str(), (m, i));
-        }
-    }
-    for (source, name) in sources {
-        let Some(mappings) = by_library.get(source.library) else {
+) -> Sources {
+    let mut out = Sources::default();
+    for source in sources {
+        let Some(mappings) = slots.get(source.library) else {
             continue;
         };
         let counts = local_counts(source, lens);
         for local in &source.vocabulary.tags {
-            let Some(&(m, i)) = mappings.get(local.id.as_str()) else {
-                continue;
-            };
-            if !counts.contains_key(local.id.as_str()) {
-                continue;
+            if counts.contains_key(local.id.as_str())
+                && let Some(&i) = mappings.get(&local.id)
+            {
+                out.entry(catalog.mappings[i].catalog_id.clone())
+                    .or_default()
+                    .push(i);
             }
+        }
+    }
+    out
+}
+
+pub(super) fn describe_homonyms(
+    hits: &mut [Candidate],
+    wanted: &FastMap<String, usize>,
+    catalog: &CatalogInspection,
+    sources: &Sources,
+    names: &FastMap<&str, &str>,
+) {
+    for (id, &i) in wanted {
+        for &slot in sources.get(id).into_iter().flatten() {
+            let m = &catalog.mappings[slot];
+            let name = names[m.library_id.as_str()];
             let hit = &mut hits[i];
             if !hit.library_names.iter().any(|n| n == name) {
                 hit.library_names.push(name.to_owned());

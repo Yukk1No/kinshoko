@@ -321,8 +321,8 @@ fn homonyms_use_only_live_visible_mappings_without_changing_counts() {
             &mut hits,
             &wanted,
             &catalog,
-            sources.iter().map(|s| (s, s.library)),
-            &lens,
+            &candidates::visible_sources(&catalog, &mapping_slots(&catalog), &sources, &lens),
+            &sources.iter().map(|s| (s.library, s.library)).collect(),
         );
         let blue = hits.iter().find(|c| c.tag.id == "c-blue").unwrap();
         let sky = hits.iter().find(|c| c.tag.id == "c-sky").unwrap();

@@ -269,7 +269,7 @@ pub(crate) struct TranslationIndex(
 struct NamespaceTranslations {
     by_external: HashMap<String, TagTranslation>,
     /// 只在需要按叫法反查时建立。一个叫法有多个外部名称时不猜。
-    by_text: std::sync::OnceLock<HashMap<String, Vec<String>>>,
+    by_text: std::sync::OnceLock<HashMap<String, Option<String>>>,
 }
 
 impl TranslationIndex {
@@ -285,25 +285,31 @@ impl TranslationIndex {
     pub(super) fn named(&self, namespace: TagNamespace, text: &str) -> Option<&TagTranslation> {
         let entries = self.0.get(&namespace)?;
         let by_text = entries.by_text.get_or_init(|| {
-            let mut by_text: HashMap<String, Vec<String>> = HashMap::new();
+            let mut by_text = HashMap::new();
             for entry in entries.by_external.values() {
                 let texts = std::iter::once(&entry.external)
                     .chain(entry.names.values())
                     .chain(entry.aliases.iter().map(|a| &a.name));
                 for text in texts {
-                    let owners = by_text.entry(text.clone()).or_default();
-                    if !owners.contains(&entry.external) {
-                        owners.push(entry.external.clone());
-                    }
+                    record(&mut by_text, text.clone(), &entry.external);
                 }
             }
             by_text
         });
-        match by_text.get(text)?.as_slice() {
-            [external] => entries.by_external.get(external),
-            _ => None,
-        }
+        entries.by_external.get(by_text.get(text)?.as_ref()?)
     }
+}
+
+// Missing keys have no owner. A collision stays ambiguous even after another
+// occurrence of the first spelling. Callers choose the exact or folded key.
+fn record<T: Clone + Eq>(map: &mut HashMap<String, Option<T>>, key: String, owner: &T) {
+    map.entry(key)
+        .and_modify(|old| {
+            if old.as_ref() != Some(owner) {
+                *old = None;
+            }
+        })
+        .or_insert_with(|| Some(owner.clone()));
 }
 
 pub(super) fn index(table: TagTranslations) -> Arc<TranslationIndex> {
