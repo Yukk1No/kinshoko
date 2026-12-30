@@ -60,11 +60,12 @@ it.each([
 const coat = group("o1", "衣纹");
 const at = { clientX: 160, clientY: 316 };
 
-async function pickCoat() {
+async function pickCoat(pointerType = "mouse") {
   await show(lists({ older: [coat] }));
   const popup = await openSwitcher();
   await press(within(popup).getByRole("button", { name: /^更早/ }));
-  fireEvent.click(within(popup).getByRole("button", { name: coat.name }), { ...at, detail: 1 });
+  const row = within(popup).getByRole("button", { name: coat.name });
+  fireEvent(row, new PointerEvent("click", { ...at, pointerType, detail: 1, bubbles: true }));
   await settle();
   expect(ipc.switchTo).toHaveBeenCalledExactlyOnceWith(coat.id);
 }
@@ -97,6 +98,33 @@ it("同处续击即使重新计数也不移出，拖走未点成后允许下一�
   expect(ipc.removeMember).toHaveBeenCalledExactlyOnceWith(hair.id, "m1");
 });
 
+it("触摸选组后，第二次轻触即使合成鼠标坐标偏移且重新计数也不移出", async () => {
+  await pickCoat("touch");
+  const remove = pane().querySelector<HTMLButtonElement>(".is-remove")!;
+  const touch = { clientX: 161, clientY: 309, pointerType: "touch", pointerId: 3 };
+  fireEvent.pointerDown(remove, touch);
+  fireEvent.pointerUp(remove, touch);
+  fireEvent.mouseDown(remove, { ...touch, detail: 1 });
+  fireEvent(remove, new PointerEvent("click", { ...touch, detail: 1, bubbles: true }));
+  expect(ipc.removeMember).not.toHaveBeenCalled();
+
+  fireEvent.pointerDown(remove, touch);
+  fireEvent.pointerUp(remove, touch);
+  fireEvent.click(remove, { ...touch, detail: 1 });
+  await settle();
+  expect(ipc.removeMember).toHaveBeenCalledExactlyOnceWith(hair.id, "m1");
+});
+
+it("触摸选组后允许同处鼠标单击", async () => {
+  await pickCoat("touch");
+  const remove = pane().querySelector<HTMLButtonElement>(".is-remove")!;
+  fireEvent.pointerDown(remove, { ...at, pointerType: "mouse" });
+  fireEvent.mouseDown(remove, { ...at, detail: 1 });
+  fireEvent.click(remove, { ...at, detail: 1 });
+  await settle();
+  expect(ipc.removeMember).toHaveBeenCalledExactlyOnceWith(hair.id, "m1");
+});
+
 it("换组后在别处主动单击仍可移出", async () => {
   await pickCoat();
   const remove = pane().querySelector<HTMLButtonElement>(".is-remove")!;
@@ -107,8 +135,8 @@ it("换组后在别处主动单击仍可移出", async () => {
   expect(ipc.removeMember).toHaveBeenCalledExactlyOnceWith(hair.id, "m1");
 });
 
-it("缩矮名单时让键盘所在的末行完整可见，不改焦点", async () => {
-  const resize = new Set<() => void>();
+it.each([1, 0.75])("缩矮名单时让键盘所在的末行完整可见，不改焦点（缩放 %s）", async (scale) => {
+  const resize = new Map<Element, () => void>();
   vi.spyOn(globalThis, "ResizeObserver").mockImplementation(
     class {
       callback: ResizeObserverCallback;
@@ -116,9 +144,7 @@ it("缩矮名单时让键盘所在的末行完整可见，不改焦点", async (
         this.callback = callback;
       }
       observe(target: Element) {
-        if (target.matches(".desk-switcher-list")) {
-          resize.add(() => this.callback([{ target } as ResizeObserverEntry], this));
-        }
+        resize.set(target, () => this.callback([{ target } as ResizeObserverEntry], this));
       }
       unobserve() {}
       disconnect() {}
@@ -134,14 +160,21 @@ it("缩矮名单时让键盘所在的末行完整可见，不改焦点", async (
   row.focus();
   fireEvent.keyUp(row, { key: "Tab" });
   expect(document.activeElement).toBe(row);
-  vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(71, 442, 240, 44));
+  vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(71, 65 + 377 * scale, 240, 44 * scale));
   const bounds = vi.spyOn(lane, "getBoundingClientRect");
-  bounds.mockReturnValue(new DOMRect(71, 65, 240, 421));
+  bounds.mockReturnValue(new DOMRect(71, 65, 240, 421 * scale));
+  const height = vi.spyOn(lane, "clientHeight", "get").mockReturnValue(421);
   lane.scrollTop = 63;
-  for (const notify of resize) notify();
+  resize.get(lane)?.();
   expect(lane.scrollTop).toBe(63);
-  bounds.mockReturnValue(new DOMRect(71, 65, 240, 376));
-  for (const notify of resize) notify();
-  expect(lane.scrollTop).toBe(108);
+  bounds.mockReturnValue(new DOMRect(71, 65, 240, 221 * scale));
+  height.mockReturnValue(221);
+  resize.get(lane)?.();
+  expect(lane.scrollTop).toBe(263);
+
+  // 内容变高、名单视口不变时，焦点行又向下移动一行。
+  vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(71, 65 + 221 * scale, 240, 44 * scale));
+  resize.get(lane.firstElementChild!)?.();
+  expect(lane.scrollTop).toBe(307);
   expect(document.activeElement).toBe(row);
 });

@@ -13,25 +13,29 @@ function guardSecondPress(pane: HTMLElement, pick: MouseEvent) {
   const settings = doubleClickSettings();
   const first = { at: pick.timeStamp, x: pick.clientX, y: pick.clientY };
   const once = { capture: true, once: true };
-  pane.addEventListener(
-    "mousedown",
-    (down) => {
-      if (down.button !== 0 || !(down.target instanceof Element) || !down.target.closest(".desk-plate")) return;
-      const next = { at: down.timeStamp, x: down.clientX, y: down.clientY };
-      if (down.detail < 2 && !isSecondPress(first, next, settings, window.devicePixelRatio)) return;
+  const touch = pick instanceof PointerEvent && pick.pointerType === "touch";
+  const press = touch ? "pointerdown" : "mousedown";
+  const guard = (down: MouseEvent) => {
+    if (down.button !== 0 || !(down.target instanceof Element) || !down.target.closest(".desk-plate")) return;
+    const next = { at: down.timeStamp, x: down.clientX, y: down.clientY };
+    if (touch) {
+      // Chromium 会把轻触坐标吸附到可点击元素，合成的 mousedown 也要等到松手。给指尖留 16 CSS px 偏差。
+      if (!(down instanceof PointerEvent) || down.pointerType !== "touch") return;
+      if (next.at - first.at > settings.intervalMs || Math.hypot(next.x - first.x, next.y - first.y) > 16) return;
+    } else if (down.detail < 2 && !isSecondPress(first, next, settings, window.devicePixelRatio)) return;
 
-      // 按下时保留标题焦点。双击间隔只管按下，按住再松手也不能移出。拖走没点成时，下一次按下就作废。
-      down.preventDefault();
-      const stop = (click: MouseEvent) => {
-        if (click.detail === 0) return;
-        click.preventDefault();
-        click.stopPropagation();
-      };
-      pane.addEventListener("click", stop, once);
-      pane.addEventListener("mousedown", () => pane.removeEventListener("click", stop, true), once);
-    },
-    { ...once, signal: AbortSignal.timeout(settings.intervalMs) },
-  );
+    // 按下时保留标题焦点。双击间隔只管按下，按住再松手也不能移出。拖走没点成时，下一次按下就作废。
+    down.preventDefault();
+    const stop = (click: MouseEvent) => {
+      if (click.detail === 0) return;
+      click.preventDefault();
+      click.stopPropagation();
+    };
+    pane.addEventListener("click", stop, once);
+    pane.addEventListener(press, () => pane.removeEventListener("click", stop, true), once);
+  };
+  // 忙时触摸事件可能晚于计时器送达，用触点时间戳判定间隔。
+  pane.addEventListener(press, guard, touch ? once : { ...once, signal: AbortSignal.timeout(settings.intervalMs) });
 }
 
 /**
@@ -62,10 +66,15 @@ export function DeskGroupSwitcher({
       if (!focused || !viewport.contains(focused)) return;
       const row = focused.getBoundingClientRect();
       const bounds = viewport.getBoundingClientRect();
-      if (row.bottom > bounds.bottom) viewport.scrollTop += row.bottom - bounds.bottom;
-      else if (row.top < bounds.top) viewport.scrollTop -= bounds.top - row.top;
+      if (!bounds.height) return;
+      // DOMRect 包含缩放，scrollTop 用的是布局尺寸。
+      const scale = viewport.clientHeight / bounds.height;
+      if (row.bottom > bounds.bottom) viewport.scrollTop += (row.bottom - bounds.bottom) * scale;
+      else if (row.top < bounds.top) viewport.scrollTop -= (bounds.top - row.top) * scale;
     });
     observer.observe(viewport);
+    // 展开“更早”时内容会长高，视口可能已到上限。
+    if (viewport.firstElementChild) observer.observe(viewport.firstElementChild);
     return () => observer.disconnect();
   }, [viewport]);
 
