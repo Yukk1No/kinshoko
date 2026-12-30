@@ -36,16 +36,31 @@ function useDialogRequestIds() {
 }
 
 // 切到别的侧栏会卸载截图面板，常驻提示仍归同一窗口的 ToastProvider 管理。
-type PartialNotices = Map<string, { destination: string; pending: Set<string>; title: string; reason?: string }>;
+type PartialNotices = Map<
+  string,
+  { sequence: number; destination: string; pending: Set<string>; title: string; reason?: string }
+>;
 const partialByWindow = new WeakMap<ToastApi, PartialNotices>();
 
-// 回执可能跨侧栏乱序到达。记忆仍交给镜像处理，提示和选择不回到更早的批次。
-const lastResult = new WeakMap<ToastApi, number>();
+// 只有同一组选图、同一保存目标的请求互相替代。只跟踪在途请求，跨侧栏共享。
+type Batch = { key: string; sequence: number };
+const pendingByWindow = new WeakMap<ToastApi, Set<Batch>>();
 let nextBatch = 0;
 
-function acceptBatch(toast: ToastApi, batch: number) {
-  if (batch < (lastResult.get(toast) ?? 0)) return false;
-  lastResult.set(toast, batch);
+function beginBatch(toast: ToastApi, ids: string[], destination: SaveDestination | null): Batch {
+  const pending = pendingByWindow.get(toast) ?? new Set<Batch>();
+  const batch = { key: JSON.stringify([ids.toSorted(), destinationKey(destination)]), sequence: ++nextBatch };
+  pending.add(batch);
+  pendingByWindow.set(toast, pending);
+  return batch;
+}
+
+function acceptBatch(toast: ToastApi, batch: Batch) {
+  const pending = pendingByWindow.get(toast);
+  if (!pending?.delete(batch)) return false;
+  for (const other of pending) {
+    if (other.key === batch.key && other.sequence < batch.sequence) pending.delete(other);
+  }
   return true;
 }
 
@@ -96,26 +111,26 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
     receipt: CaptureCollectReceipt,
     offer: boolean,
     sync: CaptureMemorySync,
-    batch: number,
+    batch: Batch,
   ): string[] | null => {
     sync.settle(receipt.memory);
     for (const warning of receipt.warnings) toast.error(errorText(warning));
-    if (!acceptBatch(toast, batch)) return null;
     const done = receipt.items.filter((item) => item.status !== "failed" && item.status !== "skipped");
     const failed = receipt.items.filter((item) => item.status === "failed" || item.status === "skipped");
     const failure = failed.find((item) => item.status === "failed");
     const failedIds = failed.map((item) => item.captureId);
     const place = done.length > 0 && !receipt.privateSummary ? placeLabel(receipt.placeLabelParts) : null;
 
-    // 只收起已在原目标补完的那一批，避免新提示退场后又露出旧失败。
+    // 迟到的成功也能补完原目标的旧提示，但不能收起更新批次的失败。
     const destination = destinationKey(receipt.destination);
     const notices: PartialNotices = partialByWindow.get(toast) ?? new Map();
     for (const [id, notice] of notices) {
-      if (notice.destination !== destination) continue;
+      if (notice.sequence >= batch.sequence || notice.destination !== destination) continue;
       for (const item of done) notice.pending.delete(item.captureId);
       if (notice.pending.size === 0) toast.close(id);
     }
 
+    if (!acceptBatch(toast, batch)) return null;
     if (!done.length) {
       if (failure) toast.error(errorText(failure.error));
     } else if (failed.length) {
@@ -131,7 +146,7 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
           </span>
         ),
       });
-      notices.set(id, { destination, pending: new Set(failedIds), title, reason });
+      notices.set(id, { sequence: batch.sequence, destination, pending: new Set(failedIds), title, reason });
       partialByWindow.set(toast, notices);
     } else {
       const single = done.length === 1 ? done[0] : null;
@@ -157,7 +172,7 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
   const collect = (ids: string[], onDone?: (failed: string[]) => void) => {
     const requestId = crypto.randomUUID();
     const attempt = async () => {
-      const batch = ++nextBatch;
+      const batch = beginBatch(toast, ids, null);
       const sync = beginCaptureMemorySync(requestId);
       try {
         const failed = settle(await collectCaptures(ids, null, requestId), true, sync, batch);
@@ -219,7 +234,7 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
         onConfirm={async (destination) => {
           const requestId = requests.id(`${dialog.ids.join(",")}:${destinationKey(destination)}`);
           const sync = beginCaptureMemorySync(requestId);
-          const batch = ++nextBatch;
+          const batch = beginBatch(toast, dialog.ids, destination);
           try {
             const receipt = await collectCaptures(dialog.ids, destination, requestId);
             // 一张都没收成：留在对话框里写出原因，可以换个位置再试。

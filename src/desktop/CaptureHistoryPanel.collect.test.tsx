@@ -343,6 +343,66 @@ describe("截图侧栏：收藏", () => {
     check();
   });
 
+  it("另一张卡先收藏成功，迟到的失败仍能用原请求重试", async () => {
+    const first = Promise.withResolvers<ReturnType<typeof collectReceipt>>();
+    ipc.collect.mockReturnValueOnce(first.promise);
+    await show([entry("a", 1), entry("b", 2)]);
+    fireEvent.click(collectButton("a"));
+    const requestId = ipc.collect.mock.calls[0][2];
+    fireEvent.click(collectButton("b"));
+    await toast("已收藏到 人物参考 / 未归类");
+    await act(async () => first.reject({ code: "message", message: "第一张写不进" }));
+    expect(document.querySelector(".k-toast[data-front]")?.textContent).toContain("第一张写不进");
+    await act(async () => toastAction("重试").click());
+    expect(ipc.collect).toHaveBeenLastCalledWith(["a"], null, requestId);
+  });
+
+  it("两组独立选图乱序返回，各自保留失败提示和没存下的选择", async () => {
+    const pending = Promise.withResolvers<ReturnType<typeof collectReceipt>>();
+    ipc.collect.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(partialReceipt("c", "d", "第二批"));
+    await show([entry("a", 1), entry("b", 2), entry("c", 3), entry("d", 4)]);
+    fireEvent.click(card("a"), { ctrlKey: true });
+    fireEvent.click(card("b"));
+    await saveSelected();
+    fireEvent.keyDown(card("b"), { key: "Escape" });
+    fireEvent.click(card("c"), { ctrlKey: true });
+    fireEvent.click(card("d"));
+    await saveSelected();
+    fireEvent.click(card("a"));
+    fireEvent.click(card("b"));
+    await act(async () => pending.resolve(partialReceipt("a", "b", "第一批")));
+    const alerts = screen.getAllByRole("alert").map((alert) => alert.textContent);
+    expect(alerts).toEqual(
+      expect.arrayContaining([expect.stringContaining("第一批"), expect.stringContaining("第二批")]),
+    );
+    for (const id of ["a", "c"]) expect(tile(id).dataset.selected).toBeUndefined();
+    for (const id of ["b", "d"]) expect(tile(id).dataset.selected).toBe("true");
+  });
+
+  it.each(["另一张", "同一张"])("%s先返回失败，迟到的补存成功只收起原来的部分失败提示", async (which) => {
+    const pending = Promise.withResolvers<ReturnType<typeof collectReceipt>>();
+    ipc.collect
+      .mockResolvedValueOnce(partialReceipt("a", "b", "图库"))
+      .mockReturnValueOnce(pending.promise)
+      .mockRejectedValueOnce({ code: "message", message: "新请求失败" });
+    await show([entry("a", 1), entry("b", 2)]);
+    fireEvent.keyDown(card("a"), { key: "a", ctrlKey: true });
+    await saveSelected();
+    const partial = await toast("已收藏 1 张，1 张没存下");
+    await saveSelected();
+    fireEvent.keyDown(card("b"), { key: "Escape" });
+    const next = which === "另一张" ? "a" : "b";
+    await act(async () => {
+      fireEvent.click(collectButton(next));
+    });
+    expect(ipc.collect.mock.calls.map(([ids]) => ids)).toEqual([["a", "b"], ["b"], [next]]);
+    await act(async () => pending.resolve(collectReceipt(["b"])));
+    await waitFor(() => expect(partial.isConnected).toBe(false));
+    expect(screen.getByRole("alert").textContent).toContain("新请求失败");
+    expect(toastAction("重试")).toBeTruthy();
+    if (which === "同一张") expect(document.querySelector(".k-toast[data-front]")?.textContent).toContain("新请求失败");
+  });
+
   it("同一组选图连续收藏，先返回的新批次决定提示和选择，旧回执不能覆盖", async () => {
     const first = Promise.withResolvers<ReturnType<typeof collectReceipt>>();
     ipc.collect.mockReturnValueOnce(first.promise).mockResolvedValueOnce(partialReceipt("b", "a", "新图库"));
