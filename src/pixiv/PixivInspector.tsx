@@ -27,6 +27,7 @@ export type InspectorReport = {
   works: PixivWork[];
   /** 选中的是托盘里同一件作品的这几页（#734，从 0 起）；选中作品时为空。 */
   pages?: number[] | null;
+  pagesByWork?: ReadonlyMap<string, number[]>;
   onArtist?: (artist: Artist) => void;
 };
 
@@ -139,7 +140,7 @@ export function PixivInspectorProvider({
     }),
     [shown, toggle, settle, drag.resizing, report, reportDirect, viewerOpen, reportViewer, element, floating],
   );
-  const { works, pages, onArtist } = (direct ?? current)?.report ?? NO_REPORT;
+  const { works, pages, pagesByWork, onArtist } = (direct ?? current)?.report ?? NO_REPORT;
 
   const panel = (
     <InspectorFrame
@@ -168,7 +169,7 @@ export function PixivInspectorProvider({
         ) : works.length === 1 ? (
           <WorkDetails key={works[0].id} work={works[0]} collecting={collecting} onArtist={onArtist} />
         ) : (
-          <ManyDetails works={works} collecting={collecting} />
+          <ManyDetails pagesByWork={pagesByWork} works={works} collecting={collecting} />
         ))}
     </InspectorFrame>
   );

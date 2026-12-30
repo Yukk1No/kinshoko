@@ -35,7 +35,7 @@ export type CollectOptions = {
 };
 
 /** 多选的批量处理：`choose` 时先选保存目标（“收到别处…”）。 */
-export type CollectManyOptions = { choose?: boolean };
+export type CollectManyOptions = { choose?: boolean; pagesByWork?: ReadonlyMap<string, number[]> };
 
 type WriteFailure = { kind: "failed"; reason: string; message?: string };
 type WriteResult = { kind: "done" } | WriteFailure;
@@ -249,7 +249,7 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
           // 离页后别的入口可能已收藏，不能拿旧计划覆盖新收藏的公开性。
           const known = retry && visibility?.current.has(work.id);
           const step = { work, bookmark: known ? null : item.bookmark, collect: collectHere };
-          const result = await execute(step, destination, { again });
+          const result = await execute(step, destination, { again, pages: item.pages });
           if (!result) {
             outcome.skipped += 1;
             continue;
@@ -266,6 +266,7 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
           }
           failed.push({
             work,
+            pages: item.pages,
             bookmark: bookmark?.kind === "failed" ? item.bookmark : null,
             collect: collect?.kind === "failed",
           });

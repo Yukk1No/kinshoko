@@ -23,8 +23,8 @@ import {
   withoutPages,
 } from "./pixivWallItems";
 
-/** 角岛里的详情开关要查看托盘选中的页，窗口按钮也不改变选择。 */
-const TRAY_OUTSIDE = ".pw-dock";
+/** 选页时底栏操作的是托盘里的页，不能在 pointerdown 时先关托盘、丢掉选择。 */
+const TRAY_OUTSIDE = ".pw-dock:not([data-mode='selection'])";
 
 /**
  * 订阅墙的托盘（#734，从 PixivWall.tsx 移出）：同一时刻只开一摞。各页尺寸没量过时先读，读好了才开，托盘一次排好；
