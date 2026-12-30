@@ -1,0 +1,108 @@
+Linux x86_64, Xeon Platinum 8573C, 4 CPU quota, rustc 1.101.0, release, default target features
+== visual-bench ==
+extract n=512 ms mean=18.187 p50=18.818 p95=31.957
+spatial n=512 ms mean=2.825 p50=1.704 p95=6.694
+bank=512 bytes=1605304 index=1682432 build_s=0.034
+original coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=28.001 p50=26.987 p95=36.778
+crop70 coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=20.998 p50=20.821 p95=26.623
+crop40 coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=16.142 p50=15.498 p95=28.988
+crop25 coarse=96 top1=88 top5=88 returned=88 retries=14 n=100 ms mean=16.332 p50=11.347 p95=59.027
+resize coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=10.891 p50=10.484 p95=16.746
+jpeg coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=28.131 p50=27.193 p95=37.899
+light coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=26.646 p50=26.706 p95=31.657
+chat coarse=96 top1=95 top5=95 returned=95 retries=8 n=100 ms mean=30.523 p50=23.077 p95=113.691
+mixed25 coarse=88 top1=81 top5=81 returned=81 retries=31 n=100 ms mean=15.659 p50=8.380 p95=43.279
+absent coarse=0 top1=0 top5=0 returned=0 retries=100 n=100 ms mean=163.594 p50=152.108 p95=231.061
+A mixed n=1000 ms mean=35.692 p50=22.882 p95=152.108
+reference row bytes=184
+scan200k n=100 ms mean=39.446 p50=43.031 p95=62.976
+== visual-bench --scale ==
+bank=50000 bytes=156779560 index=52605792 build_s=3.279
+original coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=29.395 p50=29.431 p95=34.831
+crop70 coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=27.293 p50=26.692 p95=35.209
+crop40 coarse=100 top1=99 top5=99 returned=99 retries=1 n=100 ms mean=19.492 p50=19.189 p95=25.115
+crop25 coarse=91 top1=88 top5=88 returned=89 retries=17 n=100 ms mean=24.098 p50=15.736 p95=78.571
+resize coarse=100 top1=100 top5=100 returned=100 retries=1 n=100 ms mean=15.236 p50=14.420 p95=19.518
+jpeg coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=35.861 p50=35.134 p95=44.775
+light coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=34.330 p50=31.368 p95=47.171
+chat coarse=91 top1=91 top5=91 returned=91 retries=17 n=100 ms mean=42.732 p50=25.806 p95=129.062
+mixed25 coarse=80 top1=75 top5=75 returned=75 retries=55 n=100 ms mean=28.487 p50=20.853 p95=57.623
+absent coarse=0 top1=0 top5=0 returned=0 retries=100 n=100 ms mean=186.901 p50=175.538 p95=257.076
+A mixed n=1000 ms mean=44.382 p50=27.039 p95=175.538
+bank=200000 bytes=626990180 index=207055992 build_s=14.457
+original coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=33.168 p50=32.597 p95=41.021
+crop70 coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=27.970 p50=26.924 p95=36.119
+crop40 coarse=99 top1=98 top5=98 returned=98 retries=4 n=100 ms mean=24.624 p50=20.709 p95=34.568
+crop25 coarse=90 top1=87 top5=87 returned=88 retries=18 n=100 ms mean=31.228 p50=20.408 p95=97.436
+resize coarse=100 top1=100 top5=100 returned=100 retries=2 n=100 ms mean=11.215 p50=7.622 p95=19.463
+jpeg coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=15.838 p50=15.073 p95=21.126
+light coarse=100 top1=100 top5=100 returned=100 retries=0 n=100 ms mean=15.573 p50=14.765 p95=22.483
+chat coarse=90 top1=90 top5=90 returned=90 retries=22 n=100 ms mean=24.300 p50=12.965 p95=64.472
+mixed25 coarse=71 top1=66 top5=66 returned=66 retries=60 n=100 ms mean=16.038 p50=15.823 p95=27.898
+absent coarse=0 top1=0 top5=0 returned=0 retries=100 n=100 ms mean=79.633 p50=76.170 p95=93.515
+A mixed n=1000 ms mean=27.959 p50=20.308 p95=77.552
+== visual-bench --screens ==
+screens original n=56 top1=56 top5=56 returned=56
+screens crop70 n=56 top1=48 top5=54 returned=54
+screens crop40 n=56 top1=33 top5=38 returned=39
+screens crop25 n=56 top1=22 top5=30 returned=31
+screens jpeg n=56 top1=55 top5=56 returned=56
+screens light n=56 top1=56 top5=56 returned=56
+== python3 storage.py (bytes) ==
+sqlite 3.53.1
+source WITHOUT ROWID 50000 3202 236933120
+source WITHOUT ROWID 200000 3202 947843072
+source rowid 50000 3202 208396288
+source rowid 200000 3202 833789952
+spatial WITHOUT ROWID 50000 80 11821056
+spatial WITHOUT ROWID 200000 80 47390720
+spatial rowid 50000 80 11313152
+spatial rowid 200000 80 45391872
+== PE sizes and DLL imports (baseline, benchmark) ==
+880640
+	DLL Name: bcryptprimitives.dll
+	DLL Name: KERNEL32.dll
+	DLL Name: msvcrt.dll
+	DLL Name: ntdll.dll
+	DLL Name: api-ms-win-core-synch-l1-2-0.dll
+	DLL Name: USERENV.dll
+	DLL Name: WS2_32.dll
+4305408
+	DLL Name: bcryptprimitives.dll
+	DLL Name: KERNEL32.dll
+	DLL Name: msvcrt.dll
+	DLL Name: ntdll.dll
+	DLL Name: api-ms-win-core-synch-l1-2-0.dll
+	DLL Name: USERENV.dll
+	DLL Name: WS2_32.dll
+== Development trial before retry and full inlier counting (recall only) ==
+bank=50000 bytes=156779560 index=52605792
+original coarse=100 top1=100 top5=100 returned=100 n=100
+crop70 coarse=100 top1=100 top5=100 returned=100 n=100
+crop40 coarse=100 top1=99 top5=99 returned=99 n=100
+crop25 coarse=88 top1=83 top5=83 returned=83 n=100
+resize coarse=99 top1=99 top5=99 returned=99 n=100
+jpeg coarse=100 top1=100 top5=100 returned=100 n=100
+light coarse=100 top1=100 top5=100 returned=100 n=100
+chat coarse=84 top1=83 top5=83 returned=83 n=100
+mixed25 coarse=55 top1=45 top5=45 returned=45 n=100
+absent coarse=0 top1=0 top5=0 returned=0 n=100
+A mixed n=1000
+bank=200000 bytes=626990180 index=207055992
+original coarse=100 top1=100 top5=100 returned=100 n=100
+crop70 coarse=100 top1=100 top5=100 returned=100 n=100
+crop40 coarse=97 top1=96 top5=96 returned=96 n=100
+crop25 coarse=87 top1=82 top5=82 returned=82 n=100
+resize coarse=98 top1=98 top5=98 returned=98 n=100
+jpeg coarse=100 top1=100 top5=100 returned=100 n=100
+light coarse=100 top1=100 top5=100 returned=100 n=100
+chat coarse=78 top1=78 top5=78 returned=78 n=100
+mixed25 coarse=48 top1=40 top5=40 returned=40 n=100
+absent coarse=0 top1=0 top5=0 returned=0 n=100
+A mixed n=1000
+screens original n=56 top1=44 top5=56 returned=56
+screens crop70 n=56 top1=48 top5=54 returned=54
+screens crop40 n=56 top1=32 top5=37 returned=37
+screens crop25 n=56 top1=20 top5=28 returned=29
+screens jpeg n=56 top1=47 top5=56 returned=56
+screens light n=56 top1=47 top5=56 returned=56
