@@ -361,9 +361,16 @@ describe("旧图的颜色还没算完", () => {
     expect(document.querySelector(".viewer")).toBeTruthy();
     neverAsks();
 
-    fireEvent.keyDown(document.querySelector(".viewer")!, { key: "Escape" });
-    await waitFor(() => expect(document.querySelector(".viewer")).toBeNull());
-    await waitFor(() => expect(batch()).toBe(9));
+    // 图还在飞回卡片时墙先不动，落好了才换。
+    document.documentElement.style.setProperty("--t-slow", "300ms");
+    try {
+      fireEvent.keyDown(document.querySelector(".viewer")!, { key: "Escape" });
+      await waitFor(() => expect(document.querySelector(".viewer")).toBeNull());
+      expect(queries()).toHaveLength(before);
+      await waitFor(() => expect(batch()).toBe(9));
+    } finally {
+      document.documentElement.style.removeProperty("--t-slow");
+    }
     neverAsks();
   });
 

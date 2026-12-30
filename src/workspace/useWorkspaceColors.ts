@@ -30,6 +30,7 @@ export function useWorkspaceColors({
   busy,
   palettes,
   invalidate,
+  glide,
   dropSelection,
   onError,
 }: {
@@ -46,6 +47,8 @@ export function useWorkspaceColors({
   /** 墙上这一批色卡算到哪里了。没有按颜色找时是空的。 */
   palettes: PaletteCoverage | null;
   invalidate: Invalidate;
+  /** 下一次重排让墙慢慢让开：结果是自己换的，画师没有点什么，不能猛地一跳。 */
+  glide: () => void;
   /** 换了颜色，选着的一批不再作数；只选着一张时留着，色卡上还能接着点。 */
   dropSelection: () => void;
   onError: (error: unknown) => void;
@@ -54,8 +57,8 @@ export function useWorkspaceColors({
   const toast = useToast();
   const { search, setSearch, filter, open, setOpen, picking, version, active, adopt, release, advance } = view;
 
-  const now = useRef({ search, dropSelection });
-  now.current = { search, dropSelection };
+  const now = useRef({ search, dropSelection, glide });
+  now.current = { search, dropSelection, glide };
   const change = useCallback(
     (next: ColorSearch) => {
       const { search, dropSelection } = now.current;
@@ -117,6 +120,7 @@ export function useWorkspaceColors({
   useEffect(() => {
     if (next === null) return;
     advance(next);
+    now.current.glide();
     invalidate({ kind: "listInvalidated" });
   }, [next, advance, invalidate]);
 
