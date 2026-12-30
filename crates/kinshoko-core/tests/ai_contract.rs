@@ -607,7 +607,23 @@ fn ai_rerank_privacy_fallback() {
         .err()
         .unwrap();
     assert_eq!(result.order, vec![0, 1]);
-    assert_eq!(result.status, RankStatus::Local(Error::Privacy));
+    assert_local_failure(result.status, "AI privacy check failed");
+}
+
+fn assert_local_failure(status: RankStatus, expected: &str) {
+    let RankStatus::Local(failure) = status else {
+        panic!("expected local fallback");
+    };
+    let failure: crate::error_projection::Failure = failure;
+    assert_eq!(failure.to_string(), expected);
+    assert_eq!(
+        serde_json::to_value(&failure).unwrap(),
+        json!({"code":"system","detail":expected})
+    );
+    let debug = format!("{failure:?}");
+    for secret in [KEY, "Authorization", "Bearer", "private-response"] {
+        assert!(!debug.contains(secret));
+    }
 }
 
 // Reuse the vault test's active route so configuration changes cannot
@@ -664,20 +680,21 @@ fn check_ranking(vault: &Vault) {
     let evidence = result.answers.unwrap();
     assert_eq!(evidence.decisions()[&2].reason, Reason::Refusal);
     assert_eq!(evidence.decisions()[&0].confidence, Some(0.9));
-    for error in [
-        Error::InvalidReply,
-        Error::Timeout,
-        Error::Limited(47),
-        Error::Cancelled,
+    for (error, expected) in [
+        (Error::InvalidReply, "Invalid AI response"),
+        (Error::Auth, "AI authentication failed"),
+        (Error::Timeout, "AI request timed out"),
+        (Error::Limited(47), "AI rate limit reached (47s)"),
+        (Error::Cancelled, "AI request cancelled"),
     ] {
         gate.0.set(error != Error::Cancelled);
         let script = if error == Error::InvalidReply {
-            Ok(json!({"answers":{}}))
+            Ok(json!({"answers":{}, "private-response":format!("Authorization: Bearer {KEY}")}))
         } else {
             Err(error)
         };
         let result = plan().submit(vault, &Script(script), &gate);
-        assert_eq!(result.status, RankStatus::Local(error));
+        assert_local_failure(result.status, expected);
         assert_eq!(result.order, (0..30).collect::<Vec<_>>());
     }
 }

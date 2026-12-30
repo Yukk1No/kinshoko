@@ -1,4 +1,5 @@
 use super::*;
+use crate::error_projection::Failure;
 
 /// Frozen local relevance order. Only a single approved window can move.
 pub struct Rerank {
@@ -12,7 +13,7 @@ pub enum RankStatus {
     Ranked,
     Partial,
     Insufficient,
-    Local(Error),
+    Local(Failure),
 }
 
 pub struct Ranking {
@@ -28,7 +29,7 @@ impl Ranking {
     fn local(len: usize, error: Error) -> Self {
         Self {
             order: (0..len).collect(),
-            status: RankStatus::Local(error),
+            status: RankStatus::Local(Failure::project(error)),
             answers: None,
         }
     }
