@@ -19,6 +19,7 @@ import { MenuItem, MenuSeparator, PointerMenu } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
 import { animateSafe, tokenMs } from "../ui/motion";
 import { reducedNow } from "../ui/reducedMotion";
+import { IslandSlot, useIslandSquash } from "../ui/Island";
 import { useLeaving } from "../ui/useLeaving";
 import type { ColorProgress } from "./useColorProgress";
 import { useTaggingFeedback, type TaggingSlot } from "./TaggingFeedbackProvider";
@@ -98,19 +99,19 @@ const colorsText = (colors: ColorProgress) =>
     : i18n.t("colors:palettes.done");
 
 /**
- * 右下角的后台进度：自动标签与整理颜色共用这一处，不各放一个。
+ * 右下角的后台进度：自动标签与整理颜色共用这一处，像手机上的灵动岛——一块玻璃，里面有什么就长成什么样，不各放一个。
  *
  * - 只有自动标签时是圆钮（见 TaggingButton）。
  * - 整理颜色画成一只水彩盘（`Pans`），格子一个个上色，旁边写“整理颜色 剩 435 张”；补完写一下“颜色已整理好”，自己收起。
  * - 两样都有时圆钮在左头，中间一道细线，各是一个记号加一句剩多少。
  *
+ * 几种样子之间不换元件：外壳一直是同一块，各格（IslandSlot）自己伸缩、内容交错着换。
  * `roomy` 为假时（订阅页、多选时）写不下字：只有颜色时水彩盘摆成一圈，两样都有时圆钮角上挂一格，悬停写全。
  */
 export function TaggingActivity({
   slot,
   collapsed = false,
   roomy = false,
-  onUpdateColors = null,
 }: {
   /** 挂在哪一页；不给时总算现在那一页。 */
   slot?: TaggingSlot;
@@ -118,17 +119,19 @@ export function TaggingActivity({
   collapsed?: boolean;
   /** 旁边写得下字。 */
   roomy?: boolean;
-  /** 颜色补完了、眼前的结果还没算进去：在这里给“更新结果”。 */
-  onUpdateColors?: (() => void) | null;
 }) {
+  const { t } = useTranslation("colors");
   const feedback = useTaggingFeedback(slot);
   const pill = useRef<HTMLDivElement>(null);
+  const view = feedback?.view ?? null;
   const colors = feedback?.colors ?? null;
-  const update = colors?.state === "running" || !roomy ? null : onUpdateColors;
-  const { mounted, leaving } = useLeaving(colors !== null || update !== null);
-  /** 收起途中留着最后写的那句。 */
-  const said = useRef<{ colors: ColorProgress; update: (() => void) | null }>({ colors: { state: "done" }, update });
-  if (colors || update) said.current = { colors: colors ?? { state: "done" }, update };
+  const { mounted, leaving } = useLeaving(view !== null || colors !== null, "--t-island");
+  /** 收起途中留着最后的样子。 */
+  const last = useRef<{ view: TaggingButtonView | null; colors: ColorProgress | null }>({ view, colors });
+  if (view || colors) last.current = { view, colors };
+  const wide = roomy && colors !== null;
+  const running = colors?.state === "running";
+  const skin = useIslandSquash(`${view !== null}/${wide}/${running}`);
 
   // 顶栏的“按颜色找”暂时打不开时，让画师看见进度在这里。
   const nudged = feedback?.nudged ?? 0;
@@ -136,12 +139,16 @@ export function TaggingActivity({
   useEffect(() => {
     if (answered.current === nudged) return;
     answered.current = nudged;
-    const ms = reducedNow() ? 0 : tokenMs("--t-indicator");
-    if (ms && pill.current) animateSafe(pill.current, { scale: [1, 1.06, 1] }, { duration: ms, easing: "ease-in-out" });
+    const ms = reducedNow() ? 0 : tokenMs("--t-island");
+    if (ms && pill.current)
+      animateSafe(
+        pill.current,
+        { scale: ["1 1", "1.05 0.95", "0.985 1.03", "1.008 0.995", "1 1"] },
+        { duration: ms, easing: "ease-in-out" },
+      );
   }, [nudged]);
 
   if (!feedback) return null;
-  const { view } = feedback;
   const away = !feedback.active || undefined;
   if (collapsed) {
     // 小圆点只表示进行中的进度；要画师处理的状态由 WallFloats 另放一个完整的圆钮。
@@ -167,24 +174,54 @@ export function TaggingActivity({
       </Tip>
     );
   }
-  if (!view && !mounted) return null;
-  const shown = mounted ? said.current : null;
-  const wide = roomy && shown !== null;
+  if (!mounted) return null;
+  // 只剩自动标签时退场的是圆钮本身，整颗缩走；有字时字先让开，胶囊收成一个圆再缩走。
+  const star = leaving ? (last.current.colors ? null : last.current.view) : view;
+  const mark = !roomy && !view ? (colors ?? (leaving && !star ? last.current.colors : null)) : null;
+  const said = wide && !leaving ? colors : null;
   return (
     <div
       ref={pill}
       className="k-tagging-pill"
-      data-wide={wide || undefined}
-      data-leaving={(leaving && !view) || undefined}
+      data-wide={said ? "" : undefined}
+      data-leaving={leaving ? (star || mark ? "round" : "wide") : undefined}
       aria-hidden={away}
-      inert={away}
+      inert={away || leaving}
     >
-      {view ? (
-        <TaggingButton view={view} away={away} colors={colors} badge={!wide} />
-      ) : (
-        shown && !wide && <ColorMark colors={shown.colors} />
-      )}
-      {wide && <PillText view={view} {...shown} leaving={leaving} />}
+      <span ref={skin} className="k-island-skin" aria-hidden="true" />
+      <IslandSlot id={star ? "star" : mark ? "mark" : null} clip={false}>
+        {star ? (
+          <TaggingButton view={star} away={away} colors={colors} badge={!wide} />
+        ) : (
+          mark && <ColorMark colors={mark} />
+        )}
+      </IslandSlot>
+      <div className="k-pill-text">
+        {/* 圆钮的名称里已经念过剩多少。 */}
+        <IslandSlot id={said && view ? "tags" : null} order={0}>
+          <span className="k-pill-tags" aria-hidden="true">
+            {view && taggingBrief(view)}
+          </span>
+        </IslandSlot>
+        <IslandSlot id={said && "pans"} order={0}>
+          <span className="k-pill-pans" data-lead={!view || undefined} data-done={!running || undefined}>
+            {said && <Pans share={shareOf(said)} />}
+          </span>
+        </IslandSlot>
+        <IslandSlot id={said && running && !view ? "name" : null} order={1}>
+          <span className="k-pill-name">{t("palettes.name")}</span>
+        </IslandSlot>
+        <IslandSlot id={said && (running ? "left" : "done")} order={2}>
+          {said?.state === "running" ? (
+            <span className="k-pill-left">
+              {view && <span className="sr-only">{t("palettes.name")}</span>}
+              {t("palettes.left", { count: said.left })}
+            </span>
+          ) : (
+            <span className="k-pill-name is-last">{t("palettes.done")}</span>
+          )}
+        </IslandSlot>
+      </div>
     </div>
   );
 }
@@ -199,50 +236,6 @@ function ColorMark({ colors }: { colors: ColorProgress }) {
         <Palette {...GLYPH} size={14} trigger="none" />
       </span>
     </Tip>
-  );
-}
-
-/** 胶囊里的字。每样都是一个记号加一句剩多少：打标的记号是左头的圆钮，颜色的记号是水彩盘。 */
-function PillText({
-  view,
-  colors,
-  update,
-  leaving,
-}: {
-  view: TaggingButtonView | null;
-  colors: ColorProgress;
-  update: (() => void) | null;
-  leaving: boolean;
-}) {
-  const { t } = useTranslation(["colors", "tagging"]);
-  const running = colors.state === "running";
-  return (
-    <div className="k-pill-fold" data-leaving={leaving || undefined} inert={leaving}>
-      <div>
-        <div className="k-pill-text" data-both={view !== null || undefined} data-done={!running || undefined}>
-          {/* 圆钮的名称里已经念过剩多少。 */}
-          {view && (
-            <span className="k-pill-tags" aria-hidden="true">
-              {taggingBrief(view)}
-            </span>
-          )}
-          <Pans share={shareOf(colors)} />
-          {running ? (
-            <>
-              <span className={view ? "sr-only" : "k-pill-name"}>{t("palettes.name")}</span>
-              <span className="k-pill-left">{t("palettes.left", { count: colors.left })}</span>
-            </>
-          ) : (
-            <span className="k-pill-name">{t("palettes.done")}</span>
-          )}
-          {update && (
-            <button type="button" className="k-btn is-xs k-pill-update" onClick={update}>
-              {t("palettes.refresh")}
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
   );
 }
 

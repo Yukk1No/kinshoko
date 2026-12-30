@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTaggingFeedback } from "../tagging/TaggingFeedbackProvider";
 import { Tip } from "../ui/Tip";
+import { useLeaving } from "../ui/useLeaving";
 import { OnePan, Pans } from "./Pans";
 
 /** 点了却没让打开时，说明自己显示这么久。 */
@@ -37,6 +38,8 @@ export function ColorEntry({
   /** 点出来的说明还在：指针移开也留着，看得完。 */
   const [said, setSaid] = useState(false);
   const off = held !== null && !open;
+  /** 能打开了：角上那一格和说明照最后的样子退场，不先换成别的字。 */
+  const badge = useLeaving(off);
   const answered = useRef(refused);
   useEffect(() => {
     if (answered.current === refused) return;
@@ -52,12 +55,14 @@ export function ColorEntry({
     setSaid(false);
   }, [off]);
   const colors = useTaggingFeedback()?.colors;
-  const share = colors?.state === "running" ? colors.share : 0;
-  const left = t("palettes.left", { count: held ?? 0 });
+  const last = useRef({ share: 0, held: 0 });
+  if (off) last.current = { share: colors?.state === "running" ? colors.share : 0, held };
+  const { share } = last.current;
+  const left = t("palettes.left", { count: last.current.held });
   return (
     <Tip
       label={
-        off ? (
+        badge.mounted ? (
           <div className="held-note">
             {t("palettes.held")}
             <div>
@@ -72,7 +77,7 @@ export function ColorEntry({
       open={(tip || said) && !hidden}
       onOpenChange={setTip}
       closeOnClick={!off}
-      offset={off ? CLEAR : undefined}
+      offset={badge.mounted ? CLEAR : undefined}
     >
       <button
         type="button"
@@ -87,8 +92,8 @@ export function ColorEntry({
         data-kubai-trigger
       >
         <Palette size={16} strokeWidth={1.75} trigger={off ? "none" : "parent"} aria-hidden="true" />
-        {off && (
-          <span className="color-btn-pan">
+        {badge.mounted && (
+          <span className="color-btn-pan" data-leaving={badge.leaving || undefined}>
             <OnePan share={share} />
           </span>
         )}

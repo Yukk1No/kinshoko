@@ -34,13 +34,13 @@ function useStalled(progress: string | null) {
  *
  * `held` 不是 null 时，这个位置有一大批图还没算完，按颜色找先不能打开。它只在后台确实在补时成立：补完、停下、
  * 出错、没启动成或一直没有进展都放行（这时 `bulk` 仍为真）；读不出颜色的图后端算作处理过，不计在剩余里。
+ * `caughtUp`：这个位置眼下没有在补的了，结果可以换成新的一批。
  */
 export function usePaletteFill({
   here,
   safe,
   enabled,
   active,
-  turn,
   onError,
 }: {
   here: ColorSource["here"];
@@ -49,8 +49,6 @@ export function usePaletteFill({
   enabled: boolean;
   /** 正在按颜色找，或开着选色区：出错停下以后，只有这时才再试。 */
   active: boolean;
-  /** 画师换过几次色卡。 */
-  turn: number;
   onError: (error: unknown) => void;
 }) {
   const fillKey = paletteFillKey(safe);
@@ -59,7 +57,7 @@ export function usePaletteFill({
   const running = state === "running";
   const place = paletteCoverageKey(here, safe);
   // 补完、停下时重数一次；补的途中不跟着每一批重数，用后端报的剩余。
-  const refetch = useMemo(() => [state, turn], [state, turn]);
+  const refetch = useMemo(() => [state], [state]);
   const counted = useBackendMirror(paletteCoverageMirror, place, enabled, refetch);
   const coverage = counted.value;
   // 数不出来就不会开始补：说明原因。补到哪了读不出来时由右下角的进度报（useColorProgress）。
@@ -106,7 +104,7 @@ export function usePaletteFill({
       target = EVERYWHERE;
     }
     const at = target === here ? place : everyplace;
-    const stamp = JSON.stringify([at, coverage.ready, coverage.pending, known, state === "cancelled", turn]);
+    const stamp = JSON.stringify([at, coverage.ready, coverage.pending, known, state === "cancelled"]);
     if (begun.current.stamp === stamp) return;
     // 整个图库补到一半，让给眼前的一大批：记着还没补完，眼前的补完再接着补。
     if (running && begun.current.place === everyplace && at !== everyplace) swept.current = "";
@@ -140,7 +138,6 @@ export function usePaletteFill({
     safe,
     here,
     fillKey,
-    turn,
     onError,
   ]);
 
@@ -158,5 +155,7 @@ export function usePaletteFill({
   const stalled = useStalled(working ? `${place}/${fill?.filled}/${fill?.failed}/${fill?.remaining}/${asking}` : null);
   const bulk = isBulk(left, total);
   const held = working && !stalled && bulk ? Math.min(left, mine?.remaining ?? left) : null;
-  return { fill, coverage, running, bulk, held };
+  // 眼前的补完以后后台还会接着补别处，不用等它。
+  const caughtUp = coverage !== null && (missing === 0 || !running);
+  return { fill, coverage, running, caughtUp, bulk, held };
 }

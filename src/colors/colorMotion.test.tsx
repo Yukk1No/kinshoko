@@ -77,17 +77,26 @@ describe("选色区的展开与收起", () => {
 
 describe("过渡的写法", () => {
   it("选色区与胶囊的高宽连着走，时长都是动效令牌（减弱动效时归零）", () => {
-    expect(cssRule(css, ".color-fold").transition).toMatch(/grid-template-rows var\(--motion-slide\)/);
-    expect(cssRule(css, ".color-fold[data-leaving]")).toMatchObject({ "grid-template-rows": "0fr", opacity: "0" });
+    const fold = cssRule(css, ".color-fold");
+    expect(fold.transition).toBe("height var(--t-fold) var(--ease)");
     // 只在走高度时裁住：停稳以后，色谱旁的纸条还能伸到外面。
-    expect(cssRule(css, ".color-fold > div")).toMatchObject({
-      "min-height": "0",
-      animation: "fold-clip var(--t-slow)",
+    expect(fold).toMatchObject({ "interpolate-size": "allow-keywords", animation: "fold-clip var(--t-fold)" });
+    expect(fold["overflow-y"]).toBeUndefined();
+    // useLeaving 按 --t-slow 卸下，样式里收起也得是这么久。
+    expect(cssRule(css, ".color-fold[data-leaving]")).toMatchObject({
+      height: "0",
+      "overflow-y": "clip",
+      "transition-duration": "var(--t-slow)",
     });
-    expect(cssRule(css, ".color-fold > div")["overflow-y"]).toBeUndefined();
-    expect(cssRule(css, ".color-fold[data-leaving] > div")["overflow-y"]).toBe("clip");
-    expect(cssRule(floats, ".k-pill-fold").transition).toMatch(/grid-template-columns var\(--motion-slide\)/);
-    expect(cssRule(floats, ".k-pill-fold[data-leaving]")["grid-template-columns"]).toBe("0fr");
+  });
+
+  // TaggingActivity 按 --t-island 卸下胶囊：退场排得比它长，会在半路上没掉。
+  it("胶囊收起的过渡在卸下以前演完", () => {
+    const part = (value: string | undefined) => Number(/var\(--t-island\) \* ([\d.]+)/.exec(value ?? "")?.[1] ?? 0);
+    const leaving = cssRule(floats, ".k-tagging-pill[data-leaving]");
+    const wide = cssRule(floats, '.k-tagging-pill[data-leaving="wide"]');
+    expect(part(leaving["transition-duration"])).toBeGreaterThan(0);
+    expect(part(leaving["transition-duration"]) + part(wide["transition-delay"])).toBeLessThanOrEqual(1);
   });
 
   // 水彩盘、色谱与试色：时长与先后都是令牌，减弱动效时一起归零，一帧到位；色谱的遮罩只在动的时候有。
@@ -99,7 +108,15 @@ describe("过渡的写法", () => {
     expect(cssRule(css, ".ruler .wash").mask).toBeUndefined();
     expect(cssRule(css, ".preset > .dab")["animation-delay"]).toBe("calc(var(--i) * var(--t-stagger))");
     const reduced = tokens.slice(tokens.indexOf("prefers-reduced-motion"));
-    for (const token of ["--t-progress", "--t-wash", "--t-slow", "--t-stagger", "--t-indicator"])
+    for (const token of [
+      "--t-progress",
+      "--t-wash",
+      "--t-slow",
+      "--t-stagger",
+      "--t-indicator",
+      "--t-island",
+      "--t-fold",
+    ])
       expect(reduced).toContain(`${token}: 0ms;`);
   });
 

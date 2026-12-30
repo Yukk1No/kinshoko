@@ -11,7 +11,7 @@ import { createBackendMirror } from "../ipc/backendMirror";
 import { colorCounts, colorPreview, colorSpread, paletteFillStatus, type Rgb } from "../ipc/colors";
 
 // 按颜色找图的后端镜像。张数都跟着查询键走：位置、颜色、安全模式和用的是哪一批色卡都在键里，
-// 换了其中一样就是另一份答案。图库内容变了时重读；后台补色不重读，等画师点更新换一批色卡。
+// 换了其中一样就是另一份答案。图库内容变了时重读；后台补色不重读，补完由 useWorkspaceColors 换一批色卡。
 
 const OPTIONS = { topics: ["workspace"], topicThrottleMs: 400, stale: isLensChanged } as const;
 

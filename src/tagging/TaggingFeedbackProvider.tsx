@@ -7,6 +7,7 @@ import { taggingDownload, taggingPause, taggingResume, taggingRetryFailed } from
 import { describeCommandError, describeCommandErrors, errorText } from "../ipc/commandError";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { TAGGING_STATUS_KEY, taggingStatusMirror } from "../state/tagging";
+import { useLeaving } from "../ui/useLeaving";
 import { useToast } from "../ui/Toast";
 import { type ColorProgress, useColorProgress } from "./useColorProgress";
 import {
@@ -77,11 +78,10 @@ export function useTaggingButtonShown(): { shown: boolean; needsAction: boolean;
   const feedback = use(Context);
   const view = feedback?.view ?? null;
   const colors = feedback?.colors ?? null;
-  return {
-    shown: view !== null || colors !== null,
-    needsAction: view?.needsAction ?? false,
-    solo: (view !== null && !view.loading) || colors !== null,
-  };
+  // 收起时先把位置留着，等它缩完（TaggingActivity 的退场）再让出来。
+  const shown = useLeaving(view !== null || colors !== null, "--t-island").mounted;
+  const solo = useLeaving((view !== null && !view.loading) || colors !== null, "--t-island").mounted;
+  return { shown, needsAction: view?.needsAction ?? false, solo };
 }
 
 const ACTIONS: Record<Exclude<TaggingAct, "settings">, () => Promise<void>> = {

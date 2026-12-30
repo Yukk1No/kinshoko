@@ -29,7 +29,6 @@ const BADGE = 48;
 export function WallFloats({
   bar,
   tagging,
-  update = false,
   density,
   inspectorElement = null,
 }: {
@@ -37,8 +36,6 @@ export function WallFloats({
   bar: Omit<ComponentProps<typeof SelectionBar>, "left" | "onWidth"> | null;
   /** 打标图标；collapsed 时换成圆形按钮上的小圆点；roomy 时写得下字，整理颜色的进度在旁边展开。 */
   tagging: (collapsed: boolean, roomy: boolean) => ReactNode;
-  /** 颜色补完了，那里正写着“更新结果”。 */
-  update?: boolean;
   /** 图片大小浮岛；null 时不显示（查看器打开时）。 */
   density: Omit<ComponentProps<typeof DensityIsland>, "rise" | "onRising"> | null;
   /** 浮在主区上面的详情面板；通知以它的左边为右边界。 */
@@ -87,7 +84,7 @@ export function WallFloats({
 
   const hideCorner = collapsed && wallWidth > 0 && barWidth > 0 && place.hideCorner;
   /** 圆形按钮左边是完整的打标圆钮（不是小圆点、没有单独升起）。 */
-  const fullBadge = (badgeShown || (update && !collapsed)) && !raised && (!collapsed || action);
+  const fullBadge = badgeShown && !raised && (!collapsed || action);
   // 悬浮栏收起后它的宽度还记着，所以只在它出现时比。
   const rise =
     fullBadge || (collapsed && densityMorphRises({ barRight: place.left + barWidth, cornerLeft, grow: SLIDER - KNOB }));

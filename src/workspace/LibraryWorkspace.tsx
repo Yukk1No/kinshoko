@@ -189,7 +189,7 @@ export function LibraryWorkspace({
   );
 
   /** 图片墙的视图键：范围、查找条件、颜色或叠放方式变了，图片墙重新挂载，结果从空开始。 */
-  const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}/${JSON.stringify(view.colors.filter)}/${view.colors.turn}`;
+  const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}/${JSON.stringify(view.colors.filter)}`;
   const results = useWallResults(wallViewKey);
   const [covered, setCovered] = useState(false);
   const { shown: loadedCards } = results;
@@ -201,6 +201,7 @@ export function LibraryWorkspace({
     conditions: tree,
     pending: pendingSearch,
     hidden,
+    busy: viewerOpen || selected.size > 1 || choice.projection !== null,
     palettes: results.palettes,
     invalidate,
     dropSelection: () => {
@@ -551,10 +552,7 @@ export function LibraryWorkspace({
               <div className="wall-exit-layer" ref={wallExit.layerRef} aria-hidden="true" inert />
               <WallFloats
                 inspectorElement={inspectorFloating ? inspector.inspectorElement : null}
-                update={colors.update !== null}
-                tagging={(collapsed, roomy) => (
-                  <TaggingActivity slot="wall" collapsed={collapsed} roomy={roomy} onUpdateColors={colors.update} />
-                )}
+                tagging={(collapsed, roomy) => <TaggingActivity slot="wall" collapsed={collapsed} roomy={roomy} />}
                 density={
                   viewerOpen
                     ? null

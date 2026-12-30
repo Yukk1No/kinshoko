@@ -39,14 +39,53 @@
     opacity var(--t-progress) var(--ease),
     scale var(--t-progress) var(--ease);
 }
-/* 整理好了：从左到右各轻轻一抬，算是收笔。 */
+/* 出来时一格格落下；正在上色的那一格慢慢呼吸；刚长满时鼓一下再收住。 */
+.pan {
+  animation: pan-in var(--t-island) var(--spring-island) backwards;
+  animation-delay: calc((var(--i) + 5) * 2 * var(--t-stagger));
+}
+@keyframes pan-in {
+  from {
+    opacity: 0;
+    scale: 0.3;
+  }
+}
+.pan[data-now] > .dab:last-child {
+  animation: pan-breathe 2.4s ease-in-out infinite;
+}
+@keyframes pan-breathe {
+  50% {
+    translate: 0 -1px;
+    opacity: max(0.3, var(--wet) * 1.1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pan[data-now] > .dab:last-child {
+    animation: none;
+  }
+}
+.pan[data-full] > .dab:last-child {
+  animation: pan-full var(--t-island) var(--ease);
+}
+@keyframes pan-full {
+  35% {
+    scale: 1.22;
+  }
+  70% {
+    scale: 0.97;
+  }
+}
+/* 整理好了：从左到右各轻轻一抬，像一道水波，算是收笔。 */
 [data-done] > .pans > .pan {
-  animation: pan-lift var(--t-indicator) var(--ease);
+  animation: pan-lift var(--t-island) var(--ease);
   animation-delay: calc(var(--i) * 3 * var(--t-stagger));
 }
 @keyframes pan-lift {
-  40% {
-    translate: 0 -3px;
+  30% {
+    translate: 0 -4px;
+  }
+  65% {
+    translate: 0 1px;
   }
 }
 /* 摆成一圈，放在 40 的圆钮里，中间留给图标。 */
@@ -61,21 +100,16 @@
   transform: rotate(calc(var(--i) * 360deg / 7)) translateY(-14px);
 }
 
-/* ---- 展开与收起：高度连着走，墙跟着往下让，纸上的东西不缩放也不重排；中途再点，从停下的地方往回走 ---- */
+/* ---- 展开与收起：高度连着走，墙贴着纸边往下让；纸一直是实的，从顶栏底下铺出来、卷回去，不淡入淡出，中间才不会透出底色。纸上的东西不缩放也不重排；中途再点，从停下的地方往回走。
+   直接过渡高度：换成 0fr 的网格时，这一块自己先缩一次、里面的行再缩一次，纸边会比墙慢一截，中间露出底色。 ---- */
 .color-fold {
   position: relative;
   z-index: 4;
   flex: none;
-  display: grid;
-  grid-template-rows: 1fr;
-  transition:
-    grid-template-rows var(--motion-slide),
-    opacity var(--motion-slide);
-}
-.color-fold > div {
-  min-width: 0;
-  min-height: 0;
-  animation: fold-clip var(--t-slow);
+  height: auto;
+  interpolate-size: allow-keywords;
+  animation: fold-clip var(--t-fold);
+  transition: height var(--t-fold) var(--ease);
 }
 /* 只在走高度的这一会儿裁住：停稳以后，指针旁的纸条和拖着的颜色还能伸到外面。 */
 @keyframes fold-clip {
@@ -84,18 +118,32 @@
     overflow-y: clip;
   }
 }
-.color-fold[data-leaving] > div {
+/* 展开慢一点、带着惯性停稳；收起利落。 */
+.color-fold[data-leaving] {
+  height: 0;
   overflow-y: clip;
   animation: none;
+  transition-duration: var(--t-slow);
 }
-.color-fold[data-leaving] {
-  grid-template-rows: 0fr;
-  opacity: 0;
+/* 纸往下铺的同时，里面一行接一行从上面落到位：条件、色谱、试色。 */
+.color-fold .ruler-panel > * {
+  animation: row-settle var(--t-fold) var(--ease) backwards;
+}
+.color-fold .ruler-panel > :nth-child(2) {
+  animation-delay: calc(2 * var(--t-stagger));
+}
+.color-fold .ruler-panel > :nth-child(n + 3) {
+  animation-delay: calc(4 * var(--t-stagger));
+}
+@keyframes row-settle {
+  from {
+    opacity: 0;
+    translate: 0 -14px;
+  }
 }
 @starting-style {
   .color-fold {
-    grid-template-rows: 0fr;
-    opacity: 0;
+    height: 0;
   }
 }
 
@@ -780,26 +828,58 @@ b.find-after {
   color: var(--ink-2);
 }
 :is(.color-btn, .search-find.is-color) > svg {
-  transition: opacity var(--motion-standard);
+  transition:
+    opacity var(--motion-standard),
+    --bite var(--t-island) var(--spring-island);
 }
 :is(.color-btn, .search-find.is-color)[aria-disabled="true"] > svg {
   opacity: var(--disabled-opacity);
 }
-/* 图标右下角让出一个缺口，颜料落在缺口里，两样不叠在一起。 */
-:is(.color-btn, .search-find.is-color)[aria-disabled="true"] > svg {
-  mask: radial-gradient(circle at 100% 100%, transparent 6px, #000 6.5px);
+/* 图标右下角让出一个缺口，颜料落在缺口里，两样不叠在一起。能打开时缺口合拢，颜料缩走。 */
+@property --bite {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
 }
-/* 角上正在上的那一格颜料：不跟着变淡，说的是“在准备”，不是坏了。 */
-:is(.color-btn, .search-find.is-color)[aria-disabled="true"] {
+:is(.color-btn, .search-find.is-color):has(> .color-btn-pan) {
   position: relative;
+}
+:is(.color-btn, .search-find.is-color):has(> .color-btn-pan) > svg {
+  mask: radial-gradient(circle at 100% 100%, transparent var(--bite), #000 calc(var(--bite) + 0.5px));
+}
+:is(.color-btn, .search-find.is-color)[aria-disabled="true"] > svg {
+  --bite: 6px;
 }
 .color-btn-pan {
   position: absolute;
   top: calc(50% + 4px);
   left: calc(50% + 4px);
   display: grid;
+  transition: scale var(--t-island) var(--spring-island);
 }
-/* 打不开时的说明，一张小纸条：什么时候能用，还剩几张。 */
+/* 角上正在上的那一格颜料：不跟着变淡，说的是“在准备”，不是坏了。 */
+.color-btn-pan[data-leaving] {
+  scale: 0;
+  transition: scale var(--t-slow) var(--ease);
+}
+@starting-style {
+  .color-btn-pan {
+    scale: 0;
+  }
+}
+/* 打不开时的说明，一张小纸条：什么时候能用，还剩几张。从按钮底下弹出来，字先到，颜料跟着一格格落下。 */
+.k-tip:has(> .held-note) {
+  transition:
+    transform var(--t-island) var(--spring-island),
+    opacity var(--t-fast);
+}
+.k-tip:has(> .held-note)[data-starting-style] {
+  transform: translateY(-10px) scale(0.7);
+}
+.k-tip:has(> .held-note)[data-ending-style] {
+  transform: translateY(-4px) scale(0.92);
+  transition-duration: var(--t);
+}
 .held-note {
   display: grid;
   gap: 6px;

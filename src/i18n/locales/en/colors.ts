@@ -127,7 +127,6 @@ export default {
     left_one: "{{count, number}} left",
     left_other: "{{count, number}} left",
     done: "Colors are ready",
-    refresh: "Update results",
     readFailed: "Can't read the color progress: {{error}}",
     stopped: "Can't read the remaining colors: {{error}}",
     held: "Available once image colors are read",

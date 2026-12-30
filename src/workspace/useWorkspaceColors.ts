@@ -27,6 +27,7 @@ export function useWorkspaceColors({
   conditions,
   pending,
   hidden,
+  busy,
   palettes,
   invalidate,
   dropSelection,
@@ -40,6 +41,8 @@ export function useWorkspaceColors({
   pending: boolean;
   /** 图片页不在前面：不去数颜色，也不起补色。 */
   hidden: boolean;
+  /** 正选着几张，或开着大图：墙先不动，忙完再换成新的一批。 */
+  busy: boolean;
   /** 墙上这一批色卡算到哪里了。没有按颜色找时是空的。 */
   palettes: PaletteCoverage | null;
   invalidate: Invalidate;
@@ -49,7 +52,7 @@ export function useWorkspaceColors({
 }) {
   const { t } = useTranslation("colors");
   const toast = useToast();
-  const { search, setSearch, filter, open, setOpen, version, turn, active, adopt, release, refresh } = view;
+  const { search, setSearch, filter, open, setOpen, picking, version, active, adopt, release, advance } = view;
 
   const now = useRef({ search, dropSelection });
   now.current = { search, dropSelection };
@@ -92,12 +95,11 @@ export function useWorkspaceColors({
     [workspaceScope, conditions, safe, version, pending, filter, adopt, onError],
   );
 
-  const { fill, coverage, running, bulk, held } = usePaletteFill({
+  const { fill, coverage, running, caughtUp, bulk, held } = usePaletteFill({
     here: source.here,
     safe,
     enabled: !hidden,
     active,
-    turn,
     onError,
   });
   // 没在按颜色找时没有什么要守住：有新算好的，张数就跟上。选色区开着时等这一批补完，免得远山一直在变。
@@ -105,8 +107,18 @@ export function useWorkspaceColors({
   useEffect(() => {
     if (behind && !filter && (!open || !running)) release();
   }, [behind, filter, open, running, release]);
-  /** 补完以后，正看着的结果里还没算进去的张数。 */
-  const fresh = filter && palettes && coverage && !running ? coverage.ready - palettes.ready : 0;
+  // 眼前的补完了，正看着的结果里却还没有它们：自己换成新的一批，墙在原处重读，卡片和阅读位置都留着。
+  // 正在操作画面（多选、看大图、从墙上取色）时先不动，忙完这里再走一遍。
+  const newer =
+    filter && palettes && version !== null && coverage && caughtUp && coverage.ready > palettes.ready
+      ? Math.max(version, coverage.version)
+      : null;
+  const next = newer === version || hidden || busy || picking || pending ? null : newer;
+  useEffect(() => {
+    if (next === null) return;
+    advance(next);
+    invalidate({ kind: "listInvalidated" });
+  }, [next, advance, invalidate]);
 
   const [refused, setRefused] = useState(0);
   const nudge = useTaggingFeedback()?.nudge;
@@ -151,8 +163,6 @@ export function useWorkspaceColors({
     /** 没让打开过几次：每次都把原因再显示一遍。 */
     refused,
     setOpen: openZone,
-    /** 有新算好的图可以加进眼前的结果。 */
-    update: fresh > 0 ? refresh : null,
   };
 }
 

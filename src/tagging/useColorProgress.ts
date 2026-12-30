@@ -25,20 +25,18 @@ export function useColorProgress(safe: boolean | undefined): ColorProgress | nul
     [toast],
   );
   useMirrorErrorReport(mirror.error, report, isLensChanged);
+  // 补完的那一次渲染里就写“已整理好”：晚一步的话，胶囊会先当成没有进度收起，再冒出来。
+  const [seen, setSeen] = useState(fill);
   const [done, setDone] = useState(false);
-  const before = useRef<string | null>(null);
+  if (seen !== fill) {
+    setSeen(fill);
+    if (fill?.state !== "idle")
+      setDone(fill?.state === "completed" && fill.filled > 0 && (seen?.state === "running" || done));
+  }
   const reported = useRef<string | null>(null);
   useEffect(() => {
-    if (!fill) {
-      before.current = null;
-      return setDone(false);
-    }
-    const last = before.current;
-    before.current = fill.state;
-    if (fill.state === "completed") {
-      reported.current = null;
-      if (last === "running" && fill.filled > 0) setDone(true);
-    } else if (fill.state !== "idle") setDone(false);
+    if (!fill) return;
+    if (fill.state === "completed") reported.current = null;
     if (fill.state !== "failed") return;
     const reason = errorText(fill.error);
     if (reported.current === reason) return;

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PaletteFillStatus } from "../bindings/PaletteFillStatus";
 import type { TaggingStatus } from "../bindings/TaggingStatus";
 import { fakeBackend } from "../test/backend";
+import { setMedia } from "../test/platform";
 import { pushStateChanged } from "../test/stateChanged";
 import { tipText } from "../test/tip";
 import { TaggingActivity } from "./TaggingActivity";
@@ -57,7 +58,12 @@ async function advance(next: PaletteFillStatus) {
   await act(() => pushStateChanged(["palette-fill"]));
 }
 const pills = () => document.querySelectorAll<HTMLElement>(".k-tagging-pill");
-const text = () => document.querySelector(".k-pill-text")?.textContent ?? null;
+/** 圆钮旁边写的字；正让开的旧内容（`aria-hidden`）不算。 */
+const text = () => {
+  const box = document.querySelector(".k-pill-text")?.cloneNode(true) as Element | undefined;
+  box?.querySelectorAll(".k-island-layer[aria-hidden]").forEach((gone) => gone.remove());
+  return box?.textContent || null;
+};
 const arc = (selector: string) => document.querySelector(selector)?.getAttribute("stroke-dasharray") ?? null;
 /** 水彩盘每一格里有多少颜料。 */
 const pans = (selector = ".k-pill-text") =>
@@ -129,12 +135,14 @@ describe("右下角的后台进度", () => {
     expect(text()).toBeNull();
   });
 
-  it("正看着按颜色找的结果时，补完给“更新结果”，一直留到点它", async () => {
-    const onUpdateColors = vi.fn();
-    await mount(quiet, filling(0, 116), { onUpdateColors });
-    const update = await screen.findByRole("button", { name: "更新结果" });
-    fireEvent.click(update);
-    expect(onUpdateColors).toHaveBeenCalledOnce();
+  // 维护者 2026-12-30：结果自己换成新的，不叫画师来点。
+  it("从开始到补完收起，胶囊里没有要点的按钮", async () => {
+    await mount(quiet, filling(16, 100));
+    await waitFor(() => expect(text()).toContain("剩 16 张"));
+    expect(screen.queryByRole("button")).toBeNull();
+    await advance(filling(0, 116));
+    await waitFor(() => expect(text()).toBe("颜色已整理好"));
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("补不下去时弹一次通知，胶囊收起", async () => {
@@ -195,6 +203,69 @@ describe("右下角的后台进度", () => {
       </TaggingFeedbackProvider>,
     );
     await waitFor(() => expect(solo).toBe(true));
+  });
+
+  describe("像灵动岛一样变形", () => {
+    const ISLAND = 560;
+    beforeEach(() => document.documentElement.style.setProperty("--t-island", `${ISLAND}ms`));
+    afterEach(() => document.documentElement.style.removeProperty("--t-island"));
+
+    it("多一样、少一样、写完成，从头到尾是同一块；收起时先演完再卸下", async () => {
+      await mount(busy, settledFill);
+      await screen.findByRole("button", { name: /暂停自动标签/ });
+      const island = pills()[0];
+      await advance(filling(300, 100));
+      await waitFor(() => expect(text()).toContain("剩 300 张"));
+      expect(pills()[0]).toBe(island);
+      await act(() => emit("tagging-status", quiet));
+      await waitFor(() => expect(text()).toBe("整理颜色剩 300 张"));
+      expect(pills()[0]).toBe(island);
+
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await advance(filling(0, 400));
+      await waitFor(() => expect(text()).toBe("颜色已整理好"));
+      expect(pills()[0]).toBe(island);
+      await act(() => vi.advanceTimersByTimeAsync(DONE_MS + 20));
+      expect(island.dataset.leaving).toBe("wide");
+      expect(island.hasAttribute("inert")).toBe(true);
+      await act(() => vi.advanceTimersByTimeAsync(ISLAND + 20));
+      expect(pills()).toHaveLength(0);
+    });
+
+    it("收到一半又有事做：接着用原来那一块，到时间也不卸下", async () => {
+      await mount(busy, settledFill);
+      await screen.findByRole("button", { name: /暂停自动标签/ });
+      const island = pills()[0];
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await act(() => emit("tagging-status", quiet));
+      expect(island.dataset.leaving).toBe("round");
+      await act(() => vi.advanceTimersByTimeAsync(ISLAND / 2));
+      await advance(filling(300, 100));
+      await waitFor(() => expect(text()).toBe("整理颜色剩 300 张"));
+      expect(pills()[0]).toBe(island);
+      await act(() => vi.advanceTimersByTimeAsync(ISLAND * 2));
+      expect(pills()[0]).toBe(island);
+      expect(island.dataset.leaving).toBeUndefined();
+      expect(island.hasAttribute("inert")).toBe(false);
+    });
+
+    it("减弱动效时当场换样子、当场收起，宽度由内容撑开，不留动画", async () => {
+      setMedia("(prefers-reduced-motion: reduce)", true);
+      await mount(busy, filling(300, 100));
+      await waitFor(() => expect(text()).toBe("剩 3 张整理颜色剩 300 张"));
+      const slots = [...document.querySelectorAll<HTMLElement>(".k-island-slot")];
+      expect(slots.length).toBeGreaterThan(0);
+      expect(slots.every((slot) => slot.style.width === "")).toBe(true);
+      const layers = [...document.querySelectorAll<HTMLElement>(".k-island-layer")];
+      expect(layers).toHaveLength(slots.length);
+      expect(layers.every((layer) => layer.getAttribute("style") === null)).toBe(true);
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await advance(filling(0, 400));
+      await act(() => emit("tagging-status", quiet));
+      await waitFor(() => expect(text()).toBe("颜色已整理好"));
+      await act(() => vi.advanceTimersByTimeAsync(DONE_MS + 20));
+      expect(pills()).toHaveLength(0);
+    });
   });
 
   it("多选收起时是小圆点，两样都写进名称", async () => {

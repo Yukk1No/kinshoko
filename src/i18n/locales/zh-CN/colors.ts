@@ -130,7 +130,6 @@ export default {
     name: "整理颜色",
     left_other: "剩 {{count, number}} 张",
     done: "颜色已整理好",
-    refresh: "更新结果",
     readFailed: "无法读取整理颜色的进度：{{error}}",
     stopped: "无法整理其余图的颜色：{{error}}",
     held: "颜色整理好后可用",

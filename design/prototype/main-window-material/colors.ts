@@ -23,7 +23,17 @@ export type Sample = { card: WorkspaceCard; found: Found[]; name?: string; tags?
 
 const params = new URLSearchParams(location.search);
 const times = Number(params.get("times") ?? 1);
-const waiting = Number(params.get("pending") ?? 0);
+let waiting = Number(params.get("pending") ?? 0);
+/** `later=30`：最后这么多张先不在图库里，`importImages()` 时才导入，颜色都还没算。 */
+const later = Number(params.get("later") ?? 0);
+let imported = later === 0;
+export const inLibrary = <T,>(all: T[]) => (imported ? all : all.slice(0, -later));
+/** 途中导入：图库多出 `later` 张，等着算颜色。 */
+export function importLater() {
+  if (imported) return;
+  imported = true;
+  waiting = later;
+}
 
 /** 色块样张的颜色，同 vite.config.ts。 */
 export function swatchColors(n: number): Found[] {

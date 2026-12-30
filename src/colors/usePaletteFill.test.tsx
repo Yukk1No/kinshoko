@@ -40,12 +40,9 @@ async function finish() {
 const starts = () => fake.calls("palette_fill_start").length;
 
 const hook = (here: ColorSource["here"], report = onError) =>
-  renderHook(
-    (props) => usePaletteFill({ ...props, safe: false, enabled: true, active: false, turn: 0, onError: report }),
-    {
-      initialProps: { here },
-    },
-  );
+  renderHook((props) => usePaletteFill({ ...props, safe: false, enabled: true, active: false, onError: report }), {
+    initialProps: { here },
+  });
 const asked = () => fake.calls("palette_fill_start").map(({ args }) => JSON.stringify((args.query ?? args) as unknown));
 
 it("甲处补完去乙处再回来：甲处不重来，也不再拦", async () => {
@@ -173,4 +170,24 @@ it("读不出颜色的图删掉以后又导入几张：新来的照样补", asyn
   cover = { ready: 100, pending: 10 };
   await act(() => pushStateChanged(["workspace"]));
   await waitFor(() => expect(starts()).toBe(2));
+});
+
+// 正看着的结果按它换成新的一批：不等整个图库都补完。
+it("眼前的补完就算赶上了，后台接着补整个图库时也一样；没补完时不算", async () => {
+  let cover = { ready: 0, pending: 100 };
+  fake.on("color_counts", () => ({ counts: [], palettes: { ...cover, version: fill.version } }));
+  fake.on(
+    "palette_fill_start",
+    () => (fill = { state: "running", filled: 0, failed: 0, remaining: 100, version: fill.version }),
+  );
+  const { result } = hook(A);
+  await waitFor(() => expect(result.current.running).toBe(true));
+  expect(result.current.caughtUp).toBe(false);
+
+  cover = { ready: 100, pending: 0 };
+  fill = { state: "completed", filled: 100, failed: 0, remaining: 0, version: 2 };
+  await act(() => pushStateChanged(["palette-fill"]));
+  await waitFor(() => expect(starts()).toBe(2));
+  await waitFor(() => expect(result.current.running).toBe(true));
+  expect(result.current.caughtUp).toBe(true);
 });
