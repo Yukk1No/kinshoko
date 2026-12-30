@@ -28,6 +28,9 @@ describe("统一画师目录的键盘锚点", () => {
     const cards = await artistCards();
     const items = [...cards.querySelectorAll<HTMLElement>("[data-user-id]")];
     items[0].focus();
+    expect(fireEvent.keyDown(items[0], { key: "Enter", isComposing: true })).toBe(true);
+    fireEvent.keyDown(items[0], { key: "ArrowRight", isComposing: true });
+    expect(document.activeElement).toBe(items[0]);
     fireEvent.keyDown(items[0], { key: "ArrowRight" });
     expect(document.activeElement).toBe(items[1]);
   });

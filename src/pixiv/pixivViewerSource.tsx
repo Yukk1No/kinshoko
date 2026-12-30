@@ -50,11 +50,13 @@ export function usePixivViewerSource(work: PixivWork, page: number) {
   useEffect(() => {
     if (!needRatio) return;
     let alive = true;
-    void measurePreview(work.id, raw, () => alive).then(() => {
+    const controller = new AbortController();
+    void measurePreview(work.id, raw, controller.signal).then(() => {
       if (alive) setMeasured(key);
     });
     return () => {
       alive = false;
+      controller.abort();
     };
   }, [needRatio, work.id, raw, key]);
 

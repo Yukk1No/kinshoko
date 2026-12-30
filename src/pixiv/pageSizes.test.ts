@@ -206,3 +206,36 @@ it("共享者只离开一个，另一位仍收到完整结果", async () => {
   expect((await b)[100]).toEqual(size);
   expect(read).toHaveBeenCalledTimes(100);
 });
+
+it("releases all slots on cancel and starts a fresh batch on immediate reopen", async () => {
+  const gate = Promise.withResolvers<PageSize>();
+  read.mockReturnValue(gate.promise);
+  const first = new AbortController();
+  const item = album("reopen");
+  const old = measurePageSizes(item, first.signal);
+  first.abort();
+  read.mockResolvedValue(size);
+  const fresh = measurePageSizes(item);
+  gate.resolve(size);
+  await Promise.all([old, fresh]);
+  expect(fresh).not.toBe(old);
+  expect(knownPageSizes(item)).toHaveLength(101);
+  expect(read).toHaveBeenCalledTimes(106);
+});
+
+it("aborts stalled images without waiting for the measurement deadline", async () => {
+  vi.useFakeTimers();
+  try {
+    read.mockReturnValue(new Promise(() => {}));
+    const controller = new AbortController();
+    const batch = measurePageSizes(album("stalled"), controller.signal);
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(read.mock.calls).toHaveLength(6);
+    for (const [, signal] of read.mock.calls) expect(signal.aborted).toBe(true);
+    await batch;
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});

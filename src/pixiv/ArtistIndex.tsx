@@ -1,6 +1,7 @@
 import { Users } from "kubai-icons-react/line";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { isComposingKey } from "../ui/composing";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
 import { clickSelection, emptySelectionModel, selectAllSelection, type SelectionModel } from "../ui/selectionModel";
@@ -388,6 +389,7 @@ export function ArtistIndex({
             if (!virtual.element.contains(event.relatedTarget)) keyboardEntry.current = false;
           }}
           onKeyDown={(event) => {
+            if (isComposingKey(event)) return;
             const card = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-user-id]") : null;
             const from = card?.dataset.userId ?? (event.target === event.currentTarget ? activeArtist.current : null);
             if (from && focusMove(from, event.key)) event.preventDefault();

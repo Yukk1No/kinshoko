@@ -43,6 +43,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
   const toast = useOptionalToast();
   // 改成了的收藏也记进会话记忆，图库的详情面板据此显示心形。
   const memory = useContext(BookmarkMemory);
+  const pendingBookmarks = memory?.pendingBookmarks;
   const remember = memory?.remember;
   const session = memory?.writeSession;
   const local = useBookmarkSession();
@@ -125,7 +126,8 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
       }
       if (session && !session.current()) return false;
       const key = `w:${work.id}`;
-      if (!begin(key)) return false;
+      if (pendingBookmarks?.has(work.id) || !begin(key)) return false;
+      pendingBookmarks?.add(work.id);
       // 在发出写入前就让旧撤销失效，包含从另一张图或另一个入口发起的写入。
       if (options.undo) undo.set(work.id, options.undo);
       else undo.delete(work.id);
@@ -146,10 +148,11 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
           toast?.error(t(on ? "browse.bookmarkFailed" : "browse.unbookmarkFailed", { error: errorText(error) }));
         return false;
       } finally {
+        pendingBookmarks?.delete(work.id);
         end(key);
       }
     },
-    [t, begin, end, bookmarks, toast, expired, remember, visibility, undo, session],
+    [t, begin, end, bookmarks, toast, expired, remember, pendingBookmarks, visibility, undo, session],
   );
 
   /** 轻提示上的“订阅”晚些才点：用那时的订阅名单。 */

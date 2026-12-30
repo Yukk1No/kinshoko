@@ -81,6 +81,9 @@ describe("速切托盘", () => {
   it("上下键在筛选框与名单之间走", () => {
     const { tray } = openTray();
     const filter = within(tray).getByRole("searchbox");
+    filter.focus();
+    fireEvent.keyDown(filter, { key: "ArrowDown", isComposing: true });
+    expect(document.activeElement).toBe(filter);
     fireEvent.keyDown(filter, { key: "ArrowDown" });
     const rows = within(tray)
       .getAllByRole("listitem")

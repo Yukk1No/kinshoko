@@ -2,6 +2,7 @@ import { createContext, useCallback, useLayoutEffect, useMemo, useRef, useState 
 import type { PixivWork } from "../bindings/PixivWork";
 
 type Memory = {
+  pendingBookmarks?: Set<string>;
   writeSession: { ownerUserId: string; current: () => boolean; onInvalidate: Set<() => void> };
   /** 这次打开程序以来查过或改过的作品，`bookmarked` 是最后知道的样子；没查过时为 null。 */
   recall: (workId: string) => PixivWork | null;
@@ -18,7 +19,12 @@ type Memory = {
 export function useBookmarkSession(account = "") {
   // biome-ignore lint/correctness/useExhaustiveDependencies: 换了账号就换一份空的。
   const session = useMemo(
-    () => ({ visibility: { current: new Map<string, boolean>() }, undo: new Map<string, symbol>() }),
+    () => ({
+      pendingBookmarks: new Set<string>(),
+      latest: new Map<string, { at: number; bookmarked: boolean }>(),
+      visibility: { current: new Map<string, boolean>() },
+      undo: new Map<string, symbol>(),
+    }),
     [account],
   );
   // 轻提示比发起取消的来源行活得久。换账号或离开整个会话时，旧提示不能再写。
@@ -59,7 +65,7 @@ export function useBookmarkMemory(account: string, ownerUserId: string, safe: bo
       writeSession.onInvalidate.clear();
     };
   }, [writeSession]);
-  const { visibility, undo } = accountSession;
+  const { visibility, undo, latest, pendingBookmarks } = accountSession;
   const [known, setKnown] = useState<{ account: string; works: ReadonlyMap<string, PixivWork> }>({
     account,
     works: new Map(),
@@ -75,28 +81,29 @@ export function useBookmarkMemory(account: string, ownerUserId: string, safe: bo
   // 读和写排成一列：比写入更早发出的读取，回来得再晚也不能盖掉写入的结果。写入按账号分开记，
   // 上一个账号晚写成的不影响这个账号的读取。
   const sequence = useRef(0);
-  const written = useRef(new Map<string, { at: number; bookmarked: boolean }>());
   const remember = useCallback(
     (work: PixivWork, bookmarked: boolean) => {
       // 安全模式变化只阻止后续写入；已成功的回执仍属于原账号。退出后再登同一账号也已换了会话。
       if (active.current?.accountSession !== accountSession) return;
-      written.current.set(`${account}/${work.id}`, { at: ++sequence.current, bookmarked });
+      latest.set(work.id, { at: ++sequence.current, bookmarked });
       keep({ ...work, bookmarked });
     },
-    [account, accountSession, keep],
+    [accountSession, keep, latest],
   );
   const beginRead = useCallback(() => {
     const at = ++sequence.current;
     return (work: PixivWork) => {
-      const write = written.current.get(`${account}/${work.id}`);
-      const now = write && write.at > at ? { ...work, bookmarked: write.bookmarked } : work;
-      if (write?.bookmarked === false && now.bookmarked) undo.delete(work.id);
-      keep(now);
-      return now;
+      if (active.current?.accountSession !== accountSession) return work;
+      const previous = latest.get(work.id);
+      if (previous && previous.at > at) return { ...work, bookmarked: previous.bookmarked };
+      if (work.bookmarked) undo.delete(work.id);
+      latest.set(work.id, { at, bookmarked: work.bookmarked });
+      keep(work);
+      return work;
     };
-  }, [account, keep, undo]);
+  }, [accountSession, keep, latest, undo]);
   return useMemo(
-    () => ({ recall, remember, beginRead, visibility, undo, writeSession }),
-    [recall, remember, beginRead, visibility, undo, writeSession],
+    () => ({ recall, remember, beginRead, visibility, undo, pendingBookmarks, writeSession }),
+    [recall, remember, beginRead, visibility, undo, pendingBookmarks, writeSession],
   );
 }
