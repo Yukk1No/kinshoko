@@ -4,6 +4,8 @@
 
 **先做三件事**。把一次查找用的标签映射与词表留下来，把同库多个智能文件夹的公共条件只算一次，让不同查询交替翻页时复用已经验证的成员集合。随后再做颜色扫描和前端收口。收益最大的场景是同一份数据反复用，不应承诺首次打开任意图库快百倍。
 
+**实测优先级**。四库交替两种查询比反复打开同一查询慢约 35–58 倍，排序构建数却同为零。独立的 PR 3 可以直接先做，PR 1 → 2 共用一条实现路径。[基准与复现](#4-可复现实验) · [拆票清单](#5-可直接拆票的顺序)。
+
 ## 1. 分母与预算
 
 按文件职责圈定 288 个有差异的手写文件。新增生产 **17,409**，删除 1,591，净增 **15,818**。新增测试 **18,849**，删除 244。目标把新增生产工作量压到 **8,700 行等价预算**，即再净删 8,709 行，含新增索引、迁移适配和缓存代码。相当于把这批文件的生产存量 **31,752 → 23,043**，比上版仍多 7,109。按新增量降 50.03%，按版本净增降 55.06%，按整文件存量降 27.43%。**没有证据可把 31,752 安全砍半。** 后面的 50% 是验证目标，尤其图形绘制、格式兼容和安全复核不能按配额硬删。
@@ -38,6 +40,18 @@
 |J 标签管理与候选入口|41|1043 / 497|1388 / 67|770|370|3397 → 2724|
 |K 墙分页、结果与失效|18|388 / 214|1023 / 22|330|160|1120 → 892|
 |合计|288|17409 / 1591|18849 / 244|14230|8700|31752 → 23043|
+
+
+**如何审计冲刺差额。** 从第一轮再减 5,530 行，其中 C、H、I 合计 2,490 行，约占 45%。这三处的最大风险是把交互所需的状态当作冗余。先做一次删除试验，列出哪些调用点不再知道查询的字段、顺序、失效或回滚规则；仅把逻辑挪到另一个 hook 不算收益。例子是 `F/ipc/smartFolders.ts` 和 `F/ipc/colors.ts` 一共只有 124 行，即便全删也只占总目标 1.42%，必须下沉真正重复的行为。若 H 只能达到第一轮而其他全达标，最终新增等价 9,640 行，降幅约 44.6%。应接受这个可验证结果，不能拆走绘制文件改分母。
+
+|失效事件|可复用|必须重新验证或放弃|
+|---|---|---|
+|仅更换 cursor / limit / 已知占位|同位置成员、排名|页窗口、占位缺口、原游标凭据|
+|拖动只改位置、改名|经确认无语义变化的公共原子|目录、编辑令牌、目标是否仍可达；当前宽 data_version 键继续兜底|
+|标签纠正、手动否决、个人近似或分组改变|未变的原始来源事实|原始与投影映射、成员、同名说明、保存链与计数|
+|日期跨日、时区或语言改变|无日期和语言依赖的底层只读事实|相对时间、名称、依赖这些值的键；下次打开/计数重判，不能假定界面已有午夜定时刷新|
+|切换安全模式又切回、同 ID 恢复另一份库|同一原图的不可变字节只在重新获准后使用|在途返回值、可见名称、封印集合、reader 身份及全部关联证明|
+|补色发布|旧游标固定批次，未加色的基础位置|请求最新批次的池、分布、数量与排名；已固定查询等用户更新|
 
 ## 2. 施工图与必须留住的行为
 
@@ -109,6 +123,36 @@
 3. `similar.rs::similar` 在邻边内反复 primary.contains、dismissed.contains，宽文字命中 P 个主词、D 个忽略词、E 条边时，成员判断最坏 O(E(P+D))。大组改代次标记数组和 ID 集合，小组继续用切片，结果仍按 count 和显示名排序，个人近似优先，不能递归传递。仅同名候选才走 `vocabulary/candidates.rs` 二次扫描 mappings 和 local_counts，改成按可见代表查有序来源，严禁用全局未过滤的名字。
 4. `vocabulary.rs:14–89` 的 LocalIds 已避免逐标签重扫，却每次本地化一棵含标签的树仍遍历全目录，投影不同时再 zip 一次。M=10 万映射、100 个计数树即 1,000 万至 2,000 万次映射访问。一次按库分桶可压到 10 万至 20 万次加实际命中，约百倍**遍历量**。用快照内行号和借用 ID，显示名仅在展示时复制。先在同一批计数内复用，测量 RSS 再决定跨请求保留。
 
+
+**实际数据里的歧义。** 对终点 JSON 的 external、names.values 和 aliases.name 枚举去重，按 (namespace, 原文字面值) 得到 57,601 个键。一个键指向两个外部名，正是 general 的 `!?`，既是第 10 行的外部名，又是第 12,522 行 spoken_interrobang 的别名。把反查简化成最后写入覆盖会误并。另按逐字符小写、去空白和下划线、保留括号后的全表文字分组，56,814 种写法中有 172 种对应多个条目，其中 86 种在主名集合里就有冲突。按唯一一般正式名规则可消解 26 种，其余需继续表示歧义。这里是 Python 对数据文件的枚举，可用下面方法复查，运行时仍以 Rust 的 Unicode 实现为准。
+
+```python
+import json
+from collections import defaultdict
+rows=json.load(open('crates/kinshoko-core/data/builtin-translation-table.json'))['entries']
+primary,owners,exact=(defaultdict(set) for _ in range(3))
+def key(s):
+    return ''.join(c.lower() for c in s if c!='_' and not c.isspace())
+for i,r in enumerate(rows):
+    names=[r['external'],*r['names'].values()]
+    for s in names:
+        primary[key(s)].add(i)
+    for s in names+[a['name'] for a in r['aliases']]:
+        owners[key(s)].add(i)
+        exact[r.get('namespace','general'),s].add(i)
+def collisions(mapping):
+    return sum(len(v)>1 for v in mapping.values())
+fixed=0
+for k,ids in owners.items():
+    if len(ids)<2 or len(primary[k])!=1:continue
+    r=rows[next(iter(primary[k]))]
+    if r.get('namespace','general')=='general':
+        fixed+=any(key(s)==k and len(exact['general',s])==1 for s in r['names'].values())
+print(len(exact),collisions(exact),len(owners),collisions(owners),collisions(primary),fixed)
+```
+
+[ADR-0025](../adr/0025-automatic-tag-aliases.md) 要求读时可撤销。订阅展示可按原序取首个原文，收图时必须保留全量。X 中 `workspace/image_read.rs:53–141` 的 image_set_tags 先遍历本库图片找出该摞全部可见页，再交集，最后才优先选每页都有的原始标签。不能用本次查找命中的页替代整摞。可按快照复用 set key → 页号和 PR 1 的映射，过滤删除与封印后再读成员，避免每次详情打开额外扫描全库和全目录。若 10 万张中该摞 10 页，定位候选从 10 万降至 10 条，建表、复核和成员读另计。
+
 ### 3.2 侧栏与预览
 
 `F/state/smartFolders.ts` 已按展开库批读，计数/预览 1 秒 topic 节流，常见标签 3 秒，列表另订阅细主题。手工 refresh 仍全量 invalidate 后三类。核心 `workspace/smart_folders.rs:89–330` 命中最多 8 个 reader 条目中的一个也要复核。未命中才开独立 reader，`read_smart_folders` 一次读行，`ReferenceIds::load` 用 json_each 最多另查标签、普通夹各一次，统一 resolver 与时间。从这里往后才是乘法成本。
@@ -137,7 +181,7 @@
 
 ## 4. 可复现实验
 
-均在 Linux x86_64 云机，CPU 配额 4 核，内存上限 16 GiB。与编译和测试共享机器，短时调度噪声明显。以下以操作量和结果一致性为主，耗时只用于定位，非 Windows 真机承诺。代码在临时目录运行，仓库不增加基准依赖。
+均在 Linux x86_64 云机，CPU 配额 4 核，内存上限 16 GiB。前两轮与编译或测试共享机器，第三轮等全量与定向测试均已退出后串行运行三个驱动，短时调度噪声明显。以下以操作量和结果一致性为主，耗时只用于定位，非 Windows 真机承诺。代码在临时目录运行，仓库不增加基准依赖。
 
 ### 4.1 SQLite 与共享掩码
 
@@ -230,13 +274,317 @@ for(const n of [100,1000,10000]){
 
 </details>
 
-### 4.3 真实核心的对照方法
+### 4.3 智能文件夹核心实测
 
 ```sh
 cargo run --release -p kinshoko-core --example smart_folder_workspace --locked
 ```
 
-`crates/kinshoko-core/examples/smart_folder_workspace.rs` 固定 1 万、10 万图，4 个标签根，各带分级、普通夹、日期、链接四个范围依赖，安全开启，每页 120。冷计数 10 次先取 status，再新工作区计时；热计数 50 次；每个夹首次打开和重复五次。自带断言检查 20 夹均非空且打开 total 等于计数。冷指工作区缓存，OS 页缓存未清。此例经 `Workspace` 直接调用，不能推导会话竞争。
+`crates/kinshoko-core/examples/smart_folder_workspace.rs` 固定 1 万、10 万图，4 个标签根，各带分级、普通夹、日期、链接四个范围依赖，安全开启，每页 120。冷计数 10 次，每次新建工作区，先取 status 再计时；热计数 50 次；每个夹首次打开和重复五次。自带断言检查 20 夹均非空且打开 total 等于计数。冷指工作区缓存，OS 页缓存未清。此例经 `Workspace` 直接调用，不能推导会话竞争。
+
+Rust 1.100.1，release，实跑三轮，每轮重新生成库。下表除首次快照是单次外，均为 p50 / p95，单位 ms。冷计数只有 10 个样本，p95 即最大值。
+
+|轮次与图数|首次快照|20 夹冷计数|20 夹热计数|首次打开|重复打开|
+|---|---:|---:|---:|---:|---:|
+|1 · 10000|1769.83|196.10 / 575.71|0.05 / 0.11|7.11 / 25.65|0.81 / 1.84|
+|1 · 100000|4191.17|1656.39 / 2362.02|0.03 / 0.27|149.78 / 232.03|1.09 / 4.75|
+|2 · 10000|667.32|153.06 / 757.69|0.05 / 0.55|15.69 / 63.26|1.90 / 7.14|
+|2 · 100000|930.19|789.72 / 1133.62|0.05 / 0.10|79.19 / 208.42|0.73 / 5.43|
+|3 · 10000|107.45|57.83 / 106.94|0.03 / 0.11|5.81 / 33.68|0.64 / 4.09|
+|3 · 100000|854.76|744.87 / 870.88|0.03 / 0.09|80.86 / 96.74|0.89 / 2.23|
+
+同一程序的冷热差说明结果复用有价值。不能用这个比值声称新方案的收益。首个快照还含初始化和同步，基准不是“点击到可见”的端到端时延。
+
+### 4.4 多库交替访问的两层缓存
+
+对同版本核心链接临时 Rust 驱动。4 库各 25,000 张，按例子 seed，序号是 5 的倍数时跨库共享 SHA，其余按库分开。开启安全模式。A、B 分别取 fixture-tag-0 和 fixture-tag-1 的 4 个候选作为组内任一，组间与一般分级求交，精确模式、不叠摞、每页 120。预热每组后重复 40 次，续页从 A 首屏的游标开始。builds 取 Workspace::browse_builds 差值，只统计重排，不能代替成员计算计数。
+
+|请求|轮 1 p50 / p95 ms|轮 2 p50 / p95 ms|两轮各自重排次数|
+|---|---:|---:|---:|
+|A 连续后翻|0.80 / 2.69|0.76 / 2.55|未单列|
+|重复 A 首屏|0.45 / 1.84|0.56 / 2.10|0 / 0|
+|A/B 交替首屏|26.31 / 54.35|19.35 / 27.29|0 / 0|
+|轮换 4 个单库|0.43 / 3.38|0.35 / 0.69|0 / 0|
+|A 和 4 库轮换|36.29 / 72.29|29.71 / 46.98|40 / 40|
+
+第三轮去掉并发测试后，A 续页 0.81 / 1.82 ms、重复 A 0.38 / 1.46 ms、A/B 交替 14.34 / 22.23 ms、四库轮换 0.24 / 0.62 ms、五位置轮换 24.47 / 32.45 ms，重排次数与前两轮相同。三轮首次 status 分别为 2.28、1.44、1.21 秒，A 均查到 21,916 张，首屏分别为 48.42、45.31、43.11 ms。三轮 A/B 的中位耗时是重复 A 的约 58、35、38 倍，重排均为零。结合每库单槽源码，优先做 PR 3 并加 membership_in 次数验证归因。还会有快照、版本和条件映射成本，不能把差值全部归于一个锁。五位置轮换则 40 次全部重排，符合大结果只留 4 项的逐出模式。先比较按字节限额保住最近主墙与按库窗口独立留存，再决定是否增容。
+
+### 4.5 本版本翻译表、Search 和 ColorQuery
+
+用表中 25,859 条构造词表，count=1+i%777，内置近似开启，无个人表。以下是两轮各自的中位数，单次初始化另标。模拟词表有意让每个条目都可见，不能视为用户图库分布。
+
+|调用|第一轮|第二轮|
+|---|---:|---:|
+|首次 prepare_bundled，单次|95.27 ms|320.95 ms|
+|再次获取共享表|0.030 µs|0.030 µs|
+|Search::new，单次|49.77 ms|119.24 ms|
+|首次“蓝发”候选含建索引，单次|108.15 ms|194.95 ms|
+|热“蓝发”前 8 个候选|1.48 µs|1.64 µs|
+|“蓝发”文本条件完整展开|3.82 ms|1.52 ms|
+|对末 100 个 ID 逐个线性找下标|20.77 ms|25.90 ms|
+|建一次 HashMap|3.36 ms|5.00 ms|
+|同样 100 个 ID 查已建表|3.28 µs|3.42 µs|
+|颜色 10 万行一次计数|4.76 ms|2.76 ms|
+|同条件命中并稳定排序|5.07 ms|2.82 ms|
+|相同颜色条件独立扫描 16 次|72.68 ms|65.93 ms|
+
+第三轮微基准中，首次准备翻译表 220.36 ms、建 Search 67.72 ms、首候选 101.69 ms。热“蓝发”候选 1.07 µs，全文本解析 2.10 ms。100 项线性查找 33.75 ms，建表 4.60 ms 后查找 2.22 µs。颜色扫描 3.04 ms、排名 3.52 ms、16 次计数 58.74 ms。
+
+ID 微基准对 VocabularyTag 做相同的 position 和查表，核对下标和。它隔离的是循环，非改造过的 Search。第一轮即使算上建表，整批也只有约 6 倍；跨请求复用才有百倍空间。候选与文字展开输出不同，不能相除当作优化。颜色输入为 64 张左右分色的 32×32 PNG 取色后循环到 10 万行，一项 all、一项 any、中等容差，命中 43,764，实测紧凑行 80 B。16 次同条件是评估去重上限的压力例，16 个不同条件不能照搬。
+
+<details>
+<summary>复跑 4.4 与 4.5 的 Rust 驱动</summary>
+
+在临时检出的 v1.3.1 副本中运行。多库驱动沿用 examples/smart_folder_workspace.rs 中的 imports、seed 和 stats（可去掉 SmartFolderEdit、SmartFolderScope 和 BTreeMap 三个未使用的导入），只把从 fn run 起的部分替换为下面的 main，另存为 crates/kinshoko-core/examples/domain2_multi.rs。第二段单独另存为同目录 domain2_micro.rs。分别执行 `cargo run --release --locked -p kinshoko-core --example domain2_multi` 和 `cargo run --release --locked -p kinshoko-core --example domain2_micro`。实测在仓库外用 rustc 2024、opt-level 3、thin LTO 链接上述 cargo 构建的同一组 rlib。实际测量与此处格式化后的复现代码共用同一逻辑。
+
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let tmp = tempfile::tempdir()?;
+    let app = tmp.path().join("app");
+    let mut device = DeviceLibraries::open(&app)?;
+    let mut catalog = TagCatalog::open(&app)?;
+    let mut libs = vec![];
+    for k in 0..4 {
+        let root = tmp.path().join(format!("lib{k}"));
+        let lib = device.create(&root, &format!("lib{k}"))?;
+        let mut folders = vec![];
+        for i in 0..4 {
+            folders.push(lib.create_folder(&format!("f{i}"), None)?);
+        }
+        let db = root.join("library.sqlite");
+        seed(&db, 25000, &folders)?;
+        Connection::open(&db)?.execute(
+            "UPDATE image SET sha256=printf('%064x',seq+?1) WHERE seq%5<>0",
+            [k * 25000],
+        )?;
+        catalog.synchronize(&lib)?;
+        libs.push(lib.info().id);
+    }
+    let mut w = Workspace::open(&app)?;
+    let t = Instant::now();
+    w.status(&device, &mut catalog, true)?;
+    println!("status {:?}", t.elapsed());
+    let builtin = kinshoko_core::approx::BuiltinApproxTable::bundled();
+    let mut queries = vec![];
+    for i in 0..2 {
+        let name = format!("fixture-tag-{i}");
+        let tags = w.candidates(&device, &mut catalog, &name, "en", 16, true, &builtin)?;
+        let any = tags
+            .iter()
+            .map(|hit| TermInput::Tag {
+                id: hit.tag.id.clone(),
+                dismissed: vec![],
+            })
+            .collect::<Vec<_>>();
+        println!("{} candidates", any.len());
+        assert!(!any.is_empty());
+        let x = SearchInput {
+            conditions: vec![
+                ConditionInput { any, negate: false },
+                ConditionInput {
+                    any: vec![TermInput::Rating {
+                        ratings: vec![ContentRating::General],
+                    }],
+                    negate: false,
+                },
+            ],
+            exact: true,
+        };
+        let tree = w.resolve(&device, &mut catalog, &x, "en", true, &builtin)?;
+        queries.push(WorkspaceQuery {
+            conditions: tree,
+            limit: 120,
+            ..Default::default()
+        });
+    }
+    let mut q = queries[0].clone();
+    let mut pages = vec![];
+    let t = Instant::now();
+    let first = w.browse(&device, &mut catalog, &q, true)?;
+    println!("first {:?} total={}", t.elapsed(), first.total);
+    q.cursor = first.next_cursor;
+    for _ in 0..40 {
+        assert!(q.cursor.is_some());
+        let t = Instant::now();
+        let p = w.browse(&device, &mut catalog, &q, true)?;
+        pages.push(t.elapsed());
+        q.cursor = p.next_cursor;
+    }
+    stats("paged", &mut pages);
+    for lib in &libs {
+        queries.push(WorkspaceQuery {
+            scope: WorkspaceScope::Library {
+                library_id: lib.clone(),
+                scope: Default::default(),
+            },
+            limit: 120,
+            ..Default::default()
+        });
+    }
+    for (label, indices) in [
+        ("A", &[0usize][..]),
+        ("AB", &[0, 1]),
+        ("libs", &[2, 3, 4, 5]),
+        ("A+libs", &[0, 2, 3, 4, 5]),
+    ] {
+        for &i in indices {
+            w.browse(&device, &mut catalog, &queries[i], true)?;
+        }
+        let before = w.browse_builds();
+        let mut ts = vec![];
+        for &i in indices.iter().cycle().take(40) {
+            let t = Instant::now();
+            let p = w.browse(&device, &mut catalog, &queries[i], true)?;
+            ts.push(t.elapsed());
+            assert_eq!(p.cards.len(), 120);
+        }
+        stats(label, &mut ts);
+        println!("builds {}", w.browse_builds() - before);
+    }
+    Ok(())
+}
+```
+
+```rust
+use kinshoko_core::{approx::BuiltinApproxTable, library::*, search::*};
+use std::{collections::HashMap, hint::black_box as bb, time::Instant};
+fn measure<T>(label: &str, n: usize, mut f: impl FnMut() -> T) {
+    drop(bb(f()));
+    let mut us = Vec::new();
+    for _ in 0..n {
+        let t = Instant::now();
+        drop(bb(f()));
+        us.push(t.elapsed().as_nanos() as f64 / 1e3);
+    }
+    us.sort_by(f64::total_cmp);
+    println!(
+        "{label}: {:.3}/{:.3} us",
+        us[(n - 1) / 2],
+        us[(95 * n).div_ceil(100) - 1]
+    );
+}
+fn main() {
+    let t = Instant::now();
+    let data = TagTranslations::prepare_bundled();
+    println!("prepare {:?}, {} entries", t.elapsed(), data.entries.len());
+    measure("prepare warm", 101, TagTranslations::prepare_bundled);
+    let v = Vocabulary {
+        revision: 1,
+        safe_mode: false,
+        safe_mode_scope: SafeModeScope::Sensitive,
+        personal_approx: vec![],
+        tags: data
+            .entries
+            .iter()
+            .enumerate()
+            .map(|(i, e)| VocabularyTag {
+                id: format!("tag-{i:05}"),
+                namespace: e.namespace,
+                count: 1 + (i % 777) as u32,
+                external: vec![e.external.clone()],
+                aliases: e.aliases.clone(),
+                source_names: vec![],
+                names: e
+                    .names
+                    .iter()
+                    .map(|(l, n)| LocalizedName {
+                        lang: l.clone(),
+                        name: n.clone(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+    };
+    let approx = BuiltinApproxTable::bundled();
+    let t = Instant::now();
+    let s = Search::new(&v, &approx);
+    println!("build {:?}", t.elapsed());
+    let t = Instant::now();
+    bb(s.candidates("蓝发", "zh-CN", 8));
+    println!("first {:?}", t.elapsed());
+    let input = |term| SearchInput {
+        exact: false,
+        conditions: vec![ConditionInput {
+            any: vec![term],
+            negate: false,
+        }],
+    };
+    for w in ["蓝发", "蓝", "不存在的测试词"] {
+        measure(w, 101, || s.candidates(bb(w), "zh-CN", 8));
+        let x = input(TermInput::Text {
+            text: w.into(),
+            dismissed: vec![],
+        });
+        measure("text resolve", 51, || s.resolve(bb(&x), "zh-CN"));
+    }
+    let keys: Vec<_> = v
+        .tags
+        .iter()
+        .rev()
+        .take(100)
+        .map(|e| e.id.clone())
+        .collect();
+    let x = input(TermInput::Tag {
+        id: keys[0].clone(),
+        dismissed: vec![],
+    });
+    measure("last resolve", 101, || s.resolve(bb(&x), "zh-CN"));
+    let build = || {
+        v.tags
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.id.as_str(), i))
+            .collect::<HashMap<_, _>>()
+    };
+    measure("build map", 31, build);
+    let m = build();
+    let linear = || {
+        keys.iter()
+            .map(|id| v.tags.iter().position(|e| e.id == *bb(id)).unwrap())
+            .sum::<usize>()
+    };
+    let indexed = || keys.iter().map(|id| m[bb(id.as_str())]).sum::<usize>();
+    assert_eq!(linear(), indexed());
+    measure("100 linear", 31, linear);
+    measure("100 indexed", 101, indexed);
+    let mut rows = vec![];
+    for i in 0..64u8 {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_fn(32, 32, |x, _| {
+            image::Rgb(if x < 16 {
+                [220, 30, 40]
+            } else {
+                [i * 4, 80, 220]
+            })
+        })
+        .write_to(&mut buf, image::ImageFormat::Png)
+        .unwrap();
+        rows.push(CompactPaletteRow::from(
+            &extract_palette(buf.get_ref()).unwrap(),
+        ));
+    }
+    let cards: Vec<_> = rows.into_iter().cycle().take(100000).collect();
+    let q = ColorQuery::grouped(&[[220, 30, 40]], &[[0, 80, 220]], ColorTolerance::Medium).unwrap();
+    println!(
+        "row {} hits {}",
+        std::mem::size_of::<CompactPaletteRow>(),
+        q.scan(&cards).count()
+    );
+    measure("100k scan", 31, || q.scan(bb(&cards)).count());
+    measure("100k rank", 31, || {
+        let mut hits: Vec<_> = q.scan(bb(&cards)).collect();
+        hits.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+        hits
+    });
+    measure("16 scans", 11, || {
+        (0..16)
+            .map(|_| bb(&q).scan(bb(&cards)).count())
+            .sum::<usize>()
+    });
+}
+```
+
+</details>
 
 ## 5. 可直接拆票的顺序
 
@@ -267,6 +615,8 @@ npm run check -- --rust
 ```
 
 每次按改动选择对应过滤器并确认用例数大于零。涉及命令先重新生成 bindings，保留 command_registry、CommandError、errorText 与镜像守卫。跨入口执行 [清单](../agents/cross-entry-checklist.md)。界面改动需要 Windows WebView2 真机复核。以上为实施票的验证计划。
+
+本次文档验证已复算附录、运行上述三轮 Rust 驱动并检查文档代码块。全量 `npm run check` 的 typecheck、命令名与 Biome 完成，Vitest 出现失败标记后因时限中断（130），无完整归因。单独运行 `npm run check -- App.folder-directory.return smartFolderScope.guard colorSearch.test useSearchTree.test --maxWorkers=1` 通过 43/43，不代表全套通过。
 
 ## 附录 · 可核对的路径清单
 
@@ -734,6 +1084,71 @@ Y F/bindings/commands/imports.ts 47 5 0 52 0 0 0 0
 Y F/bindings/commands/sharePackage.ts 29 1 1 29 0 0 0 0
 Y F/bindings/commands/smartFolders.ts 0 39 0 39 0 0 0 0
 Y F/bindings/commands/workspace.ts 83 14 0 97 0 0 0 0
+```
+
+</details>
+
+<details>
+<summary>从报告清单与 Git 对象复算，仓库根目录运行 Python 3</summary>
+
+```python
+# Run from repository root with Python 3.
+import re, subprocess as sp
+from pathlib import Path
+doc=Path('docs/v1.3.2/v13-slim-perf-domain2-smart-search.md').read_text()
+rows=doc.split('test_del test_now\n')[-1].split(chr(96)*3)[0].splitlines()
+base,end='v1.2.3','v1.3.1'
+prefix=dict(C='crates/kinshoko-core/src',T='crates/kinshoko-core/tests',R='src-tauri/src',F='src')
+diff=sp.check_output(['git','diff','--no-renames','--diff-algorithm=myers','-U0',base,end,
+                      '--','*.rs','*.ts','*.tsx']).decode()
+blocks={s.split(' b/')[0][2:]:s for s in diff.split('diff --git ')[1:]}
+def mask(lines,p):
+    if re.search(r'^T/|/tests/|(?:/|_)tests\.rs$|\.(?:test|fixtures)\.',p):
+        return [1]*len(lines)
+    m=[0]*len(lines)
+    if p.endswith('.rs'):
+        for i,line in enumerate(lines):
+            if line.strip() not in ('#[cfg(test)]','#[test]'):continue
+            indent=line[:len(line)-len(line.lstrip())]
+            for j in range(i,len(lines)):
+                m[j]=1
+                if j==i:continue
+                z=lines[j]
+                if z==indent+'}' or (z.startswith(indent) and z[len(indent):][:1].strip() and z.endswith(';')):
+                    break
+    return m
+cat=sp.Popen(['git','cat-file','--batch'],stdin=sp.PIPE,stdout=sp.PIPE)
+def load(ref,path):
+    cat.stdin.write(f'{ref}:{path}\n'.encode())
+    cat.stdin.flush()
+    h=cat.stdout.readline().split()
+    if h[-1]==b'missing':return []
+    data=cat.stdout.read(int(h[-1]))
+    assert cat.stdout.read(1)==b'\n'
+    return data.decode().splitlines()
+seen=set()
+totals=[0]*8
+for row in rows:
+    group,p,*expected=row.split()
+    path=prefix[p[0]]+p[1:]
+    assert path not in seen
+    seen.add(path)
+    old,new=(mask(load(r,path),p) for r in (base,end))
+    delta=[0]*4
+    for line in blocks[path].splitlines()[1:]:
+        if line.startswith('@@'):
+            pos=[int(n)-1 for n in re.match(r'@@ -(\d+)(?:,\d+)? \+(\d+)',line).groups()]
+        elif line.startswith(('+++ ','--- ','\\')):continue
+        elif line.startswith(('+','-')):
+            i=int(line[0]=='+')
+            delta[1-i+2*(old,new)[i][pos[i]]]+=1
+            pos[i]+=1
+    actual=[len(old)-sum(old),*delta[:2],len(new)-sum(new),sum(old),*delta[2:],sum(new)]
+    assert actual==list(map(int,expected)),p
+    if group<'X':totals=[x+y for x,y in zip(totals,actual)]
+cat.stdin.close()
+assert cat.wait()==0
+print(len(seen),totals)
 ```
 
 </details>
