@@ -32,8 +32,8 @@ import {
 
 // 资料库与工作区的后端镜像（#147 S12-b 从 library/、workspace/ 集中到这里）：组件与 hook 只用镜像。
 
-function readByKey<Args extends unknown[], Value>(read: (...args: Args) => Promise<Value>) {
-  return (key: string) => read(...(JSON.parse(key) as Args));
+function readByKey<Args extends unknown[], Value>(command: () => (...args: Args) => Promise<Value>) {
+  return (key: string) => command()(...(JSON.parse(key) as Args));
 }
 
 const staleView = (error: unknown) => isLensChanged(error) || isCursorExpired(error);
@@ -49,21 +49,21 @@ const IMAGE_TOPICS = [
 
 /** 单图详情的后端镜像（#780）：同一资料库与图共用读取、过期重试与代次防乱序；写入成功后用 `accept` 交回最新详情。 */
 export const imageDetailMirror = createBackendMirror<string, ImageDetail>({
-  read: readByKey(workspaceImage),
+  read: readByKey(() => workspaceImage),
   stale: isLensChanged,
 });
 export const imageDetailKey = (libraryId: string, imageId: string) => JSON.stringify([libraryId, imageId]);
 
 export const imageSetTagsMirror = createBackendMirror<string, TagLabel[]>({
   topics: IMAGE_TOPICS,
-  read: readByKey(imageSetTags),
+  read: readByKey(() => imageSetTags),
   stale: staleView,
 });
 
 /** 选中几张图时共有与部分有的标签、文件夹和分级。键里的图按 id 排好：换了选中的先后不重读。 */
 export const selectionOverviewMirror = createBackendMirror<string, SelectionOverview>({
   topics: IMAGE_TOPICS,
-  read: readByKey(selectionOverview),
+  read: readByKey(() => selectionOverview),
   stale: staleView,
 });
 export const selectionOverviewKey = (libraryId: string, imageIds: readonly string[], lang: string) =>
@@ -107,7 +107,7 @@ export const recentCardsMirror = createBackendMirror<RecentCardsKey, WorkspaceCa
 
 /** 单图标签与统一标签身份的后端镜像（#780）：同一资料库、图与语言共用读取、过期重试与代次防乱序。 */
 export const imageTagsMirror = createBackendMirror<string, CatalogImageTags>({
-  read: readByKey(catalogImageTags),
+  read: readByKey(() => catalogImageTags),
   stale: isLensChanged,
 });
 export const imageTagsKey = (libraryId: string, imageId: string, lang: string) =>
@@ -118,7 +118,7 @@ export const workspaceSidebarKey = (libraryId: string | null, safeMode: boolean)
 
 /** 悬浮栏文件夹菜单的工作区目录镜像：同一资料库与视角共用读取、`workspace` 主题失效、过期重试与防乱序。 */
 export const workspaceSidebarMirror = createBackendMirror<string, Sidebar>({
-  read: readByKey(workspaceSidebar),
+  read: readByKey(() => workspaceSidebar),
   stale: staleView,
   topics: ["workspace"],
 });
