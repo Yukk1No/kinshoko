@@ -1,8 +1,8 @@
 # H05 日志脱敏、崩溃诊断与自助排障
 
-基线 `origin/main@c4b4cb0b27ad2cf9302c26cc109f110b93df9025`。以下行号均相对该提交。前端实测用生产版 React、jsdom、合成数据和替代 Tauri 传输，计数到 IPC 为止。Rust 实测用仓库最低版本 1.95.0、锁定依赖及临时目录编译的 Linux 核心库。Windows 应用壳按源码追踪，未运行桌面应用。下文修复均为建议，未改产品代码。
+基线 `origin/main@c4b4cb0b27ad2cf9302c26cc109f110b93df9025`。以下行号均相对该提交。前端实测用生产版 React、jsdom、合成数据和替代 Tauri 传输，计数到 IPC 为止。Rust 核心库使用锁定依赖，在 Linux 临时目录编译，集成测试用 1.95.0，单元测试用仓库指定的 1.100.0。Windows 应用壳按源码追踪，未运行桌面应用。下文修复均为建议，未改产品代码。
 
-建议先处理 **06** 的锁重入，再合并 **07** 的写失败限流。**01–03、12** 涉及分享范围和控制台原文，**04–05** 是持续失败触发的重复工作，**08–11** 影响证据保存和画师自助定位。
+建议先处理 **06** 的锁重入和 **13** 的旧凭据迁移提示，再合并 **07** 的写失败限流。**01–03、12** 涉及分享范围和控制台原文，**04–05** 是持续失败触发的重复工作，**08–11** 影响证据保存和画师自助定位。
 
 | 验证 | 观察范围 |
 | --- | --- |
@@ -422,4 +422,64 @@ for name in LEGACY {
         Err(e) => return Err(e),
     }
 }
+```
+
+## 13 · 高危（已有旧版凭据） · 旧登录文件加密迁移失败时，明文保留且启动报告没有提示
+
+**复现**　只用仓内临时目录和合成数据。下面的现有用例在 Linux 上通过。`crates/kinshoko-core/src/subscription/pixiv/account/tests.rs:145-167` 明确断言迁移中断后仍为 `LoggedIn`、原文件逐字未变、没有明文临时副本。Linux 的 `crates/kinshoko-dpapi/src/lib.rs:125-132` 会在替换前返回不支持。Windows 可用同一测试的 `fail_next_replace_for_test` 注入替换失败，未在这里执行 Windows 版本。
+
+```sh
+cargo test --locked -p kinshoko-core --lib interrupted_migration_keeps_the_login
+```
+
+**证据**　`crates/kinshoko-core/src/subscription/pixiv/account.rs:101-108,126-159,402-409,452-484` 读到旧格式后丢弃 `write` 结果，继续采用旧登录。加密失败或最终改名失败时，旧 `pixiv-account.json` 中原有的 `refreshToken` 仍是明文。`src-tauri/src/subscription/mod.rs:198-206` 只收到临时文件和待删除标记的处理结果，画师无法得知加密尚未完成。下次启动会重试，持续失败则持续保留。这里没有向运行日志写入 Token，也没有生成新的明文副本。
+
+**修复**　沿用现有保留登录及下次重试的行为，新增固定的迁移失败信号，不把文件内容或系统错误交给界面。先让画师知道风险并能选择退出登录清理。`crates/kinshoko-core/src/subscription/pixiv/account.rs:197-208` 已有退出时清理主文件与临时文件的路径，不能自动删除唯一的旧登录文件。
+
+```diff
+ pub struct OpenedAccount {
++    pub migration_failed: bool,
+     pub account: PixivAccount,
+@@
+     let mut pending_removal_error = None;
++    let mut migration_failed = false;
+@@
+-        read(&path)
++        read(&path, &mut migration_failed)
+@@
+     OpenedAccount {
++        migration_failed,
+         account: PixivAccount {
+@@
+-fn read(path: &Path) -> Option<Saved> {
++fn read(path: &Path, migration_failed: &mut bool) -> Option<Saved> {
+@@
+-            let _ = write(path, &saved);
++            *migration_failed = write(path, &saved).is_err();
+             Some(saved)
+```
+
+```rust
+// src-tauri/src/subscription/mod.rs:199 后，避免仅靠运行日志开关报告
+#[cfg(windows)]
+if opened_account.migration_failed {
+    use crate::ui_text::{Text, text};
+    crate::desktop::win32::show_error(text(Text::LoginTitle), text(Text::LoginMigrationFailed));
+}
+```
+
+复用第 11 项 `LoginTitle`，在 `src-tauri/src/ui_text.rs:9-20,63-75` 增加 `LoginMigrationFailed` 及下方分支。仅当迁移确实失败才提示。第 479 行的标记清理也可能在替换成功后报错，因此文案不声称文件一定仍为明文。
+
+```rust
+Text::LoginMigrationFailed => pick(en,
+    "旧登录信息可能仍未加密。请检查数据文件夹的写入权限后重启，或退出 pixiv 登录清除记录。",
+    "Saved sign-in data may still be unencrypted. Check folder permissions and restart, or sign out of pixiv to clear it."),
+```
+
+将上述测试第 162 行改成下面三行，保留原有登录状态和临时文件断言。另测成功迁移、无文件和已加密三种情况均不提示。
+
+```rust
+let opened = PixivAccount::open_with_report(dir.path(), true);
+assert!(opened.migration_failed);
+let account = opened.account;
 ```
