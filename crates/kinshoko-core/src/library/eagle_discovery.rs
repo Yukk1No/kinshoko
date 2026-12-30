@@ -174,7 +174,7 @@ fn read_settings(path: &Path, depth: usize, paths: &mut Vec<PathBuf>) {
         let Ok(raw) = std::fs::read_to_string(path) else {
             return;
         };
-        let Ok(value) = serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')) else {
+        let Ok(value) = super::eagle::parse::<Value>(&raw) else {
             return;
         };
         fn strings(value: &Value, paths: &mut Vec<PathBuf>) {
@@ -203,17 +203,6 @@ fn read_settings(path: &Path, depth: usize, paths: &mut Vec<PathBuf>) {
     }
 }
 
-fn display_path(path: PathBuf) -> PathBuf {
-    let text = path.to_string_lossy();
-    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
-        return PathBuf::from(format!(r"\\{unc}"));
-    }
-    if let Some(local) = text.strip_prefix(r"\\?\") {
-        return PathBuf::from(local);
-    }
-    path
-}
-
 fn add_candidate(
     path: &Path,
     method: EagleDiscoveryMethod,
@@ -227,10 +216,7 @@ fn add_candidate(
     if expired(deadline) {
         return;
     }
-    let Ok(raw) = std::fs::read_to_string(path.join("metadata.json")) else {
-        return;
-    };
-    let Ok(meta) = serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')) else {
+    let Ok((_, meta)) = super::eagle::read_metadata::<Value>(path) else {
         return;
     };
     if !meta.is_object() || expired(deadline) {
@@ -255,7 +241,7 @@ fn add_candidate(
             .file_stem()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        path: display_path(path),
+        path: path.to_str().map(super::eagle::plain).unwrap_or(path),
         items,
         version: meta
             .get("applicationVersion")
@@ -338,10 +324,7 @@ fn count_items(path: &Path, deadline: Option<Instant>) -> Option<u32> {
             return (!expired(deadline)).then_some(items);
         };
         let Ok(entry) = entry else { continue };
-        if entry
-            .path()
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("info"))
+        if super::eagle::is_item(&entry.path())
             && !expired(deadline)
             && entry.file_type().is_ok_and(|kind| kind.is_dir())
         {

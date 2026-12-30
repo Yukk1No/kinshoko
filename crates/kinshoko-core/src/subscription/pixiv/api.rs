@@ -56,7 +56,6 @@ impl From<AuthError> for SourceError {
 pub struct PixivSource {
     requests: Arc<PixivRequests>,
     epoch: RequestEpoch,
-    agent: ureq::Agent,
     cancel: Arc<AtomicBool>,
     pub(super) priority: Priority,
     #[cfg(test)]
@@ -74,7 +73,6 @@ impl PixivSource {
         priority: Priority,
     ) -> PixivSource {
         PixivSource {
-            agent: requests.agent.clone(),
             requests,
             epoch,
             cancel,
@@ -135,8 +133,7 @@ impl PixivSource {
         on: bool,
         private: bool,
     ) -> Result<(), SourceError> {
-        let write = browse::bookmark_write(illust_id, on, private)?;
-        self.post(write.path, &write.form).map(|_| ())
+        self.post(browse::bookmark_write(illust_id, on, private)?)
     }
 
     /// 应用内浏览（#461 第 5 步）：在 pixiv 上关注或取消关注一位画师。只由画师亲手点出（#409）。
@@ -146,8 +143,11 @@ impl PixivSource {
         on: bool,
         private: bool,
     ) -> Result<(), SourceError> {
-        let write = browse::follow_write(user_id, on, private)?;
-        self.post(write.path, &write.form).map(|_| ())
+        self.post(browse::follow_write(user_id, on, private)?)
+    }
+
+    fn post(&mut self, write: browse::Write) -> Result<(), SourceError> {
+        self.call(write.path, Some(&write.form)).map(|_| ())
     }
 
     /// 查一位画师。没有这位画师时为空。
@@ -232,30 +232,27 @@ impl PixivSource {
     pub fn get(&mut self, path: &str) -> Result<Value, SourceError> {
         let stamp = self.requests.profiles.stamp((self.requests.now)());
         let page = self.call(path, None)?;
-        fn works(page: &Value) -> impl Iterator<Item = &Value> {
-            page["illusts"].as_array().into_iter().flatten()
-        }
-        let previews = page["user_previews"].as_array().into_iter().flatten();
         let mut artists = Vec::new();
-        artists.extend(works(&page).filter_map(|work| Row::observe(&work["user"], stamp)));
-        for preview in previews {
-            artists.extend(Row::observe(&preview["user"], stamp));
-            artists.extend(works(preview).filter_map(|work| Row::observe(&work["user"], stamp)));
+        let mut observe = |group: &Value, preview: bool| {
+            if preview {
+                artists.extend(Row::observe(&group["user"], stamp));
+            }
+            let works = group["illusts"].as_array().into_iter().flatten();
+            artists.extend(works.filter_map(|work| Row::observe(&work["user"], stamp)));
+        };
+        observe(&page, false);
+        for preview in page["user_previews"].as_array().into_iter().flatten() {
+            observe(preview, true);
         }
         self.requests.profiles.observe(self.epoch, artists)?;
         Ok(page)
     }
 
-    /// POST 一个写入接口（表单）。和 GET 排同一个节拍。
-    fn post(&mut self, path: &str, form: &[(&str, String)]) -> Result<Value, SourceError> {
-        self.call(path, Some(form))
-    }
-
     fn call(&mut self, path: &str, form: Option<&[(&str, String)]>) -> Result<Value, SourceError> {
         let url = if path.starts_with("https://") {
-            path.to_owned()
+            std::borrow::Cow::Borrowed(path)
         } else {
-            format!("{API}{path}")
+            std::borrow::Cow::Owned(format!("{API}{path}"))
         };
         for retry in [false, true] {
             let session = self.requests.account.session_for(self.epoch, |token| {
@@ -292,15 +289,11 @@ impl PixivSource {
         if let Some(api) = &self.test_api {
             return api(url);
         }
-        let request = match form {
-            Some(_) => self.agent.post(url),
-            None => self.agent.get(url),
-        }
-        .set("Authorization", &format!("Bearer {token}"))
-        .set("User-Agent", APP_UA)
-        .set("App-OS", "ios")
-        .set("App-OS-Version", "14.6")
-        .set("Accept-Language", ACCEPT_LANGUAGE);
+        let method = if form.is_some() { "POST" } else { "GET" };
+        let request = app_headers(self.requests.agent.request(method, url), APP_UA, "ios")
+            .set("Authorization", &format!("Bearer {token}"))
+            .set("App-OS-Version", "14.6")
+            .set("Accept-Language", ACCEPT_LANGUAGE);
         let response = match form {
             Some(form) => {
                 let pairs: Vec<_> = form
@@ -311,29 +304,43 @@ impl PixivSource {
             }
             None => request.call(),
         };
-        match response {
-            Ok(response) if form.is_some() => Ok(json(response).unwrap_or_default()),
-            Ok(response) => json(response).ok_or(SourceError::Unreadable),
-            Err(ureq::Error::Status(429, _)) => Err(SourceError::RateLimited),
-            Err(ureq::Error::Status(status, response)) => {
-                let body = json(response).unwrap_or_default();
-                let message = body["error"]["message"].as_str().unwrap_or_default();
-                Err(classify(status, message).unwrap_or(SourceError::Status { status }))
-            }
-            Err(ureq::Error::Transport(_)) => Err(SourceError::Network),
+        let body = json(response.map_err(http_error)?);
+        if form.is_some() {
+            Ok(body.unwrap_or_default())
+        } else {
+            body.ok_or(SourceError::Unreadable)
+        }
+    }
+}
+
+pub(super) fn app_headers(request: ureq::Request, ua: &str, os: &str) -> ureq::Request {
+    request.set("User-Agent", ua).set("App-OS", os)
+}
+
+pub(super) fn http_error(error: ureq::Error) -> AuthError {
+    match error {
+        ureq::Error::Transport(_) => AuthError::Network,
+
+        ureq::Error::Status(status, response) => {
+            let body = matches!(status, 400 | 403)
+                .then(|| json(response))
+                .flatten()
+                .unwrap_or_default();
+            let message = body["error"]["message"].as_str().unwrap_or_default();
+            classify(status, message).unwrap_or(AuthError::Status(status))
         }
     }
 }
 
 /// 客户端接口的错误：pixiv 限流时回 429，或回 403 并说明“Rate Limit”；access token 过期时
 /// 回 400 并说明 OAuth 出错。
-fn classify(status: u16, message: &str) -> Option<SourceError> {
+fn classify(status: u16, message: &str) -> Option<AuthError> {
     let lower = message.to_ascii_lowercase();
     match status {
-        429 => Some(SourceError::RateLimited),
-        403 if lower.contains("rate limit") => Some(SourceError::RateLimited),
+        429 => Some(AuthError::RateLimited),
+        403 if lower.contains("rate limit") => Some(AuthError::RateLimited),
         400 if lower.contains("oauth") || lower.contains("invalid_grant") => {
-            Some(SourceError::LoginExpired)
+            Some(AuthError::Rejected)
         }
         _ => None,
     }
@@ -409,8 +416,9 @@ impl Source for PixivSource {
         if !self.requests.pacers.download(self.priority, &self.cancel) {
             return Err(SourceError::Cancelled);
         }
-        self.requests
-            .send(self.epoch, &self.cancel, || images::fetch(&self.agent, url))
+        self.requests.send(self.epoch, &self.cancel, || {
+            images::fetch(&self.requests.agent, url)
+        })
     }
 }
 

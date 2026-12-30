@@ -4,8 +4,8 @@
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -35,10 +35,13 @@ pub enum LoginState {
     },
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Saved {
     /// 解密后的 refresh token 只在内存里；写盘时经过 [`write`] 加密，序列化类型里没有这个字段。
     refresh_token: String,
     account: Account,
+    #[serde(default)]
     expired: bool,
 }
 
@@ -64,19 +67,10 @@ struct ProtectedFile {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct LegacyFile {
-    refresh_token: String,
-    account: Account,
-    #[serde(default)]
-    expired: bool,
-}
-
-#[derive(Deserialize)]
 #[serde(untagged)]
 enum SavedFile {
     Protected(ProtectedFile),
-    Legacy(LegacyFile),
+    Legacy(Saved),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -89,7 +83,7 @@ struct State {
     epoch: RequestEpoch,
     saved: Option<Saved>,
     /// 本次运行中换到的会话；access token 过期前复用。
-    session: Option<Session>,
+    session: Option<Arc<Session>>,
 }
 
 /// pixiv 登录。线程安全：订阅检查线程与界面命令共用一份。
@@ -111,6 +105,16 @@ pub struct OpenedAccount {
     pub temporary_cleanup_error: Option<Failure>,
     /// 卸载或退出留下的主文件待删标记还没消费完。只带系统错误；标记没清完时不会采用主文件里的登录。
     pub pending_removal_error: Option<Failure>,
+}
+
+impl Session {
+    fn saved(&self) -> Saved {
+        Saved {
+            refresh_token: self.refresh_token.clone(),
+            account: self.account.clone(),
+            expired: false,
+        }
+    }
 }
 
 impl PixivAccount {
@@ -183,15 +187,11 @@ impl PixivAccount {
     /// 登录窗口换到会话后记下它。
     pub fn logged_in(&self, session: Session) -> io::Result<()> {
         let mut state = self.lock();
-        let saved = Saved {
-            refresh_token: session.refresh_token.clone(),
-            account: session.account.clone(),
-            expired: false,
-        };
+        let saved = session.saved();
         write(&self.path, &saved)?;
         state.epoch.account += 1;
         state.saved = Some(saved);
-        state.session = Some(session);
+        state.session = Some(Arc::new(session));
         Ok(())
     }
 
@@ -279,24 +279,21 @@ impl PixivAccount {
         &self,
         epoch: RequestEpoch,
         refresh: impl FnOnce(&str) -> Result<Session, SourceError>,
-    ) -> Result<Session, SourceError> {
+    ) -> Result<Arc<Session>, SourceError> {
+        let fresh = |state: &State| state.session.as_ref().filter(|s| !s.expired()).cloned();
         {
             let state = self.lock();
             self.verify(&state, epoch)?;
-            if let Some(session) = &state.session
-                && !session.expired()
-            {
-                return Ok(session.clone());
+            if let Some(session) = fresh(&state) {
+                return Ok(session);
             }
         }
         let _refreshing = self.refreshing.lock().unwrap_or_else(|e| e.into_inner());
         let refresh_token = {
             let state = self.lock();
             let saved = self.verify(&state, epoch)?;
-            if let Some(session) = &state.session
-                && !session.expired()
-            {
-                return Ok(session.clone());
+            if let Some(session) = fresh(&state) {
+                return Ok(session);
             }
             saved.refresh_token.clone()
         };
@@ -305,13 +302,10 @@ impl PixivAccount {
         let saved = self.verify(&state, epoch)?;
         match result {
             Ok(session) if session.account.user_id == saved.account.user_id => {
-                let saved = Saved {
-                    refresh_token: session.refresh_token.clone(),
-                    account: session.account.clone(),
-                    expired: false,
-                };
+                let saved = session.saved();
                 let _ = write(&self.path, &saved);
                 state.saved = Some(saved);
+                let session = Arc::new(session);
                 state.session = Some(session.clone());
                 Ok(session)
             }
@@ -408,12 +402,7 @@ fn combine_removals<const N: usize>(removals: [(&Path, io::Result<()>); N]) -> i
 fn read(path: &Path) -> Option<Saved> {
     let file: SavedFile = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
     match file {
-        SavedFile::Legacy(legacy) => {
-            let saved = Saved {
-                refresh_token: legacy.refresh_token,
-                account: legacy.account,
-                expired: legacy.expired,
-            };
+        SavedFile::Legacy(saved) => {
             // 写不成时仍用读到的登录继续运行，下次启动再迁移；临时文件只有密文，不写明文副本。
             let _ = write(path, &saved);
             Some(saved)

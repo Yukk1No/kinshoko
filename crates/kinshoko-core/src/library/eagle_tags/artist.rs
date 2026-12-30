@@ -27,7 +27,7 @@ pub(in crate::library) fn resolve_artist(
     Ok(id)
 }
 
-fn raw_tags(item: &Value) -> impl Iterator<Item = &str> {
+pub(super) fn raw_tags(item: &Value) -> impl Iterator<Item = &str> {
     item["tags"]
         .as_array()
         .into_iter()
@@ -89,80 +89,88 @@ fn upgrade(tx: &Transaction) -> Result<(), Error> {
              AND f.source = 'eagle:' || b.source_id || ':' || b.external_id
          WHERE f.tag_id = ?1 ORDER BY f.image_id, f.source",
     )?;
-    for id in legacy_tags {
-        let names = tag_names(tx, &id)?;
-        if !names.iter().any(|name| artist_name(name).is_some()) {
-            continue;
-        }
-        let rows: Vec<(String, String, String)> = bindings
-            .query_map([&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-            .collect::<Result<_, _>>()?;
-        let mut targets = BTreeSet::new();
-        let mut replaced_names = BTreeSet::new();
-        for (image, source, raw) in rows {
-            let item = serde_json::from_str(raw.trim_start_matches('\u{feff}')).unwrap_or_default();
-            let matching = raw_tags(&item).filter(|raw| names.iter().any(|name| name == raw));
-            let mut replaced = false;
-            let mut keep_general = false;
-            for raw in matching {
-                let Some(name) = artist_name(raw) else {
-                    keep_general = true;
-                    continue;
-                };
-                let previous_lang = tx
-                    .prepare_cached("SELECT lang FROM tag_source_name WHERE tag_id = ?1 AND name = ?2 AND source = 'eagle'")?
-                    .query_row(params![id, raw], |r| r.get(0))
-                    .optional()?;
-                let target = match resolve_artist(tx, name, previous_lang) {
-                    Ok(target) => target,
-                    // Keep the original fact when the artist name already refers to multiple tags.
-                    Err(Error::AmbiguousTag(_)) => {
+    for batch in legacy_tags.chunks(tags::TAG_BATCH) {
+        for (id, names) in tag_names(tx, batch)? {
+            if !names.iter().any(|name| artist_name(name).is_some()) {
+                continue;
+            }
+            let rows: Vec<(String, String, String)> = bindings
+                .query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<Result<_, _>>()?;
+            let mut targets = BTreeSet::new();
+            let mut replaced_names = BTreeSet::new();
+            for (image, source, raw) in rows {
+                let item = crate::library::eagle::parse(&raw).unwrap_or_default();
+                let matching = raw_tags(&item).filter(|raw| names.iter().any(|name| name == raw));
+                let mut replaced = false;
+                let mut keep_general = false;
+                for raw in matching {
+                    let Some(name) = artist_name(raw) else {
                         keep_general = true;
                         continue;
-                    }
-                    Err(error) => return Err(error),
-                };
-                tx.execute(
-                    "INSERT OR IGNORE INTO tag_fact (image_id, tag_id, source, score)
-                     SELECT image_id, ?4, source, score FROM tag_fact
-                     WHERE tag_id = ?1 AND image_id = ?2 AND source = ?3",
-                    params![id, image, source, target],
-                )?;
-                // A correction to the source must not undo an artist's rejection on this image.
-                tx.execute(
-                    "INSERT OR IGNORE INTO tag_decision (image_id, tag_id, decision, decided_at)
-                     SELECT image_id, ?3, decision, decided_at FROM tag_decision
-                     WHERE tag_id = ?1 AND image_id = ?2 AND decision = 'reject'",
-                    params![id, image, target],
-                )?;
-                targets.insert(target);
-                replaced_names.insert(raw.to_owned());
-                replaced = true;
-                changed = true;
+                    };
+                    let previous_lang = tx
+                        .prepare_cached(
+                            "SELECT lang FROM tag_source_name
+                             WHERE tag_id = ?1 AND name = ?2 AND source = 'eagle'",
+                        )?
+                        .query_row(params![id, raw], |r| r.get(0))
+                        .optional()?;
+                    let target = match resolve_artist(tx, name, previous_lang) {
+                        Ok(target) => target,
+                        // Keep the original fact when the artist name already refers to multiple tags.
+                        Err(Error::AmbiguousTag(_)) => {
+                            keep_general = true;
+                            continue;
+                        }
+                        Err(error) => return Err(error),
+                    };
+                    execute_cached(
+                        tx,
+                        "INSERT OR IGNORE INTO tag_fact (image_id, tag_id, source, score)
+                         SELECT image_id, ?4, source, score FROM tag_fact
+                         WHERE tag_id = ?1 AND image_id = ?2 AND source = ?3",
+                        params![id, image, source, target],
+                    )?;
+                    // A correction to the source must not undo an artist's rejection on this image.
+                    execute_cached(
+                        tx,
+                        "INSERT OR IGNORE INTO tag_decision (image_id, tag_id, decision, decided_at)
+                         SELECT image_id, ?3, decision, decided_at FROM tag_decision
+                         WHERE tag_id = ?1 AND image_id = ?2 AND decision = 'reject'",
+                        params![id, image, target],
+                    )?;
+                    targets.insert(target);
+                    replaced_names.insert(raw.to_owned());
+                    replaced = true;
+                    changed = true;
+                }
+                if replaced && !keep_general {
+                    execute_cached(
+                        tx,
+                        "DELETE FROM tag_fact WHERE tag_id = ?1 AND image_id = ?2 AND source = ?3",
+                        params![id, image, source],
+                    )?;
+                }
             }
-            if replaced && !keep_general {
-                tx.execute(
-                    "DELETE FROM tag_fact WHERE tag_id = ?1 AND image_id = ?2 AND source = ?3",
-                    params![id, image, source],
-                )?;
+            if targets.len() != 1 {
+                continue;
             }
-        }
-        if targets.len() == 1 && !has_external(tx, &id)? {
-            let still_in_use: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM tag_fact WHERE tag_id = ?1)
+            let in_use: bool = tx.prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM tag_external WHERE tag_id = ?1)
+                     OR EXISTS (SELECT 1 FROM tag_fact WHERE tag_id = ?1)
                      OR EXISTS (SELECT 1 FROM tag_source_name WHERE tag_id = ?1 AND source <> 'eagle')",
-                [&id],
-                |r| r.get(0),
-            )?;
-            if !still_in_use {
+            )?.query_row([id], |r| r.get(0))?;
+            if !in_use {
                 // Carry over curation and the catalog mapping when the entire old tag moves.
                 for name in replaced_names {
-                    tx.execute(
+                    execute_cached(
+                        tx,
                         "DELETE FROM tag_source_name WHERE tag_id = ?1 AND name = ?2 AND source = 'eagle'",
                         params![id, name],
                     )?;
                 }
-                tags::merge(tx, &id, targets.first().expect("one target"))?;
+                tags::merge(tx, id, targets.first().expect("one target"))?;
             }
         }
     }

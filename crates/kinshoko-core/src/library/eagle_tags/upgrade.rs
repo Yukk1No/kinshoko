@@ -23,14 +23,11 @@ pub(super) fn upgrade(tx: &Transaction) -> Result<(), Error> {
         )?;
         for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
             let (tag_id, raw) = row?;
-            let item: serde_json::Value =
-                serde_json::from_str(raw.trim_start_matches('\u{feff}')).unwrap_or_default();
-            let own = originals.entry(tag_id).or_default();
-            for tag in item["tags"].as_array().into_iter().flatten() {
-                if let Some(tag) = tag.as_str() {
-                    own.insert(tag.trim().to_owned());
-                }
-            }
+            let item = crate::library::eagle::parse(&raw).unwrap_or_default();
+            originals
+                .entry(tag_id)
+                .or_default()
+                .extend(artist::raw_tags(&item).map(str::to_owned));
         }
     }
     let named: Vec<(String, String, String)> = {
@@ -51,7 +48,8 @@ pub(super) fn upgrade(tx: &Transaction) -> Result<(), Error> {
         {
             continue;
         }
-        tx.execute(
+        execute_cached(
+            tx,
             "DELETE FROM tag_name WHERE tag_id = ?1 AND lang = ?2",
             params![tag_id, lang],
         )?;
@@ -69,27 +67,26 @@ pub(super) fn upgrade(tx: &Transaction) -> Result<(), Error> {
         &TagTranslations::bundled(),
     );
     let mut changed = Vec::new();
-    for tag_id in converted {
-        // 并入别的标签后就不在了。
-        let exists: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM tag WHERE id = ?1)",
-            [&tag_id],
-            |r| r.get(0),
-        )?;
-        if !exists {
-            continue;
-        }
-        let external: Option<String> = tx
-            .query_row(
-                "SELECT name FROM tag_external WHERE tag_id = ?1 ORDER BY name LIMIT 1",
-                [&tag_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        match external {
-            Some(external) => settle(tx, &vocabulary, &tag_id, &external)?,
-            None => {
-                match_tag(tx, &vocabulary, &tag_id, &mut changed)?;
+    let mut external = tx.prepare_cached(
+        "SELECT (SELECT name FROM tag_external WHERE tag_id = ?1 ORDER BY name LIMIT 1)
+         FROM tag WHERE id = ?1",
+    )?;
+    for batch in converted
+        .into_iter()
+        .collect::<Vec<_>>()
+        .chunks(tags::TAG_BATCH)
+    {
+        for (id, names) in tag_names(tx, batch)? {
+            // 并入别的标签后就不在了。
+            match external
+                .query_row([id], |r| r.get::<_, Option<String>>(0))
+                .optional()?
+            {
+                Some(Some(name)) => settle(tx, &vocabulary, id, &name)?,
+                Some(None) => {
+                    match_tag(tx, &vocabulary, id, &names, &mut changed)?;
+                }
+                None => continue,
             }
         }
     }

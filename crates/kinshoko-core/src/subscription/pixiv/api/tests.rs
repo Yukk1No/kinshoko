@@ -52,6 +52,7 @@ fn sources_made_one_after_another_share_their_connection() {
 
 #[test]
 fn rate_limits_and_expired_tokens_are_recognised() {
+    let classify = |status, message: &str| super::classify(status, message).map(SourceError::from);
     assert_eq!(classify(429, ""), Some(SourceError::RateLimited));
     assert_eq!(classify(403, "Rate Limit"), Some(SourceError::RateLimited));
     assert_eq!(

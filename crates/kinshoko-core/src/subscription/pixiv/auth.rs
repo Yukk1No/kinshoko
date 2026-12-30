@@ -156,30 +156,17 @@ fn client_time() -> (String, String) {
 
 fn token(form: &[(&str, &str)]) -> Result<Session, AuthError> {
     let (time, hash) = client_time();
-    let response = super::api::agent()
-        .post(TOKEN_URL)
-        .set("User-Agent", AUTH_UA)
-        .set("App-OS", "android")
+    use super::api;
+    let response = api::app_headers(api::agent().post(TOKEN_URL), AUTH_UA, "android")
         .set("X-Client-Time", &time)
         .set("X-Client-Hash", &hash)
-        .send_form(form);
-    match response {
-        Ok(r) => session(&super::api::json(r).ok_or(AuthError::Unreadable)?),
-        // pixiv 对作废的 refresh token 与 code 回 400（invalid_grant）。
-        Err(ureq::Error::Status(400, _)) => Err(AuthError::Rejected),
-        Err(ureq::Error::Status(429, _)) => Err(AuthError::RateLimited),
-        Err(ureq::Error::Status(403, response)) => {
-            let body = super::api::json(response).unwrap_or_default();
-            let message = body["error"]["message"].as_str().unwrap_or_default();
-            if message.to_ascii_lowercase().contains("rate limit") {
-                Err(AuthError::RateLimited)
-            } else {
-                Err(AuthError::Status(403))
-            }
-        }
-        Err(ureq::Error::Status(code, _)) => Err(AuthError::Status(code)),
-        Err(ureq::Error::Transport(_)) => Err(AuthError::Network),
-    }
+        .send_form(form)
+        .map_err(|error| match error {
+            // pixiv 对作废的 refresh token 与 code 回 400（invalid_grant）。
+            ureq::Error::Status(400, _) => AuthError::Rejected,
+            other => api::http_error(other),
+        })?;
+    session(&api::json(response).ok_or(AuthError::Unreadable)?)
 }
 
 fn session(v: &Value) -> Result<Session, AuthError> {
