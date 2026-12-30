@@ -14,6 +14,7 @@ import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { isEditableTarget } from "../keymap/KeymapRegistry";
 import { overlayOpen } from "../keymap/overlay";
 import { usePageKeymap } from "../keymap/usePageKeymap";
+import { useSmartFolderListError } from "../library/useSmartFolderListError";
 import { folderPath } from "../library/WorkspacePaneRows";
 import { workspaceDirectoriesKey, workspaceDirectoriesMirror } from "../state/library";
 import { useBackendMirrors } from "../ipc/useBackendMirror";
@@ -109,6 +110,7 @@ export function useNavigationHistory(
   status: SubscriptionStatus | null,
   blocked: boolean,
   smartFolders: SmartFolders,
+  onError: (error: unknown) => void,
 ) {
   const login = status?.login;
   const account = login && login.state !== "loggedOut" ? login.account.userId : null;
@@ -124,6 +126,8 @@ export function useNavigationHistory(
   // this traversal, including earlier misses while checking the next candidate.
   const [pending, setPending] = useState<PendingMove | null>(null);
   const lists = useBackendMirrors(smartFolders.smartFoldersMirror, pending?.libraries ?? []);
+  // Only the last list is being checked. Earlier ones stay subscribed for the retry.
+  useSmartFolderListError(lists.at(-1), onError);
   const navigate = useEffectEvent((step: -1 | 1, event?: Event) => {
     const retry = event ? null : pending;
     const source = session.history.current;

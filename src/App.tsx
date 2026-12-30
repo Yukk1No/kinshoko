@@ -291,6 +291,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
     subscriptions.status,
     showSettings || showCreate || nameWizard || safe !== lensSafe,
     smartFolders,
+    (error) => toast.error(errorText(error)),
   );
   const shell = (
     <UiScaleContext value={uiScalePercent / 100}>
