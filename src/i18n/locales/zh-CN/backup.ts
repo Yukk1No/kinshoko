@@ -48,6 +48,7 @@ export default {
   },
   restore: {
     empty: "备份位置里还没有完整的备份。",
+    restoredFrom: "所选备份：{{at}}",
     snapshotLabel: "恢复 {{at}} 的备份",
     snapshot_other: "图库 {{libraries}}，参考组 {{count, number}} 个",
     busy: "正在恢复并核对…",
