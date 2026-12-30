@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { i18n } from "../i18n";
+import { isLensChanged } from "../ipc";
 import { errorText } from "../ipc/commandError";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { paletteFillKey, paletteFillMirror } from "../state/colors";
 import { useToast } from "../ui/Toast";
 
@@ -17,7 +18,13 @@ export type ColorProgress = { state: "running"; left: number; share: number } | 
  */
 export function useColorProgress(safe: boolean | undefined): ColorProgress | null {
   const toast = useToast();
-  const fill = useBackendMirror(paletteFillMirror, paletteFillKey(safe ?? true), safe !== undefined).value;
+  const mirror = useBackendMirror(paletteFillMirror, paletteFillKey(safe ?? true), safe !== undefined);
+  const fill = mirror.value;
+  const report = useCallback(
+    (error: unknown) => toast.error(i18n.t("colors:palettes.readFailed", { error: errorText(error) })),
+    [toast],
+  );
+  useMirrorErrorReport(mirror.error, report, isLensChanged);
   const [done, setDone] = useState(false);
   const before = useRef<string | null>(null);
   const reported = useRef<string | null>(null);

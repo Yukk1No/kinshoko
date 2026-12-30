@@ -146,6 +146,14 @@ describe("右下角的后台进度", () => {
     expect(pills()).toHaveLength(0);
   });
 
+  it("读不出进度时报一次原因，订阅页在前面时也一样", async () => {
+    const fake = await mount(quiet, settledFill, { slot: "subscriptions" });
+    fake.on("palette_fill_status", () => Promise.reject({ code: "system", detail: "磁盘已满" }));
+    await act(() => pushStateChanged(["palette-fill"]));
+    const read = () => toasts().filter((t) => t?.startsWith("无法读取整理颜色的进度："));
+    await waitFor(() => expect(read()).toHaveLength(1));
+  });
+
   it("旁边写不下字时只画圈，读屏与悬停写全", async () => {
     await mount(quiet, filling(435), { roomy: false });
     const mark = await screen.findByRole("img", { name: "正在整理颜色，剩 435 张" });

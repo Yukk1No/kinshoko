@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { PaletteFillStatus } from "../bindings/PaletteFillStatus";
 import { fakeBackend } from "../test/backend";
 import { pushStateChanged } from "../test/stateChanged";
-import type { ColorSource } from "./useColorCounts";
+import { type ColorSource, EVERYWHERE } from "./useColorCounts";
 import { usePaletteFill } from "./usePaletteFill";
 
 const BROKEN = 435;
@@ -108,4 +108,23 @@ it("数不出还有几张没算完时，报一次原因", async () => {
   hook(A, report);
   await waitFor(() => expect(report).toHaveBeenCalledTimes(1));
   expect(starts()).toBe(0);
+});
+
+it("补的途中又导入几张：补完只放过读不出颜色的，新来的接着补", async () => {
+  let cover = { ready: 100, pending: 10 };
+  fake.on("color_counts", () => ({ counts: [], palettes: { ...cover, version: fill.version } }));
+  hook(EVERYWHERE);
+  await waitFor(() => expect(starts()).toBe(1));
+  // 10 张里 3 张读不出；途中导入的 5 张不在这一批里。
+  cover = { ready: 107, pending: 8 };
+  fill = { state: "completed", filled: 7, failed: 3, remaining: 0, version: 2 };
+  await act(() => pushStateChanged(["palette-fill", "workspace"]));
+  await waitFor(() => expect(starts()).toBe(2));
+
+  cover = { ready: 112, pending: 3 };
+  fill = { state: "completed", filled: 5, failed: 3, remaining: 0, version: 3 };
+  await act(() => pushStateChanged(["palette-fill", "workspace"]));
+  await act(async () => {});
+  await act(async () => {});
+  expect(starts()).toBe(2);
 });

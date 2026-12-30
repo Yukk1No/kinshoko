@@ -54,8 +54,7 @@ export function usePaletteFill({
   onError: (error: unknown) => void;
 }) {
   const fillKey = paletteFillKey(safe);
-  const progress = useBackendMirror(paletteFillMirror, fillKey, enabled);
-  const fill: PaletteFillStatus | null = progress.value;
+  const fill: PaletteFillStatus | null = useBackendMirror(paletteFillMirror, fillKey, enabled).value;
   const state = fill?.state ?? "idle";
   const running = state === "running";
   const place = paletteCoverageKey(here, safe);
@@ -63,16 +62,15 @@ export function usePaletteFill({
   const refetch = useMemo(() => [state, turn], [state, turn]);
   const counted = useBackendMirror(paletteCoverageMirror, place, enabled, refetch);
   const coverage = counted.value;
-  // 两样都读到才会开始补：读不出来时说明原因。
-  useMirrorErrorReport(progress.error, onError, isLensChanged);
+  // 数不出来就不会开始补：说明原因。补到哪了读不出来时由右下角的进度报（useColorProgress）。
   useMirrorErrorReport(counted.error, onError, isLensChanged);
 
   const [asking, setAsking] = useState(false);
   /** 后端正在补的是哪里：回话到了才换，`fill` 里的剩余说的就是这里。 */
   const [filling, setFilling] = useState("");
   /** 各个位置补完以后仍算不出颜色的几张：走开再回来也不再为它们重启，不计入未就绪。 */
-  const [spared, setSpared] = useState<Record<string, { version: number; count: number }>>({});
-  const begun = useRef({ place: "", stamp: "" });
+  const [spared, setSpared] = useState<Record<string, { batch: string; count: number }>>({});
+  const begun = useRef({ place: "", stamp: "", total: 0 });
   const swept = useRef("");
   const known = spared[place]?.count ?? 0;
   const missing = coverage ? Math.max(0, coverage.pending - known) : 0;
@@ -86,9 +84,13 @@ export function usePaletteFill({
       state === "completed" &&
       fill.failed > 0 &&
       coverage.version >= fill.version &&
-      spared[place]?.version !== fill.version
-    )
-      return setSpared({ ...spared, [place]: { version: fill.version, count: coverage.pending } });
+      spared[place]?.batch !== begun.current.stamp
+    ) {
+      // 途中导入的不在这一批里：多出来的几张不算，接着补。
+      const added = Math.max(0, total - begun.current.total);
+      const count = Math.max(0, coverage.pending - added);
+      return setSpared({ ...spared, [place]: { batch: begun.current.stamp, count } });
+    }
     if (state === "failed" && !active) return;
     // 后台正在补别处时，零星几张等它补完；一大批才让它先补眼前的。
     if (running && (mine || !isBulk(missing, total))) return;
@@ -105,7 +107,7 @@ export function usePaletteFill({
     if (begun.current.stamp === stamp) return;
     // 整个图库补到一半，让给眼前的一大批：记着还没补完，眼前的补完再接着补。
     if (running && begun.current.place === everyplace && at !== everyplace) swept.current = "";
-    begun.current = { place: at, stamp };
+    begun.current = { place: at, stamp, total };
     setAsking(true);
     startPaletteFill(target, safe)
       .then(
