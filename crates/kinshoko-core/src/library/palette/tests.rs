@@ -315,3 +315,54 @@ fn every_gate_sample_round_trips_through_storage() {
         );
     }
 }
+
+#[test]
+fn import_frame_matches_original_bytes_and_skips_non_srgb_and_stripes() {
+    use crate::fidelity::{DEFAULT_DOWNSCALE, budget, render::render_with_sample};
+    let capture = |bytes: &[u8], widths: &[u32]| {
+        let input = inspect(bytes).unwrap().unwrap();
+        let permit = budget::reserve_decode(&input, None).unwrap();
+        let mut sample = None;
+        render_with_sample(
+            &permit,
+            bytes,
+            &input,
+            widths,
+            DEFAULT_DOWNSCALE,
+            Some((SAMPLE, &mut sample)),
+        )
+        .unwrap();
+        sample.map(|pair| from_sample(&pair).encode())
+    };
+    let mut reused = 0;
+    for fixture in gate::samples().into_iter().filter(|s| s.gated) {
+        if let Some(card) = capture(&fixture.bytes, &[32, 384]) {
+            assert_eq!(
+                card,
+                extract_palette(&fixture.bytes).unwrap().encode(),
+                "{}",
+                fixture.file_name
+            );
+            reused += 1;
+        }
+    }
+    assert!(reused > 0);
+    let p3 = bands16(&[[0.2, 0.4, 0.6]; 3], Some(profiles::display_p3_icc()));
+    assert!(capture(&p3, &[32, 384]).is_none());
+    let stripes = png_with(
+        512,
+        256,
+        ExtendedColorType::Rgb8,
+        None,
+        &vec![123; 512 * 256 * 3],
+    );
+    assert!(capture(&stripes, &[32, 384]).is_none());
+    for bytes in [
+        png(1, 1, |_, _| [255, 0, 1, 0]),
+        png(253, 211, |x, y| [x as u8, y as u8, 10, (x * y) as u8]),
+        stripes,
+    ] {
+        let card = capture(&bytes, &[32, 768]).unwrap();
+        assert_eq!(card, extract_palette(&bytes).unwrap().encode());
+    }
+}

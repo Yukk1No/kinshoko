@@ -2,15 +2,21 @@
 
 use super::*;
 use crate::fidelity::budget::BudgetPermit;
+use crate::palette_cache::PaletteKey;
 use std::io::Read;
 
 /// 核对过内容的原图字节，连同它占用的读入预算；用完就放下。
 pub(crate) struct VerifiedSource {
     bytes: Vec<u8>,
+    key: PaletteKey,
     _input: BudgetPermit,
 }
 
 impl VerifiedSource {
+    pub(crate) fn key(&self) -> PaletteKey {
+        self.key
+    }
+
     pub(crate) fn bytes(&self) -> &[u8] {
         &self.bytes
     }
@@ -29,13 +35,15 @@ fn read_source(path: &Path, sha: &str) -> Result<VerifiedSource, Error> {
         .try_reserve_exact(capacity)
         .map_err(std::io::Error::other)?;
     file.by_ref().take(size).read_to_end(&mut bytes)?;
-    if bytes.len() != capacity
-        || file.read(&mut [0])? != 0
-        || format!("{:x}", Sha256::digest(&bytes)) != sha
-    {
+    if bytes.len() != capacity || file.read(&mut [0])? != 0 {
+        return Err(Error::SourceChanged);
+    }
+    let key = PaletteKey::digest(&bytes);
+    if Some(key) != PaletteKey::from_sha256(sha) {
         return Err(Error::SourceChanged);
     }
     Ok(VerifiedSource {
+        key,
         bytes,
         _input: input,
     })
@@ -274,4 +282,29 @@ fn warn_cache_write(error: &std::io::Error) {
     drop(last);
     // 不上界面：运行日志只记录缓存写入失败的类别，不包含原图或缓存路径。
     crate::diagnostics::warn("缩略图缓存写入失败，使用已渲染的图片", error.kind());
+}
+
+#[cfg(test)]
+#[test]
+fn palette_reuses_the_verified_digest_and_rejects_a_different_target() {
+    use crate::palette_cache::{PaletteKey, PrepareError, PreparedPalette};
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(2, 3)
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    let bytes = bytes.into_inner();
+    std::fs::write(file.path(), &bytes).unwrap();
+    let sha = format!("{:x}", Sha256::digest(&bytes));
+    let key = PaletteKey::from_sha256(&sha).unwrap();
+    let source = read_source(file.path(), &sha).unwrap();
+    PreparedPalette::verified(key, &source).unwrap();
+    let other = PaletteKey::from_sha256(&"0".repeat(64)).unwrap();
+    assert!(matches!(
+        PreparedPalette::verified(other, &source),
+        Err(PrepareError::IdentityMismatch)
+    ));
+    assert_eq!(crate::palette_cache::SOURCE_HASHES.get(), 1);
+    PreparedPalette::extract(key, &bytes).unwrap();
+    assert_eq!(crate::palette_cache::SOURCE_HASHES.get(), 2);
 }

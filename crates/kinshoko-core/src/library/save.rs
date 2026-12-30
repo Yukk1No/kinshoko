@@ -39,12 +39,13 @@ impl Library {
             source,
             options,
             destination.clone(),
-            false,
+            Default::default(),
         )
     }
 
     pub(crate) fn import_owned(
         &self,
+        palettes: Option<super::PaletteSender>,
         source: ImportSource,
         options: ImportOptions,
         destination: &SaveDestination,
@@ -54,7 +55,11 @@ impl Library {
             source,
             options,
             destination.clone(),
-            destination.folder_id.is_some(),
+            super::import::ImportExtras {
+                track: destination.folder_id.is_some(),
+                palettes,
+                ..Default::default()
+            },
         )
     }
 

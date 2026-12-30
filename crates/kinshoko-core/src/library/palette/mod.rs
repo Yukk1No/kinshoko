@@ -34,7 +34,7 @@ pub use query::{
 };
 
 /// 取色时把图缩到最长边这么多像素：细的领带和勾线还分得出。改动它要提升 [`codec`] 的版本。
-const SAMPLE: u32 = 192;
+pub(super) const SAMPLE: u32 = 192;
 
 /// 主色的槽数。
 const MAIN: usize = 5;
@@ -175,7 +175,11 @@ pub fn extract_palette(bytes: &[u8]) -> Result<ImagePalette, PaletteError> {
         },
         RenderError::Decode(detail) => PaletteError::Undecodable(detail),
     })?;
-    Ok(extract::extract(&sample))
+    Ok(from_sample(&sample))
+}
+
+pub(super) fn from_sample(sample: &crate::fidelity::render::ColourSample) -> ImagePalette {
+    extract::extract(sample)
 }
 
 /// 取色时两种颜色差多少。黑白灰与彩色用同一把尺，色度的差放大一些。

@@ -128,13 +128,14 @@ fn failed(error: ImportItemError) -> (ImportOutcome, Option<i64>) {
 }
 
 pub(super) fn complete_batch(inner: &Inner, prepared: Vec<Prepared>) -> Vec<(ImportOutcome, bool)> {
-    complete_tracked_batch(inner, prepared, None)
+    complete_tracked_batch(inner, prepared, None, None)
 }
 
 pub(super) fn complete_tracked_batch(
     inner: &Inner,
     prepared: Vec<Prepared>,
     task: Option<&str>,
+    palettes: Option<&PaletteSender>,
 ) -> Vec<(ImportOutcome, bool)> {
     let mut outcomes = vec![None; prepared.len()];
     let mut rows = Vec::new();
@@ -169,6 +170,8 @@ pub(super) fn complete_tracked_batch(
         timed(|s| &mut s.commit, || commit_batch(inner, &mut rows, task));
     }
     let mut changed_ids = Vec::new();
+    let mut cards = Vec::new();
+    let mut cancel = None;
     let mut placeholders = Vec::new();
     let mut grids = Vec::new();
     let mut latest_revision = None;
@@ -178,6 +181,17 @@ pub(super) fn complete_tracked_batch(
             if revision.is_some() {
                 changed_ids.push(id.to_owned());
                 latest_revision = revision;
+            }
+            if let Some(card) = row.derivatives.palette {
+                cancel = row.record.cancel.clone();
+                cards.push((
+                    crate::workspace::WorkspaceSourceTarget {
+                        library_id: inner.info.id.clone(),
+                        image_id: id.to_owned(),
+                        content_id: row.record.sha.clone(),
+                    },
+                    card,
+                ));
             }
             if let Some(placeholder) = row.derivatives.placeholder {
                 placeholders.push((row.record.sha.clone(), placeholder.mime, placeholder.bytes));
@@ -192,6 +206,11 @@ pub(super) fn complete_tracked_batch(
                 ImportOutcome::Imported { .. } | ImportOutcome::NewVersion { .. }
             );
         outcomes[row.index] = Some((outcome, changed));
+    }
+    // Never wait for a session lock from the import thread. A full queue leaves
+    // these originals for normal on-demand fill.
+    if let (Some(tx), Some(cancel)) = (palettes, cancel) {
+        let _ = tx.try_send((cancel, cards));
     }
     timed(
         |s| &mut s.placeholder,

@@ -799,3 +799,50 @@ fn an_unusable_cache_is_an_error_and_later_calls_recover() {
     assert_eq!(f.fill(&sources).filled, 1);
     assert_eq!(f.counts(&sources), (1, 0));
 }
+
+#[test]
+fn imported_frame_is_cached_byte_for_byte_only_under_the_original_grant() {
+    use kinshoko_core::library::{ImportSource, SaveDestination};
+    for stale in [false, true] {
+        let f = Fixture::new(false);
+        let library = f.library("frames");
+        let path = f.dir.path().join("frame.jpg");
+        image::RgbImage::from_fn(421, 237, |x, y| {
+            image::Rgb([x as u8, y as u8, (x * y) as u8])
+        })
+        .save(&path)
+        .unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let (_, pending) = f
+            .session
+            .start_import_with_palettes(
+                SaveDestination {
+                    library_id: library.info().id,
+                    folder_id: None,
+                },
+                ImportSource { paths: vec![path] },
+                Default::default(),
+            )
+            .unwrap();
+        if stale {
+            f.commit(true);
+            f.commit(false);
+        }
+        f.session.cache_import_palettes(pending);
+        let dirs = DataDirs::resolve(
+            f.session.device_dir(),
+            Some(f.session.device_dir().to_owned()),
+        );
+        let mut cache = PaletteCache::open(&dirs).unwrap();
+        let key = PaletteKey::from_sha256(&sha(&bytes)).unwrap();
+        let cards = cache.read(&[key], || false).unwrap();
+        if stale {
+            assert!(matches!(cards[0], PaletteState::Pending));
+        } else {
+            let PaletteState::Ready(card) = &cards[0] else {
+                panic!("missing imported palette")
+            };
+            assert_eq!(card.encode(), extract_palette(&bytes).unwrap().encode());
+        }
+    }
+}

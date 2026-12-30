@@ -27,8 +27,8 @@ pub use import_preview::IMPORT_PREVIEW_CHUNK_BYTES;
 pub use lens::WorkspaceLensError;
 pub use palette_task::{PaletteFillJob, PaletteFillState, PaletteFillStatus};
 pub use palettes::{
-    PALETTE_FILL_BATCH, PaletteAccessError, PaletteFailure, PaletteFillEnd, PaletteFillProgress,
-    PaletteFillReport, PaletteReadiness, PaletteView,
+    ImportPalettes, PALETTE_FILL_BATCH, PaletteAccessError, PaletteFailure, PaletteFillEnd,
+    PaletteFillProgress, PaletteFillReport, PaletteReadiness, PaletteView,
 };
 pub use permit::{Grant, PublicationGate, PublicationGuard, VisibilityPermit};
 

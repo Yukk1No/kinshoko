@@ -158,6 +158,17 @@ pub(crate) fn render_sdr_widths(
     max_widths: &[u32],
     downscale: Downscale,
 ) -> Result<Vec<Result<SdrDerivative, String>>, budget::RenderError> {
+    render_with_sample(permit, bytes, inspection, max_widths, downscale, None)
+}
+
+pub(crate) fn render_with_sample(
+    permit: &budget::DecodePermit,
+    bytes: &[u8],
+    inspection: &Inspection,
+    max_widths: &[u32],
+    downscale: Downscale,
+    sample: Option<(u32, &mut Option<ColourSample>)>,
+) -> Result<Vec<Result<SdrDerivative, String>>, budget::RenderError> {
     let available = permit.available();
     let required = max_widths
         .iter()
@@ -171,13 +182,26 @@ pub(crate) fn render_sdr_widths(
         return stripes::render_bounded(bytes, inspection, max_widths, downscale, available, error);
     }
     let _rendering = budget::rendering(required);
+    let capture = |frame: &Rgba32FImage| {
+        if let Some((longest, out)) = sample {
+            let size = sample::fit_within((inspection.width, inspection.height), longest);
+            if budget::render_estimate(inspection, size.0, false) <= available {
+                // A failed optional sample must never reject an otherwise valid import.
+                *out = std::panic::catch_unwind(|| sample::from_frame(frame, size))
+                    .ok()
+                    .and_then(Result::ok);
+            }
+        }
+    };
     let Ok(stripes::Rendered {
         outputs: fast,
         rows,
     }) = stripes::render(bytes, inspection, max_widths, downscale)
     else {
-        return render_float(bytes, inspection, max_widths, downscale)
-            .map_err(budget::RenderError::Decode);
+        return render_linear(inspection, max_widths, downscale, capture, |working| {
+            decode_linear(bytes, inspection, working)
+        })
+        .map_err(budget::RenderError::Decode);
     };
     let missing: Vec<_> = max_widths
         .iter()
@@ -189,12 +213,16 @@ pub(crate) fn render_sdr_widths(
     }
     // A width the stripes cannot plan (no upscaling, or an extreme ratio) takes the float
     // pipeline. The stripes kept the rows they already decoded, so the PNG is not decoded twice.
-    let fallback = match rows {
-        Some(image) => render_linear(inspection, &missing, downscale, |working| {
-            linear_of_image(image, inspection, working, None)
-        }),
-        None => render_float(bytes, inspection, &missing, downscale),
-    };
+    let fallback = render_linear(
+        inspection,
+        &missing,
+        downscale,
+        capture,
+        |working| match rows {
+            Some(image) => linear_of_image(image, inspection, working, None),
+            None => decode_linear(bytes, inspection, working),
+        },
+    );
     let mut fallback = fallback.map_err(budget::RenderError::Decode)?.into_iter();
     Ok(fast
         .into_iter()
@@ -202,15 +230,20 @@ pub(crate) fn render_sdr_widths(
         .collect())
 }
 
+#[cfg(test)]
 fn render_float(
     bytes: &[u8],
     inspection: &Inspection,
     max_widths: &[u32],
     downscale: Downscale,
 ) -> Result<Vec<Result<SdrDerivative, String>>, String> {
-    render_linear(inspection, max_widths, downscale, |working| {
-        decode_linear(bytes, inspection, working)
-    })
+    render_linear(
+        inspection,
+        max_widths,
+        downscale,
+        |_| {},
+        |working| decode_linear(bytes, inspection, working),
+    )
 }
 
 /// The float pipeline after decoding: `linear` yields the stored-orientation RGBA in `working`.
@@ -218,6 +251,7 @@ fn render_linear(
     inspection: &Inspection,
     max_widths: &[u32],
     downscale: Downscale,
+    capture: impl FnOnce(&Rgba32FImage),
     linear: impl FnOnce(&ColorProfile) -> Result<(u32, u32, Vec<f32>), String>,
 ) -> Result<Vec<Result<SdrDerivative, String>>, String> {
     let d = &inspection.description;
@@ -261,10 +295,14 @@ fn render_linear(
             }
         }
     };
-    Ok(max_widths
+    let outputs = max_widths
         .iter()
         .map(|&width| render(&upright, width))
-        .collect())
+        .collect();
+    if space == Space::Srgb {
+        capture(&upright);
+    }
+    Ok(outputs)
 }
 
 /// 解码一张图，按来源色彩声明（与派生图同一套规则）转到线性光 `working`，转正方向；不缩放。

@@ -269,7 +269,13 @@ impl DeviceLibraries {
         source: ImportSource,
         options: ImportOptions,
     ) -> Result<String, DeviceLibraryError> {
-        self.start_owned_import(destination, source, options, Publication::Resolved(None))
+        self.start_owned_import(
+            destination,
+            source,
+            options,
+            Publication::Resolved(None),
+            None,
+        )
     }
 
     /// Start a task whose adapter will report the outcome of publishing its library definitions.
@@ -279,7 +285,17 @@ impl DeviceLibraries {
         source: ImportSource,
         options: ImportOptions,
     ) -> Result<String, DeviceLibraryError> {
-        self.start_owned_import(destination, source, options, Publication::Pending)
+        self.start_publishing_import(destination, source, options, None)
+    }
+
+    pub(crate) fn start_publishing_import(
+        &mut self,
+        destination: SaveDestination,
+        source: ImportSource,
+        options: ImportOptions,
+        palettes: Option<crate::library::PaletteSender>,
+    ) -> Result<String, DeviceLibraryError> {
+        self.start_owned_import(destination, source, options, Publication::Pending, palettes)
     }
 
     fn start_owned_import(
@@ -288,6 +304,7 @@ impl DeviceLibraries {
         source: ImportSource,
         options: ImportOptions,
         publication: Publication,
+        palettes: Option<crate::library::PaletteSender>,
     ) -> Result<String, DeviceLibraryError> {
         let library = self.write(&destination.library_id)?;
         library
@@ -336,7 +353,7 @@ impl DeviceLibraries {
             .as_ref()
             .map(|_| Arc::downgrade(&library));
         let task = library
-            .import_owned(source, options, &destination)
+            .import_owned(palettes, source, options, &destination)
             .map_err(DeviceLibraryError::Library)?;
         let id = task.id().to_owned();
         self.tasks.insert(
