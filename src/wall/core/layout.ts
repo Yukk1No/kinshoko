@@ -1,6 +1,8 @@
 // Shared masonry layout geometry and incremental prefix reuse (#713).
 // Dimensions come from stored metadata rather than DOM measurements, so identical inputs yield deterministic layouts.
 
+import { appendedBlock } from "./wallPages";
+
 export type Box = { x: number; y: number; w: number; h: number };
 
 export type LayoutInputItem = {
@@ -77,6 +79,7 @@ type MasonryMeta = {
   heights: number[];
   // Width, height and measured inset for each item, used to validate an appended page.
   sizes: Float64Array;
+  input: LayoutInput;
   rawItems: LayoutInputItem[];
   canAppend: boolean;
 };
@@ -134,6 +137,7 @@ function canReusePrefix(
   if (!meta || !meta.canAppend) return null;
   if (!sameOptions(meta.options, o) || !sameBreak(meta.breakInput, layoutBreak)) return null;
   if (items.length < meta.count) return null;
+  if (appendedBlock(items, meta.input)) return meta;
   for (let i = 0; i < meta.count; i++) {
     const item = items[i];
     if (item === meta.rawItems[i]) continue;
@@ -204,6 +208,7 @@ function placeMasonry(
       count: items.length,
       heights,
       sizes,
+      input: items,
       rawItems,
       canAppend: true,
     });
@@ -295,6 +300,7 @@ function placeMasonry(
     count: items.length,
     heights,
     sizes,
+    input: items,
     rawItems,
     canAppend,
   });

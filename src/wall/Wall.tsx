@@ -9,6 +9,7 @@ import { ContextMenu } from "@base-ui/react/context-menu";
 import { MenuPopup } from "../ui/Menu";
 import { useUiScale } from "../shell/uiScale";
 import { useDevicePixelRatio } from "../ui/devicePixelRatio";
+import { mapPage } from "./core/wallPages";
 import { MasonryWall, type MasonryWallHandle } from "./core";
 import { ensureDoubleClickLoader } from "./doubleClick";
 import type { WallMenuTarget } from "./WallMenu";
@@ -358,17 +359,22 @@ export function Wall({
     getScroller: covered ? () => getScroller()?.closest<HTMLDivElement>(".wall-area") ?? null : getScroller,
   });
 
-  const wallItems = useMemo<WallCardItem[]>(
-    () =>
-      shown.map((card) => ({
-        id: card.id,
-        width: card.width,
-        height: card.height,
-        inset: card.set ? (columnWidth: number) => cardInset(card, columnWidth, uiScale) : undefined,
-        card,
-      })),
-    [shown, uiScale],
+  const projectCard = useCallback(
+    (card: BrowserCard): WallCardItem => ({
+      id: card.id,
+      width: card.width,
+      height: card.height,
+      inset: card.set ? (columnWidth: number) => cardInset(card, columnWidth, uiScale) : undefined,
+      card,
+    }),
+    [uiScale],
   );
+  const previousPage = useRef<ReturnType<typeof mapPage<BrowserCard, WallCardItem>> | undefined>(undefined);
+  const mapped = useMemo(() => mapPage(shown, projectCard, previousPage.current), [shown, projectCard]);
+  useLayoutEffect(() => {
+    previousPage.current = mapped;
+  }, [mapped]);
+  const wallItems = mapped.items;
 
   const dragMode = imageDragMode(workspaceScope);
   const cardAdapter = createWallCardAdapter({
