@@ -199,3 +199,30 @@ describe("SearchBox 与 SaveDestinationProvider 性能", () => {
     expect(consumerRenders).toBe(rendersAtReady);
   });
 });
+
+it.each([{ isComposing: true }, { keyCode: 229 }])("leaves composition keys to the IME (%o)", (init) => {
+  fakeBackend.typed();
+  const onChange = vi.fn();
+  render(
+    <SearchBox
+      libraryId="L"
+      safe={false}
+      generation={1}
+      input={oneConditionInput}
+      tree={null}
+      showSource={false}
+      onChange={onChange}
+      onError={noop}
+    />,
+  );
+  const input = screen.getByRole<HTMLInputElement>("combobox");
+  fireEvent.keyDown(input, { key: "Backspace", ...init });
+  fireEvent.change(input, { target: { value: "draft" } });
+  fireEvent.keyDown(input, { key: "Enter", ...init });
+  fireEvent.keyDown(input, { key: "Escape", ...init });
+  expect(input.value).toBe("draft");
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: "Escape" });
+  fireEvent.keyDown(input, { key: "Backspace" });
+  expect(onChange).toHaveBeenCalledWith(emptyInput);
+});

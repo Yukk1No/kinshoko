@@ -45,6 +45,7 @@ export function useWallPick({
   onFull: () => void;
 }) {
   const [at, setAt] = useState<Under | null>(null);
+  if (!picking && at) setAt(null);
   const shown = picking ? at : null;
   const settled = useSettled(shown?.hex ?? null, ASK);
   const { tolerance } = search;

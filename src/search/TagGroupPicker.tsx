@@ -1,7 +1,7 @@
 import { appendTerm, tagInput } from "./termResolution";
 // 标签分组（#607，design/ui-system/main-window-material.md“顶栏”）：查找框尾部的图标按钮，点开挂在查找框下面的面板，
 // 所有分组的标签一次摆出来，可以跨分组连选，面板不关。条件的手势沿用原型的分组条（bd8aea4 TagGroupBar.tsx）。
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
 import { Popover } from "@base-ui/react/popover";
@@ -40,7 +40,15 @@ export function TagGroupPicker(p: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   useMirrorErrorReport(mirror.error, p.onError, isLensChanged);
-  const used = (id: string) => p.input.conditions.find((c) => c.any.some((t) => t.kind === "tag" && t.id === id));
+  const used = useMemo(() => {
+    const first = new Map<string, SearchInput["conditions"][number]>();
+    for (const condition of p.input.conditions) {
+      for (const term of condition.any) {
+        if (term.kind === "tag" && !first.has(term.id)) first.set(term.id, condition);
+      }
+    }
+    return first;
+  }, [p.input.conditions]);
   const without = (id: string) =>
     p.input.conditions.flatMap((c) => {
       const any = c.any.filter((t) => t.kind !== "tag" || t.id !== id);
@@ -108,7 +116,7 @@ export function TagGroupPicker(p: Props) {
                     </header>
                     <div className="chips">
                       {g.tags.map(({ tag, count }) => {
-                        const c = used(tag.id);
+                        const c = used.get(tag.id);
                         return (
                           <button
                             type="button"

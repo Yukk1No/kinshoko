@@ -118,8 +118,10 @@ const hover = async (i: number) => {
 describe("点颜料与点找同色", () => {
   it("点颜料只复制，正在找的颜色不变", async () => {
     await card();
-    fireEvent.click(paint(2));
-    await waitFor(() => expect(written).toEqual(["#C4473A"]));
+    await act(async () => {
+      fireEvent.click(paint(2));
+    });
+    expect(written).toEqual(["#C4473A"]);
     expect(reading()).toMatch(/已复制\s*#C4473A/);
     expect(search.list).toEqual([]);
     fireEvent.click(row()[0]);
