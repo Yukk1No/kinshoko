@@ -9,7 +9,7 @@ import { fakeBackend } from "../test/backend";
 import { forgetPageSizes } from "./pageSizes";
 import { PixivHome } from "./PixivHome";
 import { PixivWall } from "./PixivWall";
-import { card, prepare, received, selectedPages, type StoredPages, work } from "./PixivCollect.fixtures";
+import { card, confirmSave, prepare, received, selectedPages, type StoredPages, work } from "./PixivCollect.fixtures";
 import { findViewer, viewer, viewerImage, viewerTitle } from "./PixivViewer.fixtures";
 
 // 订阅托盘（#734）：一格一作；点张数开托盘，各页按 pixiv 页序；托盘里的选择、键盘、Esc 与
@@ -374,6 +374,58 @@ describe("订阅墙上的一摞与托盘", () => {
     fireEvent.click(only);
     await waitFor(() => expect(fake.calls("subscription_collect")).toHaveLength(1));
     expect(fake.calls("subscription_collect")[0].args.selection).toEqual({ kind: "pages", pages: [1], again: false });
+  });
+
+  it.each(["底栏", "右键", "键盘", "详情", "收藏"])("跨作品混选通过%s只收勾选页", async (entry) => {
+    stored = [];
+    renderHome();
+    fireEvent.click(await screen.findByRole("option", { name: "作品1，画师" }));
+    await openTrayOf5();
+    const page = card("作品5，第 2 页");
+    fireEvent.click(page, { ctrlKey: true });
+    fireEvent.click(card("作品5，第 3 页"), { ctrlKey: true });
+    const dock = screen.getByRole("toolbar", { name: "已选 2 件" });
+    if (entry === "右键" || entry === "键盘") {
+      if (entry === "键盘") fireEvent.keyDown(page, { key: "F10", shiftKey: true });
+      else fireEvent.contextMenu(page);
+      const menu = await screen.findByRole("menu", { name: "已选 2 件" });
+      fireEvent.click(within(menu).getByRole("menuitem", { name: entry === "键盘" ? "收到别处…" : "收进图库" }));
+      if (entry === "键盘") await confirmSave("收进图库");
+    } else {
+      if (entry === "详情") fireEvent.keyDown(document.body, { key: "i" });
+      const area = entry === "详情" ? screen.getByRole("complementary", { name: "详情" }) : dock;
+      fireEvent.click(within(area).getByRole("button", { name: entry === "收藏" ? "收藏 + 收图" : "收进图库" }));
+      if (entry === "收藏") {
+        expect(fake.calls("subscription_set_bookmark")).toHaveLength(0);
+        await confirmSave();
+      }
+    }
+    await waitFor(() => expect(fake.calls("subscription_collect")).toHaveLength(2));
+    expect(fake.calls("subscription_set_bookmark").map((c) => c.args.illustId)).toEqual(
+      entry === "收藏" ? ["1", "5"] : [],
+    );
+    expect(fake.calls("subscription_collect")[0].args).toMatchObject({
+      work: { id: "1" },
+      selection: { kind: "all", again: entry === "键盘" },
+    });
+    expect(fake.calls("subscription_collect")[1].args).toMatchObject({
+      work: { id: "5" },
+      selection: { kind: "pages", pages: [1, 2], again: entry === "键盘" },
+    });
+  });
+
+  it.each([1000, 640])("退出选择后 Esc 收起托盘（宽 %i）", async (width) => {
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
+    renderHome();
+    await openTrayOf5();
+    fireEvent.click(card("作品5，第 2 页"));
+    const clear = screen.getByRole("button", { name: "退出选择" });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(document.activeElement).toBe(card("作品5，第 2 页"));
+    expect(tray()).not.toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(tray()).toBeNull();
   });
 
   it.each(["收进图库", "收到别处…"])("按下底部的%s不关托盘，点击只收选中的第 2、4 页", async (action) => {

@@ -23,7 +23,7 @@ import { type CommandSpec, type ResolvedCommand, useWallCommands } from "../wall
 import { pageTarget, useOpenCollectedContext, workTarget } from "./openCollected";
 import { stackable } from "./PixivStack";
 import { usePixivInspectorContext } from "./PixivInspector";
-import { dedupe, type PixivWallItem } from "./pixivWallItems";
+import { wallSelection, type PixivWallItem } from "./pixivWallItems";
 import type { CollectedPages, CollectManyOptions, CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
 import { type BatchMode, heartAction, pageCollected, type WorkReceipt, type WorkState, workState } from "./workState";
@@ -33,17 +33,17 @@ import { type BatchMode, heartAction, pageCollected, type WorkReceipt, type Work
  * 或墙上的空白处。
  */
 export type MenuTarget =
-  | { kind: "works"; works: PixivWork[]; point: { x: number; y: number } }
+  | { kind: "works"; works: PixivWork[]; pagesByWork: Map<string, number[]>; point: { x: number; y: number } }
   | { kind: "pages"; work: PixivWork; pages: number[]; point: { x: number; y: number } }
   | { kind: "blank"; point: { x: number; y: number } };
 
 /** 墙上右键的格子换成菜单的对象：都是托盘里的页时按页，否则按作品（一摞代表整件作品）。 */
 export function menuTarget(target: ContextTarget<PixivWallItem>): MenuTarget {
   if (target.kind === "blank") return target;
-  const pages = target.items.flatMap((item) => (item.page === null ? [] : [item.page]));
-  return pages.length === target.items.length
-    ? { kind: "pages", work: target.items[0].work, pages, point: target.point }
-    : { kind: "works", works: dedupe(target.items.map((item) => item.work)), point: target.point };
+  const { works, pages, pagesByWork } = wallSelection(target.items);
+  return pages
+    ? { kind: "pages", work: works[0], pages, point: target.point }
+    : { kind: "works", works, pagesByWork, point: target.point };
 }
 
 const icon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} trigger="parent" />;
@@ -235,7 +235,10 @@ export function WorkMenu({
         works={works}
         point={target.point}
         disabled={batchDisabled}
-        onCollectMany={onCollectMany}
+        onCollectMany={
+          onCollectMany &&
+          ((items, mode, options) => onCollectMany(items, mode, { ...options, pagesByWork: target.pagesByWork }))
+        }
         onClose={onClose}
       >
         {details}

@@ -70,3 +70,18 @@ export function withoutPages(selected: ReadonlySet<string>, hostId: string): Rea
   const next = new Set([...selected].filter((id) => !id.startsWith(prefix)));
   return next.size === selected.size ? selected : next;
 }
+
+/** 合着的一摞代表整件作品。混选时仍按作品保留展开的页码。 */
+export function wallSelection(items: readonly PixivWallItem[]) {
+  const works = dedupe(items.map((item) => item.work));
+  const pagesByWork = new Map<string, number[]>();
+  for (const { work, page } of items) {
+    if (page === null) continue;
+    const pages = pagesByWork.get(work.id);
+    if (pages) pages.push(page);
+    else pagesByWork.set(work.id, [page]);
+  }
+  for (const item of items) if (item.page === null) pagesByWork.delete(item.work.id);
+  const pages = works.length === 1 ? (pagesByWork.get(works[0].id) ?? null) : null;
+  return { works, pages, pagesByWork };
+}

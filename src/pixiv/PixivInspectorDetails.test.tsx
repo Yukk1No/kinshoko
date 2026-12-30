@@ -364,7 +364,10 @@ describe("订阅作品的详情：和主图库单图同一套排版", () => {
 
   it("选了几件：并排放图、共同的标签、位置与分级；只收进图库或收到别处", () => {
     const works = [work("7"), work("8", { explicit: true, tags: [{ name: "オリジナル" }, { name: "夜" }] })];
-    const { panel, collecting } = show((c) => <ManyDetails works={works} collecting={c} />, { held: receipt([0], []) });
+    const pagesByWork = new Map([["8", [0]]]);
+    const { panel, collecting } = show((c) => <ManyDetails pagesByWork={pagesByWork} works={works} collecting={c} />, {
+      held: receipt([0], []),
+    });
     expect(screen.getByRole("heading", { name: "已选 2 件" }).closest(".insp-many")).toBeTruthy();
     expect(panel.querySelectorAll(".insp-strip img")).toHaveLength(2);
     // 只显示、不读像素：跨域读不了时小图照样在。
@@ -377,9 +380,9 @@ describe("订阅作品的详情：和主图库单图同一套排版", () => {
     expect(within(panel).queryByRole("button", { name: /收藏并收图|收藏 \+ 收图/ })).toBeNull();
     expect(buttons(place)).toEqual(["收到别处…", "收进图库"]);
     fireEvent.click(within(place).getByRole("button", { name: "收进图库" }));
-    expect(collecting.collectMany).toHaveBeenLastCalledWith(works, "collect");
+    expect(collecting.collectMany).toHaveBeenLastCalledWith(works, "collect", { pagesByWork });
     fireEvent.click(within(place).getByRole("button", { name: "收到别处…" }));
-    expect(collecting.collectMany).toHaveBeenLastCalledWith(works, "collect", { choose: true });
+    expect(collecting.collectMany).toHaveBeenLastCalledWith(works, "collect", { pagesByWork, choose: true });
     expect(collecting.collectMany).not.toHaveBeenCalledWith(expect.anything(), "favorite");
   });
 });
