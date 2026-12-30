@@ -1,0 +1,357 @@
+use super::*;
+use crate::library::{DB_FILE, ImageEdit};
+use crate::reference_groups::ReferenceGroups;
+
+fn interrupted() -> (tempfile::TempDir, PathBuf, [PathBuf; 3], PathBuf) {
+    interrupted_at(1)
+}
+
+fn interrupted_at(hit: usize) -> (tempfile::TempDir, PathBuf, [PathBuf; 3], PathBuf) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = std::path::absolute(temp.path().join("library")).unwrap();
+    let paths = write_inputs(&root);
+    let library = Library::create(&root, "batch").unwrap();
+    import_one(&library, &paths[0]);
+    drop(library);
+    crash_batch(&root, fault::IMPORT_AFTER_PUBLISH, hit);
+    let db = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
+    let rel: String = db
+        .query_row(
+            "SELECT rel_path FROM import_pending ORDER BY rowid LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let original = root.join(rel);
+    assert_eq!(
+        std::fs::read(&original).unwrap(),
+        std::fs::read(&paths[1]).unwrap()
+    );
+    (temp, root, paths, original)
+}
+
+fn import_one(library: &Library, path: &Path) -> String {
+    library
+        .import(ImportSource {
+            paths: vec![path.to_owned()],
+        })
+        .wait()
+        .items[0]
+        .outcome
+        .image_id()
+        .unwrap()
+        .to_owned()
+}
+
+fn delete(library: &Library, id: String) {
+    let groups = ReferenceGroups::open(&library.info().root.with_file_name("groups")).unwrap();
+    let ids = [id];
+    library.edit(&ids, &[ImageEdit::Delete]).unwrap();
+    let preview = library.preview_permanent_delete(&ids, &groups).unwrap();
+    library
+        .permanent_delete(&ids, &preview.token, &groups)
+        .unwrap();
+}
+
+fn block_second_stage(root: &Path) {
+    let staged = std::fs::read_dir(root.join(STAGING_DIR))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    std::fs::remove_file(&staged).unwrap();
+    std::fs::create_dir(&staged).unwrap();
+    assert!(matches!(Library::open(root), Err(Error::Io(_))));
+    std::fs::remove_dir(staged).unwrap();
+}
+
+fn reject_delete(root: &Path, table: &str, condition: &str) {
+    let db = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
+    db.execute_batch(&format!(
+        "CREATE TRIGGER reject_cleanup BEFORE DELETE ON {table}
+        WHEN {condition} BEGIN SELECT RAISE(ABORT,'rejected cleanup'); END;"
+    ))
+    .unwrap();
+    assert!(
+        matches!(Library::open(root), Err(Error::Db(e)) if e.to_string() == "rejected cleanup")
+    );
+    db.execute_batch("DROP TRIGGER reject_cleanup").unwrap();
+}
+
+fn check_replacement(fail: impl Fn(&Path)) {
+    for same in [false, true] {
+        let (_temp, root, paths, target) = interrupted();
+        fail(&root);
+        assert!(!target.exists());
+        let bytes = std::fs::read(&paths[if same { 1 } else { 2 }]).unwrap();
+        std::fs::remove_file(&paths[1]).unwrap();
+        std::fs::write(&target, &bytes).unwrap();
+        let reopened = Library::open(&root).unwrap();
+        assert_eq!(reopened.recovery().interrupted, paths[1..]);
+        assert_eq!(std::fs::read(&target).unwrap(), bytes);
+        assert_eq!(
+            reopened.recovery().orphans,
+            [target.strip_prefix(&root).unwrap()]
+        );
+        assert_eq!(
+            std::fs::read_dir(root.join(STAGING_DIR)).unwrap().count(),
+            0
+        );
+    }
+}
+
+#[test]
+fn staging_failure_never_replays_a_completed_withdrawal() {
+    check_replacement(block_second_stage);
+}
+
+#[test]
+fn rejected_delete_never_replays_a_completed_withdrawal() {
+    check_replacement(|root| {
+        reject_delete(
+            root,
+            "import_pending",
+            "(SELECT count(*) FROM import_pending)=1",
+        )
+    });
+}
+
+#[test]
+fn crashing_during_withdrawal_never_replays_it() {
+    check_replacement(|root| crash_batch(root, "recovery_after_withdrawal", 1));
+}
+
+#[test]
+fn rejected_permanent_cleanup_preserves_paths_and_both_replacements() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = std::path::absolute(temp.path().join("library")).unwrap();
+    let paths = write_inputs(&root);
+    let writer = Library::create(&root, "batch").unwrap();
+    let id = import_one(&writer, &paths[0]);
+    let old = writer.original_path(&id).unwrap();
+    crash_batch(&root, fault::IMPORT_AFTER_PUBLISH, 1);
+    let db = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
+    let rel: String = db
+        .query_row(
+            "SELECT rel_path FROM import_pending ORDER BY rowid LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let target = root.join(rel);
+    let lease =
+        Library::snapshot_at(&root, &writer.info().id, &root.with_file_name("snapshot")).unwrap();
+    delete(&writer, id);
+    assert!(old.exists() && target.exists());
+    drop((writer, lease));
+    reject_delete(&root, "original_removal", "1");
+    assert!(!target.exists() && !old.exists());
+    std::fs::copy(&paths[0], &old).unwrap();
+    std::fs::copy(&paths[1], &target).unwrap();
+    let reopened = Library::open(&root).unwrap();
+    assert_eq!(reopened.recovery().interrupted, paths[1..]);
+    assert_eq!(
+        std::fs::read(old).unwrap(),
+        std::fs::read(&paths[0]).unwrap()
+    );
+    assert_eq!(
+        std::fs::read(target).unwrap(),
+        std::fs::read(&paths[1]).unwrap()
+    );
+}
+
+#[test]
+fn a_lease_defers_cleanup_until_release() {
+    let (_temp, root, paths, target) = interrupted();
+    let lease = Library::snapshot_at(
+        &root,
+        &Library::inspect(&root).unwrap().id,
+        &root.with_file_name("snapshot"),
+    )
+    .unwrap();
+    let opened = Library::open(&root).unwrap();
+    assert_eq!(opened.recovery().interrupted, paths[1..]);
+    assert_eq!(
+        std::fs::read(&target).unwrap(),
+        std::fs::read(&paths[1]).unwrap()
+    );
+    opened
+        .acknowledge_recovery(opened.recovery().receipt_id.as_deref().unwrap())
+        .unwrap();
+    drop((lease, opened));
+    let again = Library::open(&root).unwrap();
+    assert!(!target.exists());
+    assert!(again.recovery().interrupted.is_empty());
+}
+
+#[test]
+fn an_old_report_cannot_recreate_deleted_content_but_manual_import_can() {
+    let (_temp, root, paths, target) = interrupted();
+    let library = Library::open(&root).unwrap();
+    let retry = library.recovery().interrupted.clone();
+    let id = import_one(&library, &paths[1]);
+    delete(&library, id);
+    assert!(!target.exists());
+    let options =
+        serde_json::from_str(r#"{"recoveryRetry":true,"eagleDeletedContent":"skipDeleted"}"#)
+            .unwrap();
+    let result = library
+        .import_with_options(ImportSource { paths: retry }, options)
+        .wait();
+    assert_eq!(result.items[0].outcome, ImportOutcome::SkippedDeleted);
+    assert!(matches!(
+        result.items[1].outcome,
+        ImportOutcome::Imported { .. }
+    ));
+    drop(library);
+    let again = Library::open(&root).unwrap();
+    assert!(!target.exists());
+    assert_eq!(again.sidebar().unwrap().all, 2);
+    import_one(&again, &paths[1]);
+    assert_eq!(again.sidebar().unwrap().all, 3);
+    assert_eq!(
+        std::fs::read(target).unwrap(),
+        std::fs::read(&paths[1]).unwrap()
+    );
+}
+
+#[test]
+fn a_stale_acknowledgement_cannot_consume_the_next_openings_paths() {
+    let (_temp, root, paths, target) = interrupted();
+    let opened = Library::open(&root).unwrap();
+    let stale = opened.recovery().receipt_id.clone().unwrap();
+    drop(opened);
+    assert!(!target.exists());
+    std::fs::copy(&paths[1], &target).unwrap();
+    let other = Library::open(&root).unwrap();
+    other.acknowledge_recovery(&stale).unwrap();
+    drop(other);
+    let again = Library::open(&root).unwrap();
+    assert_eq!(again.recovery().interrupted, paths[1..]);
+    assert_eq!(
+        std::fs::read(target).unwrap(),
+        std::fs::read(&paths[1]).unwrap()
+    );
+}
+
+#[test]
+fn another_writers_reuse_survives_a_failed_reconciliation() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = std::path::absolute(temp.path().join("library")).unwrap();
+    let paths = write_inputs(&root);
+    let writer = Library::create(&root, "batch").unwrap();
+    import_one(&writer, &paths[0]);
+    crash_batch(&root, fault::IMPORT_AFTER_PUBLISH, 1);
+    let kept = import_one(&writer, &paths[1]);
+    block_second_stage(&root);
+    drop(writer);
+    let again = Library::open(&root).unwrap();
+    assert_eq!(
+        std::fs::read(again.original_path(&kept).unwrap()).unwrap(),
+        std::fs::read(&paths[1]).unwrap()
+    );
+    assert!(again.recovery().interrupted.contains(&paths[2]));
+    assert!(again.recovery().orphans.is_empty());
+}
+
+#[test]
+fn a_never_published_intent_cannot_claim_a_later_copy() {
+    let (_temp, root, paths, _) = interrupted();
+    let db = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
+    let rel: String = db
+        .query_row(
+            "SELECT rel_path FROM import_pending ORDER BY rowid DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let target = root.join(rel);
+    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+    std::fs::rename(&paths[2], &target).unwrap();
+    let library = Library::open(&root).unwrap();
+    assert_eq!(library.recovery().interrupted, paths[1..]);
+    assert!(target.exists());
+}
+
+#[test]
+fn a_delete_after_preparation_still_blocks_recovery_at_commit() {
+    let (_temp, root, paths, target) = interrupted();
+    let library = Library::open(&root).unwrap();
+    let id = import_one(&library, &paths[1]);
+    let context = ImportContext {
+        destination: SaveDestination {
+            library_id: library.info().id,
+            folder_id: None,
+        },
+        task_created_images: Arc::default(),
+        decoding: Mutex::new(()),
+        cancel: None,
+        placement: None,
+    };
+    let options = serde_json::from_str(r#"{"recoveryRetry":true}"#).unwrap();
+    let item = prepare_file(&library.inner, &paths[1], options, &context);
+    delete(&library, id);
+    let result = complete_batch(&library.inner, vec![item]);
+    assert_eq!(result[0].0, ImportOutcome::SkippedDeleted);
+    assert!(!target.exists());
+}
+
+#[test]
+fn rejected_acknowledgement_redelivers_all_paths_but_cannot_rearm_cleanup() {
+    let (_temp, root, paths, target) = interrupted();
+    let library = Library::open(&root).unwrap();
+    let receipt = library.recovery().receipt_id.as_deref().unwrap();
+    std::fs::rename(&paths[1], &target).unwrap();
+    let db = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER reject_ack BEFORE DELETE ON import_pending
+        WHEN (SELECT count(*) FROM import_pending)=1
+        BEGIN SELECT RAISE(ABORT,'ack rejected'); END;",
+    )
+    .unwrap();
+    assert!(library.acknowledge_recovery(receipt).is_err());
+    db.execute_batch("DROP TRIGGER reject_ack").unwrap();
+    drop(library);
+    let reopened = Library::open(&root).unwrap();
+    assert_eq!(reopened.recovery().interrupted, paths[1..]);
+    assert!(target.exists());
+    let receipt = reopened.recovery().receipt_id.as_deref().unwrap();
+    reopened.acknowledge_recovery(receipt).unwrap();
+    reopened.acknowledge_recovery(receipt).unwrap();
+    drop(reopened);
+    assert!(
+        Library::open(&root)
+            .unwrap()
+            .recovery()
+            .interrupted
+            .is_empty()
+    );
+    assert!(target.exists());
+}
+
+#[test]
+fn a_blocked_second_original_does_not_rearm_the_first() {
+    let (_temp, root, paths, first) = interrupted_at(2);
+    let db = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
+    let rel: String = db
+        .query_row(
+            "SELECT rel_path FROM import_pending ORDER BY rowid DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let second = root.join(rel);
+    let held = root.with_file_name("held");
+    std::fs::rename(&second, &held).unwrap();
+    std::fs::create_dir(&second).unwrap();
+    assert!(matches!(Library::open(&root), Err(Error::Io(_))));
+    assert!(!first.exists());
+    std::fs::rename(&paths[1], &first).unwrap();
+    std::fs::remove_dir(&second).unwrap();
+    std::fs::rename(held, &second).unwrap();
+    let again = Library::open(&root).unwrap();
+    assert_eq!(again.recovery().interrupted, paths[1..]);
+    assert!(first.exists());
+    assert!(!second.exists());
+}

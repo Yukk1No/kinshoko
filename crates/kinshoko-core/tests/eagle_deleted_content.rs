@@ -84,6 +84,7 @@ fn allowing_one_import_keeps_the_memory_but_allows_normal_refresh_until_deleted_
                 },
                 ImportOptions {
                     eagle_deleted_content: EagleDeletedContentChoice::AllowThisImport,
+                    ..ImportOptions::default()
                 },
             )
             .wait();
@@ -270,6 +271,7 @@ fn a_failed_allowed_import_does_not_forget_the_deleted_version_and_can_be_retrie
     std::fs::remove_file(fixture.original(0)).unwrap();
     let options = ImportOptions {
         eagle_deleted_content: EagleDeletedContentChoice::AllowThisImport,
+        ..ImportOptions::default()
     };
     let failed = library
         .import_with_options(
@@ -359,6 +361,7 @@ fn child_allows_eagle_import_until_fault() {
             },
             ImportOptions {
                 eagle_deleted_content: EagleDeletedContentChoice::AllowThisImport,
+                ..ImportOptions::default()
             },
         )
         .wait();
@@ -407,6 +410,7 @@ fn interrupted_allowed_import_keeps_deleted_memory_and_source_binding_consistent
             },
             ImportOptions {
                 eagle_deleted_content: EagleDeletedContentChoice::AllowThisImport,
+                ..ImportOptions::default()
             },
         )
         .wait();
@@ -536,6 +540,7 @@ fn permanent_delete_respects_an_interrupted_allowed_imports_pending_original_the
             },
             ImportOptions {
                 eagle_deleted_content: EagleDeletedContentChoice::AllowThisImport,
+                ..ImportOptions::default()
             },
         )
         .wait();

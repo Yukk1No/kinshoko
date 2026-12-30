@@ -178,6 +178,7 @@ macro_rules! command_registry {
             smart_folders::delete_smart_folder,
             smart_folders::restore_smart_folder,
             recovery,
+            acknowledge_recovery,
             start_import,
             save_destination::import_tasks,
             import_preview::open_import_preview,

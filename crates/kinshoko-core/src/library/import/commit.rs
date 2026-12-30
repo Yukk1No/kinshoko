@@ -67,6 +67,13 @@ fn publication_gate(inner: &Inner) -> PublicationGate {
 }
 
 impl Record {
+    // Use the same rule before staging and under the final write transaction.
+    pub(super) fn respects_deletion(&self) -> bool {
+        self.options.recovery_retry == Some(true)
+            || (self.eagle.is_some()
+                && self.options.eagle_deleted_content == EagleDeletedContentChoice::SkipDeleted)
+    }
+
     fn lock_publication<'a>(
         &self,
         gate: &'a PublicationGate,
@@ -430,6 +437,14 @@ fn write_batch(
                 failed(ImportItemError::WriteFailed(error))
             }
         };
+        // A successful retry also settles an undelivered receipt for exactly
+        // this source and content. Never touch a different live intent.
+        if result.0.image_id().is_some() {
+            tx.prepare_cached(
+                "DELETE FROM import_pending WHERE rel_path='' AND sha256=?1 AND location=?2",
+            )?
+            .execute([&row.record.sha, &row.record.location])?;
+        }
         savepoint(&tx, "RELEASE import_item")?;
         if result.0.image_id() == Some(row.record.id.as_str()) {
             created.insert(row.record.id.clone());

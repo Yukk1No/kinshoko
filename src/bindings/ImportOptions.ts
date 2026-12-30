@@ -4,4 +4,4 @@ import type { EagleDeletedContentChoice } from "./EagleDeletedContentChoice";
 /**
  * 单次导入的选择；原有 [`super::Library::import`] 继续使用默认值。
  */
-export type ImportOptions = { eagleDeletedContent: EagleDeletedContentChoice, };
+export type ImportOptions = { eagleDeletedContent: EagleDeletedContentChoice, recoveryRetry?: boolean, };

@@ -142,6 +142,10 @@ pub enum EagleDeletedContentChoice {
 #[ts(export)]
 pub struct ImportOptions {
     pub eagle_deleted_content: EagleDeletedContentChoice,
+    // Recovery also respects permanent deletion of loose files.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub recovery_retry: Option<bool>,
 }
 
 /// 导入进度：已处理几项、共几项。
@@ -349,6 +353,10 @@ pub struct RecoveryReport {
     pub orphans: Vec<PathBuf>,
     /// 清掉的未发布暂存文件个数。
     pub discarded_staging: u32,
+    // Only this opening can acknowledge its own interrupted paths.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub receipt_id: Option<String>,
 }
 
 /// 参考图的一条来源：从哪里、以哪种方式进的库。字节相同的图各次导入的来源都保留。

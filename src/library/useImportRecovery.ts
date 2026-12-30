@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RecoveryReport } from "../bindings/RecoveryReport";
-import { libraryRecovery } from "../ipc";
+import { acknowledgeRecovery, libraryRecovery } from "../ipc";
 import { useSaveDestination } from "./SaveDestination";
 
 /** 某个资料库这次打开时的对账结果；重新导入回到这个资料库。 */
@@ -52,6 +52,10 @@ export function useImportRecovery() {
   }, [providers]);
   const dismiss = useCallback((recovery: LibraryRecovery) => {
     setPending((previous) => previous.filter((entry) => entry !== recovery));
+    // If the library went offline, the same paths will be offered next time.
+    if (recovery.report.receiptId) {
+      void acknowledgeRecovery(recovery.libraryId, recovery.report.receiptId).catch(() => {});
+    }
   }, []);
   // 一次提示一个资料库，关掉后轮到下一个。
   return { recovery: pending[0] ?? null, dismiss };

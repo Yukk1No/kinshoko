@@ -321,7 +321,16 @@ export function ImportBar({
   };
   const dismissBackup = (path: string) => setBackups((shown) => shown.filter((p) => p !== path));
   const reimport = (paths: string[], library: string) =>
-    begin("retry", paths, false, undefined, { libraryId: library, folderId: null });
+    begin(
+      "retry",
+      paths,
+      false,
+      { eagleDeletedContent: "skipDeleted", recoveryRetry: true },
+      {
+        libraryId: library,
+        folderId: null,
+      },
+    );
 
   const minimized = running !== null && background === (running.taskId ?? "");
   const owner =

@@ -13,6 +13,7 @@ import type { RecoveryReport } from "../RecoveryReport";
 import type { SaveDestination } from "../SaveDestination";
 
 export type ImportsCommands = {
+  acknowledge_recovery: Command<"library", { libraryId: string; receiptId: string }, null>;
   cancel_import: Command<"library", { libraryId: string; taskId: string }, null>;
   close_import_preview: Command<"library", { sessionId?: string | null }, null>;
   confirm_eagle_location: Command<"library", { libraryId: string; path: string; choice: EagleLocationChoice }, null>;
@@ -32,6 +33,7 @@ export type ImportsCommands = {
 
 const call = bind<ImportsCommands>("library");
 export const imports = {
+  acknowledgeRecovery: call("acknowledge_recovery"),
   cancelImport: call("cancel_import"),
   closeImportPreview: call("close_import_preview"),
   confirmEagleLocation: call("confirm_eagle_location"),

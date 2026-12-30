@@ -285,3 +285,7 @@ export async function cancelImport(libraryId: string, taskId: string): Promise<v
 export function libraryRecovery(libraryId: string): Promise<RecoveryReport> {
   return commands.imports.recovery({ libraryId });
 }
+
+export function acknowledgeRecovery(libraryId: string, receiptId: string) {
+  return commands.imports.acknowledgeRecovery({ libraryId, receiptId });
+}

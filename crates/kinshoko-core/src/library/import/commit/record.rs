@@ -24,10 +24,7 @@ pub(super) fn write_record(
 ) -> Result<(ImportOutcome, Option<i64>), Error> {
     save::validate_folder(tx, &r.destination)?;
     let now = now_ms();
-    if r.eagle.is_some()
-        && r.options.eagle_deleted_content == EagleDeletedContentChoice::SkipDeleted
-        && skip_deleted(tx, &r.sha)?
-    {
+    if r.respects_deletion() && skip_deleted(tx, &r.sha)? {
         // pending 留给调用方撤回；中断时由下次打开资料库的对账撤回。
         return Ok((ImportOutcome::SkippedDeleted, None));
     }

@@ -342,6 +342,8 @@ mod batch_recovery_tests {
         assert_eq!(again.sidebar().unwrap().all, 0);
     }
 
+    mod safety;
+
     #[test]
     fn a_failed_reconciliation_keeps_both_interrupted_paths_for_retry() {
         check_reconciliation_retry(|root, staging, bytes| {

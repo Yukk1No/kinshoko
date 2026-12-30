@@ -182,8 +182,7 @@ pub(super) fn execute(
         tags::bump_revision(tx)
     })?;
     fault::hit(fault::PERMANENT_DELETE_AFTER_COMMIT);
-    let root = inner.root.clone();
-    let removed = inner.writer.run(move |conn| clear_removals(conn, &root))?;
+    let removed = clear_after_commit(inner)?;
     thumbnail::remove_many(&inner.root, &removed);
     let library_id = inner.info.id.clone();
     inner.hub.publish(LibraryEvent::ImagesChanged {
@@ -246,6 +245,14 @@ pub(crate) fn remove_image(
     Ok(())
 }
 
+/// Acquire before queuing the writer, in the same order as publication.
+pub(super) fn clear_after_commit(inner: &Inner) -> Result<Vec<String>, Error> {
+    let root = inner.root.clone();
+    let guard = super::import::lock_file(&root, ".import.lock")?;
+    guard.lock()?;
+    inner.writer.run(move |conn| clear_removals(conn, &root))
+}
+
 /// 清除记下的原文件，返回已清除的 SHA-256（供删除缩略图）。文件又被参考图或进行中的导入
 /// 使用时保留文件；活图引用会取消清除，只有导入 pending 时留待撤回后清除。
 pub(super) fn clear_removals(conn: &Connection, root: &Path) -> Result<Vec<String>, Error> {
@@ -282,12 +289,12 @@ pub(super) fn clear_removals(conn: &Connection, root: &Path) -> Result<Vec<Strin
         if !image_uses && importing.contains(&rel_path) {
             continue;
         }
+        let mut retired = None;
         if !image_uses {
-            match std::fs::remove_file(root.join(&rel_path)) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(_) => continue,
-            }
+            let Ok(path) = super::recovery::retire(root, &rel_path, &sha, None) else {
+                continue;
+            };
+            retired = Some(path);
             // 占位图跟着原图走（#313）；缩略图等派生图文件由调用方按返回的 SHA-256 删除。
             conn.execute(
                 "DELETE FROM placeholder WHERE sha256 = ?1
@@ -300,6 +307,10 @@ pub(super) fn clear_removals(conn: &Connection, root: &Path) -> Result<Vec<Strin
             "DELETE FROM original_removal WHERE rel_path = ?1",
             [&rel_path],
         )?;
+        if let Some(path) = retired {
+            // A failed unlink is safe for the background staging sweep.
+            let _ = std::fs::remove_file(path);
+        }
     }
     Ok(removed)
 }
@@ -315,6 +326,7 @@ mod tests {
     #[test]
     fn removal_scans_each_owner_once_and_retries_pending_imports() {
         let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join(super::super::STAGING_DIR)).unwrap();
         let db = Connection::open_in_memory().unwrap();
         let reads = Arc::new(AtomicUsize::new(0));
         let counter = reads.clone();
@@ -349,13 +361,19 @@ mod tests {
         for path in ["shared", "pending"] {
             std::fs::write(tmp.path().join(path), b"original").unwrap();
         }
+        let sha = super::super::hash_file(&tmp.path().join("pending")).unwrap();
+        db.execute(
+            "UPDATE original_removal SET sha256=?1 WHERE rel_path='pending'",
+            [&sha],
+        )
+        .unwrap();
         assert_eq!(clear_removals(&db, tmp.path()).unwrap().len(), 100);
         assert!(tmp.path().join("shared").exists());
         assert!(tmp.path().join("pending").exists());
         assert_eq!(reads.load(Ordering::Relaxed), 5);
         db.execute_batch("DELETE FROM importing; DELETE FROM live")
             .unwrap();
-        assert_eq!(clear_removals(&db, tmp.path()).unwrap(), ["b"]);
+        assert_eq!(clear_removals(&db, tmp.path()).unwrap(), [sha]);
         assert!(!tmp.path().join("pending").exists());
         assert!(tmp.path().join("shared").exists());
     }

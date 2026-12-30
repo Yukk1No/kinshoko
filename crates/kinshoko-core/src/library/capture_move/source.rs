@@ -110,11 +110,7 @@ impl Library {
             Ok((done, Some(row.image_id)))
         })?;
         if released.0.removed {
-            let root = self.inner.root.clone();
-            let cleared = self
-                .inner
-                .writer
-                .run(move |conn| crate::library::permanent_delete::clear_removals(conn, &root))?;
+            let cleared = crate::library::permanent_delete::clear_after_commit(&self.inner)?;
             for sha in cleared {
                 thumbnail::remove_for(&self.inner.root, &sha);
             }

@@ -6,13 +6,29 @@ use crate::ui_text::{Text, text};
 
 /// 这个资料库这次打开时的对账结果；还没打开时打开它。
 #[tauri::command]
-pub(super) async fn recovery(
-    state: State<'_, LibraryState>,
+pub(super) async fn recovery<R: Runtime>(
+    app: AppHandle<R>,
     library_id: String,
 ) -> Result<RecoveryReport, CommandError> {
-    with_libraries(&state, |device| {
+    verbs::registry(app, move |device| {
         Ok(device.write(&library_id)?.recovery().clone())
     })
+    .await
+}
+
+#[tauri::command]
+pub(super) async fn acknowledge_recovery<R: Runtime>(
+    app: AppHandle<R>,
+    library_id: String,
+    receipt_id: String,
+) -> Result<(), CommandError> {
+    verbs::registry(app, move |device| {
+        device
+            .write(&library_id)?
+            .acknowledge_recovery(&receipt_id)
+            .map_err(DeviceLibraryError::Library)
+    })
+    .await
 }
 
 /// 开始导入，立即返回任务 id；进度与结果经 `library-event` 推送。

@@ -15,4 +15,4 @@ orphans: string[],
 /**
  * 清掉的未发布暂存文件个数。
  */
-discardedStaging: number, };
+discardedStaging: number, receiptId?: string, };
