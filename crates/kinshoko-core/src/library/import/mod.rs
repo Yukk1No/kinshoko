@@ -171,15 +171,9 @@ pub(super) fn start_to(
     destination: SaveDestination,
 ) -> ImportTask {
     // 任务开始前登记保存文件夹，结束（含中途出错）时撤下：期间删除这个文件夹会被拒绝。
-    let receiving = ReceivingFolder::enter(&inner, destination.folder_id.clone());
-    spawn(
-        inner,
-        source,
-        options,
-        destination,
-        receiving,
-        ImportExtras::default(),
-    )
+    let receiving = ReceivingFolder { inner, destination };
+    receiving.register();
+    spawn(receiving, source, options, ImportExtras::default())
 }
 
 /// 先核对保存位置再开始：核对与登记在删除文件夹用的同一把锁里一起做（见 `folders::delete`），
@@ -191,18 +185,11 @@ pub(super) fn start_validated(
     destination: SaveDestination,
     extras: ImportExtras,
 ) -> Result<ImportTask, Error> {
-    let receiving = ReceivingFolder::enter_validated(&inner, &destination)?;
+    let receiving = ReceivingFolder::validated(inner, destination)?;
     if extras.track {
-        inner.writer.run(super::import_undo::install)?;
+        receiving.inner.writer.run(super::import_undo::install)?;
     }
-    Ok(spawn(
-        inner,
-        source,
-        options,
-        destination,
-        receiving,
-        extras,
-    ))
+    Ok(spawn(receiving, source, options, extras))
 }
 
 /// 截图收藏（#149）：同 [`start_validated`]，并在提交事务里登记每项的放置。
@@ -212,26 +199,22 @@ pub(super) fn start_placed(
     destination: SaveDestination,
     placement: CollectPlacement,
 ) -> Result<ImportTask, Error> {
-    let receiving = ReceivingFolder::enter_validated(&inner, &destination)?;
-    Ok(spawn(
+    start_validated(
         inner,
         source,
         ImportOptions::default(),
         destination,
-        receiving,
         ImportExtras {
             placement: Some(Arc::new(placement)),
             ..Default::default()
         },
-    ))
+    )
 }
 
 fn spawn(
-    inner: Arc<Inner>,
+    receiving: ReceivingFolder,
     source: ImportSource,
     options: ImportOptions,
-    destination: SaveDestination,
-    receiving: ReceivingFolder,
     extras: ImportExtras,
 ) -> ImportTask {
     let id = uuid::Uuid::new_v4().simple().to_string();
@@ -242,15 +225,14 @@ fn spawn(
         std::thread::Builder::new()
             .name("kinshoko-import".into())
             .spawn(move || {
-                let _receiving = receiving;
                 let start = Instant::now();
                 STAGES.with(|stages| *stages.borrow_mut() = ImportStages::default());
                 let report = run(
-                    &inner,
+                    &receiving.inner,
                     &id,
                     &source,
                     options,
-                    (&destination, extras),
+                    (&receiving.destination, extras),
                     &cancel,
                     &progress,
                 );
@@ -285,27 +267,16 @@ fn run(
     let capture = palettes.is_some();
     let library_id = inner.info.id.clone();
     let mut report = ImportReport::default();
-    let mut files = Vec::new();
+    let mut files = Vec::with_capacity(source.paths.len());
     timed(
         |s| &mut s.scan,
-        || {
-            for path in &source.paths {
-                if let Err(error) = save::validate(inner, destination) {
-                    report.items.push(ImportItem {
-                        path: path.clone(),
-                        outcome: ImportOutcome::read_failed(ImportItemError::TargetUnavailable(
-                            error,
-                        )),
-                    });
-                } else {
-                    collect(inner, path, &mut files, &mut report);
-                }
-            }
-        },
+        || collect(inner, destination, &source.paths, &mut files, &mut report),
     );
 
-    // Only direct file selections are eligible. Keep source I/O on the scan thread.
-    let track = track && !report.from_eagle && !source.paths.iter().any(|path| path.is_dir());
+    // An unchanged list contains only direct selections. Recheck mixed/rejected inputs.
+    let track = track
+        && !report.from_eagle
+        && (files == source.paths || !source.paths.iter().any(|path| path.is_dir()));
     let mut progress = ImportProgress {
         done: report.items.len() as u32,
         total: (report.items.len() + files.len()) as u32,
@@ -368,12 +339,7 @@ fn run(
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                 prepare_input(inner, path, options, context, capture)
                             }))
-                            .unwrap_or_else(|_| {
-                                Prepared::Done(
-                                    ImportOutcome::read_failed(ImportItemError::Crashed),
-                                    false,
-                                )
-                            });
+                            .unwrap_or_else(|_| Prepared::failed(ImportItemError::Crashed));
                         if sender.send((index, prepared)).is_err() {
                             break;
                         }
@@ -403,7 +369,6 @@ fn run(
                     outcome,
                 });
                 committed += 1;
-                progress_gate.advance(committed);
                 progress.done += 1;
 
                 if last_progress.elapsed() >= PROGRESS_EVERY {
@@ -418,6 +383,7 @@ fn run(
                     last_stale = Instant::now();
                 }
             }
+            progress_gate.advance(committed);
         }
         // 取消：工作线程做完手上那一项就停；没轮到提交的项撤回暂存，不进库。
         if committed < files.len() {
@@ -462,6 +428,7 @@ use commit::*;
 pub(super) use originals::{Pending, lock_file, publication_lock};
 use originals::{abandon, publish, stage};
 pub(super) use originals::{import_package_original, import_subscription_original};
+pub(super) use prepare::ext;
 use prepare::*;
 
 #[cfg(test)]

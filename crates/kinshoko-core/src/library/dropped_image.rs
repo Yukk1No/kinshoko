@@ -39,15 +39,7 @@ pub fn stage_dropped_image(
         .ok_or(DroppedImageError::Unsupported)?;
     image::load_from_memory_with_format(bytes, image.format)
         .map_err(|e| DroppedImageError::Decode(e.to_string()))?;
-    let extension = match image.format {
-        image::ImageFormat::Jpeg => "jpg",
-        image::ImageFormat::Png => "png",
-        image::ImageFormat::Gif => "gif",
-        image::ImageFormat::WebP => "webp",
-        _ => {
-            return Err(DroppedImageError::Unsupported);
-        }
-    };
+    let extension = super::import::ext(image.format);
     let name = safe_stem(name);
     std::fs::create_dir_all(dir).map_err(DroppedImageError::Io)?;
     super::forget_staged_clipboard_images(dir);
@@ -58,11 +50,7 @@ pub fn stage_dropped_image(
             format!("-{attempt}")
         };
         let path = dir.join(format!("{name}{suffix}.{extension}"));
-        let mut file = match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
+        let mut file = match std::fs::File::create_new(&path) {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(DroppedImageError::Io(e)),

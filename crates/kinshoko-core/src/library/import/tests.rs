@@ -52,7 +52,7 @@ fn restage_merge(remove_source: bool) {
     };
     // 准备时同库已有这份内容：判定为合并，不暂存。
     let prepared = prepare_file(inner, &png, ImportOptions::default(), &context);
-    assert!(matches!(prepared, Prepared::Merge { .. }));
+    assert!(matches!(prepared, Prepared::Merge(..)));
 
     // 轮到提交之前，那份原图被移进回收站并永久删除。
     library
@@ -95,7 +95,7 @@ fn folder_imports_overlap_file_flushes_with_bounded_decoding() {
 }
 
 fn ready(index: usize) -> (usize, Prepared) {
-    (index, Prepared::Done(ImportOutcome::EmptyFile, false))
+    (index, Prepared::Done(ImportOutcome::EmptyFile))
 }
 
 /// Prepared items arriving on a written schedule. Waiting moves this clock instead of passing
@@ -195,4 +195,54 @@ fn a_batch_ends_when_the_workers_are_gone() {
     let batch = collect_batch(&results, &mut waiting, 0, 40, timing);
     assert_eq!(batch.len(), 2, "item 2 never came");
     assert_eq!(waiting.into_keys().collect::<Vec<_>>(), [3]);
+}
+
+#[test]
+fn import_undo_counts_repeated_files_once_across_batches() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = crate::library::Library::create(&dir.path().join("lib"), "test").unwrap();
+    let png = dir.path().join("repeat.png");
+    image::RgbaImage::new(2, 2).save(&png).unwrap();
+    let destination = SaveDestination {
+        library_id: library.inner.info.id.clone(),
+        folder_id: Some(library.create_folder("target", None).unwrap()),
+    };
+    let task = start_validated(
+        library.inner.clone(),
+        ImportSource {
+            paths: vec![png; 512],
+        },
+        ImportOptions::default(),
+        destination.clone(),
+        ImportExtras {
+            track: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let id = task.id().to_owned();
+    let report = task.wait();
+    assert_eq!(report.items.len(), 512);
+    let first = report.items[0].outcome.image_id().unwrap();
+    assert!(
+        report
+            .items
+            .iter()
+            .all(|i| i.outcome.image_id() == Some(first))
+    );
+    let undo = || {
+        library
+            .undo_import(&destination, id.clone(), HashSet::new(), |_| true)
+            .unwrap()
+    };
+    let result = undo();
+    assert_eq!((result.undone_count, result.skipped_count), (1, 0));
+    assert_eq!(undo().undone_count, 0);
+    let runs = library.inner.writer.run(|conn| {
+        conn.prepare_cached(commit::STORED_IMAGES)
+            .unwrap()
+            .get_status(rusqlite::StatementStatus::Run)
+    });
+    // Slow workers may deliver partial batches, but never two lookups per item.
+    assert!((16..=512).contains(&runs), "{runs}");
 }

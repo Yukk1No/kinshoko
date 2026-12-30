@@ -74,6 +74,12 @@ impl Record {
                 && self.options.eagle_deleted_content == EagleDeletedContentChoice::SkipDeleted)
     }
 
+    fn cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|c| c.load(Ordering::SeqCst))
+    }
+
     fn lock_publication<'a>(
         &self,
         gate: &'a PublicationGate,
@@ -102,10 +108,7 @@ struct BatchItem {
 impl BatchItem {
     fn restage(&mut self, inner: &Inner) {
         let source = self.source.take().expect("merge source");
-        match source
-            .bytes(&self.record.sha)
-            .and_then(|(bytes, _permit)| stage(inner, &bytes, &self.record))
-        {
+        match source.restage(inner, &self.record) {
             Ok(pending) => self.pending = Some(pending),
             Err(error) => self.result = Some(failed(error)),
         }
@@ -138,23 +141,19 @@ pub(super) fn complete_tracked_batch(
     palettes: Option<&PaletteSender>,
 ) -> Vec<(ImportOutcome, bool)> {
     let mut outcomes = vec![None; prepared.len()];
-    let mut rows = Vec::new();
+    let mut rows = Vec::with_capacity(prepared.len());
     for (index, item) in prepared.into_iter().enumerate() {
         let (record, pending, source, derivatives) = match item {
-            Prepared::Done(outcome, changed) => {
-                outcomes[index] = Some((outcome, changed));
+            Prepared::Done(outcome) => {
+                outcomes[index] = Some((outcome, false));
                 continue;
             }
-            Prepared::Staged {
-                record,
-                pending,
-                derivatives,
-            } => (record, Some(pending), None, derivatives),
-            Prepared::Merge {
-                record,
-                source,
-                derivatives,
-            } => (record, None, Some(source), derivatives),
+            Prepared::Staged(record, pending, derivatives) => {
+                (record, Some(pending), None, derivatives)
+            }
+            Prepared::Merge(record, source, derivatives) => {
+                (record, None, Some(source), derivatives)
+            }
         };
         rows.push(BatchItem {
             index,
@@ -238,42 +237,29 @@ pub(super) fn complete_tracked_batch(
 
 fn commit_batch(inner: &Inner, rows: &mut Vec<BatchItem>, task: Option<&str>) {
     let gate = publication_gate(inner);
-    let guards = (|| {
-        let local = rows[0].record.lock_publication(&gate)?;
-        let file = publication_lock(&inner.root, || {
-            rows[0]
-                .record
-                .cancel
-                .as_ref()
-                .is_some_and(|flag| flag.load(Ordering::SeqCst))
-        })?
-        .ok_or(Error::DestinationRevoked)?;
-        Ok::<_, Error>((local, file))
-    })();
-    let held = match guards {
-        Ok(guards) => Some(guards),
-        Err(error) => {
-            fail_remaining(rows, ImportItemError::WriteFailed(error));
-            None
-        }
+    let record = &rows[0].record;
+    let guards = record.lock_publication(&gate).and_then(|local| {
+        publication_lock(&inner.root, || record.cancelled())?
+            .map(|file| (local, file))
+            .ok_or(Error::DestinationRevoked)
+    });
+    let result = match guards {
+        Ok(_) => publish_batch(inner, rows, task),
+        Err(error) => Err(error),
     };
-    if held.is_some()
-        && let Err(error) = publish_batch(inner, rows, task)
-    {
+    if let Err(error) = result {
         fail_remaining(rows, ImportItemError::WriteFailed(error));
     }
     for row in rows {
-        if let Some(mut pending) = row.pending.take() {
-            pending.staging_file.take();
-            if row.registered
-                && row
-                    .result
-                    .as_ref()
-                    .is_some_and(|(r, _)| r.image_id().is_none())
+        if let Some(pending) = row.pending.take() {
+            if !row.registered {
+                pending.discard(inner);
+            } else if row
+                .result
+                .as_ref()
+                .is_some_and(|(r, _)| r.image_id().is_none())
             {
                 abandon(inner, pending);
-            } else if !row.registered {
-                let _ = std::fs::remove_file(inner.root.join(pending.staging_path));
             }
         }
     }
@@ -353,13 +339,20 @@ fn publish_batch(
             }
         }
         save::validate(inner, &rows[0].record.destination)?;
+        // Reuse only successful checks within this locked publication pass.
+        let mut verified = HashSet::new();
         let mut restaged = false;
         for row in rows
             .iter_mut()
             .filter(|r| r.result.is_none() && r.source.is_some())
         {
+            if verified.contains(&row.record.rel_path) {
+                continue;
+            }
             match merge_original_present(inner, &row.record) {
-                Ok(true) => {}
+                Ok(true) => {
+                    verified.insert(row.record.rel_path.clone());
+                }
                 Ok(false) => {
                     row.restage(inner);
                     restaged = true;
@@ -415,6 +408,9 @@ enum WritePass {
     Restage(usize),
 }
 
+pub(super) const STORED_IMAGES: &str = "SELECT sha256,id,rel_path FROM image
+    WHERE sha256 IN (SELECT value FROM json_each(?1))";
+
 fn write_batch(
     conn: &mut rusqlite::Connection,
     rows: &[BatchItem],
@@ -431,35 +427,39 @@ fn write_batch(
     if let Some(id) = task {
         tx.execute("INSERT INTO temp.import_active VALUES (?1)", [id])?;
     }
+    // IMMEDIATE excludes competing writers. Add our own inserts only after RELEASE.
+    let active = rows.iter().enumerate().filter(|(_, r)| r.result.is_none());
+    let hashes: HashSet<_> = active.clone().map(|(_, r)| &r.record.sha).collect();
+    let keys = serde_json::to_string(&hashes).expect("string keys");
+    let mut stored: std::collections::HashMap<String, (String, String)> = tx
+        .prepare_cached(STORED_IMAGES)?
+        .query_map([keys], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
+        .collect::<rusqlite::Result<_>>()?;
     let mut created = HashSet::new();
-    let mut results = Vec::new();
-    for (index, row) in rows
-        .iter()
-        .enumerate()
-        .filter(|(_, row)| row.result.is_none())
-    {
+    let mut results = Vec::with_capacity(rows.len());
+    for (index, row) in active {
         save::validate_authority(authority)?;
-        if row
-            .record
-            .cancel
-            .as_ref()
-            .is_some_and(|c| c.load(Ordering::SeqCst))
-        {
+        if row.record.cancelled() {
             results.push((index, failed(ImportItemError::Cancelled)));
             continue;
         }
         // 同一 SHA 的记录必须指向刚核验或发布的原文件。
-        let stored: Option<String> = tx
-            .prepare_cached("SELECT rel_path FROM image WHERE sha256 = ?1")?
-            .query_row([&row.record.sha], |r| r.get(0))
-            .optional()?;
-        if stored.is_some_and(|rel| rel != row.record.rel_path) {
+        let existing = stored.get(&row.record.sha);
+        if existing.is_some_and(|(_, rel)| *rel != row.record.rel_path) {
             results.push((index, failed(ImportItemError::OriginalContentMismatch)));
             continue;
         }
         savepoint(&tx, "SAVEPOINT import_item")?;
         let pending = row.pending.as_ref().map(|p| p.id.as_str());
-        let result = match write_record(&tx, &row.record, pending, translations, &created, task) {
+        let result = match write_record(
+            &tx,
+            &row.record,
+            pending,
+            translations,
+            &created,
+            task,
+            existing.map(|(id, _)| id.clone()),
+        ) {
             Ok(result) => result,
             Err(Error::MergeTargetGone) => return Ok(WritePass::Restage(index)),
             Err(error) => {
@@ -480,6 +480,10 @@ fn write_batch(
         }
         savepoint(&tx, "RELEASE import_item")?;
         if result.0.image_id() == Some(row.record.id.as_str()) {
+            stored.insert(
+                row.record.sha.clone(),
+                (row.record.id.clone(), row.record.rel_path.clone()),
+            );
             created.insert(row.record.id.clone());
         }
         results.push((index, result));

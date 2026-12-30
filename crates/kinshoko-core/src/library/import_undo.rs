@@ -75,6 +75,14 @@ pub(super) fn record(
     Ok(())
 }
 
+fn reserved(tx: &Connection, ids: &[String]) -> Result<bool, Error> {
+    match capture_move::require_unreserved(tx, ids) {
+        Ok(()) => Ok(false),
+        Err(Error::CaptureMoveConflict) => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
 impl Library {
     pub(crate) fn forget_import(&self, task: String) -> Result<(), Error> {
         self.inner
@@ -99,7 +107,7 @@ impl Library {
             // Another connection bypasses TEMP triggers. Fail closed if one
             // committed since this row was recorded on the writer.
             let rows = tx
-                .prepare(&format!(
+                .prepare_cached(&format!(
                     "SELECT u.image_id,u.created,u.prior,
                  image.id IS NOT NULL, NOT ({lens}),
                  u.touched=0 AND u.version=(SELECT data_version FROM pragma_data_version)
@@ -125,16 +133,9 @@ impl Library {
                     result.private_summary = true;
                     continue;
                 }
-                if !eligible || used.contains(&id) {
+                if !eligible || used.contains(&id) || reserved(tx, std::slice::from_ref(&id))? {
                     result.skipped_count += 1;
                     continue;
-                }
-                match capture_move::require_unreserved(tx, std::slice::from_ref(&id)) {
-                    Err(Error::CaptureMoveConflict) => {
-                        result.skipped_count += 1;
-                        continue;
-                    }
-                    other => other?,
                 }
                 tx.prepare_cached("DELETE FROM folder_member WHERE folder_id=?1 AND image_id=?2")?
                     .execute(params![folder, id])?;
@@ -157,10 +158,10 @@ impl Library {
                     effects.vocabulary();
                 }
                 changed.push(id);
-                result.undone_count += 1;
             }
             tx.execute("DELETE FROM temp.import_undo WHERE task=?1", [task])?;
             if !changed.is_empty() {
+                result.undone_count = changed.len() as u32;
                 effects.list_stale();
                 effects.images(changed);
             }
