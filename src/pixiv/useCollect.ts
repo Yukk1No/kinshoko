@@ -15,7 +15,15 @@ import { useCollectedPages } from "./useCollectedPages";
 import { collectSession, type SaveIntent, type SaveStep, saveSteps } from "./collectIntent";
 import { flyToLibrary } from "./flyToLibrary";
 import type { Feedback } from "./useFeedback";
-import { type BatchMode, type BatchOutcome, batchSteps, workState } from "./workState";
+import {
+  type BatchMode,
+  type BatchOutcome,
+  batchSteps,
+  heartAction,
+  pageCollected,
+  type WorkReceipt,
+  workState,
+} from "./workState";
 
 export type { CollectedPages, CollectLookup } from "./useCollectedPages";
 
@@ -37,6 +45,39 @@ export type CollectOptions = {
 /** 多选的批量处理：`choose` 时先选保存目标（“收到别处…”）。 */
 export type CollectManyOptions = { choose?: boolean; pagesByWork?: ReadonlyMap<string, number[]> };
 
+/** 按作品确认收藏，按源页码确认收图。旧账本不能证明某一页已收。 */
+export function workActions(work: PixivWork, receipt: WorkReceipt | undefined, feedback: Feedback | null) {
+  const state = workState(work, receipt, feedback?.bookmarked(work) ?? work.bookmarked);
+  return {
+    state,
+    heart: () => heartAction(state, !!feedback, feedback?.removedBookmark(work.id)),
+    bookmarking: feedback?.bookmarkPending(work.id) ?? false,
+    collectable: !state.animation,
+    again: state.allCollected || state.unverified,
+  };
+}
+
+export function selectedPages(work: PixivWork, pages: number[], receipt: WorkReceipt | undefined) {
+  let done = 0;
+  for (const page of pages) {
+    const source = work.pages[page]?.sourcePage;
+    if (source !== undefined && pageCollected(receipt, source)) done++;
+  }
+  return { done, allCollected: done === pages.length, single: pages.length === 1 };
+}
+
+export function batchActions(
+  works: PixivWork[],
+  pagesByWork: CollectManyOptions["pagesByWork"],
+  collect?: Collecting["collectMany"],
+) {
+  return {
+    onFavorite: () => collect?.(works, "favorite", { pagesByWork }),
+    onCollect: () => collect?.(works, "collect", { pagesByWork }),
+    onCollectElsewhere: () => collect?.(works, "collect", { pagesByWork, choose: true }),
+  };
+}
+
 type WriteFailure = { kind: "failed"; reason: string; message?: string };
 type WriteResult = { kind: "done" } | WriteFailure;
 type Interrupted = { kind: "interrupted"; reason: string };
@@ -48,6 +89,16 @@ type BatchReport = Omit<BatchOutcome, "failed"> & {
   failed: SaveStep[];
   problems: (WriteFailure | Interrupted)[];
 };
+
+/** 单件和批量只重试失败的一边。中断原因已经包含收藏结果。 */
+function writeOutcome(step: SaveStep, { bookmark, collect }: SaveResult) {
+  const bookmarkError = bookmark?.kind === "failed" ? bookmark : null;
+  const collectError = collect?.kind === "failed" ? collect : null;
+  const problems =
+    collect?.kind === "interrupted" ? [collect] : [bookmarkError, collectError].filter((e) => e !== null);
+  const retry = { ...step, bookmark: bookmarkError ? step.bookmark : null, collect: !!collectError };
+  return { problems, retry, partial: bookmark?.kind === "done" || collect?.kind === "done" };
+}
 
 function selection(work: PixivWork, options: CollectOptions, again: boolean): CollectSelection {
   if (options.pages) {
@@ -197,23 +248,21 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
     async (step: SaveStep, destination: SaveDestination | null, options: CollectOptions) => {
       const result = await execute(step, destination, options);
       if (!result || !session) return;
-      const { bookmark, collect } = result;
-      if (collect?.kind === "interrupted") {
-        toastRef.current?.error(collect.reason);
+      const { problems, retry, partial } = writeOutcome(step, result);
+      if (!problems.length) return;
+      if (result.collect?.kind === "interrupted") {
+        toastRef.current?.error(result.collect.reason);
         return;
       }
-      const bookmarkError = bookmark?.kind === "failed" && (bookmark.message ?? bookmark.reason);
-      const collectError = collect?.kind === "failed" && (collect.message ?? collect.reason);
-      if (!bookmarkError && !collectError) return;
-      const reasons = [bookmarkError, collectError].filter(Boolean).join(t("browse.partJoin"));
-      if (bookmark?.kind === "done" || collect?.kind === "done") {
+      const reasons = problems.map((e) => ("message" in e && e.message) || e.reason).join(t("browse.partJoin"));
+      if (partial) {
+        const bookmarkError = retry.bookmark;
         toastRef.current?.error(t(bookmarkError ? "browse.localSucceeded" : "browse.bookmarkSucceeded"), {
           description: reasons,
           action: {
             label: t(bookmarkError ? "browse.retryBookmark" : "browse.retryCollect"),
             onClick: () => {
               if (!mounted.current || !current()) return;
-              const retry = { ...step, bookmark: bookmarkError ? step.bookmark : null, collect: !!collectError };
               // 保留原来的页范围，不强制再收。旧版账本不知道缺哪几页，不能改用 missing。
               const retryOptions = { pages: options.pages, missing: options.missing };
               setAsking({ steps: [retry], batch: null, session, scope, options: retryOptions });
@@ -254,22 +303,12 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
             outcome.skipped += 1;
             continue;
           }
-          const { bookmark, collect } = result;
-          if (bookmark?.kind !== "failed" && (!collect || collect.kind === "done")) {
-            outcome.done += 1;
-            continue;
-          }
-          if (collect?.kind === "interrupted") problems.push(collect);
+          const outcomeOfWork = writeOutcome(item, result);
+          if (!outcomeOfWork.problems.length) outcome.done += 1;
           else {
-            if (bookmark?.kind === "failed") problems.push(bookmark);
-            if (collect?.kind === "failed") problems.push(collect);
+            problems.push(...outcomeOfWork.problems);
+            failed.push(outcomeOfWork.retry);
           }
-          failed.push({
-            work,
-            pages: item.pages,
-            bookmark: bookmark?.kind === "failed" ? item.bookmark : null,
-            collect: collect?.kind === "failed",
-          });
         }
       } finally {
         progress.stop();

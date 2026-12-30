@@ -16,13 +16,19 @@ import { type InspectorReport, usePixivInspectorContext, WallActiveContext } fro
 import { stackable } from "./PixivStack";
 import { PixivViewer } from "./PixivViewer";
 import { menuTarget, WorkMenu } from "./PixivWallParts";
-import type { CollectedPages, CollectManyOptions, CollectOptions } from "./useCollect";
+import {
+  batchActions,
+  selectedPages,
+  type CollectedPages,
+  type CollectManyOptions,
+  type CollectOptions,
+} from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
 import { usePixivSeal } from "./usePixivSeal";
 import { usePixivSelectionReport } from "./selectionReporting";
 import { usePixivTray } from "./usePixivTray";
 import { usePixivViewing, type ViewedPage } from "./usePixivViewing";
-import { type BatchMode, pageCollected } from "./workState";
+import type { BatchMode } from "./workState";
 import type { WallStatus } from "./WallView";
 import type { FeedInteraction } from "./usePixivFeed";
 
@@ -162,7 +168,7 @@ export function PixivWall({
       const work = selection.works[0];
       const pages = selection.pages;
       const receipt = collected.get(work.id);
-      const allCollected = pages.every((page) => pageCollected(receipt, work.pages[page]?.sourcePage ?? page));
+      const { allCollected } = selectedPages(work, pages, receipt);
       return {
         kind: "pages",
         count: pages.length,
@@ -179,9 +185,7 @@ export function PixivWall({
         kind: "works",
         count: works.length,
         disabled: batchDisabled,
-        onFavorite: () => onCollectMany?.(works, "favorite", { pagesByWork }),
-        onCollect: () => onCollectMany?.(works, "collect", { pagesByWork }),
-        onCollectElsewhere: () => onCollectMany?.(works, "collect", { pagesByWork, choose: true }),
+        ...batchActions(works, pagesByWork, onCollectMany),
         onClear: clear,
       };
     }

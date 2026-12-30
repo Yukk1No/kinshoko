@@ -16,9 +16,9 @@ import type { DockItem } from "../ui/Dock";
 import { useWallCommands } from "../wall/kit";
 import { pageTarget, useOpenCollectedContext, workTarget } from "./openCollected";
 import { CommandMenuItems, type PixivCommand } from "./PixivWallParts";
-import type { CollectOptions } from "./useCollect";
+import { workActions, type CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
-import { type HeartAction, heartAction, pageCollected, type WorkReceipt, type WorkState, workState } from "./workState";
+import { type HeartAction, pageCollected, type WorkReceipt, type WorkState } from "./workState";
 
 const dockIcon = (Icon: typeof Heart) => <Icon size={19} strokeWidth={1.75} trigger="parent" />;
 const menuIcon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} trigger="parent" />;
@@ -77,10 +77,11 @@ export function usePixivViewerActions({
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
   const openCollected = useOpenCollectedContext();
-  const state = workState(work, collected, feedback?.bookmarked(work) ?? work.bookmarked);
-  const heart = heartAction(state, !!feedback, feedback?.removedBookmark(work.id));
-  const bookmarking = feedback?.expired || feedback?.bookmarkPending(work.id) || false;
-  const collectable = !!onCollect && !state.animation;
+  const available = workActions(work, collected, feedback);
+  const { state } = available;
+  const heart = available.heart();
+  const bookmarking = feedback?.expired || available.bookmarking;
+  const collectable = !!onCollect && available.collectable;
   const multi = state.pages > 1;
   const thisPage = pageCollected(collected, work.pages[page].sourcePage);
   const done = multi ? thisPage : state.allCollected;
