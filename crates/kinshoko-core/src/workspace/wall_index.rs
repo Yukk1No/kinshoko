@@ -102,32 +102,6 @@ impl Chunks {
     }
 }
 
-/// Stored groups whose bytes still match their digest. Rows of the wrong shape count as missing.
-fn stored_chunks(
-    conn: &Connection,
-    library: &str,
-) -> Result<BTreeMap<i64, (String, Vec<u8>)>, CatalogError> {
-    let mut stmt = conn.prepare(
-        "SELECT bucket,digest,payload FROM provider_fact_chunk WHERE library_id=?1
-         AND typeof(bucket)='integer' AND typeof(digest)='text' AND typeof(payload)='blob'",
-    )?;
-    let rows = stmt.query_map([library], |r| {
-        Ok((
-            r.get::<_, i64>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, Vec<u8>>(2)?,
-        ))
-    })?;
-    let mut stored = BTreeMap::new();
-    for row in rows {
-        let (key, sum, payload) = row?;
-        if digest(&payload) == sum {
-            stored.insert(key, (sum, payload));
-        }
-    }
-    Ok(stored)
-}
-
 /// Commit an online inventory's facts inside the workspace transaction and return its proof.
 /// Unchanged groups are left alone. `verify` rehashes the stored bytes first; a workspace does
 /// that once per library after it opens, so damage on disk is repaired by the next live read.
@@ -258,13 +232,35 @@ pub(super) fn offline(
         return Ok((serde_json::from_str(&facts)?, proof));
     }
     let root: Root = serde_json::from_str(&facts)?;
-    let mut stored = stored_chunks(conn, library)?;
+    // Both streams are newest first. Borrow one payload at a time instead
+    // of copying the entire encoded inventory before decoding its first row.
+    let mut stmt = conn.prepare_cached(
+        "SELECT bucket,digest,payload FROM provider_fact_chunk WHERE library_id=?1
+         AND typeof(bucket)='integer' AND typeof(digest)='text' AND typeof(payload)='blob'
+         ORDER BY bucket DESC",
+    )?;
+    let mut rows = stmt.query([library])?;
     let mut images = Vec::new();
     for (key, sum) in root.chunks {
-        let Some((_, payload)) = stored.remove(&key).filter(|(found, _)| *found == sum) else {
-            return Err(damaged("offline provider fact chunk checksum mismatch"));
+        let row = loop {
+            let Some(row) = rows.next()? else {
+                return Err(damaged("missing offline provider fact chunk"));
+            };
+            // Ignore unreferenced rows. A missing, repeated or out-of-order
+            // key cannot be supplied by a later row.
+            match row.get::<_, i64>(0)?.cmp(&key) {
+                std::cmp::Ordering::Greater => continue,
+                std::cmp::Ordering::Equal => break row,
+                std::cmp::Ordering::Less => return Err(damaged("invalid offline chunk order")),
+            }
         };
-        images.extend(chunk::decode(&payload)?);
+        let payload = row.get_ref(2)?.as_blob().map_err(rusqlite::Error::from)?;
+        if row.get_ref(1)? != rusqlite::types::ValueRef::Text(sum.as_bytes())
+            || digest(payload) != sum
+        {
+            return Err(damaged("offline provider fact chunk checksum mismatch"));
+        }
+        images.extend(chunk::decode(payload)?);
     }
     Ok((images, proof))
 }

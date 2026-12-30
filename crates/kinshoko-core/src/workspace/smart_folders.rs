@@ -227,6 +227,7 @@ impl PendingCounts {
         let snapshot = workspace.snapshot(device, catalog)?;
         let id = self.proof.library.info().id;
         if snapshot.status.revision != self.key.workspace
+            || self.builtin != workspace.smart_folders.builtin()
             || SearchDay::current(&(workspace.smart_folders.now)()) != self.key.day
         {
             return Err(Error::CursorExpired.into());

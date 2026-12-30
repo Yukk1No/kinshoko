@@ -230,3 +230,67 @@ fn placement_batch_survives_folder_undo_in_recorded_order() {
     assert_eq!(lib.delete_folder(&folder).unwrap(), deleted);
     assert_eq!(lib.collect_placements("batch").unwrap(), records);
 }
+
+#[test]
+fn folder_undo_rejects_a_cycle_without_inserting_the_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::create(&dir.path().join("lib"), "test").unwrap();
+    let root = lib.create_folder("root", None).unwrap();
+    let child = lib.create_folder("child", Some(&root)).unwrap();
+    let leaf = lib.create_folder("leaf", Some(&child)).unwrap();
+    let deleted = lib.delete_folder(&root).unwrap();
+    let mut invalid = deleted.clone();
+    invalid.folders[1].parent_id = Some(leaf);
+    assert!(matches!(
+        lib.restore_folder(invalid),
+        Err(Error::FolderCycle)
+    ));
+    lib.restore_folder(deleted).unwrap();
+}
+
+#[test]
+fn corrupt_cycle_cannot_be_deleted_or_repeat_subtree_matches() {
+    let conn = generated_tree_db(3);
+    conn.execute_batch(
+        "UPDATE folder SET parent_id='f00000001' WHERE id='f00000000';
+         INSERT INTO folder_member VALUES ('f00000002','leaf');",
+    )
+    .unwrap();
+    let root = "f00000000";
+    assert!(matches!(
+        super::subtree(&conn, root),
+        Err(Error::FolderCycle)
+    ));
+    let members = super::super::filter::folder_tree_members("?1");
+    let image: String = conn.query_row(&members, [root], |row| row.get(0)).unwrap();
+    assert_eq!(image, "leaf");
+}
+
+// Moving folders out during Eagle sync can leave gaps in sibling ordinals.
+#[test]
+fn sparse_sibling_order_survives_append_and_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::create(&dir.path().join("lib"), "test").unwrap();
+    let root = lib.create_folder("root", None).unwrap();
+    let parent = lib.create_folder("parent", Some(&root)).unwrap();
+    let child = |name| lib.create_folder(name, Some(&parent)).unwrap();
+    let first = child("first");
+    let middle = child("middle");
+    let last = child("last");
+    let db = rusqlite::Connection::open(lib.info().root.join("library.sqlite")).unwrap();
+    db.execute("UPDATE folder SET ord=ord*4 WHERE parent_id=?1", [&parent])
+        .unwrap();
+    let order = || {
+        super::structure(&db).unwrap()[0].children[0]
+            .children
+            .iter()
+            .map(|node| node.id.clone())
+            .collect::<Vec<_>>()
+    };
+    let appended = child("appended");
+    let expected = [first, middle.clone(), last, appended];
+    assert_eq!(order(), expected);
+    lib.restore_folder(lib.delete_folder(&middle).unwrap())
+        .unwrap();
+    assert_eq!(order(), expected);
+}
