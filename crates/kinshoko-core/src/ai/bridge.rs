@@ -44,6 +44,11 @@ impl Namespace {
 }
 
 impl IntentV1 {
+    pub(super) fn shape(&self) -> Option<Frame> {
+        self.orientation
+            .or_else(|| self.frame.as_ref().map(|f| f.value))
+    }
+
     /// Revalidate even edited intents against the original query.
     pub fn draft(self, query: &str, tags: &[ScopedTag<'_>]) -> Result<SearchDraft, Error> {
         self.validate(query)?;
@@ -106,7 +111,9 @@ impl IntentV1 {
         }
         let ready = issues.is_empty()
             && intent.unresolved.is_empty()
-            && (!input.conditions.is_empty() || intent.colors.is_some() || intent.frame.is_some());
+            && (!input.conditions.is_empty()
+                || intent.colors.is_some()
+                || intent.shape().is_some());
         Ok(SearchDraft {
             intent,
             input: ready.then_some(input),
@@ -160,14 +167,18 @@ impl Colors {
 }
 
 impl Frame {
-    /// Use display dimensions, already corrected for EXIF by the library.
+    // Orientation is internal to library. Decode its public filter envelope once
+    // before scanning workspace cards, retaining the library's square tolerance.
+    pub(super) fn filter(self) -> Result<impl Fn(u32, u32) -> bool, Error> {
+        let input = json!({"conditions": [], "orientation": self});
+        let shape = crate::library::Library::decode_filter_input(&input.to_string())
+            .map_err(|_| Error::InvalidReply)?
+            .orientation
+            .ok_or(Error::InvalidReply)?;
+        Ok(move |width, height| shape.matches(width, height))
+    }
+
     pub fn matches(self, width: u32, height: u32) -> bool {
-        width > 0
-            && height > 0
-            && match self {
-                Frame::Portrait => width < height,
-                Frame::Landscape => width > height,
-                Frame::Square => width == height,
-            }
+        self.filter().is_ok_and(|matches| matches(width, height))
     }
 }

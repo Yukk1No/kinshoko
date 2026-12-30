@@ -239,16 +239,41 @@ impl Permit for Gate<'_> {
 }
 
 // Keep unknown phrases editable. Never broaden a failed parse to "all".
-fn local(query: &str) -> IntentV1 {
+fn local(query: &str) -> Result<IntentV1, Error> {
     let mut intent = IntentV1 {
         version: 1,
         groups: vec![],
         colors: None,
         frame: None,
+        orientation: None,
         unresolved: vec![],
     };
     let text = query.trim();
-    let parts: Vec<_> = text.split(" and ").map(str::trim).collect();
+    let draft = crate::library::Library::parse_filter_draft(text);
+    // Keep the original clause editable when IntentV1 cannot represent it.
+    for condition in &draft.conditions {
+        let Some(shape) = condition.orientation() else {
+            intent.unresolved = vec![text.into()];
+            continue;
+        };
+        let frame: Frame = serde_json::from_value(json!(shape)).map_err(|_| Error::InvalidReply)?;
+        if intent.orientation.is_some_and(|prior| prior != frame) {
+            intent.unresolved = vec![text.into()];
+        } else {
+            intent.orientation = Some(frame);
+        }
+    }
+    let parts: Vec<_> = if draft.conditions.is_empty() {
+        // Preserve exact multi-word tag names in legacy local searches.
+        text.split(" and ").map(str::trim).collect()
+    } else {
+        draft
+            .keywords
+            .iter()
+            .map(String::as_str)
+            .filter(|s| !s.eq_ignore_ascii_case("and"))
+            .collect()
+    };
     if parts.len() <= 12
         && parts
             .iter()
@@ -265,9 +290,9 @@ fn local(query: &str) -> IntentV1 {
             });
         }
     } else {
-        intent.unresolved.push(text.into())
+        intent.unresolved = vec![text.into()];
     }
-    intent
+    Ok(intent)
 }
 
 impl<'a, T: Transport> SearchSession<'a, T> {
@@ -308,7 +333,7 @@ impl<'a, T: Transport> SearchSession<'a, T> {
         let (intent, failure) = match reply {
             Ok(Reply::Draft(intent)) => (intent, None),
             Ok(_) => return Err(Error::InvalidReply),
-            Err(e) => (local(query), Some(Failure::project(e))),
+            Err(e) => (local(query)?, Some(Failure::project(e))),
         };
         let search = context.bind(self.workspace, intent, query)?;
         gate.current()?;
@@ -370,6 +395,7 @@ impl<'a, T: Transport> SearchSession<'a, T> {
         rank: bool,
     ) -> Result<(Vec<String>, Vec<Candidate>), Error> {
         let safe = ctx.grant.on();
+        let shape = bound.intent.shape().map(Frame::filter).transpose()?;
         let input = bound.input.as_ref().ok_or(Error::InvalidReply)?;
         self.workspace
             .with_workspace_resources(|w, d, c| {
@@ -422,11 +448,9 @@ impl<'a, T: Transport> SearchSession<'a, T> {
                     });
                 }
                 for card in cards {
-                    if bound
-                        .intent
-                        .frame
+                    if shape
                         .as_ref()
-                        .is_some_and(|f| !f.value.matches(card.width, card.height))
+                        .is_some_and(|matches| !matches(card.width, card.height))
                     {
                         continue;
                     }
@@ -476,3 +500,7 @@ impl<'a, T: Transport> SearchSession<'a, T> {
 #[cfg(test)]
 #[path = "../../tests/v14_byok_search_integration.rs"]
 mod matrix;
+
+#[cfg(test)]
+#[path = "../../tests/v14_nl_orientation_fusion.rs"]
+mod fusion;
