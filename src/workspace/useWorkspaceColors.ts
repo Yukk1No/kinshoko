@@ -92,7 +92,7 @@ export function useWorkspaceColors({
     [workspaceScope, conditions, safe, version, pending, filter, adopt, onError],
   );
 
-  const { fill, coverage, running, held } = usePaletteFill({
+  const { fill, coverage, running, bulk, held } = usePaletteFill({
     here: source.here,
     safe,
     enabled: !hidden,
@@ -111,21 +111,24 @@ export function useWorkspaceColors({
   const [refused, setRefused] = useState(0);
   const nudge = useTaggingFeedback()?.nudge;
   /** 打开或收起选色区。一大批图还没算完颜色时不打开，说明原因，并让右下角的进度动一下。 */
+  const place = JSON.stringify([source.here, safe]);
+  /** 选色区可以一直开着的位置：在这里打开过，或者这里算得差不多了。 */
+  const settled = useRef(place);
   const openZone = useCallback(
     (next: boolean) => {
+      if (next && held === null) settled.current = place;
       if (!next || held === null) return setOpen(next);
       setRefused((n) => n + 1);
       nudge?.();
     },
-    [held, setOpen, nudge],
+    [held, setOpen, nudge, place],
   );
   // 开着选色区走到一个还没算完的地方时收起；在原处导入一大批图时不打断。
-  const place = JSON.stringify([source.here, safe]);
-  const settled = useRef(place);
   useEffect(() => {
-    if (coverage && held === null) settled.current = place;
+    // 刚走到一大批没算完的位置、还没开始补时 held 也是 null，不能算数。
+    if (coverage && !bulk) settled.current = place;
     else if (held !== null && open && settled.current !== place) setOpen(false);
-  }, [coverage, held, open, place, setOpen]);
+  }, [coverage, bulk, held, open, place, setOpen]);
 
   const find: Omit<ColorFind, "findEverywhere"> = useMemo(
     () => ({

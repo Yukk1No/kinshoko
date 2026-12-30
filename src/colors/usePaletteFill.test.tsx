@@ -1,6 +1,6 @@
 // 后台补色由图片页自己开始：走到别处再回来，不为读不出颜色的图重来一遍。
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import type { PaletteFillStatus } from "../bindings/PaletteFillStatus";
 import { fakeBackend } from "../test/backend";
 import { pushStateChanged } from "../test/stateChanged";
@@ -39,11 +39,17 @@ async function finish() {
 }
 const starts = () => fake.calls("palette_fill_start").length;
 
-it("甲处补完去乙处再回来：甲处不重来，也不再拦", async () => {
-  const { result, rerender } = renderHook(
-    ({ here }) => usePaletteFill({ here, safe: false, enabled: true, active: false, turn: 0, onError }),
-    { initialProps: { here: A } },
+const hook = (here: ColorSource["here"], report = onError) =>
+  renderHook(
+    (props) => usePaletteFill({ ...props, safe: false, enabled: true, active: false, turn: 0, onError: report }),
+    {
+      initialProps: { here },
+    },
   );
+const asked = () => fake.calls("palette_fill_start").map(({ args }) => JSON.stringify((args.query ?? args) as unknown));
+
+it("甲处补完去乙处再回来：甲处不重来，也不再拦", async () => {
+  const { result, rerender } = hook(A);
   await waitFor(() => expect(result.current.held).toBe(BROKEN));
   await finish();
   await waitFor(() => expect(result.current.held).toBeNull());
@@ -61,4 +67,45 @@ it("甲处补完去乙处再回来：甲处不重来，也不再拦", async () =
   await act(async () => {});
   expect(result.current.held).toBeNull();
   expect(starts()).toBe(3);
+});
+
+it("甲处快补完时走到一大批没算完的乙处：不拿甲处剩的几张当乙处的，一直是拦着的", async () => {
+  const { result, rerender } = hook(A);
+  await waitFor(() => expect(result.current.held).toBe(BROKEN));
+  fill = { ...fill, filled: BROKEN - 5, remaining: 5 };
+  await act(() => pushStateChanged(["palette-fill"]));
+  await waitFor(() => expect(result.current.held).toBeNull());
+
+  // 乙处的开始一直没有回话。
+  fake.on("palette_fill_start", () => new Promise(() => {}));
+  rerender({ here: B });
+  await waitFor(() => expect(result.current.coverage).not.toBeNull());
+  expect(result.current.held).toBe(BROKEN);
+});
+
+it("整个图库补到一半，先补了别处：补完接着把整个图库补完", async () => {
+  const { rerender } = hook(A);
+  await waitFor(() => expect(starts()).toBe(1));
+  await finish();
+  await waitFor(() => expect(starts()).toBe(2));
+  const everywhere = asked()[1];
+
+  rerender({ here: B });
+  await waitFor(() => expect(starts()).toBe(3));
+  expect(asked()[2]).not.toBe(everywhere);
+  await finish();
+  await waitFor(() => expect(starts()).toBe(4));
+  expect(asked()[3]).toBe(everywhere);
+  // 整个图库补完了就不再来。
+  await finish();
+  await act(async () => {});
+  expect(starts()).toBe(4);
+});
+
+it("数不出还有几张没算完时，报一次原因", async () => {
+  const report = vi.fn();
+  fake.on("color_counts", () => Promise.reject({ code: "system", detail: "磁盘已满" }));
+  hook(A, report);
+  await waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+  expect(starts()).toBe(0);
 });

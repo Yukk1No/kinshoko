@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { PaletteFillStatus } from "../bindings/PaletteFillStatus";
 import { isLensChanged } from "../ipc";
 import { startPaletteFill } from "../ipc/colors";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { paletteCoverageKey, paletteCoverageMirror, paletteFillKey, paletteFillMirror } from "../state/colors";
 import { type ColorSource, EVERYWHERE } from "./useColorCounts";
 
@@ -33,7 +33,7 @@ function useStalled(progress: string | null) {
  * 图片页开着时在后台把颜色补齐：先补正在看的位置，再补整个图库。进度由右下角的通知写（TaggingFeedbackProvider）。
  *
  * `held` 不是 null 时，这个位置有一大批图还没算完，按颜色找先不能打开。它只在后台确实在补时成立：补完、停下、
- * 出错、没启动成或一直没有进展都放行；读不出颜色的图后端算作处理过，不计在剩余里。
+ * 出错、没启动成或一直没有进展都放行（这时 `bulk` 仍为真）；读不出颜色的图后端算作处理过，不计在剩余里。
  */
 export function usePaletteFill({
   here,
@@ -54,15 +54,22 @@ export function usePaletteFill({
   onError: (error: unknown) => void;
 }) {
   const fillKey = paletteFillKey(safe);
-  const fill: PaletteFillStatus | null = useBackendMirror(paletteFillMirror, fillKey, enabled).value;
+  const progress = useBackendMirror(paletteFillMirror, fillKey, enabled);
+  const fill: PaletteFillStatus | null = progress.value;
   const state = fill?.state ?? "idle";
   const running = state === "running";
   const place = paletteCoverageKey(here, safe);
   // 补完、停下时重数一次；补的途中不跟着每一批重数，用后端报的剩余。
   const refetch = useMemo(() => [state, turn], [state, turn]);
-  const coverage = useBackendMirror(paletteCoverageMirror, place, enabled, refetch).value;
+  const counted = useBackendMirror(paletteCoverageMirror, place, enabled, refetch);
+  const coverage = counted.value;
+  // 两样都读到才会开始补：读不出来时说明原因。
+  useMirrorErrorReport(progress.error, onError, isLensChanged);
+  useMirrorErrorReport(counted.error, onError, isLensChanged);
 
   const [asking, setAsking] = useState(false);
+  /** 后端正在补的是哪里：回话到了才换，`fill` 里的剩余说的就是这里。 */
+  const [filling, setFilling] = useState("");
   /** 各个位置补完以后仍算不出颜色的几张：走开再回来也不再为它们重启，不计入未就绪。 */
   const [spared, setSpared] = useState<Record<string, { version: number; count: number }>>({});
   const begun = useRef({ place: "", stamp: "" });
@@ -96,11 +103,14 @@ export function usePaletteFill({
     const at = target === here ? place : everyplace;
     const stamp = JSON.stringify([at, coverage.ready, coverage.pending, state === "cancelled", turn]);
     if (begun.current.stamp === stamp) return;
+    // 整个图库补到一半，让给眼前的一大批：记着还没补完，眼前的补完再接着补。
+    if (running && begun.current.place === everyplace && at !== everyplace) swept.current = "";
     begun.current = { place: at, stamp };
     setAsking(true);
     startPaletteFill(target, safe)
       .then(
         (status) => {
+          setFilling(at);
           paletteFillMirror.accept(fillKey, status);
           // 回话可能比完成的通知晚到：再读一次，不停在旧的“正在补”上。
           paletteFillMirror.invalidate(fillKey);
@@ -128,9 +138,11 @@ export function usePaletteFill({
     onError,
   ]);
 
-  const left = running ? Math.min(missing, fill?.remaining ?? 0) : missing;
+  // 别处剩的几张不能当成这里剩的：刚走到一个新位置、后端还在补上一处时，按这里数出来的算。
+  const left = running && filling === place ? Math.min(missing, fill?.remaining ?? 0) : missing;
   const working = running || asking;
   const stalled = useStalled(working ? `${place}/${fill?.filled}/${fill?.failed}/${fill?.remaining}/${asking}` : null);
-  const held = working && !stalled && isBulk(left, total) ? left : null;
-  return { fill, coverage, running, held };
+  const bulk = isBulk(left, total);
+  const held = working && !stalled && bulk ? left : null;
+  return { fill, coverage, running, bulk, held };
 }

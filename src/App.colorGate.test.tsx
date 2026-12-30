@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { backend, library, sent } from "./App.fixtures";
+import { backend, expandLibrary, library, sent } from "./App.fixtures";
 import type { PaletteFillStatus } from "./bindings/PaletteFillStatus";
 import { colorReplies, stubRulerLayout } from "./colors/colors.fixtures";
 import { isBulk, STALL_MS } from "./colors/usePaletteFill";
@@ -118,6 +118,33 @@ describe("一大批图还没算完颜色", () => {
       { ready: 535, pending: 0, version: 2 },
     );
     await opens();
+  });
+});
+
+describe("开着选色区走到别处", () => {
+  const inFolder = (query: unknown) => (query as { scope: { kind: string } }).scope.kind !== "all";
+  it("那里有一大批没算完就收起，上一处补完了没有都一样", async () => {
+    await start(5000, 0, {
+      color_counts: ({ query, filters }: { query: unknown; filters: unknown[] }) => ({
+        counts: filters.map(() => 0),
+        palettes: inFolder(query) ? { ready: 0, pending: 435, version: 1 } : { ready: 5000, pending: 0, version: 1 },
+      }),
+      palette_fill_start: () => (fill = { ...fill, state: "running", remaining: 435 }),
+    });
+    await opens();
+    await expandLibrary();
+    fireEvent.click(await screen.findByRole("button", { name: "人物（1 张）" }));
+    await held();
+    await waitFor(() => expect(panel()).toBeNull());
+  });
+
+  it("在原处导入一大批图时不收起", async () => {
+    await start(100, 0);
+    await opens();
+    cover.pending = 435;
+    await act(() => pushStateChanged(["workspace"]));
+    await waitFor(() => expect(document.querySelector(".k-pill-text")?.textContent).toContain("剩 435 张"));
+    expect(panel()).toBeTruthy();
   });
 });
 
