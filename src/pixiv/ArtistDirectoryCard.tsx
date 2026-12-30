@@ -1,11 +1,12 @@
-import { FolderInput, MoreHorizontal, Sliders, UserMinus } from "kubai-icons-react/line";
+import { FolderInput, InboxArrowDown, MoreHorizontal, Sliders, UserMinus } from "kubai-icons-react/line";
 import { ArtistCard } from "./ArtistCard";
-import type { KeyboardEvent, MouseEvent } from "react";
+import { useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
 import { useCurrentLibrary } from "./compass/libraries";
 import { Menu, MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
+import { Tip } from "../ui/Tip";
 import { LibraryChip } from "./LibraryMenu";
 import { useFeedbackContext } from "./useFeedback";
 
@@ -89,6 +90,7 @@ function MoreMenu({
 export function ArtistDirectoryCard({
   row,
   mode,
+  narrow,
   selecting,
   selected,
   busy,
@@ -104,6 +106,7 @@ export function ArtistDirectoryCard({
 }: {
   row: DirectoryArtist;
   mode: "grid" | "list";
+  narrow: boolean;
   selecting: boolean;
   selected: boolean;
   busy: boolean;
@@ -119,6 +122,8 @@ export function ArtistDirectoryCard({
 }) {
   const { t } = useTranslation("subscriptions");
   const subscribed = !!row.subscription;
+  // 在眼前订阅的那一张，近况与图库淡进来；滚动时重新挂上的卡不动。
+  const [arrived] = useState(subscribed);
   const activate = (modifiers: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean } = {}) =>
     selecting ? onToggleSelect(modifiers) : onOpen();
   const click = (event: MouseEvent<HTMLElement>) => {
@@ -148,10 +153,12 @@ export function ArtistDirectoryCard({
       mode={mode}
       muted={!subscribed}
       now={now}
+      hideUnsubscribed={mode === "grid"}
       option={{
         "data-user-id": row.userId,
         "data-selected": selected || undefined,
         "data-selecting": selecting || undefined,
+        "data-just-subscribed": (subscribed && !arrived) || undefined,
         tabIndex: 0,
         role: "option",
         "aria-selected": selected,
@@ -168,7 +175,7 @@ export function ArtistDirectoryCard({
     >
       {subscribed && row.subscription ? (
         <>
-          <LibraryChip subscription={row.subscription} />
+          <LibraryChip subscription={row.subscription} quiet={mode === "grid"} />
           <MoreMenu
             row={row}
             busy={busy}
@@ -180,18 +187,47 @@ export function ArtistDirectoryCard({
           />
         </>
       ) : (
-        <button
-          type="button"
-          className="k-btn is-sm pw-dir-subscribe"
-          disabled={busy}
-          onClick={(event) => {
-            event.stopPropagation();
-            onSubscribe();
-          }}
-        >
-          {t("browse.subscribe")}
-        </button>
+        <SubscribeButton tray={mode === "grid" && !narrow} name={row.name} busy={busy} onSubscribe={onSubscribe} />
       )}
     </ArtistCard>
+  );
+}
+
+function SubscribeButton({
+  tray,
+  name,
+  busy,
+  onSubscribe,
+}: {
+  tray: boolean;
+  name: string;
+  busy: boolean;
+  onSubscribe: () => void;
+}) {
+  const { t } = useTranslation("subscriptions");
+  const label = t("browse.subscribe");
+  const props = {
+    type: "button" as const,
+    disabled: busy,
+    onClick: (event: MouseEvent) => {
+      event.stopPropagation();
+      onSubscribe();
+    },
+  };
+  return tray ? (
+    <Tip label={label}>
+      <button
+        {...props}
+        className="k-btn is-sm pw-dir-subscribe pw-dir-tray"
+        aria-label={`${label} ${name}`}
+        data-kubai-trigger
+      >
+        <InboxArrowDown size={16} strokeWidth={1.75} trigger="parent" />
+      </button>
+    </Tip>
+  ) : (
+    <button {...props} className="k-btn is-sm pw-dir-subscribe">
+      {label}
+    </button>
   );
 }

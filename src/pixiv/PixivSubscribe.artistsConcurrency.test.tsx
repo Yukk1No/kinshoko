@@ -62,7 +62,7 @@ describe("统一画师目录的并发写入", () => {
     }));
     renderHome();
     const cards = await artistCards();
-    fireEvent.click(within(cardOf(cards, "白塔")).getByRole("button", { name: "订阅" }));
+    fireEvent.click(within(cardOf(cards, "白塔")).getByRole("button", { name: "订阅 白塔" }));
     await screen.findByText("已订阅「白塔」");
     expect(screen.queryByRole("button", { name: "撤销" })).toBeNull();
   });

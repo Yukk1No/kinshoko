@@ -42,12 +42,16 @@ function updateText(row: Activity, t: TFunction<"subscriptions", undefined>, now
   return t("browse.quietMonths", { count: Math.max(1, Math.floor(days / 30)) });
 }
 
+const receivedToday = ({ subscription, lastReceivedAt }: Activity, now: number) =>
+  !!subscription && !!lastReceivedAt && now - lastReceivedAt < 86_400_000;
+
 export function ArtistIdentity({
   artist,
   size,
   activity,
   now,
   hideAvatar,
+  hideUnsubscribed,
   title,
   children,
 }: {
@@ -56,10 +60,14 @@ export function ArtistIdentity({
   activity: Activity;
   now: number;
   hideAvatar?: boolean;
+  /** 旁边就是“订阅”时，不再写一遍“未订阅”。 */
+  hideUnsubscribed?: boolean;
   title: ReactNode;
   children?: ReactNode;
 }) {
   const { t } = useTranslation("subscriptions");
+  const bare = hideUnsubscribed && !activity.subscription;
+  const unfollowed = activity.unfollowed && <span>{t("browse.notFollowed")}</span>;
   return (
     <div className="pw-identity" data-size={size}>
       {!hideAvatar && (
@@ -71,20 +79,31 @@ export function ArtistIdentity({
         />
       )}
       <div className="pw-identity-text">
-        {title}
-        <div className="pw-dir-meta k-description">
-          {activity.subscription?.lastError ? (
-            <Tip label={failureText(activity.subscription.lastError)}>
-              <span className="k-list-desc is-warn pw-dir-warn" tabIndex={0}>
-                <WarnIcon />
-                {t("lastFailed")}
+        {size === "card" ? (
+          <div className="pw-dir-title k-description">
+            {title}
+            {unfollowed}
+          </div>
+        ) : (
+          title
+        )}
+        {!bare && (
+          <div className="pw-dir-meta k-description">
+            {activity.subscription?.lastError ? (
+              <Tip label={failureText(activity.subscription.lastError)}>
+                <span className="k-list-desc is-warn pw-dir-warn" tabIndex={0}>
+                  <WarnIcon />
+                  {t("lastFailed")}
+                </span>
+              </Tip>
+            ) : (
+              <span className={receivedToday(activity, now) ? "pw-dir-fresh" : undefined}>
+                {updateText(activity, t, now)}
               </span>
-            </Tip>
-          ) : (
-            <span>{updateText(activity, t, now)}</span>
-          )}
-          {activity.unfollowed && <span>{t("browse.notFollowed")}</span>}
-        </div>
+            )}
+            {size !== "card" && unfollowed}
+          </div>
+        )}
         {children}
       </div>
     </div>

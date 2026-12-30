@@ -147,6 +147,7 @@ export function ArtistResults({
         {artists.length > 0 && (
           <ul
             className="pw-artists"
+            data-narrow={grid.narrow || undefined}
             aria-label={t("browse.searchKindArtists")}
             style={
               {

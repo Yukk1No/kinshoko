@@ -53,6 +53,7 @@ export function ArtistCard({
   now,
   onOpen,
   option,
+  hideUnsubscribed,
   children,
 }: {
   artist: ArtistHead;
@@ -66,7 +67,9 @@ export function ArtistCard({
     "data-user-id": string;
     "data-selected"?: boolean;
     "data-selecting"?: boolean;
+    "data-just-subscribed"?: boolean;
   };
+  hideUnsubscribed?: boolean;
   children: ReactNode;
 }) {
   const { t } = useTranslation("subscriptions");
@@ -90,6 +93,7 @@ export function ArtistCard({
         activity={activity}
         now={now}
         size={mode === "list" ? "list" : "card"}
+        hideUnsubscribed={hideUnsubscribed}
         title={
           <button type="button" className="pw-dir-name k-name" title={artist.name} onClick={onOpen}>
             {artist.name}

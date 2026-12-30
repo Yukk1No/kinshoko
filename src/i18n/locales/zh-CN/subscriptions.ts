@@ -186,6 +186,7 @@ export default {
     artistProfileFailed: "画师资料暂时读不到：{{error}}",
     savesInto: "新作收进",
     savesTo: "收进",
+    savesToNamed: "收进「{{name}}」",
     savesIntoMissing: "图库已移除",
     collectRange: "收取范围…",
     libraryFailed: "无法更改图库：{{error}}",

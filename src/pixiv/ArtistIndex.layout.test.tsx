@@ -165,6 +165,27 @@ it("改密度后仍看原画师，主动滚动才换锚点", async () => {
   expect(index.scrollTop).toBe(30 * height);
 });
 
+it("卡片窄到名字旁边放不下操作时，操作另起一行，卡高跟着加", async () => {
+  const { index, mode, density } = await listAt16();
+  const subscribe = () => index.querySelector<HTMLButtonElement>(".pw-dir-subscribe")!;
+  expect(subscribe().textContent).toBe("订阅");
+  fireEvent.click(mode.getByRole("button", { name: "卡片" }));
+  expect(subscribe().getAttribute("aria-label")).toMatch(/^订阅 画师 /);
+  expect(subscribe().querySelector("svg")?.getAttribute("width")).toBe("16");
+  const chrome = () => {
+    const width = (index.clientWidth - 32 - 8 * (columns() - 1)) / columns();
+    return Number.parseFloat(index.style.getPropertyValue("--pw-dir-card-h")) - ((width - 22) / 3) * (4 / 3);
+  };
+  const columns = () => Number(index.style.getPropertyValue("--pw-dir-columns"));
+  expect(index.dataset.narrow).toBeUndefined();
+  const wide = chrome();
+  density(180);
+  expect(index.dataset.narrow).toBe("true");
+  expect(subscribe().textContent).toBe("订阅");
+  expect(subscribe().querySelector("svg")).toBeNull();
+  expect(chrome() - wide).toBeGreaterThan(28);
+});
+
 it("看画师期间原条目被移除，返回时焦点落在近邻", async () => {
   const { index, at } = await listAt16();
   const id = at(16).dataset.userId;
@@ -253,7 +274,7 @@ it("搜索两百位画师只挂载窗口内的卡片，滚动后替换窗口", a
   fireEvent.keyDown(input, { key: "Enter" });
   const first = await screen.findByText("name-0");
   const scroller = first.closest<HTMLElement>(".pw-results")!;
-  expect(scroller.querySelectorAll(".pw-dir-card")).toHaveLength(21);
+  expect(scroller.querySelectorAll(".pw-dir-card")).toHaveLength(24);
   scroller.scrollTop = 4000;
   fireEvent.scroll(scroller);
   expect(first.isConnected).toBe(false);

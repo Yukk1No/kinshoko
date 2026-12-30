@@ -100,7 +100,7 @@ describe("统一画师目录", () => {
     const cards = await artistCards();
     const card = cardOf(cards, "白塔");
     expect(card.closest(".is-quiet[data-muted]")).toBeTruthy();
-    fireEvent.click(within(card).getByRole("button", { name: "订阅" }));
+    fireEvent.click(within(card).getByRole("button", { name: "订阅 白塔" }));
     await waitFor(() => expect(fake.calls("artist_subscriptions_set")).toHaveLength(1));
     const { desired } = fake.calls("artist_subscriptions_set")[0].args as {
       desired: { userId: string; expected: unknown; subscription: { name: string; libraryId: string } | null }[];
@@ -110,6 +110,26 @@ describe("统一画师目录", () => {
     expect(desired[0].expected).toBeNull();
     expect(desired[0].subscription).toMatchObject({ name: "白塔", libraryId: "L" });
     expect(fake.calls("subscription_add")).toHaveLength(0);
+  });
+
+  it("卡片上已有“订阅”，不再写“未订阅”；列表里照写", async () => {
+    setExtraDirectoryArtists([followedRow("88", "白塔")]);
+    renderHome();
+    const cards = await artistCards();
+    expect(within(cardOf(cards, "白塔")).queryByText("未订阅")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "列表" }));
+    expect(within(cardOf(cards, "白塔")).getByText("未订阅")).toBeTruthy();
+  });
+
+  it.each([
+    [0, "今天有新图", "pw-dir-fresh"],
+    [2, "2 天前有新图", ""],
+  ])("%s 天前收到过新图：写“%s”，只有今天的前面带一点强调色", async (days, text, mark) => {
+    // 样本目录拿上次检查的时间当收到新图的时间。
+    setList([{ ...list[0], lastCheckedAt: Date.now() - days * 86_400_000 }]);
+    renderHome();
+    const card = cardOf(await artistCards(), "山田");
+    expect(within(card).getByText(text).className).toBe(mark);
   });
 
   it("上次检查没完成时，卡片先说这件事", async () => {
@@ -345,16 +365,16 @@ describe("统一画师目录", () => {
     );
     renderHome();
     const cards = await artistCards();
-    const button = within(cardOf(cards, "白塔")).getByRole("button", { name: "订阅" }) as HTMLButtonElement;
+    const button = within(cardOf(cards, "白塔")).getByRole("button", { name: "订阅 白塔" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     fireEvent.click(button);
     expect(fake.calls("artist_subscriptions_set")).toHaveLength(0);
     await waitFor(() => expect(fake.calls("subscriptions")).toHaveLength(1));
     await act(async () => release());
     await waitFor(() =>
-      expect((within(cardOf(cards, "白塔")).getByRole("button", { name: "订阅" }) as HTMLButtonElement).disabled).toBe(
-        false,
-      ),
+      expect(
+        (within(cardOf(cards, "白塔")).getByRole("button", { name: "订阅 白塔" }) as HTMLButtonElement).disabled,
+      ).toBe(false),
     );
   });
 

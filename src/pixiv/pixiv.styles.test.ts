@@ -8,15 +8,13 @@ import directory from "./artist-directory.css?raw";
 import artist from "./pixiv-artist.css?raw";
 import index from "./ArtistIndex.tsx?raw";
 
-it("仅目录未订阅预览变淡，搜索和已订阅用原色，订阅和收进靠左", () => {
+it("仅目录未订阅预览变淡，搜索和已订阅用原色", () => {
   const sheet = flatCss(directory);
   expect(cssRule(sheet, ".pw-dir-card[data-muted] .pw-dir-thumbs")).toMatchObject({
     filter: "saturate(0.35)",
     opacity: "0.62",
   });
   expect(sheet).not.toContain(".is-quiet .pw-dir-thumbs");
-  expect(sheet).not.toMatch(/\.pw-dir-subscribe\s*\{[^}]*margin-left: auto/);
-  expect(cssRule(sheet, ".pw-dir-foot")["justify-content"]).toBe("space-between");
   expect(cssRule(flatCss(pixiv), ".pw-mini-avatar")["font-weight"]).toBe("600");
 });
 
@@ -59,15 +57,37 @@ describe("卡片头像压住作品左下角", () => {
     for (const [, selector, body] of states) expect(body, selector).not.toMatch(/(?:^|[;\s])background/);
   });
 
+  it("操作在头像右边那一条里，不另起一行；窄卡才移到下面", () => {
+    const foot = '.pw-dir-card[data-mode="grid"] .pw-dir-foot > *';
+    expect(grid["grid-template-rows"].split(" "), "作品、名字、近况三行").toHaveLength(3);
+    expect(cssRule(sheet, foot)["grid-area"]).toBe("2 / 4 / -1 / auto");
+    expect(cssRule(sheet, `[data-narrow] ${foot}`)["grid-area"]).toBe("4 / 1 / auto / -1");
+    // 头像那一列的宽含右边的 10 px，与列表、卷首的间距相同。
+    const column = Number.parseFloat(grid["grid-template-columns"]);
+    const size = Number.parseFloat(cssRule(flatCss(artist), ".pw-avatar").width);
+    expect(column - size).toBe(Number.parseFloat(cssRule(flatCss(artist), ".pw-identity").gap));
+  });
+
+  it("宽卡订阅键与纸面小按钮同高，悬停与键盘聚焦用强调色", () => {
+    expect(cssRule(sheet, ".k-btn.is-sm.pw-dir-tray")).toMatchObject({ width: "28px", padding: "0" });
+    expect(cssRule(sheet, ".pw-dir-tray:is(:hover, :focus-visible):not(:disabled)").color).toBe("var(--accent-strong)");
+  });
+
   it("虚拟列表算的卡高与样式里的行高、行距、内边距对得上", () => {
-    const px = (value: string) => value.match(/\d+(?=px)/g)!.map(Number);
+    const px = (value: string) => (value.match(/\d+(?=px)/g) ?? []).map(Number);
+    const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+    const chrome = (padding: number[], rows: number[]) =>
+      padding[0] + padding.at(-1)! + sum(rows) + rows.length * px(grid.gap)[0];
+    const narrow = cssRule(sheet, '[data-narrow] .pw-dir-card[data-mode="grid"]');
+    const meta = cssRule(sheet, '[data-narrow] .pw-dir-card[data-mode="grid"] .pw-dir-meta');
     const rows = px(grid["grid-template-rows"]);
-    const chrome = 2 * px(grid.padding)[0] + rows[0] + rows[1] + 2 * px(grid.gap)[0];
-    const meta = cssRule(sheet, '.pw-dir-card[data-mode="grid"] .pw-dir-meta');
-    expect(rows[0], "名字加两行近况放得进名牌那一行").toBeGreaterThanOrEqual(
-      px(cssRule(sheet, ".pw-dir-name")["line-height"])[0] + 2 * px(meta["line-height"])[0],
+    const narrowRows = px(narrow["grid-template-rows"]);
+    expect(rows[1], "一行近况").toBeGreaterThanOrEqual(px(cssRule(sheet, ".pw-dir-meta").height)[0]);
+    expect(narrowRows[1], "窄卡两行近况").toBeGreaterThanOrEqual(2 * px(meta["line-height"])[0]);
+    expect(Number(/GRID_CHROME = (\d+)/.exec(index)?.[1])).toBe(chrome(px(grid.padding), rows));
+    expect(Number(/NARROW_CHROME = (\d+)/.exec(index)?.[1])).toBe(
+      chrome([px(grid.padding)[0], px(narrow["padding-bottom"])[0]], narrowRows),
     );
-    expect(Number(/GRID_CHROME = (\d+)/.exec(index)?.[1])).toBe(chrome);
   });
 });
 

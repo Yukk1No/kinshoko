@@ -1,9 +1,11 @@
 import { useCallback, useRef, useState } from "react";
-import { ChevronDown } from "kubai-icons-react/line";
+import { ChevronDown, Library } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { Subscription } from "../bindings/Subscription";
 import { CreateLibraryDialog, type CreatedLibrary } from "../library/CreateLibrary";
 import { LibraryPicker, useCurrentLibrary } from "./compass/libraries";
+import { Tip } from "../ui/Tip";
+import { WarnIcon } from "../ui/WarnIcon";
 import { useSubscriptionsContext } from "./useSubscriptions";
 
 /** 几条订阅现在都收进的那个库；收进不同的库时为空。 */
@@ -32,8 +34,8 @@ export function useLibraryChange(targets: () => Subscription[]) {
   return { pick, create, dialog };
 }
 
-/** 画师名片与目录卡片上的“收进「某库」”：点开换库。 */
-export function LibraryChip({ subscription }: { subscription: Subscription }) {
+/** 画师名片与目录卡片上的“收进「某库」”：点开换库。`quiet` 是目录卡片上的写法，只有图标与库名，没有底。 */
+export function LibraryChip({ subscription, quiet = false }: { subscription: Subscription; quiet?: boolean }) {
   const { t } = useTranslation("subscriptions");
   const subs = useSubscriptionsContext();
   const { name, state } = useCurrentLibrary(subscription.libraryId);
@@ -41,29 +43,42 @@ export function LibraryChip({ subscription }: { subscription: Subscription }) {
   const chip = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const busy = !!subs?.pending("library");
+  const missing = state === "missing";
+  const props = {
+    ref: chip,
+    type: "button" as const,
+    disabled: busy,
+    "aria-haspopup": "dialog" as const,
+    "aria-expanded": open,
+    "aria-label": t("browse.changeLibraryOf", { name }),
+    onClick: () => setOpen((was) => !was),
+    "data-kubai-trigger": true,
+  };
+  const button = quiet ? (
+    <span className="pw-library-slot">
+      <Tip label={missing ? t("browse.savesIntoMissing") : t("browse.savesToNamed", { name })}>
+        <button {...props} className={`k-btn is-xs is-quiet pw-library-tag${missing ? " is-warn" : ""}`}>
+          {missing ? <WarnIcon /> : <Library size={14} strokeWidth={1.75} trigger="parent" />}
+          <span className="k-name">{missing ? t("browse.savesIntoMissing") : name}</span>
+        </button>
+      </Tip>
+    </span>
+  ) : (
+    <button {...props} className="k-btn is-sm pw-library-chip">
+      {missing ? (
+        <span className="k-label">{t("browse.savesIntoMissing")}</span>
+      ) : (
+        <>
+          <span className="k-label">{t("browse.savesTo")}</span>
+          <span className="k-name">{name}</span>
+        </>
+      )}
+      <ChevronDown size={12} strokeWidth={2} trigger="parent" />
+    </button>
+  );
   return (
     <>
-      <button
-        ref={chip}
-        type="button"
-        className="k-btn is-sm pw-library-chip"
-        disabled={busy}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={t("browse.changeLibraryOf", { name })}
-        onClick={() => setOpen((was) => !was)}
-        data-kubai-trigger
-      >
-        {state === "missing" ? (
-          <span className="k-label">{t("browse.savesIntoMissing")}</span>
-        ) : (
-          <>
-            <span className="k-label">{t("browse.savesTo")}</span>
-            <span className="k-name">{name}</span>
-          </>
-        )}
-        <ChevronDown size={12} strokeWidth={2} trigger="parent" />
-      </button>
+      {button}
       <LibraryPicker
         open={open && !busy}
         anchor={chip.current}

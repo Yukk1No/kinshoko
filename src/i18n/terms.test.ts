@@ -16,6 +16,10 @@ const terms = table
 
 /** 放不下或另有原因、不按对照表写的文案：键 → 原因。 */
 const EXCEPTIONS: Record<string, string> = {
+  "subscriptions.browse.noNewForMonths":
+    "画师卡的近况，最窄的卡上一行只有 144 px，带上 subscribed 放不下；只有已订阅的卡会写这句",
+  "subscriptions.browse.noNewYet":
+    "画师卡的近况，最窄的卡上一行只有 144 px，带上 subscribed 放不下；只有已订阅的卡会写这句",
   "desktop.groups.importConfirm": "选目标图库对话框的确认按钮，标题已写明导入参考组包",
   "desktop.deskPanel.split":
     "日期行里的小按钮，侧栏窄时放不下 reference group 全称；它就在参考组卡片里，group 不会读错",
@@ -74,6 +78,7 @@ describe("界面用语对照表", () => {
   });
 
   it("例外里的键都还在", () => {
-    expect(Object.keys(EXCEPTIONS).filter((key) => !zh.has(key))).toEqual([]);
+    const keys = new Set([...zh.keys()].map(base));
+    expect(Object.keys(EXCEPTIONS).filter((key) => !keys.has(key))).toEqual([]);
   });
 });

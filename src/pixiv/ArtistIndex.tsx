@@ -25,8 +25,12 @@ import { ScrollArea } from "../ui/ScrollArea";
 import { PixivEmpty, PixivStatus } from "./Status";
 
 const GRID_GAP = 8;
-/** 网格卡除作品以外的高：上下内边距 16、名牌 52、操作 28、两道行距 4（artist-directory.css）。 */
-const GRID_CHROME = 100;
+/** 网格卡除作品以外的高（artist-directory.css）：上下内边距 12、名字 22、近况 20、两道行距 4。 */
+const GRID_CHROME = 58;
+/** 窄卡名字旁边放不下操作，操作另起一行：近况两行 30、操作 28，下内边距 8、多一道行距。 */
+const NARROW_CHROME = 102;
+/** 头像右边放得下近况与图库的最窄卡宽。 */
+const NARROW = 240;
 const LIST_GAP = 6;
 const LIST_ROW = 48;
 const OVERSCAN = 2;
@@ -64,12 +68,14 @@ export function useVirtualDirectory<T extends HTMLElement = HTMLUListElement>(
   let columns = 1;
   let rowHeight = LIST_ROW + LIST_GAP;
   let cardHeight = LIST_ROW;
+  let narrow = false;
   if (mode === "grid") {
     const inner = Math.max(0, box.width - padX);
     columns = Math.max(1, Math.floor((inner + GRID_GAP) / (density + GRID_GAP)));
     const cardWidth = columns > 0 ? (inner - GRID_GAP * (columns - 1)) / columns : density;
     const thumbWidth = Math.max(1, (cardWidth - 16 - 6) / 3);
-    cardHeight = Math.ceil((thumbWidth * 4) / 3 + GRID_CHROME);
+    narrow = cardWidth < NARROW;
+    cardHeight = Math.ceil((thumbWidth * 4) / 3 + (narrow ? NARROW_CHROME : GRID_CHROME));
     rowHeight = cardHeight + GRID_GAP;
   }
   const rows = Math.ceil(ids.length / columns);
@@ -136,6 +142,7 @@ export function useVirtualDirectory<T extends HTMLElement = HTMLUListElement>(
     columns,
     rowHeight,
     cardHeight,
+    narrow,
     rows,
     ...range,
     totalHeight: rows > 0 ? rows * rowHeight - (mode === "grid" ? GRID_GAP : LIST_GAP) : 0,
@@ -386,6 +393,7 @@ export function ArtistIndex({
           aria-multiselectable="true"
           tabIndex={-1}
           data-mode={view.mode}
+          data-narrow={virtual.narrow || undefined}
           data-selecting={view.selecting || undefined}
           style={
             { "--pw-dir-columns": virtual.columns, "--pw-dir-card-h": `${virtual.cardHeight}px` } as React.CSSProperties
@@ -423,6 +431,7 @@ export function ArtistIndex({
                     key={row.userId}
                     row={row}
                     mode={view.mode}
+                    narrow={virtual.narrow}
                     selecting={view.selecting}
                     selected={selection.selected.has(row.userId)}
                     busy={control.pending(pixivArtistKey(row.userId)) || !control.ready}

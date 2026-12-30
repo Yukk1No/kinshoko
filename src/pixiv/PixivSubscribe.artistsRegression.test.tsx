@@ -91,7 +91,7 @@ describe("统一画师目录的写入与焦点回归", () => {
     setExtraDirectoryArtists([followedRow("88", "白塔")]);
     renderHome();
     const cards = await artistCards();
-    fireEvent.click(within(cardOf(cards, "白塔")).getByRole("button", { name: "订阅" }));
+    fireEvent.click(within(cardOf(cards, "白塔")).getByRole("button", { name: "订阅 白塔" }));
     await waitFor(() => expect(fake.calls("artist_subscriptions_set")).toHaveLength(1));
     // 另一个窗口退订又用另一条记录订回来；本机名单重读后，目录行看到的是新记录。
     setList(
@@ -133,7 +133,7 @@ describe("统一画师目录的写入与焦点回归", () => {
     fireEvent.click(within(card).getByRole("button", { name: "更多操作：山田" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "取消订阅" }));
     await waitFor(() => expect(fake.calls("subscription_remove")).toHaveLength(1));
-    await waitFor(() => expect(within(cardOf(cards, "山田")).getByRole("button", { name: "订阅" })).toBeTruthy());
+    await waitFor(() => expect(within(cardOf(cards, "山田")).getByRole("button", { name: "订阅 山田" })).toBeTruthy());
   });
 
   it("旧名单里的 010 与画师页的 10 是同一位订阅", async () => {

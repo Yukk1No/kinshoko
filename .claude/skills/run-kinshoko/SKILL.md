@@ -25,6 +25,8 @@ node .claude/skills/run-kinshoko/scripts/shot.cjs out.png "theme=dark&inspector=
 
 It prints page errors and every command the sample backend has no reply for. An unanswered command fails in the page, so a toast reading `unknown` is the sample's gap, not a bug: add the reply to `replies` in `design/prototype/main-window-material/backend.ts`, typed by `src/bindings/`. The fixtures in `src/App.fixtures.tsx` and `src/App.*.fixtures.ts` show realistic replies.
 
+For the subscribed-artist page with real pictures (signed in, 22 artists in every state), run `design/prototype/pixiv-artists/vite.config.ts` instead (port 1432) and shoot with the `shot.cjs` beside it; the parameters are in `design/prototype/README.md`.
+
 This shows layout, text, motion and flow. It does not show pins, the capture overlay, the tray, real files, colour fidelity or WebView2 131 behaviour; those need Windows.
 
 ## The app itself (Windows)
