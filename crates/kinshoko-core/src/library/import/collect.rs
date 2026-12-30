@@ -71,7 +71,22 @@ impl Scan<'_> {
                 layout,
                 ImportOutcome::read_failed(ImportItemError::BackupFolder),
             );
-        } else if eagle::is_library(path) {
+            return false;
+        }
+        match std::fs::metadata(path) {
+            Err(e) => {
+                self.read_error(path, e);
+                return false;
+            }
+            Ok(meta) if !meta.is_dir() => {
+                if let Self::Collect(.., files, _) = self {
+                    files.push(path.to_owned());
+                }
+                return false;
+            }
+            Ok(_) => {}
+        }
+        if eagle::is_library(path) {
             let Self::Collect(inner, destination, files, report) = self else {
                 return true;
             };
@@ -102,15 +117,7 @@ impl Scan<'_> {
             report.from_eagle = true;
             files.push(path.to_owned());
         } else {
-            match std::fs::metadata(path) {
-                Err(e) => self.read_error(path, e),
-                Ok(meta) if meta.is_dir() => return self.directory(path, ancestry),
-                Ok(_) => {
-                    if let Self::Collect(.., files, _) = self {
-                        files.push(path.to_owned());
-                    }
-                }
-            }
+            return self.directory(path, ancestry);
         }
         false
     }

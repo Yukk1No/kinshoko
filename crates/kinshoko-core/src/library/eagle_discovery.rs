@@ -230,12 +230,13 @@ fn add_candidate(
     } else {
         path.to_string_lossy().into_owned()
     };
-    if !seen.insert(key) {
+    if seen.contains(&key) {
         return;
     }
     let Some(items) = count_items(&path, deadline) else {
         return;
     };
+    seen.insert(key);
     found.push(EagleLibraryCandidate {
         name: path
             .file_stem()
@@ -315,20 +316,18 @@ fn count_items(path: &Path, deadline: Option<Instant>) -> Option<u32> {
     if expired(deadline) {
         return None;
     }
-    let Ok(mut entries) = std::fs::read_dir(path.join("images")) else {
-        return (!expired(deadline)).then_some(0);
-    };
-    let mut items = 0;
+    let mut entries = std::fs::read_dir(path.join("images")).ok()?;
+    let mut items = 0u32;
     while !expired(deadline) {
         let Some(entry) = entries.next() else {
             return (!expired(deadline)).then_some(items);
         };
-        let Ok(entry) = entry else { continue };
+        let entry = entry.ok()?;
         if super::eagle::is_item(&entry.path())
             && !expired(deadline)
-            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && entry.file_type().ok()?.is_dir()
         {
-            items += 1;
+            items = items.checked_add(1)?;
         }
     }
     None
@@ -337,6 +336,13 @@ fn count_items(path: &Path, deadline: Option<Instant>) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_directory_read_is_not_an_empty_library() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("images"), []).unwrap();
+        assert_eq!(count_items(root.path(), None), None);
+    }
 
     #[test]
     fn an_expired_scan_never_reports_a_partial_image_count() {
