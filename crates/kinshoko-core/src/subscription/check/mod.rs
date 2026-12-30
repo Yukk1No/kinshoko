@@ -297,8 +297,8 @@ fn receive(
         store.clear_failure(&subscription.id, source_id, &work.id)?;
         return Ok(());
     }
-    match work.kind {
-        WorkKind::Animation => {
+    if !wanted(subscription, work) {
+        if work.kind == WorkKind::Animation {
             store.record_work(
                 &key,
                 &subscription.id,
@@ -307,11 +307,14 @@ fn receive(
                 now(),
             )?;
             report.skipped += 1;
-            return Ok(());
         }
-        WorkKind::Manga if !subscription.include_manga => return Ok(()),
-        _ if work.explicit && !subscription.include_explicit => return Ok(()),
-        _ => {}
+        // Only bookmarks queue the initial selection before applying filters.
+        if matches!(subscription.target, Target::PixivBookmarks)
+            && !store.gave_up(&subscription.id, source_id, &work.id)?
+        {
+            store.clear_failure(&subscription.id, source_id, &work.id)?;
+        }
+        return Ok(());
     }
     if store.gave_up(&subscription.id, source_id, &work.id)? {
         return Ok(());
@@ -331,7 +334,6 @@ fn receive(
     };
     match collected {
         Some(pages) => {
-            store.clear_failure(&subscription.id, source_id, &work.id)?;
             store.record_work(
                 &key,
                 &subscription.id,

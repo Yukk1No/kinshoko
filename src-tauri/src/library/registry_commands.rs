@@ -226,5 +226,6 @@ pub(super) fn release_library_handles<R: Runtime>(app: &AppHandle<R>, closed: bo
         state.search().invalidate();
         *lock(&state.reference) = None;
     }
+    state.session.cancel_palette_fill();
     state.release_readers();
 }

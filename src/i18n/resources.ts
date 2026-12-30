@@ -8,6 +8,7 @@ import wall from "./locales/zh-CN/wall";
 import viewer from "./locales/zh-CN/viewer";
 import library from "./locales/zh-CN/library";
 import search from "./locales/zh-CN/search";
+import colors from "./locales/zh-CN/colors";
 import workspace from "./locales/zh-CN/workspace";
 import tags from "./locales/zh-CN/tags";
 import inspector from "./locales/zh-CN/inspector";
@@ -30,6 +31,7 @@ import enWall from "./locales/en/wall";
 import enViewer from "./locales/en/viewer";
 import enLibrary from "./locales/en/library";
 import enSearch from "./locales/en/search";
+import enColors from "./locales/en/colors";
 import enWorkspace from "./locales/en/workspace";
 import enTags from "./locales/en/tags";
 import enInspector from "./locales/en/inspector";
@@ -58,6 +60,7 @@ export const zhCN = {
   viewer,
   library,
   search,
+  colors,
   workspace,
   tags,
   inspector,
@@ -85,6 +88,7 @@ export const resources = {
     viewer: enViewer,
     library: enLibrary,
     search: enSearch,
+    colors: enColors,
     workspace: enWorkspace,
     tags: enTags,
     inspector: enInspector,

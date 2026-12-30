@@ -4,6 +4,7 @@ import wall from "../locales/zh-CN/wall";
 import viewer from "../locales/zh-CN/viewer";
 import library from "../locales/zh-CN/library";
 import search from "../locales/zh-CN/search";
+import colors from "../locales/zh-CN/colors";
 import workspace from "../locales/zh-CN/workspace";
 import tags from "../locales/zh-CN/tags";
 import inspector from "../locales/zh-CN/inspector";
@@ -22,6 +23,7 @@ export default {
   viewer,
   library,
   search,
+  colors,
   workspace,
   tags,
   inspector,

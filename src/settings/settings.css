@@ -788,6 +788,7 @@ section + section:has(> .k-set-group > .k-section-label) {
 }
 /* 各图库能恢复到哪天：名称与日期两列，放在日期列表上面。 */
 .k-settings .backup-points {
+  container: restore-points / inline-size;
   margin: 6px 0 12px;
   font-size: 13px;
 }
@@ -800,11 +801,29 @@ section + section:has(> .k-set-group > .k-section-label) {
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: max-content max-content;
+  grid-template-columns: minmax(0, max-content) max-content;
   gap: 4px 16px;
+  align-items: baseline;
 }
 .k-settings .backup-points li {
   display: contents;
+}
+/* 列表比设置行更窄，空间不足时每个图库独占一组。 */
+@container restore-points (width < 280px) {
+  .k-settings .backup-points ul {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+  }
+  .k-settings .backup-points li {
+    display: grid;
+  }
+  .k-settings .backup-points li > :last-child {
+    text-wrap: balance;
+  }
+}
+.k-settings .backup-points li > :first-child,
+.k-settings .backup-snapshots li {
+  overflow-wrap: anywhere;
 }
 .k-settings .backup-skipped {
   color: var(--warn);

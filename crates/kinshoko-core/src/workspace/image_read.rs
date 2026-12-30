@@ -199,6 +199,7 @@ impl Workspace {
     ) -> Result<T, CatalogError> {
         let safe = safe_mode.current().on;
         self.require_visible_images(device, catalog, &writer.info().id, image_ids, safe)?;
+        device.require_registered_writer(writer)?;
         writer.set_safe_mode(safe);
         Ok(action(writer)?)
     }
@@ -249,6 +250,7 @@ impl Workspace {
         let safe = safe_mode.current().on;
         let library_id = &library.info().id;
         let snapshot = self.snapshot_for_library(device, catalog, library_id)?;
+        device.require_registered_writer(library)?;
         let preview = snapshot.preview_trash(library, safe, groups)?;
         if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
             return Err(Error::CursorExpired.into());
@@ -293,23 +295,32 @@ impl Workspace {
         Ok(previews)
     }
 
-    fn snapshot_for_library(
+    /// 取快照，提供方正在变时重取几次（[`SNAPSHOT_ATTEMPTS`]）。
+    pub(super) fn settled_snapshot(
         &mut self,
         device: &DeviceLibraries,
         catalog: &mut TagCatalog,
-        library_id: &str,
     ) -> Result<std::sync::Arc<Snapshot>, CatalogError> {
         let mut attempts = 1;
-        let snapshot = loop {
+        loop {
             match self.snapshot(device, catalog) {
                 Err(CatalogError::Library(Error::CursorExpired))
                     if attempts < SNAPSHOT_ATTEMPTS =>
                 {
                     attempts += 1;
                 }
-                result => break result?,
+                result => return result,
             }
-        };
+        }
+    }
+
+    fn snapshot_for_library(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        library_id: &str,
+    ) -> Result<std::sync::Arc<Snapshot>, CatalogError> {
+        let snapshot = self.settled_snapshot(device, catalog)?;
         let provider = snapshot
             .providers
             .iter()

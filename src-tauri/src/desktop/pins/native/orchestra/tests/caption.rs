@@ -132,7 +132,9 @@ fn a_stand_in_is_not_a_capture_source() {
         unavailable: Some("资料库不可用".into()),
         ..Look::default()
     });
-    assert!(!r.o.views(r.now)[0].still);
+    let view = &r.o.views(r.now)[0];
+    assert!(view.presented.is_none());
+    assert!(!view.layout_ready);
 }
 
 #[test]

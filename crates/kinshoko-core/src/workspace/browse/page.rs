@@ -93,12 +93,17 @@ impl BrowseWindow {
             rows,
             cache_on_confirm,
             filters,
+            palettes,
         } = self.matches;
         let total = rows.len() as u32;
         let images = query.stack_sets.then_some(rows.images() as u32);
         let limit = query.limit.clamp(1, 1000) as usize;
         let next = offset.saturating_add(limit);
-        let next_cursor = (next < rows.len()).then(|| format!("{key}:{next}"));
+        let next_cursor = (next < rows.len()).then(|| match palettes {
+            None => format!("{key}:{next}"),
+            // 之后几页仍用这一批色卡排出的顺序。
+            Some(palettes) => format!("{key}:{next}:{}", palettes.version),
+        });
         let cards = rows.window(offset, limit);
         PendingPage {
             proof: PageProof {
@@ -111,6 +116,7 @@ impl BrowseWindow {
                 total,
                 images,
                 next_cursor,
+                palettes,
                 status: self.status,
             },
             known: query.known_placeholders.iter().cloned().collect(),
@@ -131,10 +137,20 @@ pub(crate) struct PageProof {
     built: Option<(String, std::sync::Arc<BrowseResult>)>,
 }
 
+impl PageProof {
+    pub(super) fn new(snapshot: &Snapshot, filters: TrackedFilters) -> Self {
+        Self {
+            revision: snapshot.status.revision.clone(),
+            filters,
+            built: None,
+        }
+    }
+}
+
 impl PendingPage {
     /// Leave the sorted rows out of the browse cache, for reads beside the wall whose results
     /// nobody pages through.
-    pub(super) fn uncached(mut self) -> Self {
+    pub(crate) fn uncached(mut self) -> Self {
         self.proof.built = None;
         self
     }

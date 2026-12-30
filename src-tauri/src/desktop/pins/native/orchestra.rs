@@ -135,6 +135,8 @@ struct Live {
     pin: SavedPin,
     look: Look,
     geometry_version: u64,
+    /// Only this offer can still roll back this open pin.
+    layout_offer: Option<uuid::Uuid>,
     /// 内容静止时在哪：一般是钉图的原位，贴边收起、滑出时是那里。
     target: ScreenRect,
     /// 贴边收起、悬停滑出或正在滑回原位。
@@ -386,6 +388,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 drawn_lock: None,
                 pin: frame.pin,
                 geometry_version: frame.look.version,
+                layout_offer: None,
                 look: frame.look,
                 click_through: frame.click_through,
                 reveal: Reveal::Idle,

@@ -220,11 +220,7 @@ impl SnapshotSource for ZippedBackupFolder {
         let bytes = self
             .read(&rel, MANIFEST_LIMIT)
             .map_err(RestoreProblem::ManifestUnreadable)?;
-        let manifest = parse_manifest(&bytes)?;
-        if manifest.id != snapshot_id {
-            return Err(RestoreProblem::ManifestIdMismatch.into());
-        }
-        Ok(manifest)
+        parse_dated_manifest(&bytes, snapshot_id).map_err(Into::into)
     }
 
     fn database(

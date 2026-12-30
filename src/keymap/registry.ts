@@ -227,6 +227,39 @@ export const KEYMAP_ENTRIES = [
     settings: { group: "viewer" },
   },
 
+  {
+    scope: "viewer",
+    action: "viewer.eyedropper",
+    labelKey: "colors:dropper.title",
+    bindings: [key("e")],
+    ignoreRepeat: true,
+    settings: { group: "viewer" },
+  },
+
+  // 看图取色停住时的色样纸（useEyedropper）：按键写在按钮上，设置页不列。
+  {
+    scope: "dropper",
+    action: "dropper.copy",
+    labelKey: "colors:dropper.copy",
+    bindings: [key("c")],
+    ignoreRepeat: true,
+  },
+  {
+    scope: "dropper",
+    action: "dropper.find",
+    labelKey: "colors:dropper.find",
+    bindings: [key("Enter")],
+    ignoreRepeat: true,
+  },
+  // 图片墙上的选色区：先放下吸管，再收起选色区。
+  {
+    scope: "wall",
+    action: "wall.closeColors",
+    labelKey: "colors:collapse",
+    bindings: [key("Escape")],
+    ignoreRepeat: true,
+  },
+
   // 查看器已有、但设置页原来没有列出的键盘操作。
   {
     scope: "viewer",

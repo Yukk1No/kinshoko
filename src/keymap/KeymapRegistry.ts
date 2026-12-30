@@ -4,6 +4,7 @@ export type KeymapScope =
   | "main"
   | "wall"
   | "viewer"
+  | "dropper"
   | "subscriptionSearch"
   | "sidebar"
   | "inspector"

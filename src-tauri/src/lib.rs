@@ -168,6 +168,7 @@ pub fn run() {
             }
         }
         RunEvent::Exit => {
+            library::stop_palettes(app);
             subscription::on_exit(app);
             pin_shell::trace::control("discard", false);
             tagging::with_tagging(app, kinshoko_core::tagging::Tagging::shutdown);

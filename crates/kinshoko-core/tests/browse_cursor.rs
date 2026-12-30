@@ -348,6 +348,7 @@ mod two_lock_browse {
             limit: 1,
             known_placeholders: Vec::new(),
             stack_sets: false,
+            ..Default::default()
         }
     }
 

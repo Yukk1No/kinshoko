@@ -1,19 +1,23 @@
-import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, use, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ColorFindContext } from "../colors/colorFind";
 import type { ImageCard } from "../bindings/ImageCard";
 import type { Region } from "../bindings/Region";
-import { copyReferenceImage, isUnknownImage, pinReference, revealReferenceImage } from "../ipc";
+import { copyReferenceImage, displayUrl, isUnknownImage, pinReference, revealReferenceImage } from "../ipc";
 import { captureImage, useCaptureSources } from "../desktop/captureSources";
 import { cropOnScreen, toScreenRect, type CssRect, type Point, visibleRegion } from "./crop";
 import { useTranslation } from "react-i18next";
 import { useToast } from "../ui/Toast";
 import type { KeymapAction } from "../keymap/registry";
 import { returnFocusToViewer, runViewerTool, viewerDockItems, ViewerImages, ViewerMenu } from "./ViewerParts";
+import { EyedropperLayer } from "./EyedropperLayer";
+import { useEyedropper } from "./useEyedropper";
 import { CropDock } from "./CropDock";
 import { useViewerStage } from "./useViewerStage";
 import { useViewerSource } from "./useViewerSource";
 import { ViewerShell } from "./ViewerShell";
 import { errorText } from "../ipc/commandError";
 import { useBackendMirror } from "../ipc/useBackendMirror";
+import { COPIED_FOR } from "../library/ImageLook";
 import { imageDetailKey, imageDetailMirror } from "../state/library";
 
 type Props = {
@@ -35,6 +39,8 @@ type Props = {
   /** 旁边的详情侧栏是否显示着（#179）：I 键、dock 的“详情”与右键菜单的“详情”切换它。 */
   inspectorOpen?: boolean;
   onToggleInspector?: () => void;
+  /** 取色后点“找同色”；不给出时没有取色。 */
+  onFindColor?: (hex: string) => void;
 };
 
 /**
@@ -57,8 +63,18 @@ export function Viewer({
   onTrash,
   inspectorOpen = false,
   onToggleInspector,
+  onFindColor,
 }: Props) {
-  const { t } = useTranslation(["viewer", "common"]);
+  const { t } = useTranslation(["viewer", "common", "colors"]);
+  const colorFind = use(ColorFindContext);
+  const toast = useToast();
+  /** 刚复制了哪个色号。取了别的颜色就不算。 */
+  const [copiedColor, setCopiedColor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!copiedColor) return;
+    const timer = window.setTimeout(() => setCopiedColor(null), COPIED_FOR);
+    return () => window.clearTimeout(timer);
+  }, [copiedColor]);
   /** 框选局部：选区（原图像素）、是否在框选模式、拖动中的起点（舞台上的 CSS 像素）。 */
   const [crop, setCrop] = useState<Region | null>(null);
   const [pinStatus, setPinStatus] = useState<"pending" | "pinnedPart" | "pinnedWhole" | null>(null);
@@ -75,9 +91,13 @@ export function Viewer({
     crop: { selecting, select, setSelecting, setDragging, setCrop, holdsDoubleClick: selecting || crop !== null },
   });
   const { ref: stage, geometry, background, setBackground, hideImage } = viewerStage;
+  const dropper = useEyedropper({
+    url: displayUrl(libraryId, card.id),
+    stage: viewerStage,
+    onFailed: () => toast.error(t("colors:dropper.readFailed")),
+  });
   const { viewport, dpr, mode, flipped, toggleFlip, physicalWidth } = geometry;
   const { left, top, width, height, scale, shown, placed, reset } = geometry;
-  const toast = useToast();
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const source = useViewerSource({ libraryId, card, mode, physicalWidth });
@@ -170,9 +190,32 @@ export function Viewer({
     setDragging(false);
     select.current = null;
   };
-  const toggleSelecting = () => setSelecting((on) => !on);
+  const toggleSelecting = () => {
+    dropper.close();
+    setSelecting((on) => !on);
+  };
+  // 取色和框选都要在画上点，同一时间只开一样。
+  const canDrop = !!colorFind && !!onFindColor;
+  const toggleDropper = () => {
+    if (!canDrop) return;
+    cancelCrop();
+    dropper.toggle();
+  };
+  const dropped = dropper.spot?.held ? dropper.spot.hex : null;
+  const copyColor = () => {
+    if (!dropped) return;
+    const code = dropped.toUpperCase();
+    navigator.clipboard.writeText(code).then(
+      () => setCopiedColor(code),
+      (e) => toast.error(t("colors:dropper.copyFailed", { error: errorText(e) })),
+    );
+  };
+  const findColor = () => {
+    if (dropped) onFindColor?.(dropped);
+  };
   /** 资料库参考图才有的按键：黑白预览、复制、框选、钉住、移到回收站。 */
   const libraryKey = (action: KeymapAction | undefined, e: KeyboardEvent<HTMLElement>) => {
+    if (dropper.key(e, { copy: copyColor, find: findColor })) return true;
     if (action === "viewer.copy" && !window.getSelection()?.toString()) {
       e.preventDefault();
       copy();
@@ -181,6 +224,7 @@ export function Viewer({
     const own: Partial<Record<KeymapAction, () => void>> = {
       "viewer.grayscale": toggleGrayscale,
       "viewer.cropMode": toggleSelecting,
+      "viewer.eyedropper": canDrop ? toggleDropper : undefined,
       "viewer.pin": () => pin(null),
       "viewer.trash": onTrash,
     };
@@ -197,8 +241,12 @@ export function Viewer({
     }
     return false;
   };
-  /** 返回（Esc）先取消框选，再回到图片墙。 */
+  /** 返回（Esc）先收起取色或取消框选，再回到图片墙。 */
   const backKey = () => {
+    if (dropper.back()) {
+      returnFocusToViewer(stage.current?.querySelector(".drops"));
+      return true;
+    }
     if (!crop && !selecting && !select.current) return false;
     returnFocusToViewer(stage.current?.querySelector(".viewer-crop-tools"));
     cancelCrop();
@@ -211,11 +259,12 @@ export function Viewer({
       ? visibleRegion(viewport, shown, natural)
       : null;
   const viewerTools = (detailsVisible: boolean) =>
-    viewerDockItems(background, detailsVisible, flipped, visible, grayscale);
+    viewerDockItems(background, detailsVisible, flipped, visible, grayscale, canDrop ? dropper.on : undefined);
   const tool = (id: string, member?: string) => {
     if (runViewerTool(id, member, { reset, toggleFlip, setBackground })) return;
     if (id === "grayscale") toggleGrayscale();
     else if (id === "crop") toggleSelecting();
+    else if (id === "eyedropper") toggleDropper();
     else if (id === "pin") pin(null);
     else if (id === "pinVisible" && visible) pin(visible);
   };
@@ -230,7 +279,8 @@ export function Viewer({
   const toolValue = selecting ? "crop" : mode === "zoom" ? null : mode;
   return (
     <ViewerShell
-      stage={viewerStage}
+      stage={dropper.stage}
+      className={dropper.on ? "is-dropping" : undefined}
       cropping={selecting || dragging || !!crop}
       inspectorOpen={inspectorOpen}
       loaded={{ src: source.ready ? source.src : null, settled: source.ready || source.failed }}
@@ -275,6 +325,17 @@ export function Viewer({
         flipped={flipped}
         grayscale={grayscale}
       />
+      {dropper.spot && colorFind && !hideImage && (
+        <EyedropperLayer
+          spot={dropper.spot}
+          stage={viewport}
+          flipped={flipped}
+          colors={colorFind}
+          copied={copiedColor !== null && copiedColor === dropped?.toUpperCase()}
+          onCopy={copyColor}
+          onFind={findColor}
+        />
+      )}
       {cropRect && crop && (
         <div
           className="viewer-crop"

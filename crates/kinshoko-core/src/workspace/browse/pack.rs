@@ -18,6 +18,7 @@ impl WorkspacePage {
                 self.images,
                 &frame.strings,
                 &frame.libraries,
+                self.palettes,
             ),
         )?;
         out.extend_from_slice(&frame.rows);
@@ -148,6 +149,11 @@ mod tests {
             next_cursor: None,
             total: 1,
             images: None,
+            palettes: Some(PaletteCoverage {
+                ready: 7,
+                pending: 2,
+                version: 3,
+            }),
             status: WorkspaceStatus {
                 revision: "r".into(),
                 libraries: vec![],
@@ -158,7 +164,7 @@ mod tests {
         let end = 8 + u32::from_le_bytes(packet[4..8].try_into().unwrap()) as usize;
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&packet[8..end]).unwrap(),
-            serde_json::json!([{"revision":"r","libraries":[]},null,1,null,["sha","庫","row","p","名"],[[1,4]]])
+            serde_json::json!([{"revision":"r","libraries":[]},null,1,null,["sha","庫","row","p","名"],[[1,4]],{"ready":7,"pending":2,"version":3}])
         );
         let mut rows = 1u32.to_le_bytes().to_vec();
         rows.push(3);

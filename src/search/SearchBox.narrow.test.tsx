@@ -127,3 +127,15 @@ it("去掉浮层里最后一个收起的条件后，焦点回到输入框", () =
   );
   expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "查找参考图" }));
 });
+
+it("浮层只给带范围说明的条件按钮留间距，纯文字组不额外占宽", () => {
+  expect(searchBar).not.toContain(".search-condition-lead ~ .search-term + .is-condition-action");
+  expect(
+    cssRule(
+      searchBar,
+      ".search-more-pop .search-condition-lead:has(.search-condition-scope) ~ .search-term + .is-condition-action",
+    ),
+  ).toMatchObject({
+    "margin-inline-start": "4px",
+  });
+});

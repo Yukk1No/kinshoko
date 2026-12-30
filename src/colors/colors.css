@@ -1,0 +1,914 @@
+/* 按颜色找图（design/ui-system/color-search.md）。选色区嵌在顶栏下面，把墙往下推，不盖住画。
+   一张纸上只有一幅水彩、一句话、一排试色；分组靠留白，没有一个零件自己带框。 */
+
+/* ---- 一笔颜料：画法在 wash.ts。画布比格子四边各大 4 px，留给毛边；--ground 是它落在什么纸上 ---- */
+.dab {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  color: var(--ground);
+}
+.dab > canvas {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  max-width: none;
+  pointer-events: none;
+}
+
+.ruler-panel,
+.color-strip,
+.palette-notice {
+  position: relative;
+  z-index: 4;
+  flex: none;
+}
+.ruler-panel {
+  --lane-have: 26px;
+  --lane-vivid: 46px;
+  --lane-muted: 42px;
+  --ground: var(--sheet-main);
+  padding: 7px 16px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--sheet-main);
+}
+.ruler-panel:has(+ .palette-notice) {
+  border-color: transparent;
+}
+
+/* ---- 在找什么 ---- */
+.cond {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.trays {
+  /* 写得下就和三档同一行；种数多时在剩下的宽度里换行，三档仍在右上角。 */
+  flex: 1 1 320px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 34px;
+}
+.cond-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  margin-left: auto;
+}
+.cond-tools > .k-icon-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.cond-say {
+  color: var(--ink-2);
+}
+/* 散在纸上的几种都要有；任选其一的盛在一只浅碟里。整句话里只有这只碟有底。 */
+.tray {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  border-radius: var(--r-pill);
+}
+.tray.is-dish {
+  --ground: var(--dish-ground);
+  padding: 0 6px 0 14px;
+  background: var(--dish);
+}
+.tray[data-over] {
+  background: var(--hover);
+}
+.tray-name,
+.trays em {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-style: normal;
+  white-space: nowrap;
+}
+.tray-name {
+  margin-right: 2px;
+}
+.slip,
+.bit {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 28px;
+}
+/* 拿着一种往另一只托盘里放：不挡指针，底下那只才认得出来。 */
+.slip[data-held] {
+  z-index: 2;
+  pointer-events: none;
+}
+:is(.slip-main, .bit-main) {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  touch-action: none;
+  cursor: pointer;
+}
+:is(.slip-main, .bit-main, .tray-take, .preset, .color-chip-main, .color-badge):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+.slip-main > span {
+  position: relative;
+}
+/* 正在微调的那一种，名字底下一道墨。 */
+.slip-main > span::after,
+.preset-name::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -2px;
+  height: 2px;
+  border-radius: var(--r-pill);
+  background: var(--stroke-mark);
+  scale: 0 1;
+  transform-origin: 0 50%;
+  transition: scale var(--t) var(--ease);
+}
+.slip[data-on] .slip-main > span::after {
+  scale: 1;
+}
+.tray-take {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px 0 7px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* 还没用上的那只碟：底更浅，整只就是一颗钮。 */
+.tray.is-offer > .tray-take {
+  height: 28px;
+  padding: 0 12px;
+  background: var(--dish-offer);
+}
+.tray-take:hover,
+.tray.is-offer > .tray-take:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.tol-seg {
+  flex: none;
+}
+
+/* ---- 尺子：远山是张数，下面鲜艳一笔、灰调一笔，右边墨分十色。选中的样子画在 .wash 与 .mark 两张画布里（mark.ts） ---- */
+.ruler {
+  position: relative;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 150px;
+  margin-top: 6px;
+  touch-action: none;
+}
+.lane-names {
+  display: grid;
+  grid-template-rows: var(--lane-have) var(--lane-vivid) var(--lane-muted);
+  row-gap: 6px;
+  align-items: center;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+.lane-names > :first-child {
+  align-self: end;
+}
+.ruler > :is(.hue, .grey) {
+  position: relative;
+  display: grid;
+  row-gap: 6px;
+  color: var(--ground);
+  cursor: crosshair;
+}
+.ruler > .hue {
+  grid-template-rows: var(--lane-have) var(--lane-vivid) var(--lane-muted);
+}
+.ruler > .grey {
+  grid-template-rows: var(--lane-have) 1fr;
+  margin-left: 20px;
+}
+.ruler .wash {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  max-width: none;
+  pointer-events: none;
+}
+.ruler .mark {
+  position: absolute;
+  top: -16px;
+  left: -16px;
+  max-width: none;
+  pointer-events: none;
+}
+.frames {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.hue > .frames {
+  clip-path: inset(-8px -3px);
+}
+.frame {
+  position: absolute;
+  border-radius: var(--r-s);
+  pointer-events: auto;
+  cursor: grab;
+}
+.frame[data-on] {
+  z-index: 1;
+}
+.frame:active {
+  cursor: grabbing;
+}
+.frame:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+/* 能拖的一条：一块的整条侧边。正在微调的往下多留几像素，够得着墨横两头的顿点。 */
+.grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  cursor: ew-resize;
+}
+.frame[data-on] > .grip {
+  bottom: -7px;
+}
+.grip.is-l {
+  left: -7px;
+}
+.grip.is-r {
+  right: -7px;
+}
+/* 预告写在一张小纸条上，和悬停提示同一种纸。 */
+.ruler-tip {
+  --ground: light-dark(var(--surface), var(--paper-2));
+  position: absolute;
+  z-index: 3;
+  top: -3px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  border-radius: var(--r-s);
+  background: var(--ground);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.ruler-tip > b {
+  font-weight: 500;
+}
+.tip-n {
+  font-weight: 600;
+}
+.tip-left {
+  color: var(--ink-2);
+}
+
+/* ---- 常用色：试色纸上的十三笔，名字写在底下 ---- */
+.ruler-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 9px;
+}
+.presets {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+}
+.preset {
+  position: relative;
+  flex: 1 1 0;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 2px 0 3px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.preset > .dab {
+  width: 100%;
+  transition: translate var(--t-fast) var(--ease);
+}
+.preset:hover {
+  color: var(--ink);
+}
+.preset:hover > .dab {
+  translate: 0 -1.5px;
+}
+.preset:active > .dab {
+  translate: 0 0.75px;
+}
+.preset-name {
+  position: relative;
+}
+.preset[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.preset[aria-pressed="true"] > .preset-name::after {
+  scale: 1;
+}
+.preset[data-none]:not([aria-pressed="true"]) > .dab {
+  opacity: 0.4;
+}
+.preset-gap {
+  flex: none;
+  width: 14px;
+}
+
+/* ---- 找同色：平时色卡下面什么也不写。指着哪一段颜料，那一段底下才浮出一句“找同色”；
+   选中的一段底下留一道墨，和色谱上是同一支笔（mark.ts）。都写在纸上，颜料是纯白、纯黑还是鲜红都不影响看清。
+   这一行只占 8 px，字浮在色卡与标签之间的留白里，出来和收走都不推动下面的标签 ---- */
+.find-row {
+  position: relative;
+  height: 8px;
+}
+/* 每段颜料底下整段都能点，往上接到颜料的下沿，指针从颜料挪下来不会落空。 */
+.find-row > button {
+  position: absolute;
+  top: -4px;
+  height: 27px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.find-row > button:focus-visible {
+  outline: none;
+}
+/* 浮出来的字常比自己那一段宽，盖在隔壁上面时仍算自己的，顺着字挪过去不会换成隔壁。 */
+.find-row > button[data-shown] {
+  z-index: 1;
+}
+.find-row > button[data-hot] {
+  color: var(--ink);
+}
+.find-ink {
+  position: absolute;
+  top: -1px;
+  pointer-events: none;
+}
+/* 点下去，墨从左写到右；取消时很快收回。 */
+.find-ink.is-on {
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path var(--t-fast) var(--ease);
+}
+.find-row > button[aria-pressed="true"] > .find-ink.is-on {
+  clip-path: inset(0);
+  transition-duration: calc(var(--t) * 1.3);
+}
+/* 字从自己那一段的左边写起；右边写不下时，前面的空当先让，整句仍在面板里。 */
+.find-line {
+  position: absolute;
+  top: 9px;
+  display: flex;
+  pointer-events: none;
+}
+.find-line > i {
+  flex: 0 1 auto;
+}
+.find-label {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  /* 左右让出一点给焦点环，字仍对着自己那一段；环画在里面，不碰墨和标签 */
+  margin-inline: -5px;
+  padding-inline: 5px;
+  border-radius: var(--r-xs);
+  pointer-events: auto;
+}
+.find-after {
+  margin-left: 4px;
+}
+b.find-after {
+  font-weight: 600;
+}
+.find-label > svg {
+  flex: none;
+}
+.find-row > button:not([data-shown]) > .find-line {
+  visibility: hidden;
+}
+.find-row > button[data-shown] > .find-line {
+  animation: find-in var(--t-fast) var(--ease);
+}
+@keyframes find-in {
+  from {
+    opacity: 0;
+  }
+}
+.find-row > button:focus-visible .find-label {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+/* 面板最窄时只写点了剩几张；整个图库有几张，指着颜料时已经写过。 */
+@container insp-selection (width < 230px) {
+  .find-label:has(> b) > span {
+    display: none;
+  }
+}
+/* 看明度时这一层让给明度尺，墨和字都收起，两样不叠在一起；位置留着，下面的标签不动。 */
+.insp-stroke[data-values] + .find-row {
+  visibility: hidden;
+}
+
+/* ---- 看图取色：跟着指针的小牌，点一下停住后是一张色样纸 ---- */
+.viewer.is-dropping .viewer-stage,
+.wall-host[data-picking] [data-wall-item] {
+  cursor: crosshair;
+}
+.drops {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* 取色点只有一个小圈，眼睛和高光都还看得见 */
+.drop-at {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  box-shadow: var(--pick-ring);
+}
+.drop-line {
+  position: absolute;
+  height: 1.5px;
+  translate: 0 -50%;
+  background: var(--pick-mark);
+  box-shadow: var(--pick-line);
+}
+.drop-live,
+.drop-card {
+  --ground: var(--surface);
+  position: absolute;
+  background: var(--surface);
+  box-shadow: var(--swatch-lift);
+  color: var(--ink);
+}
+.drop-live {
+  display: flex;
+  align-items: stretch;
+  width: max-content;
+  padding: 5px;
+  border-radius: var(--r-group);
+}
+.live-say {
+  display: grid;
+  align-content: center;
+  gap: 1px;
+  padding: 0 11px;
+}
+.live-say > p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  line-height: 18px;
+}
+.drop-card {
+  width: 264px;
+  box-sizing: border-box;
+  padding: 14px;
+  border-radius: var(--r-l);
+  pointer-events: auto;
+  cursor: default;
+}
+.drop-paint {
+  display: flex;
+  justify-content: space-between;
+  height: 64px;
+}
+.drop-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 10px;
+}
+.drop-hex {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.drop-card .drop-hex {
+  font-size: 16px;
+  line-height: 24px;
+}
+.drop-name,
+.drop-n {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.drop-card .drop-n {
+  margin-left: auto;
+}
+.lens {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-ctl);
+}
+.lens > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.lens[data-flipped] > canvas {
+  scale: -1 1;
+}
+.lens::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--lens-edge);
+}
+/* 卡片里的一块和下面第五张小图同宽，上下对齐 */
+.drop-paint > .lens {
+  width: 44.8px;
+  height: 100%;
+  border-radius: var(--r-s);
+}
+.lens > i {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  translate: -50% -50%;
+  box-shadow: var(--pick-cell);
+}
+.drop-thumbs {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 3px;
+  margin-top: 8px;
+  border-radius: var(--r-s);
+  overflow: hidden;
+}
+/* 舞台里的图默认是铺开看的原图，黑白预览也只管它；这几张小图都不跟。 */
+.viewer .viewer-stage .drop-thumbs > img {
+  position: static;
+  width: 100%;
+  aspect-ratio: 1 / 1.12;
+  object-fit: cover;
+  object-position: center 30%;
+  filter: none;
+}
+.drop-acts {
+  display: grid;
+  grid-template-columns: 1fr 1.12fr;
+  gap: 6px;
+  margin: 12px -4px -4px;
+}
+.drop-acts > .k-btn {
+  gap: 5px;
+  padding: 0 6px;
+}
+.drop-acts > .k-btn[data-done] {
+  color: var(--ok-strong);
+}
+.drop-acts kbd {
+  margin-left: 2px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.66;
+}
+.wall-lens {
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* ---- 顶栏 ---- */
+.color-btn[aria-expanded="true"],
+.search-find.is-color[aria-expanded="true"] {
+  background-color: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.search-find.is-color[aria-expanded="true"] {
+  box-shadow: none;
+}
+.color-chip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.color-chip-dabs {
+  --ground: var(--surface-2);
+  display: inline-flex;
+  gap: 3px;
+}
+.search-chips > :is(.color-chip, .color-sum) {
+  flex: none;
+}
+/* 写全的几块与角标只露一样，另一样留着量宽度（fitChips.ts 的 colorRoom）。 */
+.search:not([data-colors="full"]) > .search-chips > .color-chip,
+.search:not([data-colors="brief"]) > .search-chips > .color-sum {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+/* 选色区开着时的角标：没有底、没有叉，几笔小颜料叠在一起。 */
+.color-sum {
+  display: flex;
+}
+.color-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: var(--r-ctl-in);
+  background: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.color-badge:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.color-badge-dabs {
+  --ground: var(--well-floor);
+  display: inline-flex;
+}
+.color-badge-dabs > .dab + .dab {
+  margin-left: -3px;
+}
+
+/* ---- 顶栏的查找框收成钮时：颜色另占一行 ---- */
+.color-strip {
+  --ground: var(--sheet-main);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 6px 0 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--sheet-main);
+}
+.strip-words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+/* 任选其一的几种装在同一个底里：“或”只在底里面，“和”只在底之间。 */
+.bits {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+}
+.bits[data-any] {
+  --ground: var(--dish-ground);
+  padding: 0 4px 0 10px;
+  border-radius: var(--r-pill);
+  background: var(--dish);
+}
+.bits[data-any] em {
+  margin: 0 5px 0 3px;
+}
+.strip-words em {
+  flex: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-style: normal;
+}
+.bit-main {
+  gap: 6px;
+}
+.strip-count,
+.cond-count {
+  flex: none;
+  padding: 0 4px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.color-strip > .k-btn {
+  flex: none;
+}
+.cond-tools > .is-up > svg {
+  rotate: 180deg;
+}
+.color-strip[data-many] .bit-main > span {
+  display: none;
+}
+
+/* ---- 旧图还没算完颜色：安静的一行，不挡画也不抢眼 ---- */
+.palette-notice {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 6px 3px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--sheet-main);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 一张也没有：几笔颜料摆在那句话上面 ---- */
+.k-empty.no-colors > .k-empty-icon {
+  width: auto;
+  height: auto;
+  background: none;
+}
+.color-none {
+  --ground: var(--wall);
+  display: flex;
+  gap: 6px;
+}
+
+/* ---- 窄 ---- */
+.ruler-panel[data-compact] {
+  --lane-have: 22px;
+  --lane-vivid: 38px;
+  --lane-muted: 36px;
+  padding: 4px 12px 7px;
+
+  .ruler {
+    margin-top: 4px;
+  }
+  .cond {
+    column-gap: 2px;
+  }
+  .trays {
+    gap: 4px 6px;
+  }
+  .tray {
+    gap: 5px;
+  }
+  .cond-tools {
+    gap: 0;
+  }
+  .tray.is-dish {
+    padding: 0 4px 0 12px;
+  }
+  .tray.is-dish > .tray-take {
+    padding: 0 7px;
+  }
+  .cond-count {
+    padding-right: 6px;
+  }
+  &[data-many] .slip-main > span,
+  &[data-many] .tray-name,
+  .tray.is-dish > .tray-take > span,
+  .preset-name,
+  .preset-gap {
+    display: none;
+  }
+  /* 六种都选上也写在一行里。 */
+  &[data-many] .trays {
+    column-gap: 4px;
+  }
+  &[data-many] .tray {
+    gap: 3px;
+  }
+  &[data-many] .tray.is-dish {
+    padding: 0 2px 0 8px;
+  }
+  &[data-many] .cond-count {
+    padding-right: 0;
+  }
+  /* 名字收起以后，正在微调的那一种把墨线划在颜料底下。 */
+  &[data-many] .slip[data-on] .slip-main::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 2px;
+    background: var(--stroke-mark);
+  }
+  .presets {
+    gap: 6px;
+  }
+  .ruler {
+    grid-template-columns: 32px minmax(0, 1fr) 128px;
+  }
+  .grey {
+    margin-left: 14px;
+  }
+  .preset {
+    padding: 4px 0 6px;
+  }
+  .preset::after {
+    content: "";
+    position: absolute;
+    inset: auto 15% 0;
+    height: 2px;
+    border-radius: var(--r-pill);
+    background: var(--stroke-mark);
+    scale: 0 1;
+    transition: scale var(--t) var(--ease);
+  }
+  .preset[aria-pressed="true"]::after {
+    scale: 1;
+  }
+}
+/* 中等宽度又选了几种：收起能从碟子看出来的字，条件和三档仍在同一行。 */
+@container main (600px <= width < 750px) {
+  .cond {
+    column-gap: 4px;
+  }
+  .trays {
+    column-gap: 8px;
+  }
+  .trays:has(.is-dish) > .tray[data-any="false"]:not(.is-offer) > .tray-name,
+  .tray.is-dish > .tray-take > span {
+    display: none;
+  }
+  .tol-seg .k-seg-item {
+    padding-inline: 9px;
+  }
+}
+@container main (width < 420px) {
+  .bit-main > span,
+  .strip-count,
+  .color-strip[data-many] .bit > .k-token-action,
+  .ruler > .lane-names {
+    display: none;
+  }
+  .ruler-panel[data-compact] .ruler {
+    grid-template-columns: minmax(0, 1fr) 84px;
+  }
+  .ruler-panel[data-compact] .grey {
+    margin-left: 8px;
+  }
+  .ruler-foot {
+    flex-wrap: wrap;
+  }
+  .presets {
+    flex-basis: 100%;
+  }
+  .tol-seg {
+    margin-left: auto;
+  }
+}

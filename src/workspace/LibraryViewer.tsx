@@ -1,3 +1,4 @@
+import { type ColorFind, ColorFindContext } from "../colors/colorFind";
 import { isTrashScope } from "../library/trashScope";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import { type BrowserCard } from "../wall/Wall";
@@ -34,6 +35,8 @@ type Props = {
   toggleInspector: () => void;
   scope: BrowseScope;
   wallActions: WallMenuActions;
+  /** 看图取色后找同色。 */
+  colorFind: ColorFind;
 };
 
 export function LibraryViewer({
@@ -51,6 +54,7 @@ export function LibraryViewer({
   toggleInspector,
   scope,
   wallActions,
+  colorFind,
 }: Props) {
   return (
     <ViewerLayer
@@ -66,28 +70,31 @@ export function LibraryViewer({
           resetKey={`${card.libraryId}:${card.imageId ?? card.id}:${reloadKey}`}
           fallback={({ retry }) => <ViewerRecovery retry={retry} onClose={() => setViewing(null)} />}
         >
-          <Viewer
-            libraryId={card.libraryId}
-            card={{ ...card, id: card.imageId ?? card.id }}
-            onClose={() => setViewing(null)}
-            reloadKey={reloadKey}
-            position={viewerPosition.current}
-            onStep={step}
-            startCrop={viewCrop}
-            inspectorOpen={inspectorOpen}
-            onToggleInspector={toggleInspector}
-            onTrash={
-              !viewing ||
-              (viewing.sources?.find((source) => source.libraryId === viewing.libraryId)?.deleted ??
-                isTrashScope(scope))
-                ? undefined
-                : () => {
-                    wallActions.edit([viewing], [{ kind: "delete" }], true);
-                    // 接着看下一张，后面没有了就看上一张。这张不在浏览结果里（没有序号）时没有“下一张”，关闭查看器。
-                    if (!viewerPosition.current || !(step(1) || step(-1))) setViewing(null);
-                  }
-            }
-          />
+          <ColorFindContext value={colorFind}>
+            <Viewer
+              onFindColor={(hex) => colorFind.findEverywhere(hex, card.id)}
+              libraryId={card.libraryId}
+              card={{ ...card, id: card.imageId ?? card.id }}
+              onClose={() => setViewing(null)}
+              reloadKey={reloadKey}
+              position={viewerPosition.current}
+              onStep={step}
+              startCrop={viewCrop}
+              inspectorOpen={inspectorOpen}
+              onToggleInspector={toggleInspector}
+              onTrash={
+                !viewing ||
+                (viewing.sources?.find((source) => source.libraryId === viewing.libraryId)?.deleted ??
+                  isTrashScope(scope))
+                  ? undefined
+                  : () => {
+                      wallActions.edit([viewing], [{ kind: "delete" }], true);
+                      // 接着看下一张，后面没有了就看上一张。这张不在浏览结果里（没有序号）时没有“下一张”，关闭查看器。
+                      if (!viewerPosition.current || !(step(1) || step(-1))) setViewing(null);
+                    }
+              }
+            />
+          </ColorFindContext>
         </ErrorBoundary>
       )}
     </ViewerLayer>

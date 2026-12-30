@@ -47,6 +47,8 @@ pub enum ErrorKind {
     InvalidCursor,
     CursorExpired,
     InvalidDisplaySize,
+    TooManyColors { limit: usize, },
+    PalettesUnavailable { detail: String, },
     UnknownTag,
     UnknownTagGroup,
     InvalidTagName,

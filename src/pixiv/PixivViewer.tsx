@@ -106,7 +106,10 @@ export function PixivViewer({
   };
   const name =
     work.pageCount > 1
-      ? t("subscriptions:browse.pageCard", { title: work.title, page: work.pages[page].sourcePage + 1 })
+      ? pageName(
+          work.title,
+          t("subscriptions:browse.pageCard", { title: work.title, page: work.pages[page].sourcePage + 1 }),
+        )
       : work.title;
   return (
     <ViewerShell
@@ -162,6 +165,13 @@ export function PixivViewer({
       />
     </ViewerShell>
   );
+}
+
+/** 分隔标点随作品名一起省略，保留译文里的页码。若译文不以作品名开头，就显示原文。 */
+function pageName(title: string, label: string) {
+  if (!label.startsWith(title)) return label;
+  const tail = label.slice(title.length).replace(/^\p{P}+/u, "");
+  return { head: label.slice(0, label.length - tail.length), tail };
 }
 
 /** 只在最后一张使用墙的分页状态。限流与墙尾一样，时间到了只解锁，不自动重试。 */

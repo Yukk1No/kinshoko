@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PixivWork } from "../bindings/PixivWork";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { status } from "../subscriptions/subscriptions.fixtures";
+import { resize } from "../test/platform";
 import { ToastProvider } from "../ui/Toast";
 import { card, db, prepare, setup, work } from "./PixivCollect.fixtures";
 import { PixivHome } from "./PixivHome";
 import { forgetPageSizes } from "./pageSizes";
 import { SubscriptionsMain } from "./SubscriptionsMain";
-import { queryViewer, viewer, viewerTitle } from "./PixivViewer.fixtures";
+import { queryViewer, viewer, viewerImage, viewerTitle } from "./PixivViewer.fixtures";
 
 // 订阅页的查看器接入查看器层（#1107）：从格子飞出、飞回格子，找不到格子时淡入淡出，同图片页。
 
@@ -21,13 +22,13 @@ vi.mock("./imageSize", () => ({
 const LANDED = { timeout: 4000 };
 /** 墙上各格此刻的位置（窗口坐标），按格子 id；没写的在 (10, 20)，都在视口里。 */
 const rects = new Map<string, DOMRect>();
-const pages = (id: string, count: number) =>
-  Array.from({ length: count }, (_, p) => ({
-    ...work(id).pages[0],
-    preview: `https://i.pximg.net/c/540x540_70/img-master/${id}_p${p}.jpg`,
-    sourcePage: p,
-    original: `https://i.pximg.net/img-original/${id}_p${p}.png`,
-  }));
+const page = (id: string, p: number) => ({
+  ...work(id).pages[0],
+  preview: `https://i.pximg.net/c/540x540_70/img-master/${id}_p${p}.jpg`,
+  sourcePage: p,
+  original: `https://i.pximg.net/img-original/${id}_p${p}.png`,
+});
+const pages = (id: string, count: number) => Array.from({ length: count }, (_, p) => page(id, p));
 
 let works: PixivWork[];
 
@@ -77,11 +78,15 @@ const tileOf = (name: string) => card(name).closest<HTMLElement>("[data-wall-ite
 const closeButtons = () => document.querySelectorAll(".k-win-btn.is-close").length;
 const enter = async (name: string) => fireEvent.keyDown(await screen.findByRole("option", { name }), { key: "Enter" });
 
-async function openTrayOf5() {
-  fireEvent.click(await screen.findByRole("button", { name: "3 页" }));
-  act(() => {
+async function measurePreviews() {
+  await act(async () => {
     for (const load of loads.splice(0)) load.done({ width: 800, height: 600 });
   });
+}
+
+async function openTrayOf5() {
+  fireEvent.click(await screen.findByRole("button", { name: "3 页" }));
+  await measurePreviews();
   await screen.findByRole("option", { name: "作品5，第 1 页" });
 }
 
@@ -260,6 +265,63 @@ describe("多页作品", () => {
     expect(flier()).toBeNull();
     expect(viewer().dataset.flight).toBe("fade-out");
     await waitFor(() => expect(queryViewer()).toBeNull());
+  });
+
+  it("长作品名省略时，作品内页码单独保留，翻页时一起更新", async () => {
+    const title = "Mountain reflections and morning mist".repeat(3);
+    works[2].title = title;
+    works[2].pageCount = 1002;
+    works[2].pages = [8, 9, 1001].map((p) => page("5", p));
+    renderHome();
+    fireEvent.contextMenu(await screen.findByRole("option", { name: new RegExp(title) }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^打开/ }));
+    await waitFor(() => expect(viewer().dataset.flight).toBeUndefined(), LANDED);
+    const expectPage = async (page: number) => {
+      await measurePreviews();
+      await waitFor(() => expect(viewerImage()?.getAttribute("src")).toContain(`5_p${page - 1}.png`));
+      expect(viewer().querySelector(".viewer-title-tail")?.textContent).toBe(`第 ${page} 页`);
+      expect(viewerTitle()).toBe(`${title}，第 ${page} 页`);
+    };
+    await expectPage(9);
+    fireEvent.keyDown(viewer(), { key: "ArrowRight" });
+    await expectPage(10);
+    fireEvent.keyDown(viewer(), { key: "ArrowRight" });
+    await expectPage(1002);
+    fireEvent.keyDown(viewer(), { key: "ArrowLeft" });
+    await expectPage(10);
+  });
+
+  it("末页加载失败时保留标题，窄处只显示完整数字，变宽后恢复", async () => {
+    works[2].pageCount = 1002;
+    works[2].pages[2] = page("5", 1001);
+    renderHome();
+    await enter("作品1，画师");
+    for (let i = 0; i < 4; i++) fireEvent.keyDown(viewer(), { key: "ArrowRight" });
+    await measurePreviews();
+    await waitFor(() => expect(viewerImage()?.getAttribute("src")).toContain("5_p1001.png"));
+    fireEvent.error(viewerImage()!);
+    expect(viewer().querySelector('[role="alert"]')).not.toBeNull();
+    const title = viewer().querySelector<HTMLElement>(".viewer-title:not(.sr-only)")!;
+    const tail = title.querySelector<HTMLElement>(".viewer-title-tail")!;
+    expect(viewerTitle()).toBe("作品5，第 1002 页");
+    const setWidth = (width: number) => {
+      title.getBoundingClientRect = () => new DOMRect(0, 0, width, 20);
+      resize(title);
+    };
+    tail.getBoundingClientRect = () => new DOMRect(0, 0, 64, 20);
+    const digits = tail.querySelector(".viewer-page-number")!;
+    digits.getBoundingClientRect = () => new DOMRect(0, 0, 31, 20);
+    setWidth(59);
+    expect(tail.dataset.compact).toBe("1002");
+    setWidth(19);
+    expect(tail.dataset.compact).toBe("");
+    expect(viewerTitle()).toBe("作品5，第 1002 页");
+    title.style.fontSize = "13px";
+    setWidth(70);
+    expect(tail.dataset.compact).toBeUndefined();
+    expect(tail.hasAttribute("data-page-only")).toBe(true);
+    setWidth(100);
+    expect(tail.hasAttribute("data-page-only")).toBe(false);
   });
 
   it("托盘第 2 页打开、翻到第 3 页关上：飞回第 3 页，焦点落在它上面", async () => {

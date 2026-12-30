@@ -1,42 +1,78 @@
-//! 按颜色给色卡评分。
-//!
-//! 每种查找颜色要在同一张图上找到自己的一槽，几种颜色不能共用一槽；少一种就不算找到。
-//! 颜色的门槛分三类，都在这里、不对外：
-//! - 黑白灰：亮度收得紧，只认同样没有颜色的槽，偏色的底不混进来；
-//! - 彩色：色相最紧，色度其次，明暗放得最宽；槽的色度不够就不算，灰底不会冒充；
-//! - 暗的彩色：色度本来就小，门槛再收紧一档，暗蓝与纯黑才分得开。
+//! 两种查询共用单页和批量入口。分组查询按色相和明度框内的面积评分，
+//! 原有查询保留定点色差和权重评分。
+
+#[path = "grouped.rs"]
+mod grouped;
+#[path = "spread.rs"]
+mod spread;
 
 use std::fmt;
+use std::sync::LazyLock;
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use super::oklab::Oklab;
-use super::{APART, ImagePalette, PaletteSlot, SLOTS, separation};
+use super::{APART, ImagePalette, SLOTS, separation};
+use crate::fidelity::profiles::srgb_eotf;
+use grouped::Reach;
+pub use spread::{PaletteSpread, SPREAD_GREYS, SPREAD_HUES};
+
+// 同一张表保留两种查询各自的计算精度。直接把 f64 转为 f32 会改变旧色差的定点舍入。
+struct LinearChannel {
+    grouped: f64,
+    distance: f32,
+}
+
+static LINEAR: LazyLock<[LinearChannel; 256]> = LazyLock::new(|| {
+    std::array::from_fn(|i| {
+        let v = i as f64 / 255.0;
+        let grouped = if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        };
+        LinearChannel {
+            grouped,
+            distance: srgb_eotf(i as f32 / 255.0),
+        }
+    })
+});
 
 /// 查找颜色的容差。各档具体放多宽由评分决定。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub enum ColorTolerance {
     Tight,
+    #[default]
     Medium,
     Broad,
 }
 
-/// 校验过的查找颜色：不为空，不超过一张色卡放得下的种数，太接近的只留一种。
-/// 颜色按固定次序存放，同一组颜色不论先后得到相等的值。
+/// 校验过的查找颜色。每组的顺序不影响相等性，组别、重复次数与容差参与比较。
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColorQuery {
     colors: Vec<[u8; 3]>,
     tolerance: ColorTolerance,
-    targets: Vec<Target>,
+    plan: Plan,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Plan {
+    Distance(Vec<Target>),
+    Grouped { all: usize, ranges: Vec<Reach> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColorQueryError {
     /// 一种颜色也没有。
     Empty,
-    /// 去重之后仍多于一张色卡放得下的种数，不可能找到。
+    /// 超过色卡槽数。分组查询按两组输入的原始总数判断。
     TooMany { given: usize, limit: usize },
 }
 
-// 不上界面：还没有接到入口；接入时投影成错误代码（error_projection），Display 只进日志
+// 不上界面：界面按错误代码显示（error_projection），Display 只进日志
 impl fmt::Display for ColorQueryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -145,6 +181,43 @@ fn worth(fit: f32, weight: u8) -> f32 {
 }
 
 impl ColorQuery {
+    /// 在同一页上同时满足 all 与 any。两组合计一至六项，保留重复。
+    /// 多项 all 各占一个独立达标的可搜槽，取所有完整分配中最大的最小面积。
+    /// 单项 all 和各项 any 按色累计可搜面积，any 取最大值，可与 all 共用槽。
+    /// 每组取所得面积比例的平方根，两组相乘。空组因子为 1。
+    /// 没有颜色时调用者跳过筛选，直接构造空查询返回 [`ColorQueryError::Empty`]。
+    pub fn grouped(
+        all: &[[u8; 3]],
+        any: &[[u8; 3]],
+        tolerance: ColorTolerance,
+    ) -> Result<Self, ColorQueryError> {
+        let given = all.len() + any.len();
+        if given == 0 {
+            return Err(ColorQueryError::Empty);
+        }
+        if given > SLOTS {
+            return Err(ColorQueryError::TooMany {
+                given,
+                limit: SLOTS,
+            });
+        }
+        let mut colors = [all, any].concat();
+        colors[..all.len()].sort_unstable();
+        colors[all.len()..].sort_unstable();
+        Ok(Self {
+            plan: Plan::Grouped {
+                all: all.len(),
+                ranges: colors
+                    .iter()
+                    .map(|&rgb| Reach::new(rgb, tolerance))
+                    .collect(),
+            },
+            colors,
+            tolerance,
+        })
+    }
+
+    /// 按原有色差与权重评分，合并难以区分的近色。
     pub fn new(colors: &[[u8; 3]], tolerance: ColorTolerance) -> Result<Self, ColorQueryError> {
         let mut sorted = colors.to_vec();
         sorted.sort_unstable();
@@ -164,17 +237,19 @@ impl ColorQuery {
                 limit: SLOTS,
             }),
             _ => Ok(ColorQuery {
-                targets: colors
-                    .iter()
-                    .map(|&rgb| Target::new(rgb, tolerance))
-                    .collect(),
+                plan: Plan::Distance(
+                    colors
+                        .iter()
+                        .map(|&rgb| Target::new(rgb, tolerance))
+                        .collect(),
+                ),
                 colors,
                 tolerance,
             }),
         }
     }
 
-    /// 去重之后的查找颜色。
+    /// 分组查询依次返回组内排序的 all、any。原有距离查询返回去重后的颜色。
     pub fn colors(&self) -> &[[u8; 3]] {
         &self.colors
     }
@@ -183,34 +258,16 @@ impl ColorQuery {
         self.tolerance
     }
 
-    /// 一张图的评分，大于 0、不超过 1，越大越靠前；有一种颜色没找到时是 `None`。
+    /// 只评这一页，未命中返回 `None`。命中分在 (0, 1]，按分数稳定降序排列。
     pub fn score(&self, palette: &ImagePalette) -> Option<f32> {
-        let slots: Vec<&PaletteSlot> = palette.slots().filter(|s| s.is_searchable()).collect();
-        let best = self.assign(&slots, 0, 0.0)?;
-        Some(best / self.targets.len() as f32)
-    }
-
-    /// 逐种颜色试遍还空着的槽，返回得分之和最大的分法。
-    fn assign(&self, free: &[&PaletteSlot], next: usize, sum: f32) -> Option<f32> {
-        let Some(target) = self.targets.get(next) else {
-            return Some(sum);
-        };
-        let mut best: Option<f32> = None;
-        for (i, slot) in free.iter().enumerate() {
-            let lab = Oklab::from_fixed(Oklab::from_rgb(slot.rgb).fixed());
-            let worth = worth(target.fit(lab), slot.weight);
-            if worth == 0.0 {
-                continue;
-            }
-            let mut rest = free.to_vec();
-            rest.remove(i);
-            let found = self.assign(&rest, next + 1, sum + worth);
-            best = best.into_iter().chain(found).reduce(f32::max);
+        let mut row = CompactPaletteRow::from_slots(palette);
+        if matches!(self.plan, Plan::Distance(_)) {
+            row.fill_lab();
         }
-        best
+        self.score_row(&row)
     }
 
-    /// 成批扫描，给出找到的行号与评分；评分与 [`ColorQuery::score`] 逐位相同。
+    /// 按输入次序给出命中行号与评分。评分与 [`ColorQuery::score`] 逐位相同。
     pub fn scan<'a>(
         &'a self,
         rows: &'a [CompactPaletteRow],
@@ -221,50 +278,66 @@ impl ColorQuery {
     }
 
     fn score_row(&self, row: &CompactPaletteRow) -> Option<f32> {
-        // 每种颜色先整行算完；大多数图在第一种颜色就落空，到不了后面的分配。
-        let mut worths = [[0f32; SLOTS]; SLOTS];
-        for (target, worths) in self.targets.iter().zip(&mut worths) {
-            for (i, worth) in worths.iter_mut().enumerate() {
-                let slot = Oklab::from_fixed([row.l[i], row.a[i], row.b[i]]);
-                let found = self::worth(target.fit(slot), row.weight[i]);
-                *worth = if row.searchable >> i & 1 == 1 {
-                    found
-                } else {
-                    0.0
-                };
-            }
-            if worths.iter().all(|&worth| worth == 0.0) {
-                return None;
-            }
+        match &self.plan {
+            Plan::Grouped { all, ranges } => grouped::score(ranges, *all, row),
+            Plan::Distance(targets) => distance_score(targets, row),
         }
-        // `sums[已用的槽]`：前几种颜色占用这些槽时的最大得分之和，没有这种分法时为负。
-        // 与 `assign` 按同样的先后相加，舍入也相同。
-        const USED: usize = 1 << SLOTS;
-        let mut sums = [-1f32; USED];
-        sums[0] = 0.0;
-        for worths in &worths[..self.targets.len()] {
-            let mut next = [-1f32; USED];
-            for (used, &sum) in sums.iter().enumerate().filter(|&(_, &sum)| sum >= 0.0) {
-                for (i, &worth) in worths.iter().enumerate() {
-                    if worth > 0.0 && used & 1 << i == 0 {
-                        let place = &mut next[used | 1 << i];
-                        *place = place.max(sum + worth);
-                    }
-                }
-            }
-            sums = next;
-        }
-        let best = sums.into_iter().fold(-1f32, f32::max);
-        (best > 0.0).then(|| best / self.targets.len() as f32)
     }
 }
 
-/// 成批扫描用的一行：六槽的定点 OKLab、权重与标志，44 字节。由色卡换算而来，不存盘。
+fn distance_score(targets: &[Target], row: &CompactPaletteRow) -> Option<f32> {
+    if (row.searchable.count_ones() as usize) < targets.len() {
+        return None;
+    }
+    // 每种颜色先整行算完；大多数图在第一种颜色就落空，到不了后面的分配。
+    let mut worths = [[0f32; SLOTS]; SLOTS];
+    for (target, worths) in targets.iter().zip(&mut worths) {
+        for (i, worth) in worths.iter_mut().enumerate() {
+            let slot = Oklab::from_fixed([row.l[i], row.a[i], row.b[i]]);
+            let found = self::worth(target.fit(slot), row.weight[i]);
+            *worth = if row.searchable >> i & 1 == 1 {
+                found
+            } else {
+                0.0
+            };
+        }
+        if worths.iter().all(|&worth| worth == 0.0) {
+            return None;
+        }
+    }
+    // `sums[已用的槽]`：前几种颜色占用这些槽时的最大得分之和，没有这种分法时为负。
+    const USED: usize = 1 << SLOTS;
+    let mut sums = [-1f32; USED];
+    sums[0] = 0.0;
+    for worths in &worths[..targets.len()] {
+        let mut next = [-1f32; USED];
+        for (used, &sum) in sums.iter().enumerate().filter(|&(_, &sum)| sum >= 0.0) {
+            for (i, &worth) in worths.iter().enumerate() {
+                if worth > 0.0 && used & 1 << i == 0 {
+                    let place = &mut next[used | 1 << i];
+                    *place = place.max(sum + worth);
+                }
+            }
+        }
+        sums = next;
+    }
+    let best = sums.into_iter().fold(-1f32, f32::max);
+    (best > 0.0).then(|| best / targets.len() as f32)
+}
+
+/// 成批扫描用的一行，80 字节，由色卡换算而来，不存盘。原有查询读定点 OKLab 与权重，
+/// 分组查询读面积与提示，只在色框边界上用 sRGB 精算。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompactPaletteRow {
+    /// 原有查询的定点 OKLab。逐行重算立方根会让批扫慢两到五倍，所以建行时算好。
     l: [i16; SLOTS],
     a: [i16; SLOTS],
     b: [i16; SLOTS],
+    rgb: [[u8; 3]; SLOTS],
+    /// 低 12 位为面积，高 4 位为批扫用的明度格。
+    area_light: [u16; SLOTS],
+    /// 批量扫描用来判断色框。单页直接用原色精算。
+    bins: [u8; SLOTS],
     weight: [u8; SLOTS],
     /// 第 i 位：第 i 槽有颜色并且参加查找。
     searchable: u8,
@@ -272,21 +345,47 @@ pub struct CompactPaletteRow {
 
 impl From<&ImagePalette> for CompactPaletteRow {
     fn from(palette: &ImagePalette) -> Self {
+        let mut row = Self::from_slots(palette);
+        row.fill_lab();
+        for i in 0..SLOTS {
+            if row.searchable & (1 << i) != 0 {
+                (row.bins[i], row.area_light[i]) = grouped::bin(row.rgb[i], row.area_light[i]);
+            }
+        }
+        row
+    }
+}
+
+impl CompactPaletteRow {
+    fn from_slots(palette: &ImagePalette) -> Self {
         let mut row = CompactPaletteRow {
             l: [0; SLOTS],
             a: [0; SLOTS],
             b: [0; SLOTS],
+            rgb: [[0; 3]; SLOTS],
+            area_light: [0; SLOTS],
+            bins: [grouped::UNBINNED; SLOTS],
             weight: [0; SLOTS],
             searchable: 0,
         };
         for (i, slot) in palette.slots.iter().enumerate() {
             if let Some(slot) = slot {
-                [row.l[i], row.a[i], row.b[i]] = Oklab::from_rgb(slot.rgb).fixed();
+                row.rgb[i] = slot.rgb;
+                row.area_light[i] = slot.area;
                 row.weight[i] = slot.weight;
                 row.searchable |= u8::from(slot.searchable) << i;
             }
         }
         row
+    }
+
+    fn fill_lab(&mut self) {
+        for i in 0..SLOTS {
+            if self.searchable & (1 << i) != 0 {
+                let linear = self.rgb[i].map(|v| LINEAR[usize::from(v)].distance);
+                [self.l[i], self.a[i], self.b[i]] = Oklab::from_linear(linear).fixed();
+            }
+        }
     }
 }
 

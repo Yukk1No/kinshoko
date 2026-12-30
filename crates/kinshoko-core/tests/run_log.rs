@@ -89,6 +89,85 @@ fn pximg_failures_are_counted_by_kind_without_logging_every_card() {
 }
 
 #[test]
+fn pximg_rate_limit_starts_at_the_first_successful_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = TestClock::at(OCT_21_AFTERNOON);
+    let log = open(dir.path(), &clock);
+    let path = dir.path().join("run-2026-10-21.jsonl");
+    let failure: LogEvent = serde_json::from_value(serde_json::json!({
+        "event": "pximgFailed", "kind": "timeout", "count": 1,
+        "url": "https://example.invalid/private.jpg?token=fake-secret",
+        "account": "private-artist"
+    }))
+    .unwrap();
+
+    // A directory in place of today's file blocks append even with elevated permissions.
+    std::fs::create_dir(&path).unwrap();
+    log.record(failure.clone());
+    std::fs::remove_dir(&path).unwrap();
+    clock.advance(1_000);
+    log.record(failure.clone());
+    assert!(
+        path.is_file(),
+        "first timeout after recovery was suppressed"
+    );
+    let first = lines(&path);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0]["event"], "pximgFailed");
+    assert_eq!(first[0]["kind"], "timeout");
+    assert_eq!(first[0]["at"], "2026-10-21T14:03:06.123+08:00");
+
+    // One minute after the failed write, only 59 seconds have passed since recovery.
+    clock.advance(59_000);
+    log.record(failure.clone());
+    assert_eq!(lines(&path).len(), 1);
+    clock.advance(1_000);
+    log.record(failure);
+    let rows = lines(&path);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1]["count"], 2);
+
+    let bundle = dir.path().join("report.zip");
+    log.export(&bundle, "report").unwrap();
+    let exported = unzip_logs(&bundle);
+    let saved: Vec<serde_json::Value> = exported
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(saved, rows);
+    assert!(!exported.contains("private") && !exported.contains("fake-secret"));
+}
+
+#[test]
+fn pximg_pending_count_survives_a_failed_write_on_the_next_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = TestClock::at(OCT_21_AFTERNOON);
+    let log = open(dir.path(), &clock);
+    let timeout = |count| LogEvent::PximgFailed {
+        kind: kinshoko_core::diagnostics::PximgFailure::Timeout,
+        count,
+    };
+    log.record(timeout(1));
+    log.record(timeout(3));
+
+    clock.advance(DAY_MS);
+    let path = dir.path().join("run-2026-10-22.jsonl");
+    std::fs::create_dir(&path).unwrap();
+    log.record(timeout(10));
+    std::fs::remove_dir(&path).unwrap();
+    clock.advance(1_000);
+    log.record(timeout(2));
+    assert!(path.is_file(), "failed append advanced the timeout window");
+
+    clock.advance(60_000);
+    log.record(timeout(1));
+    let rows = lines(&path);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["count"], 5);
+    assert_eq!(rows[1]["count"], 1);
+}
+
+#[test]
 fn each_event_is_one_line_in_the_file_for_the_local_day_with_local_time_and_level() {
     let dir = tempfile::tempdir().unwrap();
     let clock = TestClock::at(OCT_21_AFTERNOON);

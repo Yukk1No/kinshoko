@@ -16,6 +16,8 @@ use crate::command_error::CommandError;
 use kinshoko_core::error_projection::ErrorKind;
 
 mod approx;
+mod colors;
+pub(crate) use colors::stop_palettes;
 mod groups;
 mod import_preview;
 mod name_migration;
@@ -272,7 +274,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             let state = LibraryState::new(device_dir, safe_mode);
             state.detached.set_safe_mode_scope(safe_mode.scope);
             app.manage(state);
-            app.manage(BootSettings(Mutex::new(saved)));
+            app.manage(BootSettings::new(saved));
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("thumb", |ctx, request, responder| {
@@ -295,7 +297,26 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
 }
 
 /// 启动时读好的应用壳设置：资料库插件装配时读一次，应用壳（`shell::start`）接着用，不再读第二遍。
-struct BootSettings(Mutex<Option<AppSettings>>);
+struct BootSettings {
+    settings: Mutex<Option<AppSettings>>,
+    run_log: bool,
+}
+
+impl BootSettings {
+    fn new(settings: Option<AppSettings>) -> Self {
+        // 桌面插件启动时只能用这次读取的偏好，应用壳稍后才有机会重试。
+        let run_log = settings.as_ref().and_then(AppSettings::startup_run_log) == Some(true);
+        Self {
+            settings: Mutex::new(settings),
+            run_log,
+        }
+    }
+}
+
+pub(crate) fn boot_run_log_enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<BootSettings>()
+        .is_some_and(|boot| boot.run_log)
+}
 
 /// 启动时的应用壳设置：取走资料库插件装配时读好的那份（只给一次）；没有时从磁盘读。
 pub(crate) fn boot_settings<R: Runtime>(app: &AppHandle<R>) -> Result<AppSettings, SettingsError> {
@@ -304,7 +325,7 @@ pub(crate) fn boot_settings<R: Runtime>(app: &AppHandle<R>) -> Result<AppSetting
 }
 
 fn take_or_open(boot: Option<&BootSettings>, dir: &Path) -> Result<AppSettings, SettingsError> {
-    match boot.and_then(|boot| lock(&boot.0).take()) {
+    match boot.and_then(|boot| lock(&boot.settings).take()) {
         Some(settings) => Ok(settings),
         None => AppSettings::open(dir),
     }
@@ -381,7 +402,7 @@ mod boot_settings_tests {
         let dir = tempfile::tempdir().unwrap();
         let mut saved = AppSettings::open(dir.path()).unwrap();
         saved.set_safe_mode(false).unwrap();
-        let boot = BootSettings(Mutex::new(Some(AppSettings::open(dir.path()).unwrap())));
+        let boot = BootSettings::new(Some(AppSettings::open(dir.path()).unwrap()));
         // 读好以后磁盘上的设置又变了：第一次拿到的是读好的那份，没有重读。
         saved.set_safe_mode(true).unwrap();
         assert!(!take_or_open(Some(&boot), dir.path()).unwrap().safe_mode());
@@ -389,7 +410,7 @@ mod boot_settings_tests {
         assert!(take_or_open(Some(&boot), dir.path()).unwrap().safe_mode());
         // 没装配（或当时没读到）：也从磁盘读。
         assert!(take_or_open(None, dir.path()).unwrap().safe_mode());
-        let empty = BootSettings(Mutex::new(None));
+        let empty = BootSettings::new(None);
         assert!(take_or_open(Some(&empty), dir.path()).unwrap().safe_mode());
     }
 }

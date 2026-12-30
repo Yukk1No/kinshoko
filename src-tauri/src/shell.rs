@@ -102,16 +102,24 @@ impl Shell {
     }
 }
 
-/// 打开设置、注册快捷键、按设置同步开机自启。在 `setup` 里调用一次。
-pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn startup_settings<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    diagnostics: impl FnOnce(&AppSettings) -> tauri::Result<()>,
+) -> Result<AppSettings, Box<dyn std::error::Error>> {
     // 资料库插件装配时已经读过一次设置，接着用那份，不再读盘。
     let mut settings = crate::library::boot_settings(app)?;
+    // 先定下 WebView2 启动参数（强制 sRGB），之后才建窗口。
+    diagnostics(&settings)?;
     // 在装上新版本之前记下按本构建推定的更新通道（#204）。
     if let Err(e) = settings.remember_update_channel() {
-        crate::run_log::warn("记下更新通道失败", e);
+        crate::run_log::update_channel_failed(&e);
     }
-    // 先定下 WebView2 启动参数（强制 sRGB），之后才建窗口。
-    crate::diagnostics::start(app, &settings)?;
+    Ok(settings)
+}
+
+/// 打开设置、注册快捷键、按设置同步开机自启。在 `setup` 里调用一次。
+pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let settings = startup_settings(app, |settings| crate::diagnostics::start(app, settings))?;
     // 托盘与第一个窗口建好之前按设置里的界面语言来（#358）。
     let language = InterfaceLanguageSetting::open(crate::data_dirs::app_data(app).settings())?;
     interface_lang::set(choose_interface_language(language.choice()));

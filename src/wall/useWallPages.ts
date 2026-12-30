@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MutableRefObject, RefObject } from "react";
 import type { ConditionTree } from "../bindings/ConditionTree";
+import type { PaletteCoverage } from "../bindings/PaletteCoverage";
+import type { WorkspaceQuery } from "../bindings/WorkspaceQuery";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { workspaceBrowse, isCursorExpired, isLensChanged } from "../ipc";
@@ -14,6 +16,12 @@ import { markStartup } from "../startupTiming";
 import { errorText } from "../ipc/commandError";
 import { discardStoredAnchor } from "./core/useWallViewport";
 import { withoutPages, pagesOf } from "./imageSets";
+
+/** 查询里和颜色有关的两项。没有颜色时两项都不写，和原来的查询一字不差。 */
+export type ColorQuery = Pick<WorkspaceQuery, "colors" | "paletteVersion">;
+
+export const colorQueryOf = (colors: WorkspaceQuery["colors"], version: number | null): ColorQuery =>
+  colors === undefined ? {} : { colors, ...(version === null ? {} : { paletteVersion: version }) };
 
 export type WallReadFailure = { action: "reload" | "loadMore"; reason: string; count: number };
 
@@ -46,6 +54,8 @@ export function useWallPages({
   pager: BrowsePager;
   view: MutableRefObject<{
     conditions: ConditionTree;
+    /** 颜色条件与用到哪一批色卡；没有颜色时是空的。 */
+    colorQuery: ColorQuery;
     workspaceScope: WorkspaceScope;
     safeMode: boolean;
     cleanupKey: string | null;
@@ -124,7 +134,7 @@ export function useWallPages({
     async (want: number) => {
       const gen = pager.begin();
       inflight.current = gen;
-      const { conditions, workspaceScope, safeMode, cleanupKey } = view.current;
+      const { conditions, colorQuery, workspaceScope, safeMode, cleanupKey } = view.current;
       const current = () => pager.current(gen);
       if (!safeMode) safeTiming.mark("rebrowse-start");
       const shown = store.now().cards;
@@ -141,6 +151,7 @@ export function useWallPages({
           let after: string | null = null;
           let count = 0;
           let stacked = 0;
+          let palettes: PaletteCoverage | null = null;
           let acceptedStatus: WorkspaceStatus | null = null;
           const anchor = coreRef.current?.restoring() ? coreRef.current.getAnchor() : null;
           let holder: string | undefined;
@@ -159,6 +170,7 @@ export function useWallPages({
                   limit,
                   knownPlaceholders: knownFrom(next.length, limit),
                   stackSets,
+                  ...colorQuery,
                 },
                 safeMode,
               );
@@ -178,6 +190,7 @@ export function useWallPages({
               after = page.nextCursor;
               count = page.total;
               stacked = (page.images ?? page.total) - page.total;
+              palettes = page.palettes ?? null;
               if (next.length >= want && (!anchor || holder || coreRef.current?.getAnchor() !== anchor)) break;
             } while (after);
           } catch (e) {
@@ -224,7 +237,7 @@ export function useWallPages({
           }
           prefetchCursor.current = !shown.length && next.length < PAGE ? after : null;
           setFailure(null);
-          store.update(() => ({ cards: next, cursor: after, total: count, stacked, error: null }));
+          store.update(() => ({ cards: next, cursor: after, total: count, stacked, palettes, error: null }));
           return;
         }
       } catch (e) {
@@ -250,7 +263,7 @@ export function useWallPages({
       if (reading || !cursor || shown.cursor !== cursor || pendingRemoval.current.size) return;
       const gen = pager.token();
       inflight.current = gen;
-      const { conditions, workspaceScope, safeMode } = view.current;
+      const { conditions, colorQuery, workspaceScope, safeMode } = view.current;
       let expired = false;
       try {
         // 只在墙深处的近底事件合并两页。首屏预取、查看器手动翻页和重试仍只等一页。
@@ -258,7 +271,7 @@ export function useWallPages({
         const limit = batch ? CATCH_UP_PAGE : PAGE;
         const fetchPage = (cursor: string) =>
           workspaceBrowse(
-            { scope: workspaceScope, conditions, cursor, limit, knownPlaceholders: [], stackSets },
+            { scope: workspaceScope, conditions, cursor, limit, knownPlaceholders: [], stackSets, ...colorQuery },
             safeMode,
           );
         let page = await fetchPage(cursor);
@@ -279,7 +292,14 @@ export function useWallPages({
         if (!pager.deliver({ token: gen, status: page.status, cards: next })) return;
         syncSelection(added, true, next, page.nextCursor);
         setFailure(null);
-        store.update(() => ({ cards: next, cursor: page.nextCursor, total: page.total, stacked, error: null }));
+        store.update(() => ({
+          cards: next,
+          cursor: page.nextCursor,
+          total: page.total,
+          stacked,
+          palettes: page.palettes ?? null,
+          error: null,
+        }));
       } catch (e) {
         if (!pager.current(gen)) return;
         if (isCursorExpired(e)) expired = true;

@@ -66,7 +66,16 @@ const RAW_COLOURS: Exemption[] = [
 
 const MASK = "SVG 蒙版：白色露出、黑色挖空，不是界面颜色";
 const EXIT = "读不到计算样式时的备用色，与令牌同值，由 wall/exit/colors.test.ts 对照";
+const PIGMENT = "要找的颜色本身，是数据不是界面配色：日夜都是同一种，按它算结果";
 const CODE_COLOURS: Exemption[] = [
+  { file: "src/colors/naming.ts", scope: "hex", prop: "color", count: 13, reason: PIGMENT },
+  { file: "src/colors/wash.ts", scope: "ConditionalExpression", prop: "color", count: 2, reason: PIGMENT },
+  {
+    file: "src/colors/paper.ts",
+    scope: "ReturnStatement",
+    prop: "color",
+    reason: "读不到计算样式时把纸当成白的，只影响颜料冲淡到哪里",
+  },
   { file: "src/desktop/CaptureEmpty.tsx", scope: "fill", prop: "color", count: 2, reason: MASK },
   { file: "src/library/FoldIcon.tsx", scope: "fill", prop: "color", reason: MASK },
   { file: "src/shell/RailIcons.tsx", scope: "fill", prop: "color", count: 4, reason: MASK },

@@ -1,5 +1,5 @@
 use crate::LibraryRegistration;
-use crate::library::{BrowseScope, TagLabel};
+use crate::library::{BrowseScope, ColorTolerance, TagLabel};
 use crate::search::ConditionTree;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -45,7 +45,41 @@ fn smart_folder_scope_carries_the_library_and_folder_id() {
     let parsed: WorkspaceScope = serde_json::from_value(wire.clone()).unwrap();
     assert_eq!(serde_json::to_value(parsed).unwrap(), wire);
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// 按颜色找图的条件：同一张图里 `all` 每种都有，并且有 `any` 里的任一种。两组合计至多六种，
+/// 都空着等于没有条件。颜色是 sRGB。
+///
+/// 只跟着这一次浏览走，不进 [`ConditionTree`]：智能文件夹存的是条件树，临时的颜色不能存进去。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ColorFilter {
+    #[serde(default)]
+    pub all: Vec<[u8; 3]>,
+    #[serde(default)]
+    pub any: Vec<[u8; 3]>,
+    #[serde(default)]
+    pub tolerance: ColorTolerance,
+}
+
+impl ColorFilter {
+    pub fn is_empty(&self) -> bool {
+        self.all.is_empty() && self.any.is_empty()
+    }
+}
+
+/// 这个位置（不算颜色条件）有多少张算好了色卡。单位是张：一摞里的每一页各算一张。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PaletteCoverage {
+    pub ready: u32,
+    /// 还没算完的张数，没有参加匹配。
+    pub pending: u32,
+    /// 用的是哪一批色卡，交给 [`WorkspaceQuery::palette_version`]。
+    pub version: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct WorkspaceQuery {
@@ -62,6 +96,15 @@ pub struct WorkspaceQuery {
     /// 同一图集叠成一摞（#418）：每个图集只占一格，各页放进卡片的 [`WorkspaceCard::set`]。
     #[serde(default)]
     pub stack_sets: bool,
+    /// 临时的颜色条件：先按其余条件与安全模式得到可见的图，再匹配颜色、按评分从高到低排，最后叠摞和分页。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub colors: Option<ColorFilter>,
+    /// 只用到这一批为止的色卡，取自 [`PaletteCoverage::version`]：后台补色期间，同一批下的张数、
+    /// 命中与顺序都不变。省略时用此刻最新的一批（“点此更新”）。翻页由游标定住，不看这里。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub palette_version: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -153,7 +196,40 @@ pub struct WorkspacePage {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub images: Option<u32>,
+    /// 有颜色条件时，这个位置的色卡算完了多少。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub palettes: Option<PaletteCoverage>,
     pub status: WorkspaceStatus,
+}
+/// 每组颜色条件在同一个位置命中几张，顺序同请求。与用这组条件浏览得到的张数相同。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ColorCounts {
+    pub counts: Vec<u32>,
+    pub palettes: PaletteCoverage,
+}
+/// 一个位置里各种颜色有多少张图。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ColorSpread {
+    /// 90 格色相，每格 4 度，第 `k` 格的中心是 `(337 + 4k) mod 360` 度：离中心 10 度以内的彩色
+    /// 合计占到画面 8% 的张数。
+    pub hues: Vec<u32>,
+    /// 黑白灰十级，从最深到最浅：这一级占到画面 7% 的张数。
+    pub greys: Vec<u32>,
+    pub palettes: PaletteCoverage,
+}
+/// 看图取色时的预览：同色的共几张，和其中最接近的几张。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ColorPreview {
+    pub count: u32,
+    pub cards: Vec<WorkspaceCard>,
+    pub palettes: PaletteCoverage,
 }
 /// One provider root. Missing providers keep their identity and reason, without stale folders/counts.
 /// `descendants` counts live visible images per subtree, deduplicated across folder memberships.

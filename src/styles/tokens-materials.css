@@ -108,6 +108,23 @@
     0 12px 20px -10px light-dark(rgba(43, 39, 71, 0.34), rgba(0, 0, 0, 0.8));
   --drop-cover-top: light-dark(#fffefb, #3a3751);
   --drop-cover-bottom: light-dark(#fdfaf4, #34314a);
+  /* 按颜色找图（src/colors/）：选中只有一种记号，颜料底下划一道墨；细线对着色卡的一段。
+     “任选其一”盛在浅碟里：--dish 是碟子的底，--dish-ground 是它落在纸上以后的颜色，颜料的留白按它画；还没用上的碟子更浅。 */
+  --stroke-mark: light-dark(#2b2747, #f4ecdc);
+  --hair: light-dark(rgba(43, 39, 71, 0.2), rgba(244, 236, 220, 0.22));
+  --dish: light-dark(var(--paper-1), rgba(0, 0, 0, 0.24));
+  --dish-ground: light-dark(#f4efe6, #181624);
+  --dish-offer: light-dark(rgba(45, 38, 32, 0.035), rgba(244, 236, 220, 0.045));
+  /* 看图取色：从色样册里抽出来的一张纸，与画上的小圈和连线（压在画上，日夜相同）。 */
+  --swatch-lift:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.16), rgba(244, 236, 220, 0.16)), 0 2px 5px rgba(20, 16, 32, 0.12),
+    0 14px 34px -8px rgba(20, 16, 32, 0.38), inset 0 1px 0 light-dark(#ffffff, rgba(244, 236, 220, 0.1));
+  --lens-edge: inset 0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.3), rgba(244, 236, 220, 0.3));
+  --pick-mark: #fffdf8;
+  --pick-ring:
+    0 0 0 2px var(--pick-mark), 0 1px 5px 2px rgba(20, 16, 32, 0.5), inset 0 0 1px 0.5px rgba(20, 16, 32, 0.4);
+  --pick-line: 0 1px 3px rgba(20, 16, 32, 0.5);
+  --pick-cell: 0 0 0 1.25px var(--pick-mark), 0 0 0 2px rgba(20, 16, 32, 0.55);
   --drop-cover-lift:
     0 0 0 0.5px var(--sheet-edge), 0 1px 2px var(--sheet-drop),
     0 5px 12px -5px light-dark(rgba(43, 39, 71, 0.18), rgba(0, 0, 0, 0.5)), inset 0 1px 0 var(--sheet-light);

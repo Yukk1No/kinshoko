@@ -16,6 +16,7 @@ import {
   PanelRight,
   Palette,
   Pin,
+  Pipette,
   Scan,
   Trash,
 } from "kubai-icons-react/line";
@@ -161,10 +162,23 @@ export function viewerDockItems(
   flipped = false,
   visible: Region | null = null,
   grayscale = false,
+  /** 取色开着没有；不能按颜色找时不给，也就没有这一项。 */
+  dropping?: boolean,
 ): DockItem[] {
   return [
     ...viewerViewItems(flipped, grayscale),
     "sep",
+    ...(dropping === undefined
+      ? []
+      : [
+          {
+            id: "eyedropper",
+            label: i18n.t("colors:dropper.title"),
+            icon: <Pipette size={16} strokeWidth={1.75} trigger="parent" />,
+            shortcut: "E",
+            pressed: dropping,
+          },
+        ]),
     {
       id: "pin",
       label: i18n.t("common:image.pinWhole"),

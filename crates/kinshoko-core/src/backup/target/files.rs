@@ -177,7 +177,20 @@ pub(super) fn complete_snapshots(root: &Path) -> std::io::Result<CompleteSnapsho
 
 pub(super) fn read_manifest(dir: &Path) -> Result<Manifest, RestoreProblem> {
     let bytes = fs::read(dir.join(MANIFEST)).map_err(RestoreProblem::ManifestUnreadable)?;
-    parse_manifest(&bytes)
+    let id = dir
+        .file_name()
+        .and_then(OsStr::to_str)
+        .ok_or(RestoreProblem::ManifestIdMismatch)?;
+    parse_dated_manifest(&bytes, id)
+}
+
+/// 日期由目录名或 ZIP 条目指定。放错日期的清单不能用来判断哪些原图可以删除。
+pub(super) fn parse_dated_manifest(bytes: &[u8], id: &str) -> Result<Manifest, RestoreProblem> {
+    let manifest = parse_manifest(bytes)?;
+    if manifest.id != id {
+        return Err(RestoreProblem::ManifestIdMismatch);
+    }
+    Ok(manifest)
 }
 
 /// 单独搬走的日期文件夹也能靠清单认出，恢复时会提示选完整备份。

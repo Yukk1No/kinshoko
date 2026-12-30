@@ -96,6 +96,15 @@
   background: var(--ink);
   color: var(--bg);
 }
+/* 392px 可并排放下图标、英文标题、提示和箭头。更窄时 round 向下取到 0，提示留在行外。
+   44px 让出箭头和两侧间距，8px 抵消 Tip 的默认间隔。 */
+.k-positioner:has(.welcome-create-hint) {
+  --welcome-hint-inset: min(round(down, var(--anchor-width), 392px), 50% + var(--anchor-height) / 2);
+  translate: -44px calc(8px + var(--welcome-hint-inset));
+}
+.k-positioner[data-side="bottom"]:has(.welcome-create-hint) {
+  translate: -44px calc(-8px - var(--welcome-hint-inset));
+}
 .welcome-choice > b {
   flex: 1;
   min-width: 0;

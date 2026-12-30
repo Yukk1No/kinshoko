@@ -92,6 +92,19 @@ impl RegistrationVersion {
         Ok(self.generation.load(Ordering::SeqCst) == self.observed
             && stored.libraries == self.state.libraries)
     }
+
+    /// 取下时登记的资料库都还登记在原位置，上次打开的也没换。改名、恢复时另外登记一个、记下
+    /// 保存位置都不算变：[`Self::is_current`] 会把它们算上，后台任务不该因此停下。读不出登记表时按变过算。
+    pub(crate) fn same_locations(&self) -> bool {
+        DeviceRegistry::read_state(&self.path).is_ok_and(|now| {
+            now.last_opened == self.state.last_opened
+                && self.state.libraries.iter().all(|was| {
+                    now.libraries
+                        .iter()
+                        .any(|library| library.id == was.id && library.root == was.root)
+                })
+        })
+    }
 }
 
 impl DeviceRegistry {

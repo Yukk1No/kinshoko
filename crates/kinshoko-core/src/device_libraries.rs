@@ -3,15 +3,15 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use ts_rs::TS;
 
 use crate::library::{
-    ImportOptions, ImportProgress, ImportReport, ImportSource, ImportTask, SafeModeScope,
-    SaveDestination,
+    ImportOptions, ImportProgress, ImportReport, ImportSource, ImportTask, LibraryInfo,
+    SafeModeScope, SaveDestination,
 };
 use crate::{DeviceRegistry, Library, RegisteredLibrary};
 
@@ -119,8 +119,11 @@ pub struct DeviceLibraries {
     device: DeviceRegistry,
     current: Option<Arc<Library>>,
     tasks: HashMap<String, OwnedImport>,
-    /// Writable providers are reused without changing current or last-opened state.
+    /// Explicit writers retained for move checks and connection-local import receipts.
     writers: HashMap<String, Arc<Library>>,
+    /// A fixed save or import may still own another copy of the same library.
+    /// Index those owners without keeping their databases open.
+    live_writers: HashMap<String, HashMap<PathBuf, Weak<Library>>>,
     finished: Arc<FinishSignal>,
     /// 本设备的安全模式范围（#223）：设给每个开着的句柄和之后打开的句柄。
     safe_mode_scope: SafeModeScope,
@@ -135,6 +138,7 @@ impl DeviceLibraries {
             current: None,
             tasks: HashMap::new(),
             writers: HashMap::new(),
+            live_writers: HashMap::new(),
             finished: Arc::default(),
             safe_mode_scope: SafeModeScope::default(),
         })
@@ -160,11 +164,85 @@ impl DeviceLibraries {
         self.activate(library)
     }
 
+    fn registration(&self, id: &str) -> Result<&RegisteredLibrary, DeviceLibraryError> {
+        self.libraries()
+            .iter()
+            .find(|entry| entry.id == id)
+            .ok_or(DeviceLibraryError::UnknownLibrary)
+    }
+
+    // ADR-0023 leaves two copies with the same ID. Only resolve aliases when
+    // the paths differ, so ordinary reads need no filesystem lookup.
+    fn matches_location(info: &LibraryInfo, id: &str, root: &Path) -> bool {
+        info.id == id
+            && (info.root == root
+                || matches!((info.root.canonicalize(), root.canonicalize()), (Ok(a), Ok(b)) if a == b))
+    }
+
+    fn remember_writer(&mut self, writer: &Arc<Library>) {
+        let info = writer.info();
+        let copies = self.live_writers.entry(info.id).or_default();
+        copies.retain(|_, handle| handle.strong_count() > 0);
+        copies.insert(info.root, Arc::downgrade(writer));
+    }
+
+    fn writer_at(&self, id: &str, root: &Path) -> Option<Arc<Library>> {
+        let copies = self.live_writers.get(id)?;
+        copies.get(root).and_then(Weak::upgrade).or_else(|| {
+            copies
+                .values()
+                .filter_map(Weak::upgrade)
+                .find(|library| Self::matches_location(&library.info(), id, root))
+        })
+    }
+
+    fn is_current(&self, writer: &Arc<Library>) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, writer))
+    }
+
+    fn make_current(&mut self, library: &Arc<Library>) {
+        self.current = Some(library.clone());
+        self.remember_writer(library);
+        // Once a task finishes, its receipt has only a weak reference to the
+        // writer whose SQLite TEMP tables hold the undo evidence.
+        let id = library.info().id;
+        self.writers.retain(|key, writer| {
+            (Arc::strong_count(writer) > 1 && (key != &id || Arc::ptr_eq(writer, library)))
+                || self.tasks.values().any(|task| task.belongs_to(key))
+        });
+    }
+
+    fn open_writers(&self) -> impl Iterator<Item = Arc<Library>> + '_ {
+        let others = self
+            .live_writers
+            .values()
+            .flat_map(|copies| copies.values().filter_map(Weak::upgrade))
+            .filter(|writer| !self.is_current(writer));
+        self.current.iter().cloned().chain(others)
+    }
+
+    /// Check the supplied handle under the registration lock. The caller must
+    /// exclude registration changes until the action finishes, using either
+    /// the registration lock itself or the session transition lock.
+    pub fn require_registered_writer(&self, writer: &Library) -> Result<(), DeviceLibraryError> {
+        let info = writer.info();
+        let registration = self.registration(&info.id)?;
+        if !Self::matches_location(&info, &registration.id, &registration.root) {
+            return Err(DeviceLibraryError::StaleLibrary);
+        }
+        Ok(())
+    }
+
     /// 请求必须带上界面正在操作的资料库身份，旧请求不能取得新资料库。
     pub fn require(&self, library_id: &str) -> Result<Arc<Library>, DeviceLibraryError> {
-        self.current()
+        let library = self
+            .current()
             .filter(|library| library.info().id == library_id)
-            .ok_or(DeviceLibraryError::StaleLibrary)
+            .ok_or(DeviceLibraryError::StaleLibrary)?;
+        self.require_registered_writer(&library)?;
+        Ok(library)
     }
 
     /// 界面读某个库（浏览、详情、目录、词表……，ADR-0008）：不要求它持有可写句柄，也不切换。
@@ -175,16 +253,9 @@ impl DeviceLibraries {
         library_id: &str,
         safe: bool,
     ) -> Result<Arc<Library>, DeviceLibraryError> {
-        if !self.libraries().iter().any(|entry| entry.id == library_id) {
-            return Err(DeviceLibraryError::UnknownLibrary);
-        }
-        if let Some(library) = self
-            .current
-            .as_ref()
-            .filter(|library| library.info().id == library_id)
-            .or_else(|| self.writers.get(library_id))
-        {
-            return Ok(library.clone());
+        let registration = self.registration(library_id)?;
+        if let Some(library) = self.writer_at(library_id, &registration.root) {
+            return Ok(library);
         }
         let library = self.read(library_id)?;
         library.set_safe_mode(safe);
@@ -194,7 +265,7 @@ impl DeviceLibraries {
     /// 安全模式设置变了：设给每个开着的可写句柄（可写库，以及导入仍持有的库），
     /// 后端切换可写句柄后它们不会留着旧视角。
     pub fn set_safe_mode(&self, on: bool) {
-        for library in self.current.iter().chain(self.writers.values()) {
+        for library in self.open_writers() {
             library.set_safe_mode(on);
         }
     }
@@ -210,12 +281,20 @@ impl DeviceLibraries {
     pub fn set_safe_mode_scope(&mut self, scope: SafeModeScope) -> Result<(), DeviceLibraryError> {
         self.safe_mode_scope = scope;
         let mut first = Ok(());
-        for library in self.current.iter().chain(self.writers.values()) {
-            if let Err(error) = library.set_safe_mode_scope(scope)
-                && first.is_ok()
-            {
-                first = Err(DeviceLibraryError::Library(error));
-            }
+        for library in self.open_writers() {
+            let result = match self.require_registered_writer(&library) {
+                Ok(()) => library
+                    .set_safe_mode_scope(scope)
+                    .map_err(DeviceLibraryError::Library),
+                // Registration can change without switching the active handle.
+                // Keep its view safe without writing revisions to the old copy.
+                Err(DeviceLibraryError::StaleLibrary) => {
+                    library.init_safe_mode_scope(scope);
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            };
+            first = first.and(result);
         }
         first
     }
@@ -229,11 +308,7 @@ impl DeviceLibraries {
     /// Resolve a registered content provider without switching the active library or
     /// changing last-opened state. Every reader is isolated, read-only and identity-checked.
     pub fn read(&self, library_id: &str) -> Result<Arc<Library>, DeviceLibraryError> {
-        let registration = self
-            .libraries()
-            .iter()
-            .find(|entry| entry.id == library_id)
-            .ok_or(DeviceLibraryError::UnknownLibrary)?;
+        let registration = self.registration(library_id)?;
         let library = Self::read_registered(registration)?;
         library.init_safe_mode_scope(self.safe_mode_scope);
         Ok(library)
@@ -258,24 +333,19 @@ impl DeviceLibraries {
     /// rechecks its on-disk identity and path; a matching duplicate in another library
     /// is never a replacement target. Reuse avoids reopening a provider with live work.
     pub fn write(&mut self, library_id: &str) -> Result<Arc<Library>, DeviceLibraryError> {
-        let registration = self
-            .libraries()
-            .iter()
-            .find(|r| r.id == library_id)
-            .cloned()
-            .ok_or(DeviceLibraryError::UnknownLibrary)?;
+        let library = self.open_writer(self.registration(library_id)?)?;
+        self.remember_writer(&library);
+        self.writers.insert(library_id.into(), library.clone());
+        Ok(library)
+    }
+
+    fn open_writer(
+        &self,
+        registration: &RegisteredLibrary,
+    ) -> Result<Arc<Library>, DeviceLibraryError> {
+        let library_id = registration.id.as_str();
         Self::inspect(&registration.root, Some(library_id))?;
-        if let Some(library) = self
-            .current
-            .as_ref()
-            .filter(|library| library.info().id == library_id)
-            .or_else(|| self.writers.get(library_id))
-            && std::fs::canonicalize(&library.info().root)
-                .ok()
-                .is_some_and(|root| Some(root) == std::fs::canonicalize(&registration.root).ok())
-        {
-            let library = library.clone();
-            self.writers.insert(library_id.into(), library.clone());
+        if let Some(library) = self.writer_at(library_id, &registration.root) {
             return Ok(library);
         }
         let library =
@@ -286,27 +356,17 @@ impl DeviceLibraries {
         let library = self.scoped(library);
         if library.info().id != library_id {
             return Err(DeviceLibraryError::IdentityChanged {
-                root: registration.root,
+                root: registration.root.clone(),
             });
         }
-        let library = Arc::new(library);
-        self.writers.insert(library_id.into(), library.clone());
-        Ok(library)
+        Ok(Arc::new(library))
     }
 
     /// 画师整理这个库（ADR-0008）：多个库可以同时可写，每个库只有一个可写句柄。目标库或活动库
     /// 有导入在收尾时返回等待，否则按需切换活动库；不改画师“上次打开”的库。
     pub fn organize(&mut self, library_id: &str) -> Result<WriterAccess, DeviceLibraryError> {
-        let registration = self
-            .libraries()
-            .iter()
-            .find(|entry| entry.id == library_id)
-            .cloned()
-            .ok_or(DeviceLibraryError::UnknownLibrary)?;
-        let holder = self
-            .current
-            .as_ref()
-            .map(|library| library.info().id.clone());
+        let registration = self.registration(library_id)?.clone();
+        let holder = self.current.as_ref().map(|library| library.info().id);
         let seen = self.finished.current();
         for task in self.tasks.values_mut() {
             task.settle(false);
@@ -333,22 +393,14 @@ impl DeviceLibraries {
                 seen,
             }));
         }
-        if holder.as_deref() == Some(library_id) {
-            let library = self.current().expect("当前持有者");
-            Self::inspect(&registration.root, Some(library_id))?;
-            return Ok(WriterAccess::Ready {
-                library,
-                switched: false,
-            });
+        let library = self.open_writer(&registration)?;
+        // A caller can keep this writer across a switch even if it was already active.
+        self.writers.insert(registration.id, library.clone());
+        let switched = !self.is_current(&library);
+        if switched {
+            self.make_current(&library);
         }
-        let library = self.write(library_id)?;
-        self.current = Some(library.clone());
-        self.writers
-            .retain(|_, library| Arc::strong_count(library) > 1);
-        Ok(WriterAccess::Ready {
-            library,
-            switched: true,
-        })
+        Ok(WriterAccess::Ready { library, switched })
     }
 
     pub fn restore_last_opened(&mut self) -> Result<Option<Arc<Library>>, DeviceLibraryError> {
@@ -380,27 +432,9 @@ impl DeviceLibraries {
         expected: Option<&str>,
     ) -> Result<Arc<Library>, DeviceLibraryError> {
         let info = Self::inspect(root, expected)?;
-        if let Some(current) = &self.current
-            && info.id == current.info().id
-            && std::fs::canonicalize(root)
-                .ok()
-                .is_some_and(|root| Some(root) == std::fs::canonicalize(&current.info().root).ok())
-        {
-            self.device.register(&current.info())?;
-            return Ok(current.clone());
-        }
-        if let Some(library) = self
-            .writers
-            .get(&info.id)
-            .filter(|library| {
-                std::fs::canonicalize(root).ok().is_some_and(|root| {
-                    Some(root) == std::fs::canonicalize(&library.info().root).ok()
-                })
-            })
-            .cloned()
-        {
+        if let Some(library) = self.writer_at(&info.id, &info.root) {
             self.device.register(&library.info())?;
-            self.current = Some(library.clone());
+            self.make_current(&library);
             return Ok(library);
         }
         let library = Library::open(root).map_err(|error| DeviceLibraryError::Unavailable {
@@ -417,14 +451,7 @@ impl DeviceLibraries {
 
     pub fn switch(&mut self, id: &str) -> Result<Arc<Library>, DeviceLibraryError> {
         self.close_import_preview(None);
-        let root = self
-            .device
-            .libraries()
-            .iter()
-            .find(|library| library.id == id)
-            .ok_or(DeviceLibraryError::UnknownLibrary)?
-            .root
-            .clone();
+        let root = self.registration(id)?.root.clone();
         self.open_at(&root, Some(id))
     }
 
@@ -432,15 +459,7 @@ impl DeviceLibraries {
     /// “上次打开”都不变。为没开着的库临时打开的可写句柄用完就放掉：它没经应用壳按设置
     /// 装配（安全模式等），留下来会被之后的读取沿用。
     pub fn rename(&mut self, id: &str, name: &str) -> Result<(), DeviceLibraryError> {
-        let was_open = self.writers.contains_key(id)
-            || self
-                .current
-                .as_ref()
-                .is_some_and(|library| library.info().id == id);
-        let library = self.write(id)?;
-        if !was_open {
-            self.writers.remove(id);
-        }
+        let library = self.open_writer(self.registration(id)?)?;
         library.rename(name).map_err(DeviceLibraryError::Library)?;
         self.device.rename(id, &library.info().name)?;
         Ok(())
@@ -449,12 +468,10 @@ impl DeviceLibraries {
     pub fn unregister(&mut self, id: &str) -> Result<(), DeviceLibraryError> {
         self.close_import_preview(None);
         self.device.unregister(id)?;
-        if let Some(library) = self.writers.get(id).or_else(|| {
-            self.current
-                .as_ref()
-                .filter(|library| library.info().id == id)
-        }) {
-            library.revoke_save_destination();
+        if let Some(copies) = self.live_writers.remove(id) {
+            for library in copies.values().filter_map(Weak::upgrade) {
+                library.revoke_save_destination();
+            }
         }
         for task in self.tasks.values().filter(|task| task.belongs_to(id)) {
             task.cancel();
@@ -477,9 +494,7 @@ impl DeviceLibraries {
     fn activate(&mut self, library: Library) -> Result<Arc<Library>, DeviceLibraryError> {
         self.device.register(&library.info())?;
         let library = Arc::new(self.scoped(library));
-        self.writers
-            .retain(|_, library| Arc::strong_count(library) > 1);
-        self.current = Some(library.clone());
+        self.make_current(&library);
         Ok(library)
     }
 

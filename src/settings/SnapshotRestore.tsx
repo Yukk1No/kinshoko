@@ -1,6 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useIsPresent } from "motion/react";
 import { useTranslation } from "react-i18next";
+import type { CommandError } from "../bindings/CommandError";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import type { SnapshotList } from "../bindings/SnapshotList";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
@@ -8,7 +9,7 @@ import type { Stamp } from "../bindings/Stamp";
 import type { UnreadableSnapshot } from "../bindings/UnreadableSnapshot";
 import { backupSnapshots, backupSourceSnapshots, pickFolder, restoreBackup, restoreBackupSource } from "../ipc";
 import { BACKUP_STATUS_KEY, backupStatusMirror } from "../state/settings";
-import { describeCommandError, isErrorCode } from "../ipc/commandError";
+import { CommandFailure, describeCommandError, errorText, isErrorCode } from "../ipc/commandError";
 import { beginExternalRestore } from "../backup/kinshokoFile";
 import { RestoreOutcome } from "../backup/RestoreOutcome";
 import { RestoreProgress } from "../backup/RestoreProgress";
@@ -61,9 +62,24 @@ async function chooseFolder(): Promise<SnapshotSource<string> | null> {
   return path ? folderSnapshotSource(path) : null;
 }
 
+// 成功回执只确认编号。时间来自选择时的列表，无法确认磁盘清单里的时间后来是否改变。
+function selectedBackupAt(list: SnapshotList, selected: string, report: RestoreReport): Stamp | undefined {
+  if (report.snapshotId !== selected || typeof selected !== "string" || !/^[a-zA-Z0-9_-]+$/.test(selected)) return;
+  const matches = list.snapshots.filter((s) => s.id === selected);
+  if (matches.length !== 1 || list.unreadable.some((s) => s.id === selected)) return;
+  const at = matches[0].createdAt;
+  if (!at || !Number.isSafeInteger(at.unixMs) || !Number.isInteger(at.offsetMinutes)) return;
+  if (
+    Math.abs(at.offsetMinutes) > 14 * 60 ||
+    !Number.isFinite(new Date(at.unixMs + at.offsetMinutes * 60_000).getTime())
+  )
+    return;
+  return at;
+}
+
 type RestoreView<K> =
   | { kind: "dates"; source: SnapshotSource<K>; list: SnapshotList }
-  | { kind: "done"; source: SnapshotSource<K>; report: RestoreReport };
+  | { kind: "done"; source: SnapshotSource<K>; report: RestoreReport; selectedBackupAt?: Stamp };
 
 type SessionActivity<K> = { kind: "opening"; key: K | null } | { kind: "picking"; key: K };
 
@@ -149,7 +165,12 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
     return { bind, current };
   };
 
-  const runRestore = async (source: SnapshotSource<K>, snapshotId: string, token?: ReturnType<typeof begin>) => {
+  const runRestore = async (
+    source: SnapshotSource<K>,
+    list: SnapshotList,
+    snapshotId: string,
+    token?: ReturnType<typeof begin>,
+  ) => {
     if (restoringKeyRef.current !== null) return;
     const active = token ?? begin(source);
     active.bind(source);
@@ -179,7 +200,7 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
         setSourceKeySync(null);
         optionsRef.current.onRestored(report, source);
       } else {
-        setResultSync({ kind: "done", source, report });
+        setResultSync({ kind: "done", source, report, selectedBackupAt: selectedBackupAt(list, snapshotId, report) });
       }
     } catch (error) {
       if (!active.current()) return;
@@ -216,7 +237,7 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
       if (!active.current()) return;
       const only = onlySnapshot(list);
       if (only !== null) {
-        await runRestore(source, only.id, active);
+        await runRestore(source, list, only.id, active);
         return;
       }
       setActivitySync(null);
@@ -239,7 +260,7 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
     const current = resultRef.current;
     if (current?.kind !== "dates") return;
     if (activityRef.current?.kind === "picking" && activityRef.current.key === current.source.key) return;
-    await runRestore(current.source, snapshotId);
+    await runRestore(current.source, current.list, snapshotId);
   };
 
   const updateRegistration = (report: RestoreReport, unregistered: RestoreReport["unregistered"]) => {
@@ -263,6 +284,37 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
   };
 }
 
+// 位置只展示在成功回执里。保留失败和回退的原因，但不把路径或后端自由文本带进设置行。
+function restoreReason(error: CommandError): CommandError {
+  if (isErrorCode(error, "message")) return { code: "message", message: i18n.t("errors:generic") };
+  if ("path" in error) return { ...error, path: "…" };
+  if (isErrorCode(error, "libraryUnavailable")) return { ...error, root: "…", reason: restoreReason(error.reason) };
+  if ("root" in error) return { ...error, root: "…" };
+  if ("rollback" in error)
+    return { ...error, cause: restoreReason(error.cause), rollback: restoreReason(error.rollback) };
+  if ("cause" in error) return { ...error, cause: restoreReason(error.cause) };
+  return error;
+}
+
+function restoreErrorText(error: unknown): string {
+  return errorText(error instanceof CommandFailure ? restoreReason(error.error) : error);
+}
+
+// 取消请求可能比恢复本身更晚结束。进度收起时一起丢弃它的错误，不能写回设置页。
+function SettingsRestoreProgress({ busyText }: { busyText: string }) {
+  const [failure, setFailure] = useState<string | null>(null);
+  return (
+    <p>
+      <RestoreProgress busyText={busyText} onError={(error) => setFailure(restoreErrorText(error))} />
+      {failure !== null && (
+        <span className="k-error-text" role="alert">
+          {failure}
+        </span>
+      )}
+    </p>
+  );
+}
+
 /**
  * 从备份文件夹恢复：只有一个日期时直接选位置恢复，有几个时或有日期读不了时列出来让画师挑，恢复后显示核对结果。
  * 返回开始恢复的函数与放在设置行下方的内容。
@@ -278,8 +330,10 @@ export function useSnapshotRestore(
   const { t } = useTranslation("backup", { keyPrefix: "restore" });
   const present = useIsPresent();
   const target = from === "folder" ? undefined : from.target;
+  // 读日期和恢复的报错只跟这一行走，重试时不清掉备份、导出等其他操作的错误。
+  const [failure, setFailure] = useState<string | null>(null);
   const session = useSnapshotRestoreSession<string>({
-    onError,
+    onError: (error) => setFailure(restoreErrorText(error)),
     isValid:
       from === "folder"
         ? undefined
@@ -288,6 +342,7 @@ export function useSnapshotRestore(
 
   // 设置切页时旧页还会留在退场动画里。退出或换位置即作废，换回原路径也不接着用。
   useLayoutEffect(() => {
+    setFailure(null);
     if (!present || target === null) return;
     session.close();
     return () => {
@@ -295,15 +350,17 @@ export function useSnapshotRestore(
     };
   }, [present, target, session.close]);
 
-  const open = () =>
-    session.open(
+  const open = () => {
+    setFailure(null);
+    return session.open(
       from === "folder" ? chooseFolder : { key: from.target ?? "", list: backupSnapshots, restore: restoreBackup },
     );
+  };
 
   const { result, listed, busy } = session;
   const { snapshots, unreadable } = listed?.list ?? { snapshots: [], unreadable: [] };
   const dates = snapshots.length + unreadable.length;
-  const shown = result !== null || busy;
+  const shown = result !== null || busy || failure !== null;
   const view = shown && (
     <>
       {listed !== null && dates === 0 && <EmptyState size="list" spaced title={t("empty")} />}
@@ -317,7 +374,10 @@ export function useSnapshotRestore(
                 className="k-btn is-sm"
                 disabled={busy}
                 aria-label={t("snapshotLabel", { at: stampText(s.createdAt) })}
-                onClick={() => void session.restore(s.id)}
+                onClick={() => {
+                  setFailure(null);
+                  void session.restore(s.id);
+                }}
               >
                 <span className="k-label">{stampText(s.createdAt)}</span>
               </button>
@@ -340,15 +400,19 @@ export function useSnapshotRestore(
           ))}
           {unreadable.map((u) => (
             <li key={u.id} className="backup-skipped">
-              {unreadableText(u)}
+              {unreadableText({ ...u, reason: restoreReason(u.reason) })}
             </li>
           ))}
         </ul>
       )}
-      {busy && (
-        <p>
-          <RestoreProgress busyText={t("busy")} onError={onError} />
+      {failure !== null && (
+        <p className="k-error-text" role="alert">
+          {failure}
         </p>
+      )}
+      {busy && <SettingsRestoreProgress busyText={t("busy")} />}
+      {result?.kind === "done" && result.selectedBackupAt && (
+        <p className="k-description">{t("restoredFrom", { at: stampText(result.selectedBackupAt) })}</p>
       )}
       {result?.kind === "done" && (
         <RestoreResult

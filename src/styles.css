@@ -71,4 +71,5 @@
 @import "./ui/dialogs-tasks.css" layer(feature);
 @import "./search/search-bar.css" layer(feature);
 @import "./search/search-lead.css" layer(feature);
+@import "./colors/colors.css" layer(feature);
 @import "./subscriptions/subscriptions.css" layer(feature);
