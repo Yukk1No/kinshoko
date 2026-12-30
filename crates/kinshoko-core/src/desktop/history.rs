@@ -243,30 +243,28 @@ impl CaptureHistory {
         Ok(entry)
     }
 
+    fn visible(&self) -> impl Iterator<Item = &Stored> {
+        self.entries.iter().filter(|s| !s.deleted)
+    }
+
+    fn stored(&self, id: &str) -> Option<&Stored> {
+        self.entries.iter().find(|s| s.id == id)
+    }
+
     /// 历史中列出的截图，从新到旧。收藏状态未按资料库核对（见 [`CaptureEntry::collected`]、
     /// [`reconcile`]）：有候选时为 [`CollectionState::Unavailable`]。
     pub fn entries(&self) -> Vec<CaptureEntry> {
-        self.entries
-            .iter()
-            .filter(|s| !s.deleted)
-            .map(|s| self.view(s))
-            .collect()
+        self.visible().map(|s| self.view(s)).collect()
     }
 
     /// 已删除但仍被钉住、或在撤销槽里的截图也可用，保存参考组时不能无声漏掉。
     pub fn entry(&self, id: &str) -> Option<CaptureEntry> {
-        self.entries
-            .iter()
-            .find(|e| e.id == id)
-            .map(|e| self.view(e))
+        self.stored(id).map(|e| self.view(e))
     }
 
     /// 列出的截图（不含已删除的）。历史列表上的动作只接受这些。
     pub fn visible_entry(&self, id: &str) -> Option<CaptureEntry> {
-        self.entries
-            .iter()
-            .find(|e| e.id == id && !e.deleted)
-            .map(|e| self.view(e))
+        self.visible().find(|s| s.id == id).map(|e| self.view(e))
     }
 
     /// 从历史中删除一张截图，不可撤销（旧单删）。还有钉图在显示它时，文件留到钉图关闭。
@@ -323,9 +321,9 @@ impl CaptureHistory {
 
     /// 要只存在参考组里的截图（#270）：参考组据此复制文件。不在历史中时为 `None`。
     pub fn group_capture(&self, id: &str) -> Option<GroupCapture> {
-        let entry = self.entry(id)?;
+        let entry = self.stored(id)?;
         Some(GroupCapture {
-            capture_id: entry.id,
+            capture_id: entry.id.clone(),
             file: self.path_of(id),
             width: entry.width,
             height: entry.height,
@@ -334,10 +332,7 @@ impl CaptureHistory {
 
     /// 截图文件的位置；不在历史中时为 `None`。要在锁外读文件时用 [`Self::lease`]。
     pub fn file(&self, id: &str) -> Option<PathBuf> {
-        self.entries
-            .iter()
-            .any(|e| e.id == id)
-            .then(|| self.path_of(id))
+        self.stored(id).map(|_| self.path_of(id))
     }
 
     fn path_of(&self, id: &str) -> PathBuf {

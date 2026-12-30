@@ -10,8 +10,8 @@ use std::path::PathBuf;
 
 use super::member::valid_capture_file;
 use super::{
-    CAPTURES_EXTENSION, GroupError, GroupMember, MemberSource, MemberState, ReferenceGroup,
-    ReferenceGroupView, ReferenceGroups, ReferenceSource, UnavailableReason, new_id,
+    CAPTURES_EXTENSION, GroupError, GroupMember, MemberSource, ReferenceGroup, ReferenceGroupView,
+    ReferenceGroups, ReferenceSource, UnavailableReason, new_id,
 };
 use crate::desktop::{CaptureHistory, CollectedCapture, GroupMemberRef, PreparedCapture, SavedPin};
 
@@ -102,51 +102,20 @@ impl ReferenceGroups {
             if skip(&member) {
                 continue;
             }
-            let capture_id = match &m.source {
-                MemberSource::Library { .. } => String::new(),
-                MemberSource::Capture { .. }
-                    if reuse && history.linked_entry(&member).is_some() =>
-                {
-                    history.linked_entry(&member).unwrap_or_default()
-                }
-                MemberSource::Capture { .. } => {
-                    let added = self
-                        .capture_file(&group.id, m)
-                        .ok_or_else(|| {
-                            Failure::new(ErrorKind::MemberCaptureFileInvalid, "截图文件名不合法")
-                        })
-                        .and_then(|path| {
-                            fs::read(path).map_err(|_| {
-                                Failure::new(ErrorKind::MemberCaptureMissing, "组内截图文件缺失")
-                            })
-                        })
-                        .and_then(|png| {
-                            history
-                                .add_prepared(PreparedCapture::from_png(
-                                    png,
-                                    m.source_width,
-                                    m.source_height,
-                                ))
-                                .map_err(Failure::project)
-                        });
-                    match added {
-                        Ok(entry) => entry.id,
-                        Err(why) => {
-                            let member = m.id.clone();
-                            opened.problems.push(Failure::caused_by(
-                                why,
-                                |cause| ErrorKind::GroupMemberPin {
-                                    member: member.clone(),
-                                    cause,
-                                },
-                                |why| format!("成员 {member}：{why}"),
-                            ));
-                            continue;
-                        }
-                    }
-                }
-            };
-            match m.pin(&new_id(), &group.id, &capture_id) {
+            let pin = self
+                .capture_for_pin(history, &member, m, reuse)
+                .map_err(|why| {
+                    Failure::caused_by(
+                        why,
+                        |cause| ErrorKind::GroupMemberPin {
+                            member: m.id.clone(),
+                            cause,
+                        },
+                        |why| format!("成员 {}：{why}", m.id),
+                    )
+                })
+                .and_then(|id| m.pin(&new_id(), &group.id, &id));
+            match pin {
                 Ok(pin) => {
                     if let Some(capture) = pin.capture_id() {
                         history.pin(capture);
@@ -160,22 +129,39 @@ impl ReferenceGroups {
         opened
     }
 
+    fn capture_for_pin(
+        &self,
+        history: &mut CaptureHistory,
+        member: &GroupMemberRef,
+        m: &GroupMember,
+        reuse: bool,
+    ) -> Result<String, Failure> {
+        if matches!(m.source, MemberSource::Library { .. }) {
+            return Ok(String::new());
+        }
+        if reuse && let Some(id) = history.linked_entry(member) {
+            return Ok(id);
+        }
+        let path = self
+            .capture_file(&member.group_id, m)
+            .ok_or_else(|| Failure::new(ErrorKind::MemberCaptureFileInvalid, "截图文件名不合法"))?;
+        let png = fs::read(path)
+            .map_err(|_| Failure::new(ErrorKind::MemberCaptureMissing, "组内截图文件缺失"))?;
+        let shot = PreparedCapture::from_png(png, m.source_width, m.source_height);
+        history
+            .add_prepared(shot)
+            .map(|entry| entry.id)
+            .map_err(Failure::project)
+    }
+
     /// 参考组及其成员此刻的状态：资料库成员跨库核对（[`super::resolve`]）；组内截图没有内容分级，
     /// 安全模式下也照常显示，文件不在时标出 [`UnavailableReason::CaptureMissing`]。
     pub fn view(&self, group: ReferenceGroup, source: &dyn ReferenceSource) -> ReferenceGroupView {
-        let mut view = ReferenceGroupView::new(group, source);
-        for (status, m) in view.members.iter_mut().zip(&view.group.members) {
-            if matches!(m.source, MemberSource::Capture { .. })
-                && !self
-                    .capture_file(&view.group.id, m)
-                    .is_some_and(|p| p.is_file())
-            {
-                status.state = MemberState::Unavailable {
-                    reason: UnavailableReason::CaptureMissing,
-                };
-            }
-        }
-        view
+        let members = super::resolve::resolve_with(&group, source, |member| {
+            self.capture_file(&group.id, member)
+                .is_some_and(|path| path.is_file())
+        });
+        ReferenceGroupView { group, members }
     }
 
     /// 参考组 `id` 里组内截图成员 `member_id` 的截图文件；不是组内截图时为 `None`。

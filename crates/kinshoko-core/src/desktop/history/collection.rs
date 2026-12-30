@@ -73,9 +73,7 @@ impl CaptureHistory {
         HistorySnapshot {
             revision: self.revision,
             entries: self
-                .entries
-                .iter()
-                .filter(|s| !s.deleted)
+                .visible()
                 .map(|s| {
                     let version = self.entry_revisions.get(&s.id).copied().unwrap_or(0);
                     (self.view(s), version)

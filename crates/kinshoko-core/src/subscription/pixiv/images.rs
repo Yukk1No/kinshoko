@@ -42,25 +42,24 @@ pub(super) fn fetch(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, SourceErr
         .get(url)
         .set("Referer", IMAGE_REFERER)
         .set("User-Agent", APP_UA)
-        .call();
-    match response {
-        Ok(r) => {
-            let mut bytes = Vec::new();
-            r.into_reader()
-                .take(MAX_IMAGE_BYTES + 1)
-                .read_to_end(&mut bytes)
-                .map_err(|e| network_failure(Some(&e)))?;
-            if bytes.len() as u64 > MAX_IMAGE_BYTES {
-                return Err(SourceError::Unreadable);
+        .call()
+        .map_err(|error| match error {
+            ureq::Error::Status(429, _) => SourceError::RateLimited,
+            ureq::Error::Status(status, _) => SourceError::Status { status },
+            ureq::Error::Transport(e) => {
+                network_failure(e.source().and_then(|cause| cause.downcast_ref()))
             }
-            Ok(bytes)
-        }
-        Err(ureq::Error::Status(429, _)) => Err(SourceError::RateLimited),
-        Err(ureq::Error::Status(status, _)) => Err(SourceError::Status { status }),
-        Err(ureq::Error::Transport(e)) => Err(network_failure(
-            e.source().and_then(|cause| cause.downcast_ref()),
-        )),
+        })?;
+    let mut bytes = Vec::new();
+    response
+        .into_reader()
+        .take(MAX_IMAGE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| network_failure(Some(&e)))?;
+    if bytes.len() as u64 > MAX_IMAGE_BYTES {
+        return Err(SourceError::Unreadable);
     }
+    Ok(bytes)
 }
 
 /// 下载图片用的连接：同时下载的几张图各留一条连接给下一张接着用。默认只留一条，其余每张图都要重新握手，
@@ -152,26 +151,27 @@ impl PixivImages {
         let generation = self.cache.epoch();
         requests.validate(epoch)?;
         let cancelled = || cancel.load(Ordering::SeqCst) || requests.validate(epoch).is_err();
+        // Each attempt reacquires pacing and admission. Drop the thumbnail
+        // slot before backoff, payload validation or cache publication.
+        let mut attempt = |url: &str| {
+            let _slot;
+            if is_original(path) {
+                if !self.pacers.download(Priority::Foreground, cancel) {
+                    return Err(SourceError::Cancelled);
+                }
+            } else {
+                _slot = self
+                    .pacers
+                    .thumbnails
+                    .take_until(cancelled)
+                    .ok_or(SourceError::Cancelled)?;
+            }
+            requests.send(epoch, cancel, || fetch(url))
+        };
         let result = self
             .flights
             .run((url, epoch, generation), cancelled, |url| {
-                self.read_or_fetch(url, generation, cancelled, || {
-                    // Each attempt re-enters admission after pacing. No slot is held
-                    // during backoff, validation of the payload or publication.
-                    let mut send = || requests.send(epoch, cancel, || fetch(url));
-                    if is_original(path) {
-                        if !self.pacers.download(Priority::Foreground, cancel) {
-                            return Err(SourceError::Cancelled);
-                        }
-                        return send();
-                    }
-                    let _slot = self
-                        .pacers
-                        .thumbnails
-                        .take_until(cancelled)
-                        .ok_or(SourceError::Cancelled)?;
-                    send()
-                })
+                self.read_or_fetch(url, generation, cancelled, || attempt(url))
             });
         // Each reader, including a waiter or cache hit, needs its own final check.
         requests.validate(epoch)?;
@@ -196,12 +196,7 @@ impl PixivImages {
         }
         let mut attempt = || fetch().inspect_err(record_failure);
         let bytes = match attempt() {
-            Err(
-                SourceError::Network
-                | SourceError::Status {
-                    status: 408 | 500 | 502..=504,
-                },
-            ) => {
+            Err(error) if retryable(&error) => {
                 let mut remaining = Duration::from_millis(200);
                 while !remaining.is_zero() {
                     if cancelled() {
@@ -224,6 +219,15 @@ impl PixivImages {
             pximg_failed(PximgFailure::CacheIo);
         }
         Ok(Image { bytes, mime })
+    }
+}
+
+// HTTP 429 is handled by shared request backoff, never a local retry.
+fn retryable(error: &SourceError) -> bool {
+    match error {
+        SourceError::Network => true,
+        SourceError::Status { status } => matches!(status, 408 | 500 | 502..=504),
+        _ => false,
     }
 }
 
@@ -303,7 +307,14 @@ mod tests {
         let (images, requests, epoch) = setup(dir.path());
         for (i, (error, retry)) in [
             (SourceError::Network, true),
+            (SourceError::Status { status: 408 }, true),
+            (SourceError::Status { status: 500 }, true),
             (SourceError::Status { status: 502 }, true),
+            (SourceError::Status { status: 503 }, true),
+            (SourceError::Status { status: 504 }, true),
+            (SourceError::Status { status: 429 }, false),
+            (SourceError::Status { status: 501 }, false),
+            (SourceError::Status { status: 505 }, false),
             (SourceError::Status { status: 401 }, false),
             (SourceError::Status { status: 403 }, false),
             (SourceError::Status { status: 404 }, false),

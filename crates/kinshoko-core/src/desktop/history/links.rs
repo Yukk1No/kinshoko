@@ -23,20 +23,16 @@ impl CaptureHistory {
 
     /// 截图 `id` 关联的参考组成员；不在历史中时为空。只读，关联留着。
     pub fn linked_members(&self, id: &str) -> Vec<GroupMemberRef> {
-        self.entries
-            .iter()
-            .find(|s| s.id == id)
+        self.stored(id)
             .map(|s| s.members.clone())
             .unwrap_or_default()
     }
 
     /// 与成员 `member` 关联、文件还在的一条截图（不含已删除的），桌面上的参考组打开时复用它（#590）。
     pub fn linked_entry(&self, member: &GroupMemberRef) -> Option<String> {
-        self.entries
-            .iter()
-            .filter(|s| !s.deleted && s.members.contains(member))
+        self.visible()
+            .find(|s| s.members.contains(member) && self.path_of(&s.id).is_file())
             .map(|s| s.id.clone())
-            .find(|id| self.path_of(id).is_file())
     }
 
     /// 与参考组 `group_id` 的成员有关联的截图，包括已从历史列表删掉、但还被钉图显示的。

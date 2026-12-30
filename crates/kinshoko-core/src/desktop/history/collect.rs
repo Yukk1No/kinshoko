@@ -14,13 +14,12 @@ use crate::library::ImportSource;
 /// 同一 id 的租约共用一个 `Arc`；条目在租约期间被定删或超龄丢弃时，最后一个租约放下时删除文件。
 #[derive(Debug, Clone)]
 pub struct CaptureLease {
-    capture_id: String,
     file: Arc<CaptureFile>,
 }
 
 impl CaptureLease {
     pub fn capture_id(&self) -> &str {
-        &self.capture_id
+        &self.file.capture_id
     }
 
     /// 原文件的位置；租约在手时文件不会被历史删除。
@@ -94,7 +93,7 @@ impl CaptureCollection {
     }
 
     pub fn capture_id(&self) -> &str {
-        &self.lease.capture_id
+        self.lease.capture_id()
     }
 
     pub fn path(&self) -> &Path {
@@ -111,11 +110,11 @@ impl CaptureCollection {
 
 impl CollectedCaptureDraft {
     pub fn capture_id(&self) -> &str {
-        &self.source.lease.capture_id
+        self.source.capture_id()
     }
 
     pub fn path(&self) -> &Path {
-        self.source.lease.path()
+        self.source.path()
     }
 
     pub fn collected(&self) -> &CollectedCapture {
@@ -142,13 +141,17 @@ impl CaptureHistory {
     /// 取截图原文件的租约（读图、复制、生成派生图）。在历史里的条目都能取，包括撤销槽里的与
     /// 定删后仍钉着的；不在历史中时为 `None`。
     pub fn lease(&mut self, id: &str) -> Option<CaptureLease> {
-        if !self.entries.iter().any(|s| s.id == id) {
-            return None;
-        }
+        self.stored(id)?;
+        Some(self.retain_file(id))
+    }
+
+    fn retain_file(&mut self, id: &str) -> CaptureLease {
         self.leases.retain(|_, file| file.strong_count() != 0);
-        let file = match self.leases.get(id).and_then(Weak::upgrade) {
-            Some(file) => file,
-            None => {
+        let file = self
+            .leases
+            .get(id)
+            .and_then(Weak::upgrade)
+            .unwrap_or_else(|| {
                 let file = Arc::new(CaptureFile {
                     capture_id: id.to_owned(),
                     path: self.path_of(id),
@@ -156,19 +159,16 @@ impl CaptureHistory {
                 });
                 self.leases.insert(id.to_owned(), Arc::downgrade(&file));
                 file
-            }
-        };
-        Some(CaptureLease {
-            capture_id: id.to_owned(),
-            file,
-        })
+            });
+        CaptureLease { file }
     }
 
     /// Fix dimensions and retain the PNG in a short history update.
     /// Deletion/eviction may hide the entry while this request is importing.
     pub fn prepare_collect(&mut self, id: &str) -> Result<CaptureCollection, HistoryError> {
-        let entry = self.entry(id).ok_or(HistoryError::Unknown)?;
-        let lease = self.lease(id).ok_or(HistoryError::Unknown)?;
+        let entry = self.stored(id).ok_or(HistoryError::Unknown)?;
+        let (width, height) = (entry.width, entry.height);
+        let lease = self.retain_file(id);
         self.collecting
             .retain(|_, marker| marker.strong_count() != 0);
         let collecting = match self.collecting.get(id).and_then(Weak::upgrade) {
@@ -182,8 +182,8 @@ impl CaptureHistory {
         };
         Ok(CaptureCollection {
             lease,
-            width: entry.width,
-            height: entry.height,
+            width,
+            height,
             _collecting: collecting,
         })
     }
@@ -200,8 +200,8 @@ impl CaptureHistory {
         &mut self,
         draft: CollectedCaptureDraft,
     ) -> Result<CollectedCapture, HistoryError> {
-        let id = draft.source.lease.capture_id.clone();
-        if draft.source.lease.path() != self.path_of(&id) {
+        let id = draft.capture_id();
+        if draft.path() != self.path_of(id) {
             return Err(HistoryError::Unknown);
         }
         let mut candidate = self.entries.clone();
@@ -235,7 +235,7 @@ impl CaptureHistory {
         pin: &SavedPin,
         draft: CollectedCaptureDraft,
     ) -> Result<SavedPin, HistoryError> {
-        if pin.capture_id() != Some(draft.source.lease.capture_id.as_str()) {
+        if pin.capture_id() != Some(draft.capture_id()) {
             return Err(HistoryError::Unknown);
         }
         let (source_width, source_height) = (draft.source.width, draft.source.height);
