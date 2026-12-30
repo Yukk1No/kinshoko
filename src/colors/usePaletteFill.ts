@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { PaletteFillStatus } from "../bindings/PaletteFillStatus";
 import { isLensChanged } from "../ipc";
 import { startPaletteFill } from "../ipc/colors";
@@ -69,62 +69,91 @@ export function usePaletteFill({
   /** 各个位置补完以后仍算不出颜色的几张：走开再回来也不再为它们重启，不计入未就绪。 */
   const [spared, setSpared] = useState<Record<string, { batch: string; count: number }>>({});
   const begun = useRef({ place: "", stamp: "", total: 0 });
-  const swept = useRef("");
+  /** 上一次没启动成。 */
+  const refused = useRef(false);
   const known = spared[place]?.count ?? 0;
   const missing = coverage ? Math.max(0, coverage.pending - known) : 0;
   const total = coverage ? coverage.ready + coverage.pending : 0;
 
+  // 眼前的都算好了才看整个图库：往别处导入的图也要补，不用等画师走过去。
+  const everyplace = paletteCoverageKey(EVERYWHERE, safe);
+  const swept = useBackendMirror(
+    paletteCoverageMirror,
+    everyplace,
+    enabled && coverage !== null && missing === 0,
+    refetch,
+  );
+  const everywhere = swept.value;
+  // 正看着整个图库时是同一份，上面已经报过。
+  useMirrorErrorReport(place === everyplace ? null : swept.error, onError, isLensChanged);
+
+  // 出错停下以后，画师又来按颜色找时再试一次：忘掉上一次从哪里开始的。
+  const retry = useEffectEvent(() => {
+    if (state !== "failed" && !refused.current) return;
+    refused.current = false;
+    begun.current = { ...begun.current, stamp: "" };
+  });
+  useEffect(() => {
+    if (active) retry();
+  }, [active]);
+
   useEffect(() => {
     if (!coverage || !fill || asking) return;
-    const mine = begun.current.place === place;
+    const spare = (at: string, batch: string, count: number) => setSpared({ ...spared, [at]: { batch, count } });
+    const last = begun.current;
+    const done = last.place === place ? coverage : last.place === everyplace ? everywhere : null;
     if (
-      mine &&
+      done &&
       state === "completed" &&
       fill.failed > 0 &&
-      coverage.version >= fill.version &&
-      spared[place]?.batch !== begun.current.stamp
+      done.version >= fill.version &&
+      spared[last.place]?.batch !== last.stamp
     ) {
       // 途中导入的不在这一批里：多出来的几张不算，接着补。
-      const added = Math.max(0, total - begun.current.total);
-      const count = Math.max(0, coverage.pending - added);
-      return setSpared({ ...spared, [place]: { batch: begun.current.stamp, count } });
+      const added = Math.max(0, done.ready + done.pending - last.total);
+      return spare(last.place, last.stamp, Math.max(0, done.pending - added));
     }
     // 放过的图删掉或移走了几张：名额跟着减，之后导入的才不会占着它们的名额不补。
-    if (known > coverage.pending)
-      return setSpared({ ...spared, [place]: { ...spared[place], count: coverage.pending } });
+    for (const [at, now] of [
+      [place, coverage],
+      [everyplace, everywhere],
+    ] as const)
+      if (now && spared[at] && spared[at].count > now.pending) return spare(at, spared[at].batch, now.pending);
     if (state === "failed" && !active) return;
     // 后台正在补别处时，零星几张等它补完；一大批才让它先补眼前的。
-    if (running && (mine || !isBulk(missing, total))) return;
+    if (running && (last.place === place || !isBulk(missing, total))) return;
 
-    const everyplace = paletteCoverageKey(EVERYWHERE, safe);
-    let target = here;
-    if (missing === 0) {
-      if (running || state === "cancelled" || place === everyplace || swept.current === fillKey) return;
-      swept.current = fillKey;
-      target = EVERYWHERE;
-    }
-    const at = target === here ? place : everyplace;
-    const stamp = JSON.stringify([at, coverage.ready, coverage.pending, known, state === "cancelled"]);
-    if (begun.current.stamp === stamp) return;
-    // 整个图库补到一半，让给眼前的一大批：记着还没补完，眼前的补完再接着补。
-    if (running && begun.current.place === everyplace && at !== everyplace) swept.current = "";
-    begun.current = { place: at, stamp, total };
+    const sweeping = missing === 0;
+    const at = sweeping ? everyplace : place;
+    const cover = sweeping ? everywhere : coverage;
+    if (!cover) return;
+    const known = spared[at]?.count ?? 0;
+    // 张数还是补完之前数的，等重数。
+    if (sweeping && (state === "cancelled" || cover.pending <= known || cover.version < fill.version)) return;
+
+    const stamp = JSON.stringify([at, cover.ready, cover.pending, known, state === "cancelled"]);
+    if (last.stamp === stamp) return;
+    begun.current = { place: at, stamp, total: cover.ready + cover.pending };
     setAsking(true);
-    startPaletteFill(target, safe)
+    startPaletteFill(sweeping ? EVERYWHERE : here, safe)
       .then(
         (status) => {
-          setFilling({ place: at, pending: coverage.pending });
+          refused.current = false;
+          setFilling({ place: at, pending: cover.pending });
           paletteFillMirror.accept(fillKey, status);
           // 回话可能比完成的通知晚到：再读一次，不停在旧的“正在补”上。
           paletteFillMirror.invalidate(fillKey);
         },
         (error) => {
+          refused.current = true;
           if (!isLensChanged(error)) onError(error);
         },
       )
       .finally(() => setAsking(false));
   }, [
     coverage,
+    everywhere,
+    everyplace,
     fill,
     asking,
     place,
@@ -133,7 +162,6 @@ export function usePaletteFill({
     active,
     running,
     missing,
-    known,
     total,
     safe,
     here,

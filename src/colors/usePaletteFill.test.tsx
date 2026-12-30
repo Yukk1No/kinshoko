@@ -40,9 +40,11 @@ async function finish() {
 const starts = () => fake.calls("palette_fill_start").length;
 
 const hook = (here: ColorSource["here"], report = onError) =>
-  renderHook((props) => usePaletteFill({ ...props, safe: false, enabled: true, active: false, onError: report }), {
-    initialProps: { here },
-  });
+  renderHook(
+    (props: { here: ColorSource["here"]; active?: boolean }) =>
+      usePaletteFill({ active: false, ...props, safe: false, enabled: true, onError: report }),
+    { initialProps: { here } as { here: ColorSource["here"]; active?: boolean } },
+  );
 const asked = () => fake.calls("palette_fill_start").map(({ args }) => JSON.stringify((args.query ?? args) as unknown));
 
 it("甲处补完去乙处再回来：甲处不重来，也不再拦", async () => {
@@ -151,10 +153,17 @@ it("同样的图在两个图库里各有一份：按墙上的张数决定拦不�
   await waitFor(() => expect(result.current.held).toBeNull());
 });
 
-it("读不出颜色的图删掉以后又导入几张：新来的照样补", async () => {
+it.each([
+  ["全部图片", EVERYWHERE],
+  ["文件夹", A],
+])("%s里读不出颜色的图删掉以后又导入几张：新来的照样补", async (_, here) => {
   let cover = { ready: 100, pending: 10 };
-  fake.on("color_counts", () => ({ counts: [], palettes: { ...cover, version: fill.version } }));
-  const { result } = hook(EVERYWHERE);
+  // 整个图库一直没有要补的，只看眼前这一处。
+  covers(
+    () => (here === EVERYWHERE ? cover : { ready: 100, pending: 0 }),
+    () => cover,
+  );
+  const { result } = hook(here);
   await waitFor(() => expect(starts()).toBe(1));
   fill = { state: "completed", filled: 0, failed: 10, remaining: 0, version: 2 };
   await act(() => pushStateChanged(["palette-fill", "workspace"]));
@@ -175,7 +184,11 @@ it("读不出颜色的图删掉以后又导入几张：新来的照样补", asyn
 // 正看着的结果按它换成新的一批：不等整个图库都补完。
 it("眼前的补完就算赶上了，后台接着补整个图库时也一样；没补完时不算", async () => {
   let cover = { ready: 0, pending: 100 };
-  fake.on("color_counts", () => ({ counts: [], palettes: { ...cover, version: fill.version } }));
+  // 整个图库里别处还有 100 张没算完。
+  covers(
+    () => ({ ready: cover.ready, pending: cover.pending + 100 }),
+    () => cover,
+  );
   fake.on(
     "palette_fill_start",
     () => (fill = { state: "running", filled: 0, failed: 0, remaining: 100, version: fill.version }),
@@ -190,4 +203,56 @@ it("眼前的补完就算赶上了，后台接着补整个图库时也一样；�
   await waitFor(() => expect(starts()).toBe(2));
   await waitFor(() => expect(result.current.running).toBe(true));
   expect(result.current.caughtUp).toBe(true);
+});
+
+type Cover = { ready: number; pending: number };
+/** 按位置给张数：甲处不说就是都算好了，整个图库另算。 */
+function covers(everywhere: () => Cover, elsewhere = (): Cover => ({ ready: 10, pending: 0 })) {
+  fake.on("color_counts", ({ query }) => {
+    const all = (query as ColorSource["here"]).scope.kind === "all";
+    const cover = all ? everywhere() : elsewhere();
+    return { counts: [], palettes: { ...cover, version: fill.version } };
+  });
+}
+
+it("整个图库补完以后，人还在甲处、往别处导入了图：接着补；读不出颜色的不重来", async () => {
+  let everywhere = { ready: 50, pending: 8 };
+  covers(() => everywhere);
+  hook(A);
+  await waitFor(() => expect(starts()).toBe(1));
+  // 8 张里 3 张读不出。
+  everywhere = { ready: 55, pending: 3 };
+  fill = { state: "completed", filled: 5, failed: 3, remaining: 0, version: 2 };
+  await act(() => pushStateChanged(["palette-fill", "workspace"]));
+  await act(async () => {});
+  // 改了别的东西，图没有变：不重来。
+  await act(() => pushStateChanged(["workspace"]));
+  await act(async () => {});
+  expect(starts()).toBe(1);
+
+  everywhere = { ready: 55, pending: 9 };
+  await act(() => pushStateChanged(["workspace"]));
+  await waitFor(() => expect(starts()).toBe(2));
+  expect(asked()[1]).toBe(asked()[0]);
+});
+
+it.each([
+  ["补到一半出错", () => (fill = { state: "failed", filled: 0, failed: 0, remaining: BROKEN, version: 1 })],
+  ["没启动成", () => Promise.reject({ code: "system", detail: "磁盘已满" })],
+])("%s以后先停着；重新打开按颜色找时再试一次，不一直重试", async (_, broken) => {
+  fake.on("palette_fill_start", broken);
+  const { rerender } = hook(A);
+  await waitFor(() => expect(starts()).toBe(1));
+  await act(async () => {});
+  await act(async () => {});
+  expect(starts()).toBe(1);
+
+  rerender({ here: A, active: true });
+  await waitFor(() => expect(starts()).toBe(2));
+  await act(async () => {});
+  await act(async () => {});
+  expect(starts()).toBe(2);
+  rerender({ here: A, active: false });
+  rerender({ here: A, active: true });
+  await waitFor(() => expect(starts()).toBe(3));
 });
