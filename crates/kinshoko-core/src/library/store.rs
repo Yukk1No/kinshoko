@@ -7,13 +7,28 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use rusqlite_migration::{M, Migrations};
 
 use super::Error;
 
 mod readers;
 pub(super) use readers::Readers;
+
+/// Decode a single image projection. Missing and filtered rows share the same domain error.
+pub(super) fn image_row<T>(
+    conn: &Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+) -> Result<T, Error>
+where
+    T: for<'a> TryFrom<&'a rusqlite::Row<'a>, Error = rusqlite::Error>,
+{
+    conn.prepare_cached(sql)?
+        .query_row(params, |row| row.try_into())
+        .optional()?
+        .ok_or(Error::UnknownImage)
+}
 
 /// 只追加，不改已发布的迁移。
 fn migrations() -> Migrations<'static> {

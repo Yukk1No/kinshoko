@@ -32,24 +32,15 @@ impl Library {
     /// 视角先换上；写修订号失败时返回错误，视角不回退。刚打开、还没交出结果的句柄用
     /// [`Self::init_safe_mode_scope`]。
     pub fn set_safe_mode_scope(&self, scope: SafeModeScope) -> Result<(), Error> {
-        if self
-            .inner
-            .update_safe(|mode| SafeMode { scope, ..mode })
-            .scope
-            == scope
-            || self.inner.detached
-        {
+        let previous = self.inner.update_safe(|mode| SafeMode { scope, ..mode });
+        if previous.scope == scope || self.inner.detached {
             return Ok(());
         }
-        let revision = self.inner.write(|tx| {
+        self.inner.commit(|tx, effects| {
             tx.execute("UPDATE list_revision SET value = value + 1", [])?;
-            tags::bump_revision(tx)
-        })?;
-        self.inner.hub.publish(LibraryEvent::VocabularyChanged {
-            library_id: self.inner.info.id.clone(),
-            revision,
-        });
-        Ok(())
+            effects.resealed();
+            Ok(())
+        })
     }
 
     /// 给刚打开的句柄设上安全模式范围：只换视角，不写修订号、不推送变化（它还没有交出

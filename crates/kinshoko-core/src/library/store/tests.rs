@@ -308,3 +308,69 @@ fn partial_or_invalid_scope_upgrade_rolls_back() {
         );
     }
 }
+
+#[test]
+fn source_names_survive_empty_and_multi_chunk_reads() {
+    use crate::library::tags::{TAG_BATCH, label, load_tags};
+
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    assert!(load_tags(&db, []).unwrap().is_empty());
+    let tx = db.transaction().unwrap();
+    let ids: Vec<_> = (0..=TAG_BATCH * 2).map(|i| i.to_string()).collect();
+    for id in &ids {
+        tx.execute("INSERT INTO tag VALUES (?1, 'general', 0)", [id])
+            .unwrap();
+        crate::library::source_names::insert(&tx, id, &format!("name-{id}"), "en", "eagle")
+            .unwrap();
+    }
+    let rows = load_tags(&tx, ids.iter().cloned().chain([ids[0].clone()])).unwrap();
+    assert_eq!(rows.len(), ids.len());
+    for id in ids {
+        assert_eq!(label(&id, &rows[&id], "en").name, format!("name-{id}"));
+    }
+}
+
+#[test]
+fn safe_mode_keeps_cached_image_reads_isolated_between_lenses() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = crate::library::Library::create(temp.path(), "test").unwrap();
+    library
+        .inner
+        .write(|tx| {
+            tx.execute_batch(
+                "INSERT INTO image(id,sha256,size,format,rel_path,width,height,orientation,
+                                   original_name,imported_at,rating_manual)
+                 VALUES('i','s',1,'png','a',1,1,1,'a',0,'questionable');
+                 INSERT INTO image_source(image_id,source,location,recorded_at)
+                 VALUES('i','file','secret',0);",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let reference = library.take_reference_lens().unwrap();
+    use crate::library::SafeModeScope::{Explicit, Questionable};
+    for (on, scope, sealed) in [
+        (false, Questionable, false),
+        (true, Questionable, true),
+        (true, Explicit, false),
+        (true, Questionable, true),
+    ] {
+        library.set_safe_mode_scope(scope).unwrap();
+        library.set_safe_mode(on);
+        assert_eq!(reference.image("i").unwrap().sealed, sealed);
+        if sealed {
+            assert!(matches!(
+                library.image_sources("i"),
+                Err(Error::UnknownImage)
+            ));
+            assert!(matches!(
+                library.display_scaled("i", 1),
+                Err(Error::UnknownImage)
+            ));
+            assert!(matches!(library.image("i"), Err(Error::UnknownImage)));
+        } else {
+            assert_eq!(library.image_sources("i").unwrap().len(), 1);
+        }
+    }
+}

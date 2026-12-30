@@ -25,19 +25,21 @@ pub(crate) struct SourceRecord<'a> {
 
 /// 从一张图的全部来源记录认出它所在的图集。订阅的来源层优先，其次按链接排序取第一个认得的。
 pub(crate) fn recognize(records: &[SourceRecord], original_name: &str) -> Option<ImageSetPage> {
-    for record in records {
-        if let Some(found) = subscription(record) {
-            return Some(found);
+    if let Some(found) = records.iter().find_map(subscription) {
+        return Some(found);
+    }
+    let mut best = None;
+    for url in records.iter().filter_map(|r| r.url) {
+        if best.as_ref().is_none_or(|(first, _)| url < *first)
+            && let Some(work) = work_link(url)
+        {
+            best = Some((url, work));
         }
     }
-    let mut urls: Vec<&str> = records.iter().filter_map(|r| r.url).collect();
-    urls.sort_unstable();
-    urls.into_iter().find_map(|url| {
-        let (key, page) = work_link(url)?;
-        Some(ImageSetPage {
-            key,
-            page: page.or_else(|| file_page(original_name)),
-        })
+    let (_, (key, page)) = best?;
+    Some(ImageSetPage {
+        key,
+        page: page.or_else(|| file_page(original_name)),
     })
 }
 
@@ -261,6 +263,17 @@ mod tests {
             None
         );
         assert_eq!(recognize(&[], "a_p0.png"), None);
+    }
+
+    #[test]
+    fn image_set_uses_the_first_recognized_url_in_lexical_order() {
+        let records = [
+            record("file", "", Some("https://x.com/a/status/3")),
+            record("file", "", Some("https://invalid.example/")),
+            record("file", "", Some("https://pixiv.net/i/2")),
+            record("file", "", Some("https://x.com/a/status/1")),
+        ];
+        assert_eq!(recognize(&records, "a_p4.png"), page("pixiv:2", Some(4)));
     }
 
     #[test]
