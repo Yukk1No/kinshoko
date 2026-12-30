@@ -85,6 +85,7 @@ function pump() {
     }
     running++;
     void loadImageSize(src)
+      // 忽略失败：这次按封面比例排，重开时只补测缺页。
       .catch(() => null)
       .then((size) => {
         probe.resolve(size && size.width > 0 && size.height > 0 ? size : null);
