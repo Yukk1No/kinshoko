@@ -694,7 +694,12 @@ it("已有的副本还没加入列表时先给“加入列表”，加入后才�
   render(<BackupFileRestore view={view({ copies })} onClose={vi.fn()} />);
   expect(screen.queryByRole("button", { name: "打开图库" })).toBeNull();
   expect(screen.queryByRole("button", { name: "另建一份" })).toBeNull();
-  fireEvent.click(await screen.findByRole("button", { name: "加入列表" }));
+  const join = await screen.findByRole("button", { name: "加入列表" });
+  await act(async () => {
+    fireEvent.click(join);
+    fireEvent.click(join);
+  });
+  expect(fake.calls("retry_restore_registration")).toHaveLength(1);
   await waitFor(() =>
     expect(fake.calls("retry_restore_registration")[0]?.args).toEqual({ restoreId: "r1", libraryIds: ["A2"] }),
   );
@@ -774,4 +779,17 @@ it.each(["加入列表", "重试设置"])("两项都失败，先完成%s，另�
   expect(fake.calls("preview_application_settings")).toHaveLength(1);
   expect(fake.calls("retry_restore_registration")).toHaveLength(first === "加入列表" ? 1 : 3);
   expect(fake.calls("restore_application_settings")).toHaveLength(first === "重试设置" ? 2 : 4);
+});
+
+it("同一轮渲染内连点恢复只创建一份副本", async () => {
+  const fake = fakeBackend.typed({ plan_restore_names: planNames(), restore_backup_file: report });
+  render(<BackupFileRestore view={view({ settingsDefault: false })} onClose={vi.fn()} />);
+  await chooseLocation();
+  const start = screen.getByRole<HTMLButtonElement>("button", { name: "恢复" });
+  await waitFor(() => expect(start.disabled).toBe(false));
+  await act(async () => {
+    fireEvent.click(start);
+    fireEvent.click(start);
+  });
+  expect(fake.calls("restore_backup_file")).toHaveLength(1);
 });

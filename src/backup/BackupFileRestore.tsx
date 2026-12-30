@@ -25,13 +25,12 @@ import { nameEditKey } from "../ui/NameInput";
 import { RetryNotice } from "../ui/RetryNotice";
 import { SettingsSubpage } from "../ui/SettingsList";
 import { WarnIcon } from "../ui/WarnIcon";
-import { stampText, useRestoreRegistration } from "../settings/SnapshotRestore";
+import { stampText } from "../settings/SnapshotRestore";
 import { rememberViewerBackground } from "../viewer/background";
 import { ReplacePreview, type Done } from "./BackupFileResult";
-import { RestoreOutcome, type SettingsOutcome } from "./RestoreOutcome";
+import type { SettingsOutcome } from "./RestoreOutcome";
 import { OpenRestoredCopy } from "./OpenRestoredCopy";
-import { RestoreProgress } from "./RestoreProgress";
-import { isErrorCode } from "../ipc/commandError";
+import { RestoreWriting, useRestoreExecution, useRestoreReceipt } from "./RestoreSession";
 
 export type RestoreSettings = (source: SettingsSource, fingerprint: string) => Promise<ApplicationSettingsRestored>;
 
@@ -78,7 +77,7 @@ export function BackupFileRestore({
   const [groups, setGroups] = useState(() => Object.fromEntries(snapshot.groups.map((g) => [g.id, true])));
   const [settings, setSettings] = useState(preview.settings && view.settingsDefault);
   const [into, setInto] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, run: execute } = useRestoreExecution<string>("package");
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ApplicationSettingsPreview | null>(null);
   const [done, setDone] = useState<Done | null>(null);
@@ -162,11 +161,11 @@ export function BackupFileRestore({
     }
   };
 
+  const perform = (work: () => Promise<void>) => execute(view.path, work, (error) => setError(errorText(error)));
   /** 恢复勾选的图库与参考组；`withSettings` 时随后替换偏好设置。 */
-  const run = async (withSettings: boolean) => {
-    setBusy(true);
-    setError(null);
-    try {
+  const run = (withSettings: boolean) =>
+    perform(async () => {
+      setError(null);
       let report: RestoreReport | null = null;
       if (content && into !== null) {
         // 只传画师改过的名字；没改的由后端按默认名起，与预览相同。
@@ -181,29 +180,18 @@ export function BackupFileRestore({
         );
       }
       setDone({ report, settings: withSettings ? await replaceSettings() : null });
-    } catch (e) {
-      // 画师自己取消的：写下的已撤回，留在对话框里可以再恢复。
-      if (!isErrorCode(e, "restoreCancelled")) setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
 
   const needsConfirmation = settings && !view.settingsDefault;
-  const restore = async () => {
+  const restore = () => {
     if (!needsConfirmation) return run(settings);
     // 本机改过偏好：先读出包里的偏好，列出替换后的结果再确认。
-    setBusy(true);
-    setError(null);
-    try {
+    return perform(async () => {
+      setError(null);
       const read = await previewApplicationSettings(settingsSource);
       settingsFingerprint.current = read.fingerprint;
       setConfirm(read);
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const decide = (replace: boolean) => {
@@ -212,12 +200,11 @@ export function BackupFileRestore({
     void run(replace);
   };
 
-  const retrySettings = async () => {
-    setBusy(true);
-    const outcome = await replaceSettings();
-    setDone((d) => d && { ...d, settings: outcome });
-    setBusy(false);
-  };
+  const retrySettings = () =>
+    perform(async () => {
+      const outcome = await replaceSettings();
+      setDone((d) => d && { ...d, settings: outcome });
+    });
 
   const choose = async () => {
     try {
@@ -228,9 +215,8 @@ export function BackupFileRestore({
     }
   };
 
-  const waiting = pendingCopy ?? done?.report?.unregistered ?? null;
-  const joining = useRestoreRegistration(
-    waiting,
+  const { outcome, actions, pendingAction, reason } = useRestoreReceipt(
+    done,
     (unregistered) => {
       if (pendingCopy) {
         // 重开备份时也按批次补登记。只把这次加入的移到可打开的副本里。
@@ -245,40 +231,11 @@ export function BackupFileRestore({
       }
     },
     (e) => setError(errorText(e)),
+    onClose,
+    { pending: pendingCopy, busy, retrySettings },
   );
-  const settingsFailed = done?.settings?.ok === false;
-  const next = waiting
-    ? { label: t(joining.busy ? "adding" : "addToList"), run: () => void joining.run() }
-    : settingsFailed
-      ? { label: t("retrySettings"), run: () => void retrySettings() }
-      : null;
   const footer = done ? (
-    <>
-      <span className="k-grow" />
-      {/* 还差一步时，那一步是主按钮；图库没加入列表的可以留到以后，侧栏里一直有它。
-          “恢复”按钮恢复时被禁用、完成后被换掉，焦点交给下一步；key 让每一步的按钮新挂载，焦点跟着走。 */}
-      {next && (
-        <button key="close" type="button" className="k-btn is-quiet" disabled={busy || joining.busy} onClick={onClose}>
-          <span className="k-label">{t(waiting ? "later" : "done")}</span>
-        </button>
-      )}
-      {/* 两步都没做完时各有各的按钮：图库一直加不进列表，也不挡住重试设置（ADR 0021）。 */}
-      {waiting && settingsFailed && (
-        <button type="button" className="k-btn" disabled={busy || joining.busy} onClick={() => void retrySettings()}>
-          <span className="k-label">{t("retrySettings")}</span>
-        </button>
-      )}
-      <button
-        key={waiting ? (settingsFailed ? "add" : "add-only") : next ? "settings" : "done"}
-        type="button"
-        className={next ? "k-btn is-primary" : "k-btn is-quiet"}
-        disabled={busy || joining.busy}
-        onClick={next?.run ?? onClose}
-        autoFocus
-      >
-        <span className="k-label">{next?.label ?? t("done")}</span>
-      </button>
-    </>
+    actions
   ) : askCopies ? (
     <>
       <span className="k-grow" />
@@ -286,11 +243,7 @@ export function BackupFileRestore({
         <span className="k-label">{t("cancel")}</span>
       </button>
       {copies.libraries.length > 0 && <OpenRestoredCopy copies={copies} onClose={onClose} onError={setError} />}
-      {pendingCopy ? (
-        <button type="button" className="k-btn is-primary" disabled={joining.busy} onClick={() => void joining.run()}>
-          <span className="k-label">{t(joining.busy ? "adding" : "addToList")}</span>
-        </button>
-      ) : (
+      {pendingAction ?? (
         <button
           type="button"
           className="k-btn"
@@ -326,13 +279,13 @@ export function BackupFileRestore({
   const body = (
     <>
       {done ? (
-        <RestoreOutcome report={done.report} settings={done.settings} reason={joining.reason} again={joining.again} />
+        outcome
       ) : askCopies ? (
         <>
           <p className="backup-file-copies">
             {t("copies", { names: existing.map((c) => c.name).join(t("separator")) })}
           </p>
-          {joining.reason && <p className="k-list-desc is-warn">{joining.reason}</p>}
+          {reason && <p className="k-list-desc is-warn">{reason}</p>}
         </>
       ) : (
         <>
@@ -478,11 +431,7 @@ export function BackupFileRestore({
             </CheckList>
           )}
           {preview.skippedSections.length > 0 && <p className="k-list-desc">{t("skipped")}</p>}
-          {busy && (
-            <p>
-              <RestoreProgress busyText={t("busy")} onError={(e) => setError(errorText(e))} />
-            </p>
-          )}
+          {busy && <RestoreWriting busyText={t("busy")} />}
         </>
       )}
       {error && (

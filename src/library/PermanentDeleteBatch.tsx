@@ -1,6 +1,7 @@
+import type { SingleDelete } from "./PermanentDeleteConfirm";
 import { DeleteActions, DeletePreview } from "./DeletePreview";
 import { CheckItem, CheckList } from "../ui/Checkbox";
-import { useEffect, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n";
 import { AlertDialog } from "../ui/DialogShell";
@@ -13,6 +14,9 @@ import {
   describeCommandError,
   errorText,
   isDeletePreviewStale,
+  permanentDelete,
+  previewEmptyTrash,
+  previewPermanentDelete,
   permanentDeleteBatch,
   previewPermanentDeleteBatch,
   previewEmptyTrashBatch,
@@ -54,24 +58,20 @@ export function PermanentDeleteBatchConfirm(props: Props) {
       targetView={JSON.stringify([props.safeMode, props.emptyTrash?.view])}
       onDismiss={props.onCancel}
     >
-      <BatchPreview {...props} />
+      <DeleteConfirmation {...props} />
     </DeletePreviewBoundary>
   );
 }
 
-function BatchPreview({
-  emptyTrash,
-  targets,
-  libraryName,
-  selectionIsCurrent,
-  removeFromWall,
-  onDone,
-  onCancel,
-  onError,
-}: Props) {
+export function DeleteConfirmation(props: Props | SingleDelete) {
+  const { emptyTrash, selectionIsCurrent, removeFromWall, onDone, onCancel, onError } = props;
+  const single = "libraryId" in props ? props : null;
+  const libraryName = "libraryName" in props ? props.libraryName : () => single?.emptyTrash?.libraryName ?? "";
   const { t } = useTranslation("wall", { keyPrefix: "purge" });
-  const [pending, setPending] = useState(targets);
-  const [emptyIds, setEmptyIds] = useState(() => emptyTrash?.libraries.map((l) => l.id));
+  const [pending, setPending] = useState(() => ("targets" in props ? props.targets : []));
+  const [emptyIds, setEmptyIds] = useState(() =>
+    emptyTrash && "libraries" in emptyTrash ? emptyTrash.libraries.map((l) => l.id) : undefined,
+  );
   const [excluded, setExcluded] = useState(new Set<string>());
   const revision = JSON.stringify([useDeletePreviewRevision(), emptyTrash?.revision]);
   const [loaded, setLoaded] = useState<{
@@ -83,8 +83,9 @@ function BatchPreview({
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
   const canActOnSelection = useCanActOnSelection();
+  const submitted = useRef(false);
   const alive = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
@@ -94,59 +95,73 @@ function BatchPreview({
   const completed = useRef(new Set<string>());
   const cancel = () => (completed.current.size ? onDone(completed.current) : onCancel());
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: cancel and onError change each render without changing the preview request.
-  useEffect(() => {
-    // The write result identifies which libraries still need a preview after a partial deletion.
-    if (busy) return;
-    let current = true;
-    const request = emptyIds
+  // Reads belong to one revision. A submitted write belongs to the open dialog across revisions.
+  const load = useEffectEvent(async (): Promise<LibraryDeletePreview[]> => {
+    if (single) {
+      const { libraryId, ids } = single;
+      const preview = await (emptyTrash ? previewEmptyTrash(libraryId) : previewPermanentDelete(libraryId, ids));
+      return [{ libraryId, preview, error: null }];
+    }
+    return emptyIds
       ? previewEmptyTrashBatch(emptyIds)
       : previewPermanentDeleteBatch(pending.map(({ libraryId, imageId }) => ({ libraryId, imageId })));
-    request.then(
+  });
+  const fail = useEffectEvent((error: unknown) => {
+    onError(errorText(error));
+    cancel();
+  });
+  useLayoutEffect(() => {
+    // The write result identifies which libraries still need a preview after a partial deletion.
+    if (busy) return;
+    submitted.current = false;
+    let current = true;
+    load().then(
       (value) => {
         if (current) setLoaded({ targets: pending, revision, previews: value });
       },
       (e) => {
-        if (!current) return;
-        onError(errorText(e));
-        cancel();
+        if (current) fail(e);
       },
     );
     return () => {
       current = false;
     };
-  }, [pending, revision, busy, emptyIds]);
+  }, [pending, revision, busy]);
 
-  const available = previews?.filter((p) => p.preview) ?? [];
+  const available = previews?.flatMap(({ libraryId, preview }) => (preview ? [{ libraryId, preview }] : [])) ?? [];
   const ready = available.filter((p) => !excluded.has(p.libraryId));
   const unavailable = previews?.filter((p) => p.error !== null) ?? [];
-  const total = ready.reduce((sum, p) => sum + p.preview!.imageIds.length, 0);
+  const total = ready.reduce((sum, p) => sum + p.preview.imageIds.length, 0);
   const count = (libraryId: string) => pending.filter((target) => target.libraryId === libraryId).length;
 
   const confirm = () => {
-    if (!selectionIsCurrent(completed.current)) {
+    if (submitted.current) return;
+    if (selectionIsCurrent && !selectionIsCurrent(completed.current)) {
       cancel();
       return;
     }
     if (busy || !previews || total === 0 || (!emptyTrash && !canActOnSelection())) return;
+    submitted.current = true;
     setBusy(true);
-    const deleting = new Map(ready.map((p) => [p.libraryId, new Set(p.preview!.imageIds)]));
+    const deleting = new Map(ready.map((p) => [p.libraryId, new Set(p.preview.imageIds)]));
     const settle = removeFromWall?.((s) => deleting.get(s.libraryId)?.has(s.imageId) ?? false);
-    permanentDeleteBatch(
-      ready.map((p) => ({ libraryId: p.libraryId, imageIds: p.preview!.imageIds, token: p.preview!.token })),
-    ).then(
+    const tokens = ready.map(({ libraryId, preview }) => ({
+      libraryId,
+      imageIds: preview.imageIds,
+      token: preview.token,
+    }));
+    const write = single
+      ? permanentDelete(single.libraryId, tokens[0].imageIds, tokens[0].token).then(() => [])
+      : permanentDeleteBatch(tokens);
+    write.then(
       (failed) => {
         const failedLibraries = new Set(failed.map((failure) => failure.libraryId));
         settle?.((s) => failedLibraries.has(s.libraryId));
         if (!alive.current) return;
         setBusy(false);
-        const deletedIds = new Map(
-          ready
-            .filter((p) => !failedLibraries.has(p.libraryId))
-            .map((p) => [p.libraryId, new Set(p.preview!.imageIds)]),
-        );
         for (const target of pending) {
-          if (deletedIds.get(target.libraryId)?.has(target.imageId)) completed.current.add(target.contentId);
+          if (!failedLibraries.has(target.libraryId) && deleting.get(target.libraryId)?.has(target.imageId))
+            completed.current.add(target.contentId);
         }
         const stale = new Set(failed.filter((f) => isDeletePreviewStale(f.error)).map((f) => f.libraryId));
         const reported = previews.flatMap((p) => {
@@ -162,17 +177,21 @@ function BatchPreview({
           setPending(pending.filter((target) => stale.has(target.libraryId)));
           return;
         }
-        onDone(completed.current);
+        if (single) single.onDone();
+        else onDone(completed.current);
       },
       (e) => {
         settle?.(() => true);
         if (!alive.current) return;
         setBusy(false);
-        onError(errorText(e));
+        setLoaded(null);
+        if (isDeletePreviewStale(e)) setChanged(true);
+        else onError(errorText(e));
       },
     );
   };
 
+  // 提醒对话框挂在 body 上：详情面板收起（inert）时也能看到并操作（#98）。
   const cancelButton = useRef<HTMLButtonElement>(null);
   return (
     <AlertDialog
@@ -184,9 +203,11 @@ function BatchPreview({
       title={t(emptyTrash ? "emptyTrash" : "title")}
       description={
         previews ? (
-          emptyTrash && available.length ? (
+          single?.emptyTrash ? (
+            t("confirmEmptyTrash", { library: single.emptyTrash.libraryName, count: total })
+          ) : emptyTrash && available.length ? (
             t("confirmLibraries", { count: total })
-          ) : total > 0 ? (
+          ) : single || total > 0 ? (
             t("confirmCount", { count: total })
           ) : (
             t("nothing")
@@ -209,7 +230,7 @@ function BatchPreview({
     >
       {previews && (
         <>
-          {emptyTrash && available.length > 0 && (
+          {emptyIds && available.length > 0 && (
             <CheckList disabled={busy} label={t("chooseLibraries")}>
               {available.map(({ libraryId, preview }) => (
                 <CheckItem
@@ -225,14 +246,14 @@ function BatchPreview({
                 >
                   {i18n.t("library:trash.libraryCount", {
                     name: libraryName(libraryId),
-                    count: preview!.imageIds.length,
+                    count: preview.imageIds.length,
                   })}
                 </CheckItem>
               ))}
             </CheckList>
           )}
           <DeletePreview
-            libraries={ready.map(({ libraryId, preview }) => ({ libraryId, ...preview! }))}
+            libraries={ready.map(({ libraryId, preview: { imageIds, groups } }) => ({ libraryId, imageIds, groups }))}
             total={total}
           />
           {changed && (

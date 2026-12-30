@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ImportTaskSnapshot } from "../bindings/ImportTaskSnapshot";
 import {
   dismissImport,
@@ -10,50 +10,10 @@ import {
 } from "../ipc";
 import { errorText } from "../ipc/commandError";
 import { forgetMissingNotices, noticedTasks } from "./importNoticeHistory";
-import {
-  emptyReceipts,
-  projectReceipts,
-  receiveReceipt,
-  receiptsBusy,
-  type ImportReceipts,
-  type ReceiptEvent,
-} from "./importReceipts";
+import { createReceiptStore } from "./importReceipts";
 
 const POLL_MIN = 400,
   POLL_MAX = 3200;
-
-/** 回执模型的容器：事件按到达顺序交给纯模型，状态没变时不通知。 */
-function createReceiptStore() {
-  let state: ImportReceipts = emptyReceipts;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => state,
-    dispatch(event: ReceiptEvent) {
-      const next = receiveReceipt(state, event);
-      if (next === state) return;
-      // 只在接收新的完成报告时固定分类所读的字段，不重复遍历进度未涉及的明细。
-      if (next.completions !== state.completions) {
-        for (const { report } of next.completions) {
-          if (Object.isFrozen(report)) continue;
-          for (const item of report.items) {
-            Object.freeze(item.outcome);
-            Object.freeze(item);
-          }
-          Object.freeze(report.items);
-          Object.freeze(report);
-        }
-      }
-      state = next;
-      for (const listener of [...listeners]) listener();
-    },
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-}
 
 /** 每个挂载实例只有一个轮询器。启动任务可以越过慢读，只有当前上下文最后发出的读取能交付。 */
 function createReceiptPoller(store: ReturnType<typeof createReceiptStore>, report: (problem: string | null) => void) {
@@ -73,9 +33,9 @@ function createReceiptPoller(store: ReturnType<typeof createReceiptStore>, repor
 
   async function refresh() {
     timer = undefined;
-    const context = store.get().context;
+    const context = store.context();
     const read = ++sequence;
-    const current = () => alive && context === store.get().context && read === sequence;
+    const current = () => alive && context === store.context() && read === sequence;
     let tasks: ImportTaskSnapshot[];
     try {
       tasks = await importTasks();
@@ -93,7 +53,7 @@ function createReceiptPoller(store: ReturnType<typeof createReceiptStore>, repor
       previousNotices = null;
     }
     store.dispatch({ kind: "snapshotReceived", context, tasks });
-    schedule(receiptsBusy(store.get().listed) ? POLL_MIN : Math.min(delay * 2, POLL_MAX));
+    schedule(store.get().busy ? POLL_MIN : Math.min(delay * 2, POLL_MAX));
   }
 
   return {
@@ -121,22 +81,14 @@ function createReceiptPoller(store: ReturnType<typeof createReceiptStore>, repor
  */
 export function useImportReceipts() {
   const [store] = useState(createReceiptStore);
-  const state = useSyncExternalStore(store.subscribe, store.get);
-  const view = useMemo(() => projectReceipts(state), [state]);
+  const view = useSyncExternalStore(store.subscribe, store.get);
   const [readProblem, setReadProblem] = useState<string | null>(null);
-  const [dismissProblems, setDismissProblems] = useState(() => new Map<string, string>());
-  const problem = view.task ? (dismissProblems.get(view.task.taskId) ?? null) : null;
   const poller = useRef<ReturnType<typeof createReceiptPoller> | null>(null);
   useEffect(() => {
     const poll = createReceiptPoller(store, setReadProblem);
     poller.current = poll;
-    const invalidate = () => {
-      if (poller.current !== poll) return;
-      poll.invalidate();
-      setDismissProblems(new Map());
-    };
-    const safe = onSafeModeSetting(invalidate),
-      workspace = onWorkspaceChanged(invalidate);
+    const safe = onSafeModeSetting(poll.invalidate),
+      workspace = onWorkspaceChanged(poll.invalidate);
     const events = onLibraryEvent((event) => {
       if (poller.current !== poll) return;
       if (event.kind === "taskProgress") store.dispatch({ ...event, kind: "progressed" });
@@ -164,27 +116,22 @@ export function useImportReceipts() {
   /** 关闭回执，不指明时是卡片上的那一份；后端拒绝时撤销关闭，回执由下一次轮询恢复。 */
   const dismiss = useCallback(
     (taskId?: string) => {
-      const shown = projectReceipts(store.get());
+      const shown = store.get();
       const task = taskId === undefined ? shown.task : shown.tasks.find((entry) => entry.taskId === taskId);
       const closing = task?.report ? task : null;
       store.dispatch({ kind: "dismissRequested", taskId: closing?.taskId ?? null });
       if (!closing) return;
-      const context = store.get().context;
-      setDismissProblems((previous) => {
-        if (!previous.has(closing.taskId)) return previous;
-        const next = new Map(previous);
-        next.delete(closing.taskId);
-        return next;
-      });
+      const context = store.context();
       void dismissImport(closing.destination.libraryId, closing.taskId).catch((error) => {
-        store.dispatch({ kind: "dismissFailed", taskId: closing.taskId });
-        if (context !== store.get().context) return;
-        const message = errorText(error);
-        setDismissProblems((previous) => new Map(previous).set(closing.taskId, message));
+        store.dispatch({
+          kind: "dismissFailed",
+          taskId: closing.taskId,
+          problem: context === store.context() ? errorText(error) : undefined,
+        });
       });
     },
     [store],
   );
 
-  return { ...view, readProblem, problem, started, select, dismiss };
+  return { ...view, readProblem, started, select, dismiss };
 }
