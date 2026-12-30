@@ -11,6 +11,46 @@ const cover = work("5").pages[0];
 const stack = (preview: string) =>
   work("5", { pageCount: 2, pages: [cover, { ...cover, sourcePage: 1, preview: cover.preview + preview }] });
 
+const album = (id: string) =>
+  work(id, {
+    pageCount: 101,
+    pages: Array.from({ length: 101 }, (_, sourcePage) => ({
+      ...cover,
+      sourcePage,
+      preview: cover.preview + "?" + id + sourcePage,
+    })),
+  });
+
+it("三件百页作品共用六个探测槽", async () => {
+  let active = 0;
+  let peak = 0;
+  read.mockImplementation(async () => {
+    peak = Math.max(peak, ++active);
+    await Promise.resolve();
+    active--;
+    return size;
+  });
+  await Promise.all(["a", "b", "c"].map((id) => measurePageSizes(album(id))));
+  expect(read).toHaveBeenCalledTimes(300);
+  expect(peak).toBe(6);
+});
+
+it("共享测量直到最后一个消费者离开，取消后不再发新探测", async () => {
+  const gate = Promise.withResolvers<PageSize>();
+  read.mockReturnValue(gate.promise);
+  const first = new AbortController();
+  const last = new AbortController();
+  const item = album("shared");
+  const a = measurePageSizes(item, first.signal);
+  const b = measurePageSizes(item, last.signal);
+  first.abort();
+  expect(read).toHaveBeenCalledTimes(6);
+  last.abort();
+  gate.resolve(size);
+  await Promise.all([a, b]);
+  expect(read).toHaveBeenCalledTimes(6);
+});
+
 beforeEach(() => {
   mockConvertFileSrc("windows");
   forgetPageSizes();
@@ -153,4 +193,16 @@ it("超时的比例只用这一次，迟到的预览不能替换重试读到的�
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("共享者只离开一个，另一位仍收到完整结果", async () => {
+  read.mockResolvedValue(size);
+  const first = new AbortController();
+  const item = album("two");
+  const a = measurePageSizes(item, first.signal);
+  const b = measurePageSizes(item);
+  first.abort();
+  expect(a).toBe(b);
+  expect((await b)[100]).toEqual(size);
+  expect(read).toHaveBeenCalledTimes(100);
 });

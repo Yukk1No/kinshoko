@@ -19,6 +19,7 @@ type Measurement = {
   byPreview: Map<string, PageSize>;
   complete?: PageSize[];
   pending?: Promise<PageSize[]>;
+  consumers: Set<AbortSignal | undefined>;
 };
 
 /** 每件作品只保留最近一次请求里的预览地址。旧任务只写自己的记录，不能覆盖新请求。 */
@@ -41,72 +42,128 @@ export function knownPageSizes(work: PixivWork): PageSize[] | null {
   return entry?.complete && entry.key === pageSizeKey(work) ? entry.complete : null;
 }
 
-/** 只缓存实测值。未量出的页在这次打开时借封面比例，下次仍能补测。 */
-export function measurePageSizes(work: PixivWork): Promise<PageSize[]> {
+/** 原图和查看器单独量出的预览各保留最近 256 张。 */
+export function imageCache() {
+  const images = new Map<string, PageSize>();
+  return (key: string, size = images.get(key)) => {
+    if (size) {
+      images.delete(key);
+      images.set(key, size);
+      if (images.size > 256) images.delete(images.keys().next().value!);
+    }
+    return size;
+  };
+}
+
+let viewed = imageCache();
+export const previewKey = (id: string, preview: string) => JSON.stringify([id, preview]);
+
+/** 查看器只查当前页，不在每次渲染序列化整件作品。 */
+export function knownPreview(id: string, preview: string) {
+  return measurements.get(id)?.byPreview.get(preview) ?? viewed(previewKey(id, preview));
+}
+
+type Probe = PromiseWithResolvers<PageSize | null> & {
+  preview: string;
+  wanted: Set<() => boolean>;
+};
+const pending = new Map<string, Probe>();
+const queue = new Set<Probe>();
+const urgent = new Set<Probe>();
+let running = 0;
+
+// 已交给 Image 的请求占槽到结束。查看器当前页优先于排队的托盘页。
+function pump() {
+  while (running < PARALLEL && queue.size) {
+    const probe = (urgent.size ? urgent : queue).values().next().value!;
+    urgent.delete(probe);
+    queue.delete(probe);
+    const src = pixivImageSrc(probe.preview);
+    if (!src || ![...probe.wanted].some((wanted) => wanted())) {
+      probe.resolve(null);
+      continue;
+    }
+    running++;
+    void loadImageSize(src)
+      .catch(() => null)
+      .then((size) => {
+        probe.resolve(size && size.width > 0 && size.height > 0 ? size : null);
+        running--;
+        pump();
+      });
+  }
+}
+
+export async function measurePreview(id: string, preview: string, wanted: () => boolean, batch?: AbortSignal) {
+  const key = previewKey(id, preview);
+  let probe = pending.get(key);
+  if (!probe) {
+    probe = { ...Promise.withResolvers<PageSize | null>(), preview, wanted: new Set() };
+    pending.set(key, probe);
+    queue.add(probe);
+  }
+  probe.wanted.add(wanted);
+  if (!batch && queue.has(probe)) urgent.add(probe);
+  const release = () => {
+    probe.wanted.delete(wanted);
+    if (probe.wanted.size || pending.get(key) !== probe) return;
+    pending.delete(key);
+    urgent.delete(probe);
+    if (queue.delete(probe)) probe.resolve(null);
+  };
+  batch?.addEventListener("abort", release, { once: true });
+  pump();
+  const size = await probe.promise;
+  batch?.removeEventListener("abort", release);
+  release();
+  if (!batch && size && wanted()) viewed(key, size);
+  return size;
+}
+
+/** 同一件共享测量。取消只阻止继续派发，已发出的成功页仍可供重开使用。 */
+export function measurePageSizes(work: PixivWork, signal?: AbortSignal): Promise<PageSize[]> {
   const key = pageSizeKey(work);
   const previous = measurements.get(work.id);
   if (previous?.key === key) {
     if (previous.complete) return Promise.resolve(previous.complete);
-    if (previous.pending) return previous.pending;
+    if (previous.pending) {
+      previous.consumers.add(signal);
+      return previous.pending;
+    }
   }
-
   const previews = work.pages.slice(1).map((page) => page.preview);
   const byPreview = new Map<string, PageSize>();
-  const missing: string[] = [];
-  for (const preview of new Set(previews)) {
-    const size = previous?.byPreview.get(preview);
-    if (size) byPreview.set(preview, size);
-    else missing.push(preview);
-  }
-
-  const entry: Measurement = { key, byPreview };
+  const consumers = new Set([signal]);
+  const controller = new AbortController();
+  const entry: Measurement = { key, byPreview, consumers };
   measurements.delete(work.id);
   measurements.set(work.id, entry);
   if (measurements.size > MAX_WORKS) measurements.delete(measurements.keys().next().value!);
 
+  const wanted = () => [...consumers].some((consumer) => !consumer?.aborted);
+  const jobs = [...new Set(previews)].map(async (preview) => {
+    const known = previous?.byPreview.get(preview) ?? viewed(previewKey(work.id, preview));
+    const size = known ?? (await measurePreview(work.id, preview, wanted, controller.signal));
+    if (size && !controller.signal.aborted) byPreview.set(preview, size);
+  });
   const first = cover(work);
   const budget = previous?.key === key || byPreview.size > 0 ? RETRY_MS : MEASURE_MS;
-  entry.pending = measure(missing, byPreview, budget)
-    .then(() => {
-      const sizes = [first, ...previews.map((preview) => byPreview.get(preview) ?? first)];
-      if (missing.every((preview) => byPreview.has(preview))) entry.complete = sizes;
-      return sizes;
-    })
-    .finally(() => {
-      entry.pending = undefined;
-    });
-  return entry.pending;
-}
-
-async function measure(missing: string[], byPreview: Map<string, PageSize>, budget: number) {
-  if (!missing.length) return;
-  let next = 0;
-  let late = false;
-  const worker = async () => {
-    while (!late && next < missing.length) {
-      const preview = missing[next++];
-      const src = pixivImageSrc(preview);
-      // 忽略失败：读不出的页按第一页的比例排。
-      const size = src ? await loadImageSize(src).catch(() => null) : null;
-      if (!late && size && size.width > 0 && size.height > 0) byPreview.set(preview, size);
-    }
-  };
-  const workers = Promise.all(Array.from({ length: Math.min(PARALLEL, missing.length) }, worker));
-  let timer = 0;
-  const deadline = new Promise<void>((done) => {
-    timer = window.setTimeout(() => {
-      late = true;
-      done();
-    }, budget);
+  const deadline = Promise.withResolvers<void>();
+  const timer = window.setTimeout(deadline.resolve, budget);
+  entry.pending = Promise.race([Promise.all(jobs), deadline.promise]).then(() => {
+    window.clearTimeout(timer);
+    controller.abort();
+    consumers.clear();
+    entry.pending = undefined;
+    const sizes = [first, ...previews.map((preview) => byPreview.get(preview) ?? first)];
+    if (previews.every((preview) => byPreview.has(preview))) entry.complete = sizes;
+    return sizes;
   });
-  try {
-    await Promise.race([workers, deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
+  return entry.pending;
 }
 
 /** 单测之间清掉量好的尺寸。 */
 export function forgetPageSizes() {
   measurements.clear();
+  viewed = imageCache();
 }
