@@ -50,6 +50,7 @@ const SOLID_ALPHA: f32 = 0.5;
 struct Cell {
     rgb: [u8; 3],
     lab: Oklab,
+    chroma: f32,
     count: f64,
 }
 
@@ -84,64 +85,64 @@ pub(super) fn extract(sample: &ColourSample) -> ImagePalette {
         return ImagePalette::COLOURLESS;
     }
     let backdrop = pixels.backdrop();
-    let subject = match &backdrop {
-        Some(backdrop) => pixels.cells(|i| !backdrop.inside[i]),
-        None => everything.clone(),
-    };
+    let mut subject = backdrop
+        .as_ref()
+        .map(|b| pixels.cells(|i| !b.inside[i]))
+        .unwrap_or_default();
+    let original_len = subject.len();
     let left = total(&subject);
 
-    // `cells` 决定配色比例：有底色时是画面加上补回的底色，否则就是全图。
-    let (cells, picked) = match &backdrop {
-        Some(backdrop) if left >= visible * NEARLY_SOLID => beside_backdrop(&subject, backdrop),
+    // 底色只追加在末尾，复核主体占比时仍能借用原来的格子。
+    let adjusted = backdrop.as_ref().filter(|_| left >= visible * NEARLY_SOLID);
+    let (cells, mut kept, mut counts) = match adjusted {
+        Some(b) => {
+            let (picked, counts) = beside_backdrop(&mut subject, b);
+            (&subject, picked, counts)
+        }
         _ => {
-            let picked = pick(&everything, &[]);
-            (everything.clone(), picked)
+            let (picked, counts) = pick(&everything, &[]);
+            (&everything, picked, counts)
         }
     };
-    let enough = total(&cells) * LEAST;
+    let enough = total(cells) * LEAST;
     // 占不够、反正不列的先去掉：几粒鲜艳的杂点不能挡住真正的点缀色。
-    let mut kept: Vec<Cell> = picked
-        .iter()
-        .zip(divide(&picked, &cells))
-        .filter_map(|(&cell, count)| (count >= enough).then_some(cell))
-        .collect();
-    let extra = extra_vivid(&kept, &cells, enough);
-    kept.extend(extra);
-
-    let counts = divide(&kept, &cells);
+    let mut weights = counts.iter();
+    kept.retain(|_| *weights.next().expect("one weight per colour") >= enough);
+    let extra = extra_vivid(&kept, cells, enough);
+    if extra.is_some() || kept.len() != counts.len() {
+        kept.extend(extra);
+        counts = divide(&kept, cells);
+    }
     let shares = units(&counts);
-    let areas = units(&divide(&kept, &everything));
+    let areas = adjusted.map(|_| units(&divide(&kept, &everything)));
+    let areas = areas.as_ref().unwrap_or(&shares);
     let ground = backdrop.as_ref().map(|backdrop| backdrop.ground.lab);
     let accent = accent_of(&kept, &counts, ground);
     // 底色以外几乎什么也没有时，整张图就是这种颜色，它不是谁的底。
     let backdrop_only = backdrop
+        .as_ref()
         .filter(|_| left >= visible * LEAST)
         .and_then(|backdrop| {
-            let ground = nearest(&kept, backdrop.ground.lab);
-            (divide(&kept, &subject)[ground] < left.max(visible * NEARLY_SOLID) * OWN_GROUND)
-                .then_some(ground)
+            let ground = nearest(&kept, &backdrop.ground);
+            let own = if adjusted.is_some() && original_len == cells.len() {
+                counts[ground]
+            } else {
+                divide(&kept, &subject[..original_len])[ground]
+            };
+            (own < left.max(visible * NEARLY_SOLID) * OWN_GROUND).then_some(ground)
         });
 
-    let mut slots: Vec<PaletteSlot> = (0..kept.len())
-        .map(|i| {
-            let kind = if accent == Some(i) {
-                SlotKind::Accent
-            } else if backdrop_only == Some(i) {
-                SlotKind::Backdrop
-            } else {
-                SlotKind::Subject
-            };
-            slot(&kept[i], areas[i], shares[i], kind)
-        })
-        .collect();
-    let accent = accent.map(|i| slots.remove(i));
-    slots.sort_by_key(|slot| std::cmp::Reverse(slot.share));
-    let mut palette = ImagePalette::COLOURLESS;
-    for (place, slot) in palette.slots.iter_mut().zip(slots) {
-        *place = Some(slot);
-    }
-    palette.slots[MAIN] = accent;
-    palette
+    let slots = (0..kept.len()).map(|i| {
+        let kind = if accent == Some(i) {
+            SlotKind::Accent
+        } else if backdrop_only == Some(i) {
+            SlotKind::Backdrop
+        } else {
+            SlotKind::Subject
+        };
+        slot(&kept[i], areas[i], shares[i], kind)
+    });
+    ImagePalette::from_slots(slots).expect("at most five main colours and one accent")
 }
 
 /// 查找时的权重与是否参加查找。
@@ -167,7 +168,7 @@ fn slot(cell: &Cell, area: u16, share: u16, kind: SlotKind) -> PaletteSlot {
         share,
         weight: (weight * 255.0).round().max(1.0) as u8,
         kind,
-        searchable: part >= SLIVER || cell.lab.chroma() >= GREY || cell.lab.l < INK,
+        searchable: part >= SLIVER || cell.chroma >= GREY || cell.lab.l < INK,
     }
 }
 
@@ -209,7 +210,7 @@ impl Pixels {
             let alike = |&i: &usize| i != index && pixels.within(i, pixels.all[index].lab, FLAT);
             // 连同邻居一起换：只换取到墨色的那几格，剩下的仍是掺了墨的灰。
             if pixels.block(index).any(|i| mixed[i])
-                || pixels.block(index).filter(alike).count() < SOLID
+                || pixels.block(index).filter(alike).nth(SOLID - 1).is_none()
             {
                 let (linear, alpha) = split(point);
                 pixels.all[index].rgb = encoded(linear);
@@ -252,9 +253,11 @@ impl Pixels {
             .filter(|&(_, count)| count > 0.0)
             .map(|(sum, count)| {
                 let rgb = sum.map(|v| (v / count).round() as u8);
+                let lab = Oklab::from_rgb(rgb);
                 Cell {
                     rgb,
-                    lab: Oklab::from_rgb(rgb),
+                    lab,
+                    chroma: lab.chroma(),
                     count,
                 }
             })
@@ -263,7 +266,14 @@ impl Pixels {
 
     fn within(&self, index: usize, lab: Oklab, reach: f32) -> bool {
         let pixel = &self.all[index];
-        pixel.alpha >= SOLID_ALPHA && separation(pixel.lab, lab) <= reach
+        if pixel.alpha < SOLID_ALPHA {
+            return false;
+        }
+        let x = pixel.lab;
+        // L1 bounds the weighted Euclidean distance. Leave rounding near the limit to hypot.
+        let upper =
+            (x.l - lab.l).abs() + super::CHROMA * ((x.a - lab.a).abs() + (x.b - lab.b).abs());
+        upper < reach * 0.99 || separation(x, lab) <= reach
     }
 
     fn around(&self, index: usize) -> impl Iterator<Item = usize> + use<> {
@@ -292,8 +302,10 @@ impl Pixels {
             sides
                 .iter()
                 .filter(|side| {
-                    let flat = side.iter().filter(|&&i| self.within(i, lab, FLAT)).count();
-                    flat * 2 > side.len()
+                    side.iter()
+                        .filter(|&&i| self.within(i, lab, FLAT))
+                        .nth(side.len() / 2)
+                        .is_some()
                 })
                 .count()
                 >= 3
@@ -353,10 +365,10 @@ impl Pixels {
 }
 
 /// 底色补多少，以及补上之后怎么挑：底色最多补到和画里最大的另一种颜色一样多。
-fn beside_backdrop(subject: &[Cell], backdrop: &Backdrop) -> (Vec<Cell>, Vec<Cell>) {
-    let picked = pick(subject, &[]);
+fn beside_backdrop(subject: &mut Vec<Cell>, backdrop: &Backdrop) -> (Vec<Cell>, Vec<f64>) {
+    let (picked, counts) = pick(subject, &[]);
     let (mut own, mut largest) = (0.0, 0f64);
-    for (cell, count) in picked.iter().zip(divide(&picked, subject)) {
+    for (cell, &count) in picked.iter().zip(&counts) {
         if separation(cell.lab, backdrop.ground.lab) < APART {
             own += count;
         } else {
@@ -365,39 +377,40 @@ fn beside_backdrop(subject: &[Cell], backdrop: &Backdrop) -> (Vec<Cell>, Vec<Cel
     }
     let added = backdrop.count.min(largest - own);
     if added <= 0.0 {
-        return (subject.to_vec(), picked);
+        return (picked, counts);
     }
     let ground = Cell {
         count: added,
         ..backdrop.ground
     };
-    let mut cells = subject.to_vec();
-    cells.push(ground);
-    let picked = pick(&cells, &[ground]);
-    (cells, picked)
+    subject.push(ground);
+    pick(subject, &[ground])
+}
+
+fn distinct(cell: &Cell, picked: &[Cell]) -> bool {
+    picked
+        .iter()
+        .all(|other| separation(other.lab, cell.lab) >= APART)
 }
 
 /// 按像素多少和鲜艳程度挑主色，挑过的颜色附近不再挑。`first` 是一定要有的颜色。
-fn pick(cells: &[Cell], first: &[Cell]) -> Vec<Cell> {
+fn pick(cells: &[Cell], first: &[Cell]) -> (Vec<Cell>, Vec<f64>) {
     /// 色度到这么多，鲜艳程度就是满的。
     const FULL_CHROMA: f32 = 0.25;
-    let rank =
-        |cell: &Cell| cell.count * f64::from(0.35 + (cell.lab.chroma() / FULL_CHROMA).min(1.0));
-    let mut ranked = cells.to_vec();
-    ranked.sort_by(|a, b| rank(b).total_cmp(&rank(a)));
+    let rank = |cell: &Cell| cell.count * f64::from(0.35 + (cell.chroma / FULL_CHROMA).min(1.0));
+    let mut ranked: Vec<_> = cells.iter().map(|cell| (rank(cell), cell)).collect();
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut picked = first.to_vec();
-    for cell in ranked {
+    for (_, &cell) in ranked {
         if picked.len() >= MAIN {
             break;
         }
-        if picked
-            .iter()
-            .all(|other| separation(other.lab, cell.lab) >= APART)
-        {
+        if distinct(&cell, &picked) {
             picked.push(cell);
         }
     }
-    picked
+    let counts = divide(&picked, cells);
+    (picked, counts)
 }
 
 /// 哪一种颜色放进点缀槽：配色比例小到要靠保底权重的鲜艳颜色里，最显眼的一种。
@@ -411,13 +424,13 @@ fn accent_of(kept: &[Cell], counts: &[f64], ground: Option<Oklab>) -> Option<usi
             .all(|(j, (other, &count))| {
                 i == j
                     || count < counts[i]
-                    || other.lab.chroma() < VIVID
+                    || other.chroma < VIVID
                     || !same_hue(other.lab, kept[i].lab)
             })
     };
-    let rank = |i: usize| counts[i] * f64::from(kept[i].lab.chroma());
+    let rank = |i: usize| counts[i] * f64::from(kept[i].chroma);
     let found = (0..kept.len())
-        .filter(|&i| kept[i].lab.chroma() >= VIVID && counts[i] < small && distinct(i))
+        .filter(|&i| kept[i].chroma >= VIVID && counts[i] < small && distinct(i))
         .filter(|&i| ground.is_none_or(|ground| separation(kept[i].lab, ground) >= APART))
         .max_by(|&a, &b| rank(a).total_cmp(&rank(b)));
     // 最后一种是主色之外补进来的，本来就是与主色都不同的鲜艳颜色。
@@ -428,12 +441,8 @@ fn accent_of(kept: &[Cell], counts: &[f64], ground: Option<Oklab>) -> Option<usi
 fn extra_vivid(picked: &[Cell], cells: &[Cell], enough: f64) -> Option<Cell> {
     let mut lively: Vec<Cell> = cells
         .iter()
-        .filter(|cell| cell.lab.chroma() >= VIVID)
-        .filter(|cell| {
-            picked
-                .iter()
-                .all(|other| separation(other.lab, cell.lab) >= APART)
-        })
+        .filter(|cell| cell.chroma >= VIVID)
+        .filter(|cell| distinct(cell, picked))
         .copied()
         .collect();
     lively.sort_by(|a, b| b.count.total_cmp(&a.count));
@@ -449,12 +458,12 @@ fn extra_vivid(picked: &[Cell], cells: &[Cell], enough: f64) -> Option<Cell> {
         // 主色里已有的鲜艳颜色，它的深浅不算另一种点缀色。
         if picked
             .iter()
-            .any(|other| other.lab.chroma() >= VIVID && same_hue(other.lab, cell.lab))
+            .any(|other| other.chroma >= VIVID && same_hue(other.lab, cell.lab))
         {
             continue;
         }
         let count = reach(cell);
-        let rank = count * f64::from(cell.lab.chroma());
+        let rank = count * f64::from(cell.chroma);
         if count >= enough && best.is_none_or(|(_, highest)| rank > highest) {
             best = Some((*cell, rank));
         }
@@ -464,8 +473,8 @@ fn extra_vivid(picked: &[Cell], cells: &[Cell], enough: f64) -> Option<Cell> {
 
 /// 同一种颜色的深浅：亮度的差只算一半。
 fn same_hue(x: Oklab, y: Oklab) -> bool {
-    let chroma = (x.a - y.a).hypot(x.b - y.b);
-    ((x.l - y.l) * 0.5).hypot(chroma) < SHADE
+    let (l, a, b) = ((x.l - y.l) * 0.5, x.a - y.a, x.b - y.b);
+    l.abs() < SHADE && a.abs() < SHADE && b.abs() < SHADE && l.hypot(a.hypot(b)) < SHADE
 }
 
 fn total(cells: &[Cell]) -> f64 {
@@ -474,26 +483,28 @@ fn total(cells: &[Cell]) -> f64 {
 
 /// 一种颜色算到哪一种名下：鲜艳的先找同一种颜色的深浅，找不到再找最近的。
 /// 只看远近的话，小领带的暗部会算进旁边的灰蓝裙子。
-fn nearest(picked: &[Cell], lab: Oklab) -> usize {
-    let shade = |cell: &Cell| {
-        cell.lab.chroma() >= VIVID && lab.chroma() >= VIVID && same_hue(cell.lab, lab)
-    };
-    let closest = |only_shades: bool| {
-        picked
-            .iter()
-            .enumerate()
-            .filter(|(_, cell)| !only_shades || shade(cell))
-            .min_by(|(_, a), (_, b)| separation(a.lab, lab).total_cmp(&separation(b.lab, lab)))
-            .map(|(i, _)| i)
-    };
-    closest(true).or_else(|| closest(false)).unwrap_or(0)
+fn nearest(picked: &[Cell], source: &Cell) -> usize {
+    let lab = source.lab;
+    let vivid = source.chroma >= VIVID;
+    let mut best = (false, f32::INFINITY, 0);
+    for (i, cell) in picked.iter().enumerate() {
+        let shade = vivid && cell.chroma >= VIVID && same_hue(cell.lab, lab);
+        if best.0 && !shade {
+            continue;
+        }
+        let distance = separation(cell.lab, lab);
+        if shade != best.0 || distance < best.1 {
+            best = (shade, distance, i);
+        }
+    }
+    best.2
 }
 
 /// 每一格算进 [`nearest`] 的那一种，得出每种颜色有多少像素。
 fn divide(picked: &[Cell], cells: &[Cell]) -> Vec<f64> {
     let mut counts = vec![0.0; picked.len()];
     for cell in cells {
-        counts[nearest(picked, cell.lab)] += cell.count;
+        counts[nearest(picked, cell)] += cell.count;
     }
     counts
 }

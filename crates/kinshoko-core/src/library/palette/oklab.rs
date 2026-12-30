@@ -28,7 +28,9 @@ impl Oklab {
     }
 
     pub fn from_rgb(rgb: [u8; 3]) -> Oklab {
-        Oklab::from_linear(rgb.map(|v| srgb_eotf(f32::from(v) / 255.0)))
+        static LINEAR: std::sync::LazyLock<[f32; 256]> =
+            std::sync::LazyLock::new(|| std::array::from_fn(|i| srgb_eotf(i as f32 / 255.0)));
+        Oklab::from_linear(rgb.map(|v| LINEAR[usize::from(v)]))
     }
 
     pub fn chroma(self) -> f32 {

@@ -6,7 +6,7 @@
 //!
 //! 缓存连接的锁在会话的取锁顺序之前：先取它再进门，拿着会话的锁时不能取它。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -31,6 +31,35 @@ pub const PALETTE_FILL_BATCH: usize = 16;
 /// 缓存正忙、或快照与登记的内容正在变时，连同第一次一共试几次。
 pub(super) const ATTEMPTS: u32 = 3;
 
+pub(super) fn retry<T, E>(
+    mut work: impl FnMut() -> Result<T, E>,
+    transient: impl Fn(&E) -> bool,
+) -> Result<T, E> {
+    let mut result = work();
+    for _ in 1..ATTEMPTS {
+        if !result.as_ref().is_err_and(&transient) {
+            break;
+        }
+        result = work();
+    }
+    result
+}
+
+/// Keep first occurrence order for progress and replacement sources.
+pub(super) fn content_index<K: Copy + Eq + std::hash::Hash>(
+    keys: impl Iterator<Item = K>,
+) -> (HashMap<K, usize>, Vec<K>) {
+    let mut ordered = Vec::new();
+    let mut index = HashMap::new();
+    for key in keys {
+        index.entry(key).or_insert_with(|| {
+            ordered.push(key);
+            ordered.len() - 1
+        });
+    }
+    (index, ordered)
+}
+
 /// 一张可见原图的色卡。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaletteReadiness {
@@ -40,7 +69,7 @@ pub enum PaletteReadiness {
 }
 
 /// 可见原图的色卡，只供这一次视图使用：安全模式、来源或可见集合变了就要重新读。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PaletteView {
     /// 请求里的下标与色卡，顺序同请求。此刻看不到的来源（没登记、断开、已永久删除或被安全模式封印）
     /// 不在这里，也不说明是哪一种。
@@ -57,9 +86,10 @@ pub struct PaletteFillProgress {
     pub remaining: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PaletteFillEnd {
     /// 每一张都处理过了；没算出来的在 [`PaletteFillReport::failures`]。
+    #[default]
     Completed,
     /// 同样的一批正在补，这次没有另起一份。
     AlreadyRunning,
@@ -78,7 +108,7 @@ pub struct PaletteFailure {
     pub reason: Failure,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PaletteFillReport {
     pub end: PaletteFillEnd,
     /// 新写进缓存的色卡数。
@@ -235,15 +265,20 @@ struct Missing {
 }
 
 /// 一份内容在锁外处理的结果，进门复核之后才写入或上报。
-struct Processed {
-    missing: Missing,
-    outcome: Outcome,
+enum Outcome {
+    Ready(PreparedPalette, Vec<WorkspaceSourceTarget>),
+    Failed(PaletteKey, PaletteFailure),
+    Hidden,
 }
 
-enum Outcome {
-    Ready(PreparedPalette),
-    Failed(PaletteFailure),
-    Hidden,
+impl Outcome {
+    fn sources(&self) -> &[WorkspaceSourceTarget] {
+        match self {
+            Self::Ready(_, sources) => sources,
+            Self::Failed(_, failure) => std::slice::from_ref(&failure.source),
+            Self::Hidden => &[],
+        }
+    }
 }
 
 // At most one batch in flight. Workers borrow distinct output slots, so completion
@@ -324,52 +359,51 @@ impl Fill<'_> {
                 return self.check();
             }
             let items = missing.by_ref().take(PALETTE_FILL_BATCH).collect();
-            let batch = ordered_batch(items, workers, |missing| {
-                self.process(&missing)
-                    .map(|outcome| Processed { missing, outcome })
-            })?;
-            self.publish(batch, report)?;
+            let batch = ordered_batch(items, workers, |item| self.process(item))?;
+            // 缓存正忙、或快照正在变时出门再试几次。
+            let (filled, failures) = retry(|| self.write(&batch), |e| matches!(e, Halt::Fail(_)))?;
+            report.filled += filled;
+            report.failures.extend(failures);
         }
     }
 
     /// 按此刻登记的内容找出缺色卡的原图，每份内容一条，顺序同它第一次出现。
     fn missing(&self, sources: &[WorkspaceSourceTarget]) -> Result<Vec<Missing>, Halt> {
         let originals = self.session.palette_originals(self.grant.on(), sources)?;
-        let mut found: Vec<Missing> = Vec::new();
-        let mut index = HashMap::new();
-        for (source, original) in sources.iter().zip(originals) {
-            let Some(key) = original.and_then(|original| original.key) else {
+        let keys = originals.iter().map(|o| o.as_ref().and_then(|o| o.key));
+        let (index, ordered) = content_index(keys.clone().flatten());
+        let states = self.session.learn_palettes(&ordered)?;
+        let mut groups: Vec<_> = ordered
+            .into_iter()
+            .map(|key| Missing {
+                key,
+                sources: Vec::new(),
+            })
+            .collect();
+        for (source, key) in sources.iter().zip(keys) {
+            let Some(key) = key else {
                 continue;
             };
-            let at = *index.entry(key).or_insert_with(|| {
-                found.push(Missing {
-                    key,
-                    sources: Vec::new(),
-                });
-                found.len() - 1
-            });
-            found[at].sources.push(source.clone());
+            let i = index[&key];
+            if ready(&states[i]).is_none() {
+                groups[i].sources.push(source.clone());
+            }
         }
-        let keys: Vec<_> = found.iter().map(|missing| missing.key).collect();
-        let states = self.session.learn_palettes(&keys)?;
-        Ok(found
-            .into_iter()
-            .zip(states)
-            .filter_map(|(missing, state)| ready(&state).is_none().then_some(missing))
-            .collect())
+        groups.retain(|group| !group.sources.is_empty());
+        Ok(groups)
     }
 
     /// 读原图并取色，在一切锁与许可之外。一个来源读不出时换同一份内容的下一个来源；都不行时
     /// 报第一个来源的失败。
-    fn process(&self, missing: &Missing) -> Result<Outcome, Halt> {
-        let mut failure = None;
+    fn process(&self, missing: Missing) -> Result<Outcome, Halt> {
+        let mut outcome = Outcome::Hidden;
         for source in &missing.sources {
             self.check()?;
             let reason = match self.original(source) {
                 Ok(original) => {
                     self.check()?;
                     match extract(missing.key, &original) {
-                        Ok(card) => return Ok(Outcome::Ready(card)),
+                        Ok(card) => return Ok(Outcome::Ready(card, missing.sources)),
                         Err(error) => Failure::project(error),
                     }
                 }
@@ -382,93 +416,66 @@ impl Fill<'_> {
                 }
                 Err(error) => Failure::project(error),
             };
-            failure.get_or_insert_with(|| PaletteFailure {
-                source: source.clone(),
-                reason,
-            });
+            if matches!(outcome, Outcome::Hidden) {
+                outcome = Outcome::Failed(
+                    missing.key,
+                    PaletteFailure {
+                        source: source.clone(),
+                        reason,
+                    },
+                );
+            }
         }
-        Ok(failure.map_or(Outcome::Hidden, Outcome::Failed))
+        Ok(outcome)
     }
 
     fn original(
         &self,
         source: &WorkspaceSourceTarget,
     ) -> Result<VerifiedSource, WorkspaceLensError> {
-        let mut attempt = 1;
-        loop {
-            let read = self
-                .session
-                .read_image(&source.library_id, &source.image_id, |access| {
-                    Ok(access.original().map_err(CatalogError::from)?)
-                });
-            match read {
-                Err(WorkspaceLensError::CursorExpired) if attempt < ATTEMPTS => attempt += 1,
-                read => return read,
-            }
-        }
+        retry(
+            || {
+                self.session
+                    .read_image(&source.library_id, &source.image_id, |access| {
+                        Ok(access.original().map_err(CatalogError::from)?)
+                    })
+            },
+            |e| matches!(e, WorkspaceLensError::CursorExpired),
+        )
     }
 
-    /// 写入一批。缓存正忙、或快照正在变时出门再试几次。
-    fn publish(&self, batch: Vec<Processed>, report: &mut PaletteFillReport) -> Result<(), Halt> {
-        let mut attempt = 1;
-        let kept = loop {
-            match self.write(&batch) {
-                Err(Halt::Fail(_)) if attempt < ATTEMPTS => attempt += 1,
-                result => break result?,
-            }
-        };
-        for (processed, kept) in batch.into_iter().zip(kept) {
-            match processed.outcome {
-                Outcome::Ready(_) if kept => report.filled += 1,
-                Outcome::Failed(failure) if kept => report.failures.push(failure),
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-
-    /// 进门复核授权、登记与每份内容的来源，仍可见的才写。返回每一条有没有留下。
-    fn write(&self, batch: &[Processed]) -> Result<Vec<bool>, Halt> {
+    /// 成功时任一来源仍持有该内容即可；失败只能点名失败的那个来源。
+    fn write(&self, batch: &[Outcome]) -> Result<(usize, Vec<PaletteFailure>), Halt> {
         self.session.with_palette_cache(|cache| {
             let _permit = VisibilityPermit::enter_unless_cancelled(self.session, self.cancel)
                 .ok_or(Halt::End(PaletteFillEnd::Cancelled))?;
             self.check()?;
-            let sources: Vec<_> = batch
-                .iter()
-                .flat_map(|processed| processed.missing.sources.iter().cloned())
-                .collect();
+            let sources: Vec<_> = batch.iter().flat_map(Outcome::sources).cloned().collect();
             let visible = self.session.palette_originals(self.grant.on(), &sources)?;
-            let mut visible = visible.as_slice();
+            let mut rest = visible.as_slice();
             let mut cards = Vec::new();
-            let mut kept = Vec::with_capacity(batch.len());
-            for Processed { missing, outcome } in batch {
+            let mut failures = Vec::new();
+            for outcome in batch {
                 // 先取完这一条的全部来源，下一条才对得上。
-                let (current, rest) = visible.split_at(missing.sources.len());
-                visible = rest;
-                let mut current = missing.sources.iter().zip(current).filter(|(_, original)| {
-                    original.as_ref().and_then(|o| o.key) == Some(missing.key)
-                });
-                kept.push(match outcome {
-                    Outcome::Ready(card) => {
-                        let keep = current.next().is_some();
-                        if keep {
-                            cards.push(card.clone());
-                        }
-                        keep
-                    }
-                    Outcome::Failed(failure) => {
-                        current.any(|(source, _)| *source == failure.source)
-                    }
-                    Outcome::Hidden => false,
-                });
+                let (current, next) = rest.split_at(outcome.sources().len());
+                rest = next;
+                let valid = |key| current.iter().flatten().any(|o| o.key == Some(key));
+                match outcome {
+                    Outcome::Ready(card, _) if valid(card.entry().0) => cards.push(card.clone()),
+                    Outcome::Failed(key, failure) if valid(*key) => failures.push(failure.clone()),
+                    _ => {}
+                }
             }
             // 一批在一个事务里写完，取消不会留下半批。
             self.check()?;
             cache.write(&cards, || false)?;
-            let written: Vec<_> = cards.iter().filter_map(PreparedPalette::card).collect();
-            let table = &self.session.palettes.table;
-            table.learn(written.iter().map(|(key, card)| (*key, Some(card))));
-            Ok(kept)
+            self.session.palettes.table.learn(
+                cards
+                    .iter()
+                    .map(PreparedPalette::entry)
+                    .map(|(key, card)| (key, Some(card))),
+            );
+            Ok((cards.len(), failures))
         })
     }
 }
@@ -545,14 +552,7 @@ impl WorkspaceSession {
                     .by_ref()
                     .take(PALETTE_FILL_BATCH)
                     .map(|(source, frame)| {
-                        let (key, card) = PreparedPalette::imported(frame);
-                        Processed {
-                            missing: Missing {
-                                key,
-                                sources: vec![source],
-                            },
-                            outcome: Outcome::Ready(card),
-                        }
+                        Outcome::Ready(PreparedPalette::imported(frame), vec![source])
                     })
                     .collect();
                 if fill.write(&batch).is_err() {
@@ -571,48 +571,39 @@ impl WorkspaceSession {
         safe: bool,
         sources: &[WorkspaceSourceTarget],
     ) -> Result<PaletteView, PaletteAccessError> {
+        let requested = || {
+            let visible = self.palette_originals(safe, sources)?;
+            Ok::<_, WorkspaceLensError>(visible.into_iter().enumerate().filter_map(|(i, o)| {
+                let o = o?;
+                Some((i, o.key.filter(|_| o.as_requested)))
+            }))
+        };
         VisibilityPermit::commit_with(
             self,
             self.grant_expecting(safe)?,
             || {
-                let keys: HashSet<_> = self
-                    .palette_originals(safe, sources)?
-                    .into_iter()
-                    .flatten()
-                    .filter(|original| original.as_requested)
-                    .filter_map(|original| original.key)
-                    .collect();
-                let keys: Vec<_> = keys.into_iter().collect();
-                Ok(self.cached_palettes(&keys)?)
+                let (index, keys) = content_index(requested()?.filter_map(|(_, key)| key));
+                Ok((index, self.learn_palettes(&keys)?))
             },
-            |_, cards| {
-                let entries: Vec<_> = self
-                    .palette_originals(safe, sources)?
-                    .into_iter()
-                    .enumerate()
-                    .filter_map(|(index, original)| {
-                        let original = original?;
-                        let card = original
-                            .key
-                            .filter(|_| original.as_requested)
-                            .and_then(|key| cards.get(&key));
-                        Some((
-                            index,
-                            card.map_or(PaletteReadiness::Pending, |card| {
-                                PaletteReadiness::Ready(*card)
-                            }),
-                        ))
-                    })
-                    .collect();
-                let pending = entries
-                    .iter()
-                    .filter(|(_, readiness)| *readiness == PaletteReadiness::Pending)
-                    .count();
-                Ok(PaletteView {
-                    ready: entries.len() - pending,
-                    pending,
-                    entries,
-                })
+            |_, (index, states)| {
+                let mut view = PaletteView::default();
+                for (i, key) in requested()? {
+                    let card = match key
+                        .and_then(|k| index.get(&k))
+                        .and_then(|&i| ready(&states[i]))
+                    {
+                        Some(card) => {
+                            view.ready += 1;
+                            PaletteReadiness::Ready(*card)
+                        }
+                        None => {
+                            view.pending += 1;
+                            PaletteReadiness::Pending
+                        }
+                    };
+                    view.entries.push((i, card));
+                }
+                Ok(view)
             },
         )
     }
@@ -647,11 +638,7 @@ impl WorkspaceSession {
         let registry = self
             .with_libraries(|device| Ok(device.registration_version()))
             .map_err(WorkspaceLensError::Device)?;
-        let mut report = PaletteFillReport {
-            end: PaletteFillEnd::Completed,
-            filled: 0,
-            failures: Vec::new(),
-        };
+        let mut report = PaletteFillReport::default();
         let sources: Arc<[_]> = sources.into();
         if !self.is_grant_current(&grant) {
             report.end = PaletteFillEnd::VisibilityChanged;
@@ -697,8 +684,7 @@ impl WorkspaceSession {
         if !self.is_grant_current(&grant) {
             report = PaletteFillReport {
                 end: PaletteFillEnd::VisibilityChanged,
-                filled: 0,
-                failures: Vec::new(),
+                ..Default::default()
             };
         }
         Ok(report)
@@ -715,38 +701,24 @@ impl WorkspaceSession {
         })
     }
 
-    /// 缓存里可用的色卡；没有的与损坏的都不在里面。
-    fn cached_palettes(
-        &self,
-        keys: &[PaletteKey],
-    ) -> Result<HashMap<PaletteKey, ImagePalette>, CacheError> {
-        let states = self.learn_palettes(keys)?;
-        Ok(keys
-            .iter()
-            .zip(states)
-            .filter_map(|(key, state)| Some((*key, ready(&state)?.to_owned())))
-            .collect())
-    }
-
     /// 从缓存读这些内容，顺带记进内存里的色卡。读与记在同一次持有里：同时在写的一批不会让
     /// 刚读到的“没有”盖过它。
     pub(super) fn learn_palettes(
         &self,
         keys: &[PaletteKey],
     ) -> Result<Vec<PaletteState>, CacheError> {
-        let mut attempt = 1;
-        loop {
-            let read = self.with_palette_cache(|cache| {
-                let states = cache.read(keys, || false)?;
-                let found = keys.iter().copied().zip(states.iter().map(ready));
-                self.palettes.table.learn(found);
-                Ok::<_, CacheError>(states)
-            });
-            match read {
-                Err(_) if attempt < ATTEMPTS => attempt += 1,
-                read => return read,
-            }
-        }
+        retry(
+            || {
+                self.with_palette_cache(|cache| {
+                    let states = cache.read(keys, || false)?;
+                    self.palettes
+                        .table
+                        .learn(keys.iter().copied().zip(states.iter().map(ready)));
+                    Ok(states)
+                })
+            },
+            |_| true,
+        )
     }
 
     /// 拿着缓存连接调用 `f`；失败后关掉连接，下次重新打开。不能在会话的锁里调用。

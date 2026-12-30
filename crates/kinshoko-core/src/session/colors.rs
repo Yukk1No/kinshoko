@@ -8,7 +8,7 @@
 use std::panic::Location;
 
 use super::browse::cursor_expired;
-use super::palettes::ATTEMPTS;
+use super::palettes::{ATTEMPTS, retry};
 use super::{Grant, Hold, VisibilityPermit, WorkspaceLensError, WorkspaceSession};
 use crate::library::ColorTolerance;
 use crate::workspace::{
@@ -33,20 +33,18 @@ impl WorkspaceSession {
     #[track_caller]
     fn read_place(&self, safe: bool, query: &WorkspaceQuery) -> Result<(), WorkspaceLensError> {
         let site = Location::caller();
-        let mut attempt = 1;
-        loop {
-            let unread = self.with_lens_at(safe, Hold::Read, site, |workspace, device, catalog| {
-                workspace.unread_palettes(device, catalog, query, safe)
-            });
-            match unread {
-                Err(error) if attempt < ATTEMPTS && cursor_expired(&error) => attempt += 1,
-                Ok(keys) if keys.is_empty() => return Ok(()),
-                keys => {
-                    self.learn_palettes(&keys?)?;
-                    return Ok(());
-                }
-            }
+        let keys = retry(
+            || {
+                self.with_lens_at(safe, Hold::Read, site, |workspace, device, catalog| {
+                    workspace.unread_palettes(device, catalog, query, safe)
+                })
+            },
+            cursor_expired,
+        )?;
+        if !keys.is_empty() {
+            self.learn_palettes(&keys)?;
         }
+        Ok(())
     }
 
     /// 先不持许可做一次；其间图库有变化就持许可再做，挡住连续的发布。`colored` 时每次先补查
@@ -59,24 +57,25 @@ impl WorkspaceSession {
         grant: &Grant,
         mut attempt: impl FnMut(Option<&VisibilityPermit<'_>>) -> Result<T, WorkspaceLensError>,
     ) -> Result<T, WorkspaceLensError> {
-        if colored {
-            self.read_place(safe, query)?;
-        }
-        let mut result = attempt(None);
-        for _ in 0..if colored { ATTEMPTS } else { 1 } {
-            match &result {
-                Err(error) if query.cursor.is_none() && cursor_expired(error) => {}
-                _ => break,
-            }
+        let retries = if colored { ATTEMPTS } else { 1 };
+        let mut n = 0;
+        loop {
             if colored {
                 self.read_place(safe, query)?;
             }
             // 防饥饿重试：持许可挡住连续发布，也复核最初请求的视角。
-            let permit = self.visibility();
-            permit.confirm(grant)?;
-            result = attempt(Some(&permit));
+            let result = if n == 0 {
+                attempt(None)
+            } else {
+                VisibilityPermit::commit_grant(self, grant, WorkspaceLensError::from, |permit| {
+                    attempt(Some(permit))
+                })
+            };
+            match result {
+                Err(e) if n < retries && query.cursor.is_none() && cursor_expired(&e) => n += 1,
+                result => return result,
+            }
         }
-        result
     }
 
     /// 从这个位置的色卡算出一个值，复核之后才给出。

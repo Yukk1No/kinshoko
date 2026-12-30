@@ -83,6 +83,24 @@ impl ImagePalette {
         slots: [None; SLOTS],
     };
 
+    // 主色按比例稳定排序，点缀始终留在末槽。解码时会用重编码拒绝非规范顺序和空洞。
+    fn from_slots(slots: impl IntoIterator<Item = PaletteSlot>) -> Option<Self> {
+        let mut palette = Self::COLOURLESS;
+        let mut n = 0;
+        for slot in slots {
+            if slot.is_accent() {
+                if palette.slots[MAIN].replace(slot).is_some() {
+                    return None;
+                }
+            } else {
+                palette.slots[..MAIN].get_mut(n)?.replace(slot);
+                n += 1;
+            }
+        }
+        palette.slots[..n].sort_by_key(|slot| std::cmp::Reverse(slot.unwrap().share));
+        Some(palette)
+    }
+
     pub fn is_colourless(&self) -> bool {
         self.slots[0].is_none()
     }
@@ -182,9 +200,10 @@ pub(super) fn from_sample(sample: &crate::fidelity::render::ColourSample) -> Ima
     extract::extract(sample)
 }
 
+const CHROMA: f32 = 1.5;
+
 /// 取色时两种颜色差多少。黑白灰与彩色用同一把尺，色度的差放大一些。
 fn separation(x: Oklab, y: Oklab) -> f32 {
-    const CHROMA: f32 = 1.5;
     let chroma = (x.a - y.a).hypot(x.b - y.b) * CHROMA;
     (x.l - y.l).hypot(chroma)
 }

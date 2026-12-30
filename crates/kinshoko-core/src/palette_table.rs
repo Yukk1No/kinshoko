@@ -56,24 +56,22 @@ impl PaletteTable {
         let mut held = self.lock();
         let Cards { version, cards } = &mut *held;
         let next = *version + 1;
-        let mut arrived = false;
-        for (key, card) in found {
-            let known = cards.get(&key);
-            if matches!(known, Some(Some(_))) || (known.is_some() && card.is_none()) {
-                continue;
+        for (key, palette) in found {
+            use std::collections::hash_map::Entry;
+            let card = |palette: &ImagePalette, since| Card {
+                row: palette.into(),
+                since,
+            };
+            match (cards.entry(key), palette) {
+                (Entry::Vacant(slot), value) => {
+                    slot.insert(value.map(|p| card(p, 0)));
+                }
+                (Entry::Occupied(mut slot), Some(p)) if slot.get().is_none() => {
+                    slot.insert(Some(card(p, next)));
+                    *version = next;
+                }
+                _ => {}
             }
-            let late = known.is_some();
-            arrived |= late;
-            cards.insert(
-                key,
-                card.map(|card| Card {
-                    row: card.into(),
-                    since: if late { next } else { 0 },
-                }),
-            );
-        }
-        if arrived {
-            *version = next;
         }
     }
 }
