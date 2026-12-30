@@ -9,6 +9,7 @@
 //! 叫法已属于本命名空间另一个标签时不写，免得画师输入它时对不上唯一的标签。
 
 use rusqlite::{OptionalExtension, Transaction, params};
+use std::collections::HashMap;
 
 use super::super::Error;
 use super::super::source_names::{self, UND};
@@ -20,69 +21,172 @@ pub(in crate::library) const PIXIV_TRANSLATION: &str = "pixiv-translation";
 
 const GENERAL: TagNamespace = TagNamespace::General;
 
-/// 作品标签进库，返回它落到的标签。原文空白时为 [`Error::InvalidTagName`]。
-pub(super) fn resolve(
+// Keep primary names ahead of aliases, including when multiple languages agree.
+const LOOKUP: &str = "WITH wanted AS (SELECT key, value AS name FROM json_each(?1)),
+    spellings AS (
+        SELECT key,name,tag_id,0 AS priority FROM wanted JOIN tag_name USING(name)
+        UNION ALL SELECT key,name,tag_id,0 FROM wanted JOIN tag_source_name USING(name)
+        UNION ALL SELECT key,name,tag_id,1 FROM wanted JOIN tag_alias USING(name)),
+    ranked AS (
+        SELECT s.*, min(priority) OVER (PARTITION BY name) AS best
+        FROM spellings s JOIN tag t ON t.id=s.tag_id WHERE t.namespace='general')
+    SELECT r.key, CASE WHEN min(r.tag_id)=max(r.tag_id) THEN r.tag_id END,
+        EXISTS(SELECT 1 FROM tag_external WHERE tag_id=r.tag_id),
+        s.name IS NULL, coalesce(s.source=?2 AND s.lang='zh-CN',0),
+        EXISTS(SELECT 1 FROM tag_alias WHERE tag_id=r.tag_id AND name=r.name),
+        (SELECT name FROM tag_source_name WHERE tag_id=r.tag_id AND source=?3
+         ORDER BY rowid LIMIT 1)
+    FROM ranked r LEFT JOIN tag_source_name s ON s.tag_id=r.tag_id AND s.name=r.name
+    WHERE priority=best GROUP BY r.name";
+
+// JSON index, unique owner (None for ambiguity), external, missing source,
+// Pixiv Chinese original, existing alias, first translation.
+type Hit = (u16, Option<String>, bool, bool, bool, bool, Option<String>);
+
+#[derive(Default)]
+struct Batch<'a>(HashMap<&'a str, Option<Hit>>);
+
+impl<'a> Batch<'a> {
+    fn load(&mut self, tx: &Transaction, texts: &[&'a str]) -> Result<(), Error> {
+        let mut stmt = tx.prepare_cached(LOOKUP)?;
+        for chunk in texts.chunks(tags::TAG_BATCH) {
+            self.0.extend(chunk.iter().map(|s| (*s, None)));
+            let json = serde_json::to_string(chunk).map_err(std::io::Error::other)?;
+            for row in stmt.query_map([&json, PIXIV, PIXIV_TRANSLATION], |r| Hit::try_from(r))? {
+                let hit = row?;
+                self.0.insert(chunk[usize::from(hit.0)], Some(hit));
+            }
+        }
+        Ok(())
+    }
+
+    // A spelling is consumed before writing it. Repeated or released spellings
+    // must see earlier writes in this transaction.
+    fn take(&mut self, tx: &Transaction, text: &'a str) -> Result<Option<Hit>, Error> {
+        if let Some(hit) = self.0.remove(text) {
+            return Ok(hit);
+        }
+        self.load(tx, &[text])?;
+        Ok(self.0.remove(text).flatten())
+    }
+}
+
+pub(super) fn resolve<'a>(
+    tx: &'a Transaction,
+    translations: &'a TranslationIndex,
+    input: impl Iterator<Item = &'a WorkTag>,
+) -> Result<impl Iterator<Item = Result<String, Error>> + 'a, Error> {
+    let pairs: Vec<_> = input
+        .map(|tag| {
+            let name = tag.name.trim();
+            let translated = tag
+                .translated_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|&t| t != name && source_names::is_simplified_chinese(t));
+            (name, translated)
+        })
+        .filter(|(name, _)| !name.is_empty())
+        .collect();
+    let texts: Vec<_> = pairs
+        .iter()
+        .flat_map(|&(n, t)| std::iter::once(n).chain(t))
+        .collect();
+    let mut batch = Batch::default();
+    batch.load(tx, &texts)?;
+    Ok(pairs.into_iter().map(move |(name, translated)| {
+        let lang = || original_lang(name, translated.is_some());
+        let id = if let Some((_, id, external, missing, rejudge, aliased, previous)) =
+            batch.take(tx, name)?
+        {
+            let id = id.ok_or_else(|| Error::AmbiguousTag(name.into()))?;
+            if external {
+                if missing && !aliased {
+                    alias(tx, &id, name, None)?;
+                }
+                if let Some(t) = translated
+                    && batch.take(tx, t)?.is_none()
+                {
+                    alias(tx, &id, t, Some("zh-CN"))?;
+                }
+                return Ok(id);
+            }
+            if missing {
+                source_names::insert(tx, &id, name, UND, PIXIV)?;
+            } else if translated.is_some() && rejudge {
+                set_language(tx, &id, name, &lang())?;
+            }
+            if let Some(old) = previous
+                && Some(old.as_str()) != translated
+            {
+                batch.0.remove(old.as_str());
+            }
+            id
+        } else if let Some(entry) = translations.named(GENERAL, name)
+            && translations.owner(name).is_some_and(|o| o.0 == GENERAL)
+            && let Some(id) = aligned(tx, translations, entry, &mut batch)?
+        {
+            for text in std::iter::once(name).chain(translated) {
+                if batch.take(tx, text)?.is_none() {
+                    let language = table_lang(entry, text).unwrap_or_else(|| {
+                        let l = if text == name { lang() } else { "zh-CN".into() };
+                        (l != UND).then_some(l)
+                    });
+                    alias(tx, &id, text, language.as_deref())?;
+                }
+            }
+            return Ok(id);
+        } else {
+            let id = tags::new_tag(tx, GENERAL)?;
+            source_names::insert(tx, &id, name, &lang(), PIXIV)?;
+            id
+        };
+        if let Some(t) = translated
+            && batch.take(tx, t)?.is_none()
+        {
+            tx.prepare_cached(
+                "INSERT INTO tag_source_name(rowid,tag_id,name,lang,source)
+                 VALUES ((SELECT rowid FROM tag_source_name WHERE tag_id=?1 AND source=?3
+                          ORDER BY rowid LIMIT 1),?1,?2,'zh-CN',?3)
+                 ON CONFLICT(rowid) DO UPDATE SET name=excluded.name",
+            )?
+            .execute(params![id, t, PIXIV_TRANSLATION])?;
+        }
+        Ok(id)
+    }))
+}
+
+pub(super) fn external_owner(
     tx: &Transaction,
-    translations: &TranslationIndex,
-    tag: &WorkTag,
-) -> Result<String, Error> {
-    let name = tags::clean(&tag.name)?;
-    let translated = tag
-        .translated_name
-        .as_deref()
-        .and_then(|t| tags::clean(t).ok())
-        .filter(|t| *t != name && source_names::is_simplified_chinese(t));
-    let translated = translated.as_deref();
-    if let Some(id) = tags::find_named(tx, GENERAL, &name)? {
-        // Keep the original even when a user-defined display name matched.
-        // An undetermined language does not overwrite a localized preference.
-        tx.execute(
-            "INSERT OR IGNORE INTO tag_source_name (tag_id, name, lang, source)
-             SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (
-                 SELECT 1 FROM tag_source_name WHERE tag_id = ?1 AND name = ?2)
-                 AND NOT EXISTS (SELECT 1 FROM tag_external WHERE tag_id = ?1)",
-            params![id, name, UND, PIXIV],
-        )?;
-        // 原文恰是已有标签的名称：记为不分语言的别名，名称以后改了也还找得到这个标签。
-        tx.execute(
-            "INSERT INTO tag_alias (tag_id, name, lang)
-             SELECT ?1, ?2, NULL WHERE NOT EXISTS (
-                 SELECT 1 FROM tag_source_name WHERE tag_id = ?1 AND name = ?2
-                 UNION SELECT 1 FROM tag_alias WHERE tag_id = ?1 AND name = ?2)",
-            params![id, name],
-        )?;
-        if let Some(translated) = translated {
-            add_translation(tx, &id, &name, translated)?;
-        }
-        return Ok(id);
-    }
-    if let Some(translation) = translations.named(GENERAL, &name)
-        && translations.owner(&name).is_some_and(|o| o.0 == GENERAL)
-        && let Some(id) = aligned(tx, translations, translation)?
-    {
-        let lang = table_lang(translation, &name).unwrap_or_else(|| {
-            let lang = original_lang(&name, translated.is_some());
-            (lang != UND).then_some(lang)
-        });
-        add_alias(tx, &id, &name, lang.as_deref())?;
-        if let Some(translated) = translated {
-            let lang = table_lang(translation, translated).unwrap_or(Some("zh-CN".into()));
-            add_alias(tx, &id, translated, lang.as_deref())?;
-        }
-        return Ok(id);
-    }
-    let id = tags::new_tag(tx, GENERAL)?;
-    source_names::insert(
-        tx,
-        &id,
-        &name,
-        &original_lang(&name, translated.is_some()),
-        PIXIV,
+    entry: &TagTranslation,
+) -> Result<Option<(String, bool)>, Error> {
+    let mut stmt = tx.prepare_cached(
+        "SELECT t.id, t.namespace='general' FROM tag_external e
+         JOIN tag t ON t.id=e.tag_id WHERE e.name=?1",
     )?;
-    if let Some(translated) = translated {
-        add_translation(tx, &id, &name, translated)?;
-    }
-    Ok(id)
+    Ok(stmt
+        .query_row([&entry.external], |r| r.try_into())
+        .optional()?)
+}
+
+pub(super) fn set_language(
+    tx: &Transaction,
+    id: &str,
+    name: &str,
+    lang: &str,
+) -> rusqlite::Result<usize> {
+    tx.prepare_cached("UPDATE tag_source_name SET lang=?3 WHERE tag_id=?1 AND name=?2")?
+        .execute(params![id, name, lang])
+}
+
+pub(super) fn alias(
+    tx: &Transaction,
+    id: &str,
+    name: &str,
+    lang: Option<&str>,
+) -> rusqlite::Result<usize> {
+    tx.prepare_cached("INSERT OR IGNORE INTO tag_alias (tag_id, name, lang) VALUES (?1, ?2, ?3)")?
+        .execute(params![id, name, lang])
 }
 
 /// 原文的语言：按文字判断；有译名时不当简体中文。
@@ -100,17 +204,13 @@ fn aligned(
     tx: &Transaction,
     translations: &TranslationIndex,
     translation: &TagTranslation,
+    batch: &mut Batch<'_>,
 ) -> Result<Option<String>, Error> {
-    let owner: Option<String> = tx
-        .query_row(
-            "SELECT t.namespace FROM tag_external e JOIN tag t ON t.id = e.tag_id WHERE e.name = ?1",
-            [&translation.external],
-            |r| r.get(0),
-        )
-        .optional()?;
-    if owner.is_some_and(|ns| ns != GENERAL.as_str()) {
-        return Ok(None);
+    if let Some((id, general)) = external_owner(tx, translation)? {
+        return Ok(general.then_some(id));
     }
+    // Initialisation can claim other names and attach to an existing tag.
+    batch.0.clear();
     tags::resolve(
         tx,
         translations,
@@ -138,70 +238,5 @@ pub(super) fn table_lang(translation: &TagTranslation, text: &str) -> Option<Opt
         .map(|a| a.lang.clone())
 }
 
-/// 标签已有这个叫法（名称、来源名称或别名）。
-fn tag_has_text(tx: &Transaction, tag_id: &str, text: &str) -> Result<bool, Error> {
-    Ok(tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM tag_name WHERE tag_id = ?1 AND name = ?2)
-             OR EXISTS (SELECT 1 FROM tag_source_name WHERE tag_id = ?1 AND name = ?2)
-             OR EXISTS (SELECT 1 FROM tag_alias WHERE tag_id = ?1 AND name = ?2)",
-        params![tag_id, text],
-        |r| r.get(0),
-    )?)
-}
-
-/// 叫法可以记到这个标签上：标签还没有它，本命名空间别的标签也没用它。
-fn free_for(tx: &Transaction, tag_id: &str, text: &str) -> Result<bool, Error> {
-    Ok(!tag_has_text(tx, tag_id, text)? && !tags::text_taken(tx, GENERAL, tag_id, text)?)
-}
-
-fn add_alias(tx: &Transaction, tag_id: &str, text: &str, lang: Option<&str>) -> Result<(), Error> {
-    if free_for(tx, tag_id, text)? {
-        tx.execute(
-            "INSERT OR IGNORE INTO tag_alias (tag_id, name, lang) VALUES (?1, ?2, ?3)",
-            params![tag_id, text, lang],
-        )?;
-    }
-    Ok(())
-}
-
-fn has_external(tx: &Transaction, tag_id: &str) -> Result<bool, Error> {
-    Ok(tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM tag_external WHERE tag_id = ?1)",
-        [tag_id],
-        |r| r.get(0),
-    )?)
-}
-
-/// 标签记上简体中文译名。有外部对应的标签记为简体中文别名，不压住默认名称；其余记为简体中文
-/// 来源名称，原文以前被判断成简体中文的改为未注明语言。
-fn add_translation(
-    tx: &Transaction,
-    tag_id: &str,
-    name: &str,
-    translated: &str,
-) -> Result<(), Error> {
-    if has_external(tx, tag_id)? {
-        return add_alias(tx, tag_id, translated, Some("zh-CN"));
-    }
-    if free_for(tx, tag_id, translated)? {
-        // 只刷新来源提供的文字，保留画师设置的语言以及其他来源的叫法。
-        let refreshed = tx.execute(
-            "UPDATE tag_source_name SET name = ?3 WHERE rowid = (
-                 SELECT rowid FROM tag_source_name WHERE tag_id = ?1 AND source = ?2
-                 ORDER BY rowid LIMIT 1)",
-            params![tag_id, PIXIV_TRANSLATION, translated],
-        )?;
-        if refreshed == 0 {
-            source_names::insert(tx, tag_id, translated, "zh-CN", PIXIV_TRANSLATION)?;
-        }
-    }
-    let lang = original_lang(name, true);
-    if lang != "zh-CN" {
-        tx.execute(
-            "UPDATE tag_source_name SET lang = ?3
-             WHERE tag_id = ?1 AND name = ?2 AND source = ?4 AND lang = 'zh-CN'",
-            params![tag_id, name, lang, PIXIV],
-        )?;
-    }
-    Ok(())
-}
+#[cfg(test)]
+mod tests;
