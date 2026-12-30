@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
+import { focusWallCard } from "../wall/wallFocus";
 import { MasonryWall, type MasonryWallHandle } from "../wall/core";
 import { explicitSelection, useInspectorSlot, useSlotOwner, useWallContextMenu, useWallSelection } from "../wall/kit";
 import { CAP_RATIO, GAP, OVERSCAN, PAD, TARGET } from "../wall/wallShared";
@@ -10,7 +11,7 @@ import { wallTiles } from "../viewer/tileAnchor";
 import { ViewerLayer } from "../viewer/ViewerLayer";
 import { pixivCardAdapter } from "./pixivCardAdapter";
 import type { CompassSelection } from "./compass/types";
-import { pageItemId, type WallSection, withoutExplicit } from "./pixivWallItems";
+import { pageItemId, type WallSection, wallSelection, withoutExplicit } from "./pixivWallItems";
 import { type InspectorReport, usePixivInspectorContext, WallActiveContext } from "./PixivInspector";
 import { stackable } from "./PixivStack";
 import { PixivViewer } from "./PixivViewer";
@@ -128,21 +129,7 @@ export function PixivWall({
   // 第 1 页和封面共用 id。即使起飞前就关掉安全模式，也不恢复旧选区。
   if (safe && liveSelected !== selected) setSelected(liveSelected);
 
-  // 选中的都是托盘里的页时，详情面板按页显示；否则按作品（托盘外的格子或一摞代表整件作品）。
-  const selection = useMemo(() => {
-    const seen = new Set<string>();
-    const works: PixivWork[] = [];
-    const pages: number[] = [];
-    let onlyPages = true;
-    for (const item of picked.items) {
-      if (item.page === null) onlyPages = false;
-      else pages.push(item.page);
-      if (seen.has(item.work.id)) continue;
-      seen.add(item.work.id);
-      works.push(item.work);
-    }
-    return { works, pages: onlyPages && pages.length ? pages : null };
-  }, [picked]);
+  const selection = useMemo(() => wallSelection(picked.items), [picked]);
 
   // 查看器（#735）：先翻完这件作品的各页，再接着墙上的下一件；翻到哪一格，墙上的选择就换成哪一格。
   const viewing = usePixivViewing({
@@ -166,7 +153,11 @@ export function PixivWall({
   const reportSelection = usePixivSelectionReport();
   const compass = useMemo<CompassSelection | null>(() => {
     if (!active) return null;
-    const clear = () => setSelected(new Set());
+    const clear = () => {
+      const wall = wallRef.current?.scroller() ?? null;
+      if (!focusWallCard(wall)) wall?.focus({ preventScroll: true });
+      setSelected(new Set());
+    };
     if (selection.pages && selection.works[0]) {
       const work = selection.works[0];
       const pages = selection.pages;
@@ -183,24 +174,24 @@ export function PixivWall({
       };
     }
     if (selection.works.length > 1) {
-      const works = selection.works;
+      const { works, pagesByWork } = selection;
       return {
         kind: "works",
         count: works.length,
         disabled: batchDisabled,
-        onFavorite: () => onCollectMany?.(works, "favorite"),
-        onCollect: () => onCollectMany?.(works, "collect"),
-        onCollectElsewhere: () => onCollectMany?.(works, "collect", { choose: true }),
+        onFavorite: () => onCollectMany?.(works, "favorite", { pagesByWork }),
+        onCollect: () => onCollectMany?.(works, "collect", { pagesByWork }),
+        onCollectElsewhere: () => onCollectMany?.(works, "collect", { pagesByWork, choose: true }),
         onClear: clear,
       };
     }
     return null;
-  }, [active, selection, collected, batching, collectDisabled, batchDisabled, busy, onCollect, onCollectMany]);
+  }, [active, wallRef, selection, collected, batching, collectDisabled, batchDisabled, busy, onCollect, onCollectMany]);
   useInspectorSlot(reportSelection, owner, compass, null);
 
   // 详情面板显示画师眼下看着的那面墙的选择。在绘制之前报：换了安全模式时面板不会先画一帧已经藏起的作品。
   const details = useMemo<InspectorReport | null>(
-    () => (active ? { works: selection.works, pages: selection.pages, onArtist } : null),
+    () => (active ? { ...selection, onArtist } : null),
     [active, selection, onArtist],
   );
   useInspectorSlot(inspector?.report, owner, details, null);

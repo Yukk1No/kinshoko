@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
-import type { CollectedPages, CollectOptions } from "./useCollect";
+import type { CollectedPages, CollectManyOptions, CollectOptions } from "./useCollect";
 import type { Feedback } from "./useFeedback";
 import { type BatchMode, batchSteps, workState } from "./workState";
 
@@ -11,6 +11,7 @@ export type SaveStep = {
   work: PixivWork;
   bookmark: "public" | "private" | null;
   collect: boolean;
+  pages?: number[];
 };
 
 export type SaveIntent = {
@@ -29,7 +30,7 @@ export function collectSession(status: SubscriptionStatus | null, safe: boolean)
 export function saveSteps(
   works: PixivWork[],
   batch: BatchMode | null,
-  options: CollectOptions,
+  options: CollectOptions & CollectManyOptions,
   collected: CollectedPages,
   feedback: Feedback | null,
 ): SaveStep[] {
@@ -45,6 +46,7 @@ export function saveSteps(
       work,
       bookmark: want.bookmark && feedback ? (work.explicit ? "private" : "public") : null,
       collect: want.collect,
+      pages: options.pagesByWork?.get(work.id),
     };
   });
 }

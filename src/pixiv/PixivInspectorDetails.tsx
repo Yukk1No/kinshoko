@@ -595,7 +595,15 @@ function Writing({ size = 14 }: { size?: number }) {
 }
 
 /** 选了几件：排法同图库选中几张。共同的标签只读；收图只收还没收的，不写 pixiv 收藏。 */
-export function ManyDetails({ works, collecting }: { works: PixivWork[]; collecting: Collecting }) {
+export function ManyDetails({
+  works,
+  pagesByWork,
+  collecting,
+}: {
+  pagesByWork?: ReadonlyMap<string, number[]>;
+  works: PixivWork[];
+  collecting: Collecting;
+}) {
   const { t } = useTranslation(["subscriptions", "inspector"]);
   const states = works.map((work) => workState(work, collecting.collected.get(work.id)));
   const held = states.filter((state) => state.allCollected).length;
@@ -634,7 +642,7 @@ export function ManyDetails({ works, collecting }: { works: PixivWork[]; collect
                   data-kubai-trigger
                   aria-label={t("browse.collectElsewhere")}
                   disabled={collecting.batchDisabled}
-                  onClick={() => collecting.collectMany(works, "collect", { choose: true })}
+                  onClick={() => collecting.collectMany(works, "collect", { pagesByWork, choose: true })}
                 >
                   <FolderInput size={14} strokeWidth={1.75} trigger="parent" />
                 </button>
@@ -645,7 +653,7 @@ export function ManyDetails({ works, collecting }: { works: PixivWork[]; collect
                   tip={t("browse.onlyLocal")}
                   disabled={collecting.batchDisabled}
                   pending={false}
-                  onCollect={() => collecting.collectMany(works, "collect")}
+                  onCollect={() => collecting.collectMany(works, "collect", { pagesByWork })}
                 />
               )}
             </>
