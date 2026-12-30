@@ -49,10 +49,16 @@ export type FrameReport = {
 
 /** 最近秩百分位。空样本为 null。 */
 export function percentile(values: readonly number[], p: number): number | null {
-  if (!values.length) return null;
+  return percentiles(values)(p);
+}
+
+export function percentiles(values: readonly number[]) {
   const sorted = [...values].sort((a, b) => a - b);
-  const rank = Math.ceil((p / 100) * sorted.length);
-  return sorted[Math.min(sorted.length, Math.max(1, rank)) - 1];
+  return (p: number) => {
+    if (!sorted.length) return null;
+    const rank = Math.ceil((p / 100) * sorted.length);
+    return sorted[Math.min(sorted.length, Math.max(1, rank)) - 1];
+  };
 }
 
 const intervalsOf = (stamps: readonly number[]) => stamps.slice(1).map((t, i) => t - stamps[i]);
@@ -85,9 +91,10 @@ export function summarizeFrames(
   const expectedFrames60 = intervals.length ? Math.max(1, Math.round(durationMs / BUDGET.frameMs)) : 0;
   const dropRate = expectedFrames ? droppedFrames / expectedFrames : 0;
   const dropRate60 = expectedFrames60 ? droppedFrames60 / expectedFrames60 : 0;
-  const p50 = percentile(intervals, 50);
-  const p95 = percentile(intervals, 95);
-  const p99 = percentile(intervals, 99);
+  const rank = percentiles(intervals);
+  const p50 = rank(50);
+  const p95 = rank(95);
+  const p99 = rank(99);
   const has = intervals.length > 0;
   const pass = {
     p95: has && p95! <= BUDGET.p95Ms,
@@ -104,7 +111,7 @@ export function summarizeFrames(
     p50,
     p95,
     p99,
-    max: has ? Math.max(...intervals) : null,
+    max: rank(100),
     droppedFrames,
     expectedFrames,
     dropRate,

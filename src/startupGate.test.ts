@@ -127,3 +127,10 @@ describe("startup gate (#338)", () => {
     expect(result.current).toEqual({ progress: 1, released: true });
   });
 });
+
+it("cancels the startup deadline when an empty wall releases immediately", () => {
+  renderHook(() => useStartupGate());
+  expect(vi.getTimerCount()).toBe(1);
+  act(() => startupWallPage(0));
+  expect(vi.getTimerCount()).toBe(0);
+});

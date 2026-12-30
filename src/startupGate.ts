@@ -12,11 +12,11 @@ export type StartupGate = {
   released: boolean;
 };
 
-let opened = false;
+const initial: StartupGate = { progress: 0.08, released: false };
 let target: number | null = null;
 let mounted: number | null = null;
 let shown = 0;
-let state: StartupGate = { progress: 0.08, released: false };
+let state = initial;
 let timer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 
@@ -27,24 +27,21 @@ function publish(next: StartupGate) {
 }
 
 function update() {
-  if (state.released) return;
+  if (state.released || target === null) return;
   // 只有挂上墙的卡片会加载缩略图：窗口小、图很竖时首屏不到 20 张，按挂上的张数等。
-  const goal = target === null ? null : Math.min(target, mounted ?? target);
-  if (goal !== null && shown >= goal) return publish({ progress: 1, released: true });
-  const progress = goal === null ? (opened ? 0.4 : 0.08) : 0.5 + (0.5 * shown) / goal;
-  publish({ progress, released: false });
+  const goal = Math.min(target, mounted ?? target);
+  if (shown >= goal) return releaseStartup();
+  publish({ progress: 0.5 + (0.5 * shown) / goal, released: false });
 }
 
 /** 上次的资料库打开了（加载页的第一段）。 */
 export function startupLibraryOpened(): void {
-  opened = true;
-  update();
+  if (!state.released && target === null) publish({ progress: 0.4, released: false });
 }
 
 /** 图片墙第一页到了：首屏要等的缩略图数是这一页的前 {@link FIRST_SCREEN} 张，空墙直接放行。 */
 export function startupWallPage(cards: number): void {
   if (target !== null) return;
-  opened = true;
   target = Math.min(FIRST_SCREEN, Math.max(0, cards));
   update();
 }
@@ -58,19 +55,19 @@ export function startupWallMounted(cards: number): void {
 
 /** 图片墙一张缩略图显示了。 */
 export function startupThumbnailShown(): void {
+  if (state.released) return;
   shown += 1;
   update();
 }
 
 /** 图片墙一张缩略图加载失败：同样推进首屏结算，不拖满超时。 */
-export function startupThumbnailFailed(): void {
-  shown += 1;
-  update();
-}
+export const startupThumbnailFailed = startupThumbnailShown;
 
 /** 不再等首屏：打不开资料库、没有图片墙可等，或超时。 */
 export function releaseStartup(): void {
-  if (!state.released) publish({ progress: 1, released: true });
+  if (state.released) return;
+  if (timer) clearTimeout(timer);
+  publish({ progress: 1, released: true });
 }
 
 function subscribe(listener: () => void) {
@@ -90,11 +87,10 @@ export function useStartupGate(): StartupGate {
 
 /** 测试用：回到页面刚加载时。 */
 export function resetStartupGate(): void {
-  opened = false;
   target = null;
   mounted = null;
   shown = 0;
-  state = { progress: 0.08, released: false };
+  state = initial;
   if (timer) clearTimeout(timer);
   timer = null;
 }

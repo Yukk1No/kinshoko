@@ -2,7 +2,6 @@ import { useCallback, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Pin } from "kubai-icons-react/line";
 import type { GroupSummary } from "../bindings/GroupSummary";
-import type { ReferenceGroupView } from "../bindings/ReferenceGroupView";
 import { formatNumber } from "../i18n/format";
 import { describeCommandError, errorText } from "../ipc/commandError";
 import { EmptyState } from "../ui/EmptyState";
@@ -12,7 +11,7 @@ import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
 import { useFocusAfter } from "./deskFocus";
 import { DeskLayout } from "./DeskLayout";
-import { entriesOf, isClosed, type Entry, type TileRegion } from "./groupMembers";
+import { isClosed, type Entry, type TileRegion } from "./groupMembers";
 import { groupLabel } from "./groupLabel";
 import { MemberPlates } from "./MemberPlates";
 
@@ -35,7 +34,7 @@ function ShelfHead({ title, count, children }: { title: string; count: number; c
  */
 export function DeskGroupPage({
   group,
-  view,
+  entries: loaded,
   viewError,
   libraryNames,
   onRetry,
@@ -45,7 +44,7 @@ export function DeskGroupPage({
 }: {
   group: GroupSummary;
   /** 成员视图；还没读回来时为 `undefined`。 */
-  view: ReferenceGroupView | undefined;
+  entries: Entry[] | undefined;
   viewError: unknown;
   libraryNames: ReadonlyMap<string, string>;
   onRetry: () => void;
@@ -56,7 +55,7 @@ export function DeskGroupPage({
   const { t } = useTranslation("desktop");
   const page = useRef<HTMLDivElement>(null);
   const focusAfter = useFocusAfter(page);
-  const entries = view ? entriesOf(view) : [];
+  const entries = loaded ?? [];
   const pinned = entries.filter((e) => !isClosed(e));
   const closed = entries.filter(isClosed);
   // 还有图在桌面上时，刚关的在前；整组都不在时照参考组里的先后。
@@ -108,7 +107,7 @@ export function DeskGroupPage({
         {describeCommandError(group.problem)}
       </p>
     );
-  } else if (!view) {
+  } else if (!loaded) {
     body = viewError ? (
       <RetryNotice variant="inline" reason={errorText(viewError)} label={t("deskPanel.retry")} onRetry={onRetry} />
     ) : null;
@@ -124,7 +123,7 @@ export function DeskGroupPage({
         className="desk-scroll"
         role="group"
         aria-label={t("groups.membersLabel", { name: groupLabel(group) })}
-        aria-busy={!view && !viewError && !group.problem ? true : undefined}
+        aria-busy={!loaded && !viewError && !group.problem ? true : undefined}
       >
         {body && <div className="desk-page-note">{body}</div>}
         {pinned.length > 0 && (

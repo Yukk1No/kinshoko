@@ -112,13 +112,14 @@ export function DeskGroupsPanel({ lists, collapse }: Host & { lists: DeskLists }
   const paneRef = useRef<HTMLElement>(null);
   const focusAfter = useFocusAfter(paneRef);
 
-  const all = [...lists.favorites, ...lists.recent, ...lists.older];
+  const all = useMemo(() => [...lists.favorites, ...lists.recent, ...lists.older], [lists]);
   const group = all.find((g) => g.id === lists.onDesk) ?? null;
   // 桌面空了，换组的浮层随页标题消失；不清掉的话，下一组一开出来它会自己弹开。
   if (group === null && switching) setSwitching(false);
   const members = useDeskGroupView(group && !group.problem ? group.id : null);
   const view = members.value ?? undefined;
-  const days = useMemo(() => (view ? memberDays(entriesOf(view)) : []), [view]);
+  const entries = useMemo(() => (view ? entriesOf(view) : undefined), [view]);
+  const days = useMemo(() => (entries ? memberDays(entries) : []), [entries]);
   const byDay = group !== null && splitting === group.id && days.length > 1;
 
   const reportError = useCallback((e: unknown) => toast.error(errorText(e)), [toast]);
@@ -127,7 +128,10 @@ export function DeskGroupsPanel({ lists, collapse }: Host & { lists: DeskLists }
   const noView = useCallback(() => members.value === null, [members.value]);
   useMirrorErrorReport(members.error, reportError, noView);
 
-  const { repinAll, prune, removeMember, showMember, split, removeGroup } = useDeskGroupActions(paneRef, focusAfter);
+  const { run, repinAll, prune, removeMember, showMember, split, removeGroup } = useDeskGroupActions(
+    paneRef,
+    focusAfter,
+  );
 
   const openDays = (id: string) => {
     focusAfter(firstOf(".desk-back"));
@@ -143,16 +147,6 @@ export function DeskGroupsPanel({ lists, collapse }: Host & { lists: DeskLists }
   useEffect(() => {
     if (stale) closeDays();
   }, [stale, closeDays]);
-
-  const run = async (action: () => Promise<unknown>, done?: (value: unknown) => string | null) => {
-    try {
-      const value = await action();
-      const text = done?.(value);
-      if (text) toast.show({ title: text, tone: "success" });
-    } catch (e) {
-      toast.error(errorText(e));
-    }
-  };
 
   const pick = (g: GroupSummary) => {
     setSwitching(false);
@@ -196,7 +190,7 @@ export function DeskGroupsPanel({ lists, collapse }: Host & { lists: DeskLists }
               }
             : undefined
         }
-        onPrune={() => void prune(g.id, view ? captureCount(entriesOf(view).filter(isClosed)) : 0)}
+        onPrune={() => void prune(g.id, entries ? captureCount(entries.filter(isClosed)) : 0)}
         onExport={() =>
           void run(
             () => exportReferenceGroupPackage(g.id),
@@ -347,7 +341,7 @@ export function DeskGroupsPanel({ lists, collapse }: Host & { lists: DeskLists }
       <DeskGroupPage
         key={group.id}
         group={group}
-        view={view}
+        entries={entries}
         viewError={members.error}
         libraryNames={libraryNames}
         onRetry={members.retry}

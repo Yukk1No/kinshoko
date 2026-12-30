@@ -7,7 +7,6 @@ import { cancelCapture, captureReadout, captureReady, captureUrl, finishCapture,
 import {
   dragSelection,
   editSelection,
-  reachEdges,
   selectionPart,
   toDevicePx,
   type Point,
@@ -78,10 +77,7 @@ export function CaptureOverlay() {
       );
     };
     const off = listen("capture-session", refresh);
-    void off.then(() => {
-      if (!alive) return;
-      refresh();
-    });
+    void off.then(refresh);
     return () => {
       alive = false;
       delete document.documentElement.dataset.captureListening;
@@ -156,13 +152,7 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
     y: toDevicePx(e.clientY, dpr),
   });
 
-  /** 拖动中的选区，拖到显示器边上时补到边缘（框选窗口让出了最下面一行，#230）。 */
-  const drag = (previous: Rect | null, from: Point, to: Point) => {
-    const next = dragSelection(previous, from, to);
-    return next && next !== previous ? reachEdges(next, screen) : next;
-  };
-
-  const partAt = (point: Point) => (rect ? selectionPart(rect, point, Math.round(GRIP_REACH * dpr)) : "outside");
+  const partAt = (point: Point) => (rect ? selectionPart(rect, point, toDevicePx(GRIP_REACH, dpr)) : "outside");
 
   /** 拖动到 `to` 时的选区：选区外重新框选，内部移动，边或角调整大小。 */
   const follow = (to: Point) => {
@@ -172,7 +162,7 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
     setRect((previous) => {
       const next =
         part === "outside" || !before
-          ? drag(previous, from, to)
+          ? dragSelection(previous, from, to, screen)
           : editSelection(before, part, to.x - from.x, to.y - from.y, screen);
       return previous && next && sameRect(previous, next) ? previous : next;
     });

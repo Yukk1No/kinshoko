@@ -12,10 +12,7 @@ async function checkImageDecode(): Promise<CapabilityCheck> {
   try {
     image.src = WHITE_PNG;
     return await Promise.race<CapabilityCheck>([
-      image.decode().then(
-        () => (image.naturalWidth === 1 && image.naturalHeight === 1 ? "available" : "failed"),
-        () => "failed",
-      ),
+      image.decode().then(() => (image.naturalWidth === 1 && image.naturalHeight === 1 ? "available" : "failed")),
       new Promise<CapabilityCheck>((resolve) => {
         timer = setTimeout(() => resolve("timedOut"), 5000);
       }),

@@ -9,6 +9,8 @@
 // 在淡入结束时撤下（src/styles.css 的 `.card img[data-loaded]`）。所以统计里不含这 160 ms 的淡入；
 // 若要按“占位图完全消失”判定，在完成延迟上加 160 ms（instant 的缓存命中不淡入，不用加）。
 
+import { percentiles } from "./frameStats";
+
 export const REPLACEMENT_BUDGET_MS = 100;
 
 export type ReplacementReport = {
@@ -33,33 +35,27 @@ export type ReplacementReport = {
   pass: boolean;
 };
 
-const quantile = (sorted: number[], q: number) =>
-  sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)] : null;
-
 /** 由各区间的结果汇总；纯函数。 */
 export function summarizeReplacement(
   intervals: { latency?: number; abandonedAfter?: number; pendingFor?: number; instant?: boolean }[],
   budgetMs = REPLACEMENT_BUDGET_MS,
 ): ReplacementReport {
-  const done = intervals
-    .filter((i) => i.latency !== undefined)
-    .map((i) => i.latency!)
-    .sort((a, b) => a - b);
+  const done = intervals.filter((i) => i.latency !== undefined).map((i) => i.latency!);
+  const rank = percentiles(done);
   const abandoned = intervals.filter((i) => i.abandonedAfter !== undefined);
   const pending = intervals.filter((i) => i.pendingFor !== undefined);
   const overBudget = done.filter((ms) => ms > budgetMs).length;
   const abandonedOverBudget = abandoned.filter((i) => i.abandonedAfter! > budgetMs).length;
   const pendingAtEndOverBudget = pending.filter((i) => i.pendingFor! > budgetMs).length;
-  const p95 = quantile(done, 0.95);
   return {
     completed: done.length,
     // 进入时已加载、但 decode() 失败或解码前离开的区间没到终点，不算缓存命中。
     instant: intervals.filter((i) => i.instant && i.latency !== undefined).length,
     overBudget,
-    p50: quantile(done, 0.5),
-    p95,
-    p99: quantile(done, 0.99),
-    max: done.length ? done[done.length - 1] : null,
+    p50: rank(50),
+    p95: rank(95),
+    p99: rank(99),
+    max: rank(100),
     abandoned: abandoned.length,
     abandonedOverBudget,
     pendingAtEnd: pending.length,

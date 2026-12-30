@@ -5,7 +5,9 @@
 // （data-selection），详情与标签也都不再留着上一张的（aria-busy）。时间从点击到满足条件的那一帧为止，
 // 精度是一帧。只量主窗口的“选中一张”：来源整理（.workspace-sources）走另一条读取，跳过。
 
-import { browserEnv, type ProbeEnv } from "./frameProbe";
+import { browserEnv, nextFrame, type ProbeEnv } from "./frameProbe";
+
+import { percentiles } from "./frameStats";
 
 export const INSPECTOR_BUDGET_MS = 100;
 
@@ -25,21 +27,18 @@ export type InspectorReport = {
   pass: boolean;
 };
 
-const quantile = (sorted: number[], q: number) =>
-  sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)] : null;
-
 export function summarizeSelections(
   samples: number[],
   { timedOut, skipped }: { timedOut: number; skipped: number },
 ): InspectorReport {
-  const sorted = [...samples].sort((a, b) => a - b);
-  const overBudget = sorted.filter((ms) => ms > INSPECTOR_BUDGET_MS).length;
+  const rank = percentiles(samples);
+  const overBudget = samples.filter((ms) => ms > INSPECTOR_BUDGET_MS).length;
   return {
     samples,
     measured: samples.length,
-    p50: quantile(sorted, 0.5),
-    p95: quantile(sorted, 0.95),
-    max: sorted.length ? sorted[sorted.length - 1] : null,
+    p50: rank(50),
+    p95: rank(95),
+    max: rank(100),
     overBudget,
     timedOut,
     skipped,
@@ -59,8 +58,6 @@ export function inspectorShows(inspector: ParentNode, id: string): boolean {
   if (marker?.getAttribute("data-selection") !== id) return false;
   return !busy(inspector.querySelector(".selection-detail")) && !busy(inspector.querySelector(".tag-panel"));
 }
-
-const nextFrame = (env: ProbeEnv) => new Promise<number>((resolve) => env.raf(resolve));
 
 export type SelectionOptions = {
   wall: HTMLElement;

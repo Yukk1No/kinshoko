@@ -8,10 +8,10 @@ const PATIENCE_MS = 2000;
 
 /** 按顺序取第一个找得到的元素。 */
 export const firstOf =
-  (...selectors: string[]): FocusPick =>
+  (...choices: (string | FocusPick)[]): FocusPick =>
   (root) => {
-    for (const selector of selectors) {
-      const found = root.querySelector<HTMLElement>(selector);
+    for (const choice of choices) {
+      const found = typeof choice === "string" ? root.querySelector<HTMLElement>(choice) : choice(root);
       if (found) return found;
     }
     return null;

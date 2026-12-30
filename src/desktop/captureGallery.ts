@@ -69,14 +69,11 @@ export function dayAt(gallery: HTMLElement | null, clientY: number): string | nu
 export function neighbourAfter(ids: readonly string[], removed: ReadonlySet<string>): string | null {
   const first = ids.findIndex((id) => removed.has(id));
   if (first < 0) return null;
-  const after = ids.slice(first).find((id) => !removed.has(id));
-  if (after) return after;
-  return (
-    ids
-      .slice(0, first)
-      .reverse()
-      .find((id) => !removed.has(id)) ?? null
-  );
+  for (let i = first + 1; i < ids.length; i++) {
+    if (!removed.has(ids[i])) return ids[i];
+  }
+  // first 是第一个被删的位置，前一张一定还在。
+  return ids[first - 1] ?? null;
 }
 
 /** 收藏回执里的实际位置，写成“图库 / 文件夹”。 */
