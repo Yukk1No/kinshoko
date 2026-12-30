@@ -13,6 +13,8 @@ const ENABLED: [u8; 12] = [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 pub(super) enum Registration {
     Missing,
+    // Owned by this executable, but would open the main window on login.
+    NeedsArgs,
     Enabled,
     // The approval can survive removal of its Run entry.
     Disabled,
@@ -32,6 +34,9 @@ impl Registration {
     ) -> Result<(), CommandError> {
         if matches!(self, Self::Disabled) && !explicit {
             return Ok(());
+        }
+        if matches!(self, Self::NeedsArgs) && !on {
+            return disable();
         }
         apply_autostart_change(self.enabled(), on, enable, disable)
     }
@@ -80,11 +85,40 @@ impl<'a> Startup<'a> {
                 .open(RUN)
                 .and_then(|key| key.get_string(self.name)),
         )?;
-        if command.is_some_and(|command| targets(&command, &self.exe)) {
-            Ok(Registration::Enabled)
-        } else {
-            Ok(Registration::Missing)
+        Ok(match command {
+            Some(cmd) if cmd.trim() == self.command() => Registration::Enabled,
+            Some(cmd) if targets(&cmd, &self.exe) => Registration::NeedsArgs,
+            _ => Registration::Missing,
+        })
+    }
+
+    fn command(&self) -> String {
+        format!(r#""{}" {AUTOSTART_ARG}"#, self.exe)
+    }
+
+    fn enable(&self, approval: Option<&Key>) -> Result<(), CommandError> {
+        let run = self.root.create(RUN).map_err(CommandError::system)?;
+        let Some(approval) = approval else {
+            return run
+                .set_string(self.name, self.command())
+                .map_err(CommandError::system);
+        };
+
+        // Preserve the original type as well as the bytes, including REG_EXPAND_SZ.
+        let before = optional(run.get_value(self.name)).map_err(CommandError::system)?;
+        run.set_string(self.name, self.command())
+            .map_err(CommandError::system)?;
+        if let Err(error) = approval.set_bytes(self.name, Type::Bytes, &ENABLED) {
+            let restored = match before {
+                Some(old) => run.set_value(self.name, &old),
+                None => run.remove_value(self.name),
+            };
+            if let Err(rollback) = restored {
+                crate::run_log::warn("restore Run value", rollback);
+            }
+            return Err(CommandError::system(error));
         }
+        Ok(())
     }
 
     pub(super) fn update(&self, on: bool, explicit: bool) -> Result<(), CommandError> {
@@ -94,20 +128,11 @@ impl<'a> Startup<'a> {
             on,
             explicit,
             || {
-                let command = format!(r#""{}" {AUTOSTART_ARG}"#, self.exe);
-                self.root
-                    .create(RUN)
-                    .and_then(|key| key.set_string(self.name, command))
+                let approval = vetoed
+                    .then(|| self.root.options().write().open(APPROVED))
+                    .transpose()
                     .map_err(CommandError::system)?;
-                if vetoed {
-                    self.root
-                        .options()
-                        .write()
-                        .open(APPROVED)
-                        .and_then(|key| key.set_bytes(self.name, Type::Bytes, &ENABLED))
-                        .map_err(CommandError::system)?;
-                }
-                Ok(())
+                self.enable(approval.as_ref())
             },
             || {
                 optional(
@@ -255,8 +280,60 @@ mod tests {
     }
 
     #[test]
+    fn missing_background_argument_is_repaired_or_removed() {
+        let hive = TestHive::new();
+        let root = hive.key();
+        let startup = Startup {
+            root: &root,
+            name: NAME,
+            exe: EXE.into(),
+        };
+        let run = root.create(RUN).unwrap();
+        for on in [true, false] {
+            run.set_string(NAME, format!(r#""{EXE}""#)).unwrap();
+            assert!(!startup.read().unwrap().enabled());
+            startup.update(on, false).unwrap();
+            assert_eq!(
+                optional(run.get_string(NAME)).unwrap().as_deref(),
+                on.then_some(COMMAND)
+            );
+        }
+    }
+
+    #[test]
+    fn failed_approval_restores_the_exact_run_value_or_its_absence() {
+        let hive = TestHive::new();
+        let root = hive.key();
+        let startup = Startup {
+            root: &root,
+            name: NAME,
+            exe: EXE.into(),
+        };
+        let run = root.create(RUN).unwrap();
+        root.create(APPROVED)
+            .unwrap()
+            .set_bytes(NAME, Type::Bytes, &DISABLED)
+            .unwrap();
+        let read_only = root.open(APPROVED).unwrap();
+        for existing in [false, true] {
+            if existing {
+                run.set_expand_string(NAME, OLD).unwrap();
+            }
+            let before = optional(run.get_value(NAME)).unwrap();
+            assert!(startup.enable(Some(&read_only)).is_err());
+            assert_eq!(optional(run.get_value(NAME)).unwrap(), before);
+            assert_eq!(&*read_only.get_value(NAME).unwrap(), &DISABLED);
+        }
+    }
+
+    #[test]
     fn only_explicit_enable_overrides_a_windows_veto_even_after_a_move_or_removal() {
-        for command in [Some(COMMAND), Some(OLD), None] {
+        for command in [
+            Some(COMMAND),
+            Some(OLD),
+            Some(r#""D:\New Location\Kinshoko.exe""#),
+            None,
+        ] {
             let hive = TestHive::new();
             let root = hive.key();
             let startup = Startup {
