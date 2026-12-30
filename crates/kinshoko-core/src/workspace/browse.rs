@@ -9,6 +9,19 @@ pub(super) fn byte_id(id: &str) -> &str {
     id.split_once(':').map_or(id, |(sha, _)| sha)
 }
 
+impl Provider {
+    fn workspace_source(&self, image: &ProviderImage, matches: bool) -> WorkspaceSource {
+        WorkspaceSource {
+            library_id: self.registration.library.id.clone(),
+            library_name: self.registration.library.name.clone(),
+            image_id: image.id.clone(),
+            deleted: image.deleted,
+            unavailable: self.registration.unavailable.clone(),
+            matches,
+        }
+    }
+}
+
 mod colors;
 mod common_tags;
 mod matches;
@@ -132,14 +145,7 @@ impl Workspace {
                 if requested {
                     shown = Some((provider, image));
                 }
-                sources.push(WorkspaceSource {
-                    library_id: provider.registration.library.id.clone(),
-                    library_name: provider.registration.library.name.clone(),
-                    image_id: image.id.clone(),
-                    deleted: image.deleted,
-                    unavailable: provider.registration.unavailable.clone(),
-                    matches: requested,
-                });
+                sources.push(provider.workspace_source(image, requested));
             }
         }
         let (provider, image) = shown.ok_or(Error::UnknownImage)?;
@@ -290,16 +296,14 @@ fn collect_rows<'s>(
                 &scope,
                 &snapshot.conditions_for(&query.conditions, id, safe),
             )?;
-            if library.provider_revision()? != (provider.list, provider.revision) {
-                return Err(Error::CursorExpired.into());
-            }
+            provider.confirm_reader(&library)?;
             ProviderMatch::Filtered(std::sync::Arc::new(found))
         };
         let mut record = |i, image: &'s ProviderImage| {
             let source = (p, i);
             let added = addition_key(&query.scope, provider, image);
             if query.scope == WorkspaceScope::Trash {
-                if !safe || !snapshot.adult.contains(&image.sha256) {
+                if snapshot.visible_hash(&image.sha256, safe) {
                     copies.push((added, source));
                 }
                 return;
@@ -338,7 +342,7 @@ fn collect_rows<'s>(
     }
     let mut sorted: Vec<_> = matched
         .into_iter()
-        .filter(|(sha, _)| !safe || !snapshot.adult.contains(sha))
+        .filter(|(sha, _)| snapshot.visible_hash(sha, safe))
         .collect();
     sorted.sort_unstable_by(|(a, (a_key, _)), (b, (b_key, _))| {
         b_key.cmp(a_key).then_with(|| a.cmp(b))

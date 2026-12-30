@@ -26,7 +26,7 @@ pub(super) type Sets = FastMap<i64, ImageSetPage>;
 pub(super) fn read_sets(conn: &rusqlite::Connection) -> Result<Sets, Error> {
     let mut sets = Sets::default();
     let mut links = FastMap::<i64, (String, ImageSetPage)>::default();
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT i.seq,s.source,s.location,s.url,i.original_name
          FROM image_source AS s JOIN image AS i ON i.id=s.image_id
          WHERE s.source GLOB 'pixiv:*' OR s.url IS NOT NULL ORDER BY s.rowid",
@@ -93,14 +93,13 @@ pub(super) fn read_images(
             format!(" {prefix} {column} IN (SELECT image_id FROM provider_change WHERE seq > ?1)")
         })
     };
-    let args: Vec<i64> = since.into_iter().collect();
     let mut folders = FastMap::<String, Vec<String>>::default();
     {
-        let mut stmt = conn.prepare(&format!(
+        let mut stmt = conn.prepare_cached(&format!(
             "SELECT image_id,folder_id FROM folder_member{}",
             only("WHERE", "image_id")
         ))?;
-        for row in stmt.query_map(params_from_iter(&args), |r| {
+        for row in stmt.query_map(params_from_iter(since), |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
         })? {
             let (image, folder) = row?;
@@ -109,24 +108,24 @@ pub(super) fn read_images(
     }
     let mut sources = FastMap::<String, Records>::default();
     if since.is_some() {
-        let mut stmt = conn.prepare(&format!(
+        let mut stmt = conn.prepare_cached(&format!(
             "SELECT image_id,source,location,url FROM image_source WHERE (source GLOB 'pixiv:*' OR url IS NOT NULL){} ORDER BY rowid",
             only("AND", "image_id")
         ))?;
-        for row in stmt.query_map(params_from_iter(&args), |r| {
+        for row in stmt.query_map(params_from_iter(since), |r| {
             Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
         })? {
             let (image, record) = row?;
             sources.entry(image).or_default().push(record);
         }
     }
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT id,sha256,seq,width,height,{},deleted_at,original_name,imported_at,{COLLECTED_AT} FROM image{} ORDER BY seq DESC",
         rating::effective_image_rank_sql(),
         only("WHERE", "id")
     ))?;
     let images = stmt
-        .query_map(params_from_iter(&args), |r| {
+        .query_map(params_from_iter(since), |r| {
             let id: String = r.get(0)?;
             let set = match sources.remove(&id) {
                 Some(records) => image_set(&records, r.get_ref(7)?.as_str()?),

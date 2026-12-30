@@ -179,22 +179,21 @@ pub(super) fn placement_moved(
     placement_id: &str,
     operation: &str,
 ) -> Result<bool, Error> {
-    Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM capture_move WHERE role = 'local' AND placement_id = ?1
-                        AND operation_id <> ?2
-                        AND json_extract(detail, '$.changed') = 1)",
-        params![placement_id, operation],
-        |r| r.get(0),
-    )?)
+    Ok(conn
+        .prepare_cached(
+            "SELECT 1 FROM capture_move WHERE role = 'local' AND placement_id = ?1
+             AND operation_id <> ?2 AND json_extract(detail, '$.changed') = 1",
+        )?
+        .exists(params![placement_id, operation])?)
 }
 
 pub(super) fn require_unreserved(conn: &Connection, ids: &[String]) -> Result<(), Error> {
     let mut stmt = conn.prepare_cached(
-        "SELECT EXISTS (SELECT 1 FROM capture_move WHERE image_id = ?1
-                        AND role IN ('source', 'target') AND phase <> 'applied')",
+        "SELECT 1 FROM capture_move WHERE image_id = ?1
+         AND role IN ('source', 'target') AND phase <> 'applied'",
     )?;
     for id in ids {
-        if stmt.query_row([id], |row| row.get::<_, bool>(0))? {
+        if stmt.exists([id])? {
             return conflict();
         }
     }
@@ -205,18 +204,20 @@ pub(super) fn require_unreserved(conn: &Connection, ids: &[String]) -> Result<()
 /// 也不能另建一张同内容的图。
 pub(super) fn sha_reserved(conn: &Connection, sha: &str) -> Result<bool, Error> {
     Ok(conn
-        .prepare_cached(
-            "SELECT EXISTS (SELECT 1 FROM capture_move WHERE sha256 = ?1 AND phase <> 'applied')",
-        )?
-        .query_row([sha], |row| row.get(0))?)
+        .prepare_cached("SELECT 1 FROM capture_move WHERE sha256 = ?1 AND phase <> 'applied'")?
+        .exists([sha])?)
 }
 
 fn read_rows(conn: &Connection, sql: &str, key: &str) -> rusqlite::Result<Vec<Row>> {
     let mut stmt = conn.prepare_cached(sql)?;
-    let names: Vec<String> = stmt.column_names().iter().map(|n| n.to_string()).collect();
     let rows = stmt.query_map([key], |row| {
-        (0..names.len())
-            .map(|i| Ok((names[i].clone(), Cell::read(row.get_ref(i)?))))
+        (0..row.as_ref().column_count())
+            .map(|i| {
+                Ok((
+                    row.as_ref().column_name(i)?.to_owned(),
+                    Cell::read(row.get_ref(i)?),
+                ))
+            })
             .collect::<rusqlite::Result<Row>>()
     })?;
     rows.collect()

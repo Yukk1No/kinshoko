@@ -282,18 +282,12 @@ impl BrowseResult {
             .map(|&(p, i)| {
                 let provider = &self.snapshot.providers[p];
                 let source = &provider.images[i];
-                WorkspaceSource {
-                    library_id: provider.registration.library.id.clone(),
-                    library_name: provider.registration.library.name.clone(),
-                    image_id: source.id.clone(),
-                    deleted: source.deleted,
-                    unavailable: provider.registration.unavailable.clone(),
-                    matches: if self.separate_copies {
-                        p == provider_index && i == image_index
-                    } else {
-                        self.providers[p].includes(source)
-                    },
-                }
+                let matches = if self.separate_copies {
+                    (p, i) == (provider_index, image_index)
+                } else {
+                    self.providers[p].includes(source)
+                };
+                provider.workspace_source(source, matches)
             })
             .collect();
         WorkspaceCard {

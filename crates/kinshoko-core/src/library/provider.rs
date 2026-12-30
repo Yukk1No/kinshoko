@@ -112,11 +112,10 @@ impl RatingSeed<'_> {
 
 impl Library {
     pub(crate) fn has_search_folder(&self, id: &str) -> Result<bool, Error> {
-        Ok(self.inner.readers.get().query_row(
-            "SELECT EXISTS (SELECT 1 FROM folder WHERE id = ?1)",
-            [id],
-            |row| row.get(0),
-        )?)
+        let conn = self.inner.readers.get();
+        Ok(conn
+            .prepare_cached("SELECT 1 FROM folder WHERE id = ?1")?
+            .exists([id])?)
     }
 
     /// A detached legacy library stays read-only. If it has a registered Eagle
@@ -125,19 +124,14 @@ impl Library {
         if self.inner.tracks_eagle_paths {
             return Ok(false);
         }
-        Ok(self.inner.readers.get().query_row(
-            "SELECT EXISTS (SELECT 1 FROM import_source)",
-            [],
-            |row| row.get(0),
-        )?)
+        let conn = self.inner.readers.get();
+        Ok(conn
+            .prepare_cached("SELECT 1 FROM import_source")?
+            .exists([])?)
     }
 
     pub(crate) fn provider_revision(&self) -> Result<(i64, i64), Error> {
-        Ok(self.inner.readers.get().query_row(
-            "SELECT (SELECT value FROM list_revision),(SELECT value FROM vocabulary_revision)",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?)
+        revisions(&self.inner.readers.get())
     }
 
     /// Connection-local version on the reader used for tracked membership.
@@ -421,11 +415,11 @@ pub(crate) struct ProviderDelta {
 }
 
 fn revisions(conn: &rusqlite::Connection) -> Result<(i64, i64), Error> {
-    Ok(conn.query_row(
-        "SELECT (SELECT value FROM list_revision),(SELECT value FROM vocabulary_revision)",
-        [],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?)
+    Ok(conn
+        .prepare_cached(
+            "SELECT (SELECT value FROM list_revision),(SELECT value FROM vocabulary_revision)",
+        )?
+        .query_row([], |r| Ok((r.get(0)?, r.get(1)?)))?)
 }
 
 /// `beside`: the image sets read on another connection, used when read at the same revisions.

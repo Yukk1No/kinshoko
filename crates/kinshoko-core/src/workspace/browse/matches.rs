@@ -279,9 +279,7 @@ impl Workspace {
                 }
                 let tree = snapshot.conditions_for(&query.conditions, id, safe);
                 let membership = library.tracked_matches(&scope, &tree)?;
-                if library.provider_revision()? != (p.list, p.revision) {
-                    return Err(Error::CursorExpired.into());
-                }
+                p.confirm_reader(&library)?;
                 filters.0.insert(
                     id.clone(),
                     SourceFilter {
