@@ -223,6 +223,7 @@ fn share_round_trip_restores_live_images_folders_notes_links_rating_and_tags() {
     let preview = read_share_package(&out).unwrap();
     assert_eq!(preview.library_name, "角色参考");
     assert_eq!(preview.image_count, 1);
+    assert_eq!(preview.total_bytes, before.total_bytes);
 
     let restored = Library::create(&dir.path().join("restored"), "角色参考 2").unwrap();
     import_share_package(&out, &restored, None, &mut tick).unwrap();
@@ -905,4 +906,23 @@ fn private_share_reserves_completion_until_members_and_smart_folders_commit() {
         );
         assert_eq!(last.unwrap().done_files, 1);
     }
+}
+
+#[test]
+fn share_export_rejects_original_paths_outside_the_store_before_opening_files() {
+    let (dir, library, _) = fixture();
+    let db = rusqlite::Connection::open(library.info().root.join(crate::library::DB_FILE)).unwrap();
+    db.execute("UPDATE image SET rel_path='../source.png'", [])
+        .unwrap();
+    let out = dir.path().join("invalid.ksk");
+    let result = library.export_share_package(
+        &out,
+        ShareExportOptions::default(),
+        None,
+        &[],
+        VolumeLimits::default(),
+        &mut tick,
+    );
+    assert!(result.is_err());
+    assert!(!out.exists());
 }

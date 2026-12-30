@@ -47,6 +47,25 @@ pub(super) fn reconcile(conn: &mut Connection, root: &Path) -> Result<Reconciled
         .collect::<Result<Vec<_>, _>>()?
     };
 
+    // Recovered databases carry paths from the source device. Validate the
+    // entire active batch before the first filesystem mutation.
+    for item in pending.iter().filter(|item| !item.rel_path.is_empty()) {
+        if !super::backup::safe_key(&item.rel_path)
+            || !matches!(item.staging_path.split_once('/'), Some((STAGING_DIR, name))
+                if super::backup::safe_component(name) && !name.contains('/'))
+        {
+            return Err(Error::NotALibrary(root.to_owned()));
+        }
+    }
+    {
+        let mut removals = conn.prepare("SELECT rel_path FROM original_removal")?;
+        let mut rows = removals.query([])?;
+        while let Some(row) = rows.next()? {
+            if !super::backup::safe_key(&row.get::<_, String>(0)?) {
+                return Err(Error::NotALibrary(root.to_owned()));
+            }
+        }
+    }
     withdraw(conn, root, &pending, true)?;
 
     // 永久删除提交后没来得及清除的原文件，接着清。
@@ -342,12 +361,19 @@ pub(super) struct Recovery {
     scan: Option<Arc<OnceLock<Result<RecoveryReport, Failure>>>>,
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static SCANS_STARTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Recovery {
     pub(super) fn start(
         root: PathBuf,
         library_id: String,
         required: Reconciled,
     ) -> Result<Self, Error> {
+        #[cfg(test)]
+        SCANS_STARTED.set(SCANS_STARTED.get() + 1);
         let result = Arc::new(OnceLock::new());
         let worker = Arc::clone(&result);
         let mut report = required.report.clone();
@@ -415,6 +441,9 @@ pub(super) fn orphans(
                 files.insert(child);
             }
         }
+    }
+    if cancelled() {
+        return Ok(None);
     }
     let conn = super::store::inspect_db(&root.join(super::DB_FILE))?;
     let mut stmt =
@@ -525,6 +554,38 @@ mod tests {
                 "batch {n}"
             );
         }
+    }
+
+    #[test]
+    fn cancelled_inventory_skips_opening_the_database_after_the_walk() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(ORIGINALS_DIR)).unwrap();
+        let walked = std::cell::Cell::new(false);
+        assert!(
+            orphans(dir.path(), || walked.replace(true))
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn reconcile_validates_pending_paths_before_withdrawing_any_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut db =
+            super::super::store::create_db(&root.join(super::super::DB_FILE), "test").unwrap();
+        std::fs::create_dir(root.join(STAGING_DIR)).unwrap();
+        for (id, stage) in [("a", ".staging/first"), ("b", "unrelated")] {
+            std::fs::write(root.join(stage), b"keep").unwrap();
+            db.execute(
+                "INSERT INTO import_pending(id,sha256,size,staging_path,rel_path,target_existed,location,created_at)
+                 VALUES(?1,?1,4,?2,'originals/ab/file.png',1,'source',1)",
+                [id, stage],
+            ).unwrap();
+        }
+        assert!(reconcile(&mut db, root).is_err());
+        assert!(root.join(".staging/first").exists());
+        assert!(root.join("unrelated").exists());
     }
 
     #[test]

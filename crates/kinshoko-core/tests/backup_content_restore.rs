@@ -315,7 +315,16 @@ fn content_restore_fault_child() {
         &catalog,
     ));
     if std::env::var("KINSHOKO_FAULT_ACTION").as_deref() == Ok("error") {
-        assert!(result.is_err());
+        use kinshoko_core::backup::{BackupError, RestoreProblem};
+        let Err(error) = result else {
+            panic!("fault did not interrupt restore");
+        };
+        assert!(
+            !matches!(&error, BackupError::Incomplete(reason)
+                if matches!(**reason, RestoreProblem::RollbackIncomplete { .. })),
+            "inline rollback failed at {:?}: {error:?}",
+            std::env::var("KINSHOKO_FAULT")
+        );
     } else {
         result.unwrap();
     }
@@ -405,7 +414,11 @@ fn interrupted_and_failed_publication_rolls_back_only_its_batch_then_can_retry()
                 "{point}/{action}"
             );
             let recovered = kinshoko_core::backup::recover_restores(&groups).unwrap();
-            assert_eq!(recovered, if action == "exit" { 1 } else { 0 });
+            assert_eq!(
+                recovered,
+                if action == "exit" { 1 } else { 0 },
+                "{point}/{action}"
+            );
             assert_eq!(groups.get(&old_group.id).unwrap(), old_group);
             assert_eq!(groups.list().unwrap().len(), 1);
             assert_eq!(

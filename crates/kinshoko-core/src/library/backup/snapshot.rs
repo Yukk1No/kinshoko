@@ -7,8 +7,8 @@ use rusqlite::Connection;
 use rusqlite::backup::{Backup, StepResult};
 
 use super::{
-    DB_FILE, Error, Library, LibrarySnapshot, OriginalsLease, checked_info, curation, originals,
-    store,
+    DB_FILE, Error, Library, LibrarySnapshot, OriginalsLease, checked_connection, curation,
+    originals, store,
 };
 use crate::library::fault;
 
@@ -94,9 +94,9 @@ impl Library {
         into: &Path,
     ) -> Result<LibrarySnapshot, SnapshotError> {
         check_cancel().map_err(SnapshotError::WriteCopy)?;
-        let library = checked_info(root, expected_id).map_err(SnapshotError::Source)?;
+        let (library, source) =
+            checked_connection(root, expected_id).map_err(SnapshotError::Source)?;
         let lease = OriginalsLease::take(root, &library.id).map_err(SnapshotError::Source)?;
-        let source = store::inspect_db(&root.join(DB_FILE)).map_err(SnapshotError::Source)?;
         let database = into.join(DB_FILE);
         write_copy(&source, into, &database, BUSY_LIMIT).map_err(SnapshotError::WriteCopy)?;
         let conn = store::inspect_db(&database).map_err(SnapshotError::ReadCopy)?;
@@ -114,10 +114,10 @@ fn retry_backup(
     limit: Duration,
     mut step: impl FnMut() -> rusqlite::Result<StepResult>,
 ) -> Result<(), Error> {
-    let start = Instant::now();
+    let mut blocked_since = None;
     loop {
         check_cancel()?;
-        if start.elapsed() >= limit {
+        if blocked_since.is_some_and(|start: Instant| start.elapsed() >= limit) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
                 "SQLite snapshot timed out waiting for a database lock",
@@ -126,8 +126,9 @@ fn retry_backup(
         }
         match step()? {
             StepResult::Done => return Ok(()),
-            StepResult::More => continue,
+            StepResult::More => blocked_since = None,
             _ => {
+                let start = blocked_since.get_or_insert_with(Instant::now);
                 check_cancel()?;
                 std::thread::sleep(RETRY_INTERVAL.min(limit.saturating_sub(start.elapsed())));
             }
@@ -165,10 +166,29 @@ fn copy_pages(source: &Connection, database: &Path, limit: Duration) -> Result<(
     copy.busy_timeout(Duration::ZERO)?;
     source.busy_timeout(Duration::ZERO)?;
     let result = (|| -> Result<(), Error> {
-        // 一步复制全部页：整个复制期间持有同一个读事务，得到一致的快照。
+        // Pin one read snapshot across page batches, even with concurrent WAL writes.
+        let _read = source
+            .is_autocommit()
+            .then(|| source.unchecked_transaction())
+            .transpose()?;
         let backup = Backup::new(source, &mut copy)?;
         fault::storage("backup_database_copy")?;
-        retry_backup(limit, || backup.step(-1))
+        let mut pinned = false;
+        retry_backup(limit, || {
+            if !pinned {
+                if let Err(error) =
+                    source.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))
+                {
+                    return match error.sqlite_error_code() {
+                        Some(rusqlite::ErrorCode::DatabaseBusy) => Ok(StepResult::Busy),
+                        Some(rusqlite::ErrorCode::DatabaseLocked) => Ok(StepResult::Locked),
+                        _ => Err(error),
+                    };
+                }
+                pinned = true;
+            }
+            backup.step(256)
+        })
     })();
     source.busy_timeout(Duration::from_millis(timeout.into()))?;
     result?;
@@ -238,6 +258,83 @@ mod tests {
         let copy = Connection::open(pending).unwrap();
         assert_eq!(
             copy.query_row("SELECT x FROM t", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+    }
+
+    #[test]
+    fn snapshot_can_cancel_between_page_batches_and_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let pending = dir.path().join("copy.sqlite");
+        let source = || {
+            let conn = Connection::open_in_memory().unwrap();
+            conn.execute_batch("CREATE TABLE t(x); INSERT INTO t VALUES(zeroblob(8388608));")
+                .unwrap();
+            conn
+        };
+        let checks = std::cell::Cell::new(0);
+        let result = Library::with_snapshot_cancel(
+            &|| {
+                checks.set(checks.get() + 1);
+                checks.get() == 2
+            },
+            {
+                let dir = dir.path();
+                let target = &pending;
+                move || write_copy(&source(), dir, target, BUSY_LIMIT)
+            },
+        )
+        .unwrap();
+        assert!(result.is_none());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        write_copy(&source(), dir.path(), &pending, BUSY_LIMIT).unwrap();
+        let copy = Connection::open(pending).unwrap();
+        assert_eq!(
+            copy.query_row("SELECT length(x) FROM t", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            8388608
+        );
+    }
+
+    #[test]
+    fn snapshot_page_batches_share_one_wal_read_transaction() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.sqlite");
+        let target = dir.path().join("copy.sqlite");
+        let writer = Connection::open(&source).unwrap();
+        writer
+            .execute_batch(
+                "PRAGMA journal_mode=WAL;
+             CREATE TABLE t(version, data);
+             INSERT INTO t VALUES(1, zeroblob(8388608));",
+            )
+            .unwrap();
+        let checks = std::cell::Cell::new(0);
+        Library::with_snapshot_cancel(
+            &|| {
+                checks.set(checks.get() + 1);
+                if checks.get() == 2 {
+                    writer.execute("UPDATE t SET version=2", []).unwrap();
+                }
+                false
+            },
+            || {
+                write_copy(
+                    &Connection::open(&source).unwrap(),
+                    dir.path(),
+                    &target,
+                    BUSY_LIMIT,
+                )
+            },
+        )
+        .unwrap()
+        .unwrap()
+        .unwrap();
+        assert!(checks.get() > 1);
+        let copy = Connection::open(target).unwrap();
+        assert_eq!(
+            copy.query_row("SELECT version FROM t", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
             1
         );
