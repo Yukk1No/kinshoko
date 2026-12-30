@@ -22,27 +22,32 @@ impl TranslationIndex {
     pub(crate) fn owner(&self, text: &str) -> Option<&Owner> {
         self.1
             .get_or_init(|| {
-                let mut primary = Spellings::new();
+                let mut preferred = Spellings::new();
                 let mut all = Spellings::new();
                 for entries in self.0.values() {
                     for entry in entries.by_external.values() {
                         let owner = (entry.namespace, entry.external.clone());
                         for text in std::iter::once(&entry.external).chain(entry.names.values()) {
-                            record(&mut primary, key(text), &owner);
-                            record(&mut all, key(text), &owner);
+                            let folded = key(text);
+                            record(&mut preferred, folded.clone(), &owner);
+                            record(&mut all, folded, &owner);
                         }
                         for alias in &entry.aliases {
-                            record(&mut all, key(&alias.name), &owner);
+                            let folded = key(&alias.name);
+                            // General aliases veto a competing general name even
+                            // when their exact spellings differ.
+                            if entry.namespace == TagNamespace::General {
+                                record(&mut preferred, folded.clone(), &owner);
+                            }
+                            record(&mut all, folded, &owner);
                         }
                     }
                 }
-                for (text, owner) in primary {
+                for (text, owner) in preferred {
                     if let Some((TagNamespace::General, external)) = owner
                         && all.get(&text) == Some(&None)
                         && let Some(entry) = self.get(TagNamespace::General, &external)
-                        && entry.names.values().any(|name| {
-                            key(name) == text && self.named(TagNamespace::General, name).is_some()
-                        })
+                        && entry.names.values().any(|name| key(name) == text)
                     {
                         all.insert(text, Some((TagNamespace::General, external)));
                     }
@@ -143,5 +148,39 @@ fn ambiguous_punctuation_requires_an_explicit_external() {
         index
             .automatic_owner(TagNamespace::Artist, &["!?".into()], &[])
             .is_none()
+    );
+}
+
+#[test]
+fn folded_alias_only_yields_to_a_general_name_across_namespaces() {
+    let general = TagNamespace::General;
+    let table = |namespace| {
+        TagTranslations {
+            entries: vec![
+                TagTranslation {
+                    namespace: general,
+                    external: "red_hair".into(),
+                    names: [("en".into(), "Red Hair".into())].into(),
+                    ..Default::default()
+                },
+                TagTranslation {
+                    namespace,
+                    external: "other".into(),
+                    aliases: vec![TagAlias {
+                        name: "RED_HAIR".into(),
+                        lang: None,
+                    }],
+                    ..Default::default()
+                },
+            ],
+        }
+        .into_index()
+    };
+    let same = table(general);
+    assert!(same.owner("red hair").is_none());
+    assert_eq!(same.named(general, "RED_HAIR").unwrap().external, "other");
+    assert_eq!(
+        table(TagNamespace::Character).owner("red hair"),
+        Some(&(general, "red_hair".into()))
     );
 }

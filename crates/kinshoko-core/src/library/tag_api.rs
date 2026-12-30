@@ -317,3 +317,51 @@ fn bundled_initial_names_share_one_index_across_attachments_and_libraries() {
     assert!(Arc::ptr_eq(&first, &b.inner.translations()));
     assert!(Arc::ptr_eq(&first, TranslationIndex::bundled()));
 }
+
+#[test]
+fn sealed_only_tags_cannot_be_edited_by_saved_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::create(&dir.path().join("lib"), "test").unwrap();
+    library
+        .inner
+        .write(|tx| {
+            tx.execute_batch(
+                "INSERT INTO image
+                 (id, sha256, size, format, rel_path, width, height, orientation, original_name, imported_at)
+                 VALUES ('a', 'hash', 1, 'png', 'a.png', 1, 1, 1, 'a.png', 0);
+                 INSERT INTO tag VALUES ('hidden', 'general', 0), ('visible', 'general', 0);
+                 INSERT INTO tag_decision (image_id, tag_id, decision, decided_at)
+                 VALUES ('a', 'hidden', 'add', 0);",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    library
+        .set_tag_approx("visible", "hidden", ApproxRelation::Similar)
+        .unwrap();
+    library
+        .edit_batch(
+            &["a".into()],
+            &[ImageEdit::SetRating {
+                rating: ContentRating::Explicit,
+            }],
+        )
+        .unwrap();
+    library.set_safe_mode(true);
+    let revision = library.vocabulary_revision().unwrap();
+    let edits = [
+        library.rename_tag("hidden", "en", "private"),
+        library.add_tag_external("hidden", "private_tag"),
+        library.set_tag_approx("hidden", "visible", ApproxRelation::NotSimilar),
+        library.remove_tag_approx("visible", "hidden"),
+    ];
+    assert!(
+        edits.iter().all(|r| matches!(r, Err(Error::UnknownTag))),
+        "{edits:?}"
+    );
+    assert_eq!(library.vocabulary_revision().unwrap(), revision);
+    library.set_safe_mode(false);
+    assert_eq!(library.personal_approx("en").unwrap().len(), 1);
+    library.add_tag_external("hidden", "private_tag").unwrap();
+    assert!(library.vocabulary_revision().unwrap() > revision);
+}

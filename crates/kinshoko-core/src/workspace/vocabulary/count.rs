@@ -121,8 +121,8 @@ pub(super) fn presence<'a>(
 }
 
 /// Rows outside the trash that the lens shows, per local tag.
-pub(super) fn local_counts<'a>(source: &Source<'a>, lens: &Lens<'_>) -> BTreeMap<&'a str, u32> {
-    let mut counts = BTreeMap::new();
+pub(super) fn local_counts<'a>(source: &Source<'a>, lens: &Lens<'_>) -> FastMap<&'a str, u32> {
+    let mut counts = FastMap::default();
     for (tag, usage) in source.tags.counted_tags() {
         let n = lens.visible(usage);
         if n > 0 {

@@ -271,8 +271,9 @@ pub(in crate::library) fn rename_tag(
     name: &str,
 ) -> Result<(), Error> {
     let (tag_id, lang, name) = (tag_id.to_owned(), lang.to_owned(), clean(name)?);
+    let safe = inner.safe();
     write(inner, Vec::new(), move |tx, _| {
-        let namespace = require_tag(tx, &tag_id)?;
+        let namespace = require_visible_tag(tx, safe, &tag_id)?;
         let taken: Option<String> = tx
             .query_row(
                 "SELECT t.id FROM tag t JOIN tag_name n ON n.tag_id = t.id
@@ -360,8 +361,9 @@ pub(in crate::library) fn add_tag_external(
     external: &str,
 ) -> Result<(), Error> {
     let (tag_id, external) = (tag_id.to_owned(), clean(external)?);
+    let safe = inner.safe();
     write(inner, Vec::new(), move |tx, _| {
-        require_tag(tx, &tag_id)?;
+        require_visible_tag(tx, safe, &tag_id)?;
         let owner: Option<String> = tx
             .query_row(
                 "SELECT tag_id FROM tag_external WHERE name = ?1",
