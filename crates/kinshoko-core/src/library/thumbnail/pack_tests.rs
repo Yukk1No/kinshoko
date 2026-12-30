@@ -239,6 +239,18 @@ fn compare_loose_sqlite_and_pack_on_the_same_images() {
     );
 }
 
+fn count_copies(pack: &MediaCachePack) -> Connection {
+    let index = Connection::open(pack.dir.join("index.sqlite")).unwrap();
+    index
+        .execute_batch(
+            "CREATE TABLE copies(key TEXT);
+             CREATE TRIGGER count_copies AFTER UPDATE OF generation ON entry
+             BEGIN INSERT INTO copies VALUES(NEW.key); END;",
+        )
+        .unwrap();
+    index
+}
+
 #[test]
 fn retiring_a_batch_rewrites_only_survivors_once() {
     let tmp = tempfile::tempdir().unwrap();
@@ -250,14 +262,7 @@ fn retiring_a_batch_rewrites_only_survivors_once() {
         ("ab-128".into(), b"neighbor"),
     ])
     .unwrap();
-    let index = Connection::open(pack.dir.join("index.sqlite")).unwrap();
-    index
-        .execute_batch(
-            "CREATE TABLE copies(key TEXT);
-             CREATE TRIGGER count_copies AFTER UPDATE OF generation ON entry
-             BEGIN INSERT INTO copies VALUES(NEW.key); END;",
-        )
-        .unwrap();
+    let index = count_copies(&pack);
     let mut prefixes: Vec<_> = (0..512).map(|i| format!("{i}-")).collect();
     let whole_segment: Vec<_> = prefixes
         .iter()
@@ -282,4 +287,39 @@ fn retiring_a_batch_rewrites_only_survivors_once() {
             .unwrap(),
         1
     );
+}
+
+#[test]
+fn reopening_rewrites_each_surviving_thumbnail_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("library");
+    drop(crate::Library::create(&root, "batch").unwrap());
+    let pack = crate::library::thumbnail::pack(&root);
+    let entries: Vec<_> = (0..512)
+        .map(|i| (format!("{i:064x}-128"), b"grid".as_slice()))
+        .collect();
+    pack.put_missing(&entries).unwrap();
+    let index = count_copies(&pack);
+    let mut db = Connection::open(root.join("library.sqlite")).unwrap();
+    let tx = db.transaction().unwrap();
+    for i in 0..128 {
+        let sha = format!("{i:064x}");
+        tx.execute(
+            "INSERT INTO original_removal(rel_path,sha256) VALUES(?1,?2)",
+            params![format!("originals/00/{sha}.png"), sha],
+        )
+        .unwrap();
+    }
+    tx.commit().unwrap();
+    let _library = crate::Library::open(&root).unwrap();
+    let copies: (i64, i64) = index
+        .query_row(
+            "SELECT count(*), count(DISTINCT key) FROM copies",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(copies, (384, 384));
+    assert_eq!(pack.get(&entries[127].0), None);
+    assert_eq!(pack.get(&entries[128].0).unwrap(), b"grid");
 }

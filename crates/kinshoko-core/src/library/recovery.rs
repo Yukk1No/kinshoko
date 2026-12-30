@@ -50,9 +50,8 @@ pub(super) fn reconcile(conn: &mut Connection, root: &Path) -> Result<Reconciled
     withdraw(conn, root, &pending, true)?;
 
     // 永久删除提交后没来得及清除的原文件，接着清。
-    for sha in super::permanent_delete::clear_removals(conn, root)? {
-        super::thumbnail::remove_for(root, &sha);
-    }
+    let removed = super::permanent_delete::clear_removals(conn, root)?;
+    super::thumbnail::remove_many(root, &removed);
 
     crate::diagnostics::took("资料库：对账（中断的导入、待清原文件）", started, None);
     Ok(Reconciled {
@@ -197,6 +196,32 @@ pub(super) fn undo(conn: &mut Connection, root: &Path, pending: &[Pending]) -> R
     withdraw(conn, root, pending, false)
 }
 
+// The publication lock excludes image publication and removal debt changes until
+// withdrawal finishes. Only these two path checks can share a snapshot.
+fn protected_paths(
+    conn: &mut Connection,
+    pending: &[&Pending],
+) -> rusqlite::Result<HashSet<String>> {
+    let tx = conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TEMP TABLE withdrawal_paths(rel_path TEXT PRIMARY KEY) WITHOUT ROWID",
+    )?;
+    {
+        let mut insert = tx.prepare("INSERT OR IGNORE INTO temp.withdrawal_paths VALUES(?1)")?;
+        for p in pending.iter().filter(|p| !p.target_existed) {
+            insert.execute([&p.rel_path])?;
+        }
+    }
+    // Drive the unindexed scan from image, probing the small temporary set.
+    let paths = tx.prepare(
+        "SELECT w.rel_path FROM image i CROSS JOIN temp.withdrawal_paths w ON w.rel_path=i.rel_path
+         UNION ALL
+         SELECT w.rel_path FROM temp.withdrawal_paths w JOIN original_removal r ON r.rel_path=w.rel_path",
+    )?.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+    tx.rollback()?; // Discard the temporary table before any durable staging updates.
+    Ok(paths)
+}
+
 fn withdraw(
     conn: &mut Connection,
     root: &Path,
@@ -211,7 +236,8 @@ fn withdraw(
     let cleanup = super::backup::try_cleanup(root, &library)?;
     let mut retired_files = HashSet::new();
     let mut deferred = Vec::new();
-    for p in &active {
+    let mut protected = None;
+    for (index, p) in active.iter().enumerate() {
         let staging = root.join(&p.staging_path);
         // If the private stage is still present, publication has not finished.
         // Give up the public name durably before losing that evidence. A
@@ -226,15 +252,24 @@ fn withdraw(
             std::fs::remove_file(staging)?;
             continue;
         }
-        if p.target_existed
-            || conn.query_row(
+        if p.target_existed {
+            continue;
+        }
+        // Defer the scan until a missing stage actually needs a path check.
+        let remaining = &active[index..];
+        if protected.is_none() && remaining.len() >= 8 {
+            protected = Some(protected_paths(conn, remaining)?);
+        }
+        let claimed = match &protected {
+            Some(paths) => paths.contains(&p.rel_path),
+            None => conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM image WHERE rel_path=?1)
                  OR EXISTS(SELECT 1 FROM original_removal WHERE rel_path=?1)",
                 [&p.rel_path],
                 |r| r.get::<_, bool>(0),
-            )?
-            || super::capture_move::sha_reserved(conn, &p.sha)?
-        {
+            )?,
+        };
+        if claimed || super::capture_move::sha_reserved(conn, &p.sha)? {
             continue;
         }
         // A live rollback cannot clean through a different pending owner.
@@ -429,6 +464,68 @@ impl super::Library {
 mod tests {
     use super::*;
     use crate::error_projection::ErrorKind;
+
+    #[test]
+    fn withdrawal_scans_images_once_for_many_missing_paths() {
+        use rusqlite::functions::FunctionFlags;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("library");
+        drop(crate::Library::create(&root, "batch").unwrap());
+        let mut db = Connection::open(root.join(crate::library::DB_FILE)).unwrap();
+        let visits = Arc::new(AtomicUsize::new(0));
+        let counter = visits.clone();
+        db.create_scalar_function("visit", 1, FunctionFlags::SQLITE_UTF8, move |ctx| {
+            counter.fetch_add(1, Ordering::Relaxed);
+            ctx.get::<String>(0)
+        })
+        .unwrap();
+        db.execute_batch(
+            "CREATE TEMP TABLE live(path TEXT);
+             INSERT INTO live VALUES('live');
+             CREATE TEMP VIEW image AS SELECT visit(path) AS rel_path FROM live;
+             INSERT INTO original_removal(rel_path,sha256) VALUES('debt','old');",
+        )
+        .unwrap();
+        for n in [1, 7, 8, 32, 256] {
+            let mut pending = Vec::new();
+            for i in 0..n {
+                let rel = match i {
+                    1 | 3 => "live".to_string(),
+                    2 => "debt".to_string(),
+                    _ => format!("missing-{i}"),
+                };
+                let id = format!("{n}-{i}");
+                db.execute("INSERT INTO import_pending(id,sha256,size,staging_path,rel_path,target_existed,location,created_at)
+                            VALUES(?1,?1,1,?1,?2,0,?1,0)", [&id,&rel]).unwrap();
+                std::fs::write(retired(&root, &rel), b"witness").unwrap();
+                pending.push(Pending {
+                    id: id.clone(),
+                    sha: id.clone(),
+                    size: 1,
+                    staging_path: id.clone(),
+                    staging_file: None,
+                    rel_path: rel,
+                    target_existed: false,
+                    location: id,
+                });
+            }
+            visits.store(0, Ordering::Relaxed);
+            withdraw(&mut db, &root, &pending, true).unwrap();
+            for p in pending {
+                assert_eq!(
+                    retired(&root, &p.rel_path).exists(),
+                    matches!(p.rel_path.as_str(), "live" | "debt")
+                );
+            }
+            assert_eq!(
+                visits.load(Ordering::Relaxed),
+                if n < 8 { n } else { 1 },
+                "batch {n}"
+            );
+        }
+    }
 
     #[test]
     fn missing_library_is_a_failed_inventory() {
