@@ -119,12 +119,14 @@ function AutoCollectControl({
   label,
   auto,
   actions,
-  compact,
+  compact = false,
+  options,
 }: {
   label: string;
   auto: AutoCollect;
   actions: AutoCollectActions;
-  compact: boolean;
+  compact?: boolean;
+  options?: { text: string; label: string; items: ReactNode };
 }) {
   const { t } = useTranslation("subscriptions");
   const { enabled, warn, name, library, state } = useAutoCollect(label, auto);
@@ -136,13 +138,15 @@ function AutoCollectControl({
         <Menu.Trigger
           ref={handoff.trigger}
           className="pw-top-btn"
-          data-state={enabled ? (warn ? "offline" : "on") : "off"}
-          disabled={auto.busy}
-          aria-label={state}
+          data-state={options ? undefined : enabled ? (warn ? "offline" : "on") : "off"}
+          disabled={!options && auto.busy}
+          aria-label={options ? t("compass.narrowOptions", { value: options.text, auto: state }) : state}
           data-kubai-trigger=""
         >
-          {warn ? <WarnIcon /> : <span className="pw-top-auto-dot" aria-hidden="true" />}
-          {!enabled || library === "loading" ? (
+          {warn ? <WarnIcon /> : !options && <span className="pw-top-auto-dot" aria-hidden="true" />}
+          {options ? (
+            <span className="pw-top-text">{options.text}</span>
+          ) : !enabled || library === "loading" ? (
             <span className="pw-top-text">{autoText}</span>
           ) : warn ? (
             <span className="pw-top-text">
@@ -156,7 +160,19 @@ function AutoCollectControl({
           )}
           <ChevronDown size={11} strokeWidth={2} trigger="parent" />
         </Menu.Trigger>
-        <MenuPopup side="bottom" align="start" sideOffset={8} label={label} finalFocus={handoff.finalFocus}>
+        <MenuPopup
+          side="bottom"
+          align="start"
+          sideOffset={8}
+          label={options?.label ?? label}
+          finalFocus={handoff.finalFocus}
+        >
+          {options && (
+            <>
+              {options.items}
+              <MenuSeparator />
+            </>
+          )}
           <AutoCollectItems label={label} auto={auto} actions={actions} onChangeLibrary={handoff.show} />
         </MenuPopup>
       </Menu.Root>
@@ -172,58 +188,7 @@ function AutoCollectControl({
   );
 }
 
-/**
- * 左岛很窄（< 176 px）时左上岛只剩一颗按钮（订阅页补充件 §4.4）：写着眼下的选项（如“日榜”“公开”），点开向下弹出
- * 全部选项与自动收图。自动收图的图库不在线时按钮带警示图标。
- */
-function OptionsButton({
-  text,
-  label,
-  autoLabel,
-  auto,
-  actions,
-  children,
-}: {
-  text: string;
-  label: string;
-  autoLabel: string;
-  auto: AutoCollect;
-  actions: AutoCollectActions;
-  children: ReactNode;
-}) {
-  const { t } = useTranslation("subscriptions");
-  const { warn, state } = useAutoCollect(autoLabel, auto);
-  const handoff = useLibraryHandoff();
-  return (
-    <>
-      <Menu.Root modal={false} onOpenChange={handoff.onMenuOpenChange}>
-        <Menu.Trigger
-          ref={handoff.trigger}
-          className="pw-top-btn"
-          aria-label={t("compass.narrowOptions", { value: text, auto: state })}
-          data-kubai-trigger=""
-        >
-          {warn && <WarnIcon />}
-          <span className="pw-top-text">{text}</span>
-          <ChevronDown size={11} strokeWidth={2} trigger="parent" />
-        </Menu.Trigger>
-        <MenuPopup side="bottom" align="start" sideOffset={8} label={label} finalFocus={handoff.finalFocus}>
-          {children}
-          <MenuSeparator />
-          <AutoCollectItems label={autoLabel} auto={auto} actions={actions} onChangeLibrary={handoff.show} />
-        </MenuPopup>
-      </Menu.Root>
-      <AutoCollectLibraryPicker
-        auto={auto}
-        actions={actions}
-        open={handoff.open}
-        anchor={handoff.trigger.current}
-        offset={8}
-        onClose={handoff.close}
-      />
-    </>
-  );
-}
+const periods: RankingPeriod[] = ["day", "week", "month"];
 
 const Sep = () => <span className="pw-top-sep" aria-hidden="true" />;
 
@@ -232,19 +197,19 @@ export type TopFit = "wide" | "compact" | "narrow";
 
 export function RankingPill({ ranking, fit }: { ranking: RankingControls; fit: TopFit }) {
   const { t } = useTranslation("subscriptions");
-  const periods: RankingPeriod[] = ["day", "week", "month"];
   const autoLabel = t("browse.autoRanking", { ranking: t(`browse.${ranking.period}`) });
   if (fit === "narrow")
     return (
-      <OptionsButton
-        text={t(`browse.${ranking.period}`)}
-        label={t("browse.rankingPeriod")}
-        autoLabel={autoLabel}
+      <AutoCollectControl
+        label={autoLabel}
         auto={ranking.auto}
         actions={ranking}
-      >
-        <RankingOptionItems ranking={ranking} />
-      </OptionsButton>
+        options={{
+          text: t(`browse.${ranking.period}`),
+          label: t("browse.rankingPeriod"),
+          items: <RankingOptionItems ranking={ranking} />,
+        }}
+      />
     );
   return (
     <>
@@ -268,15 +233,16 @@ export function BookmarksPill({ bookmarks, fit }: { bookmarks: BookmarkControls;
   const { t } = useTranslation("subscriptions");
   if (fit === "narrow")
     return (
-      <OptionsButton
-        text={t(`browse.${bookmarks.visibility}`)}
-        label={t("browse.bookmarksVisibility")}
-        autoLabel={t("browse.syncBookmarks")}
+      <AutoCollectControl
+        label={t("browse.syncBookmarks")}
         auto={bookmarks.auto}
         actions={bookmarks}
-      >
-        <BookmarkOptionItems bookmarks={bookmarks} />
-      </OptionsButton>
+        options={{
+          text: t(`browse.${bookmarks.visibility}`),
+          label: t("browse.bookmarksVisibility"),
+          items: <BookmarkOptionItems bookmarks={bookmarks} />,
+        }}
+      />
     );
   return (
     <>
@@ -315,7 +281,6 @@ export function BookmarksPill({ bookmarks, fit }: { bookmarks: BookmarkControls;
 /** 榜单的周期菜单项：日榜、周榜、月榜。很窄时的一颗按钮与 Dock 上再点“榜单”都用它。 */
 export function RankingOptionItems({ ranking }: { ranking: RankingControls }) {
   const { t } = useTranslation("subscriptions");
-  const periods: RankingPeriod[] = ["day", "week", "month"];
   return (
     <Menu.RadioGroup value={ranking.period} onValueChange={(value) => ranking.onPeriod(value as RankingPeriod)}>
       {periods.map((p) => (

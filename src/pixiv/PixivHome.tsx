@@ -200,7 +200,7 @@ function HomeCanvas({
   const [settings, setSettings] = useState<Subscription | null>(null);
   const [addingArtist, setAddingArtist] = useState(false);
   const openAddArtist = useCallback(() => setAddingArtist(true), []);
-  const { directoryControl, directoryView, directoryTop, subscribeThroughDirectory, tray } = usePixivArtistDirectory({
+  const { directoryControl, directoryView, directoryTop, tray } = usePixivArtistDirectory({
     status,
     safe,
     subs,
@@ -329,25 +329,22 @@ function HomeCanvas({
     libraryId: subscription?.libraryId ?? null,
     busy: !subs.ready || subs.pending(subscription?.id ?? fallbackKey),
   });
-  const rankingSubscription = subs.ranking(period);
-  const bookmarksSubscription = subs.bookmarks();
+  const libraryActions = { onPickLibrary: pickLibrary, onCreateLibrary: createLibraryFor };
   const rankingControls = {
     period,
     onPeriod: setPeriod,
-    auto: autoFor(rankingSubscription, `ranking:${period}`),
+    auto: autoFor(subs.ranking(period), `ranking:${period}`),
     onToggle: (on: boolean) => void subs.setRanking(period, on),
-    onPickLibrary: pickLibrary,
-    onCreateLibrary: createLibraryFor,
+    ...libraryActions,
   };
   const bookmarkControls = {
     visibility,
     onVisibility: setVisibility,
     onlyUncollected,
     onOnlyUncollected: setOnlyUncollected,
-    auto: autoFor(bookmarksSubscription, "bookmarks"),
+    auto: autoFor(subs.bookmarks(), "bookmarks"),
     onToggle: (on: boolean) => void subs.setBookmarks(on),
-    onPickLibrary: pickLibrary,
-    onCreateLibrary: createLibraryFor,
+    ...libraryActions,
   };
   const empty = usePlaceEmpty({
     results,
@@ -567,7 +564,7 @@ function HomeCanvas({
           list={subs.list}
           defaultLibraryId={subs.libraryFor("pixivArtist")}
           onClose={() => setAddingArtist(false)}
-          onSubscribeArtist={subscribeThroughDirectory}
+          onSubscribeArtist={directoryControl.subscribeArtist}
         />
       )}
       {status && settings && (
