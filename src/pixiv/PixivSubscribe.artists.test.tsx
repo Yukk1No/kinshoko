@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { ToastProvider } from "../ui/Toast";
+import { PixivDensityContext } from "./density";
 import { useFeedback } from "./useFeedback";
 import { pickOption } from "../test/picker";
 import type { Subscription } from "../bindings/Subscription";
-import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import {
   fake,
+  homeElement,
   list,
   place,
   renderHome,
@@ -69,6 +71,33 @@ describe("统一画师目录", () => {
     expect(avatar("list").dataset.tone).toBe(tone);
     expect([grid, list].map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
     expect(screen.getByRole("listbox", { name: "画师" }).dataset.mode).toBe("list");
+  });
+
+  it("宽卡把未关注写在名字后面，订阅与近况同一行；卡片变窄后收回近况里，操作另起一行", async () => {
+    setExtraDirectoryArtists([followedRow("88", "白塔")]);
+    const home = (density: number) => <PixivDensityContext value={density}>{homeElement()}</PixivDensityContext>;
+    const { rerender } = render(home(240));
+    const cards = await artistCards();
+    const card = (name: string) => cardOf(cards, name);
+    const height = () => cards.style.getPropertyValue("--pw-dir-card-h");
+    expect(card("山田").dataset.foot).toBe("below");
+    expect(card("白塔").dataset.foot).toBe("beside");
+    expect(card("山田").dataset.compact).toBeUndefined();
+    expect(within(card("山田")).getByText("未关注").closest(".pw-dir-title")?.textContent).toBe("山田未关注");
+    // 纸面按钮只留给“订阅”，已订阅卡上的“收进”是无底的。
+    const library = () => within(card("山田")).getByRole("button", { name: /^改收进的库/ });
+    expect(library().className).toContain("is-quiet");
+    const wide = height();
+    rerender(home(160));
+    await waitFor(() => expect(card("山田").dataset.compact).toBe("true"));
+    expect(card("白塔").dataset.compact).toBe("true");
+    expect(within(card("山田")).getByText("未关注").closest(".pw-dir-meta")).toBeTruthy();
+    expect(within(card("白塔")).getByRole("button", { name: "订阅" })).toBeTruthy();
+    expect(height()).not.toBe(wide);
+    fireEvent.click(screen.getByRole("button", { name: "列表" }));
+    expect(card("山田").dataset.compact).toBeUndefined();
+    expect(card("山田").dataset.foot).toBeUndefined();
+    expect(library().className).not.toContain("is-quiet");
   });
 
   it("目录晚到时，虚拟窗口仍按挂上的名录元素测量", async () => {

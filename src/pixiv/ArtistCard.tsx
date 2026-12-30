@@ -49,6 +49,8 @@ export function ArtistCard({
   activity,
   previews,
   mode,
+  compact = false,
+  foot = "beside",
   muted,
   now,
   onOpen,
@@ -59,6 +61,10 @@ export function ArtistCard({
   activity: Activity;
   previews: Preview[];
   mode: "grid" | "list";
+  /** 窄的网格卡：操作另起一行，见 ArtistIndex.tsx 的 `COMPACT_BELOW`。 */
+  compact?: boolean;
+  /** 宽的网格卡里操作放哪：和近况同一行的右端，或近况下面一行（内容长，如“收进”）。 */
+  foot?: "beside" | "below";
   muted?: boolean;
   now: number;
   onOpen: MouseEventHandler<HTMLButtonElement>;
@@ -75,6 +81,8 @@ export function ArtistCard({
       {...option}
       className={`pw-dir-card ${activity.subscription ? "is-subscribed" : "is-quiet"}`}
       data-mode={mode}
+      data-compact={(mode === "grid" && compact) || undefined}
+      data-foot={mode === "grid" ? foot : undefined}
       data-muted={muted || undefined}
     >
       <button
@@ -90,6 +98,7 @@ export function ArtistCard({
         activity={activity}
         now={now}
         size={mode === "list" ? "list" : "card"}
+        unfollowedBesideName={mode === "grid" && !compact}
         title={
           <button type="button" className="pw-dir-name k-name" title={artist.name} onClick={onOpen}>
             {artist.name}

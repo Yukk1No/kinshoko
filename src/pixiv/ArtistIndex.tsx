@@ -25,8 +25,11 @@ import { ScrollArea } from "../ui/ScrollArea";
 import { PixivEmpty, PixivStatus } from "./Status";
 
 const GRID_GAP = 8;
-/** 网格卡除作品以外的高：上下内边距 16、名牌 52、操作 28、两道行距 4（artist-directory.css）。 */
-const GRID_CHROME = 100;
+/** 网格卡除作品以外的高，与 artist-directory.css 的行高、行距、内边距对得上（pixiv.styles.test.ts）。 */
+const GRID_CHROME = 84;
+const GRID_CHROME_COMPACT = 102;
+/** 比这窄的卡，头像右边放不下一整行近况和按钮：近况折两行，操作另起一行。窄不窄只在这里判断，样式跟 `data-compact`。 */
+const COMPACT_BELOW = 232;
 const LIST_GAP = 6;
 const LIST_ROW = 48;
 const OVERSCAN = 2;
@@ -64,12 +67,14 @@ export function useVirtualDirectory<T extends HTMLElement = HTMLUListElement>(
   let columns = 1;
   let rowHeight = LIST_ROW + LIST_GAP;
   let cardHeight = LIST_ROW;
+  let compact = false;
   if (mode === "grid") {
     const inner = Math.max(0, box.width - padX);
     columns = Math.max(1, Math.floor((inner + GRID_GAP) / (density + GRID_GAP)));
     const cardWidth = columns > 0 ? (inner - GRID_GAP * (columns - 1)) / columns : density;
+    compact = cardWidth < COMPACT_BELOW;
     const thumbWidth = Math.max(1, (cardWidth - 16 - 6) / 3);
-    cardHeight = Math.ceil((thumbWidth * 4) / 3 + GRID_CHROME);
+    cardHeight = Math.ceil((thumbWidth * 4) / 3 + (compact ? GRID_CHROME_COMPACT : GRID_CHROME));
     rowHeight = cardHeight + GRID_GAP;
   }
   const rows = Math.ceil(ids.length / columns);
@@ -136,6 +141,7 @@ export function useVirtualDirectory<T extends HTMLElement = HTMLUListElement>(
     columns,
     rowHeight,
     cardHeight,
+    compact,
     rows,
     ...range,
     totalHeight: rows > 0 ? rows * rowHeight - (mode === "grid" ? GRID_GAP : LIST_GAP) : 0,
@@ -423,6 +429,7 @@ export function ArtistIndex({
                     key={row.userId}
                     row={row}
                     mode={view.mode}
+                    compact={virtual.compact}
                     selecting={view.selecting}
                     selected={selection.selected.has(row.userId)}
                     busy={control.pending(pixivArtistKey(row.userId)) || !control.ready}

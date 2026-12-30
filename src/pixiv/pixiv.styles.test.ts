@@ -8,15 +8,13 @@ import directory from "./artist-directory.css?raw";
 import artist from "./pixiv-artist.css?raw";
 import index from "./ArtistIndex.tsx?raw";
 
-it("仅目录未订阅预览变淡，搜索和已订阅用原色，订阅和收进靠左", () => {
+it("仅目录未订阅预览变淡，搜索和已订阅用原色", () => {
   const sheet = flatCss(directory);
   expect(cssRule(sheet, ".pw-dir-card[data-muted] .pw-dir-thumbs")).toMatchObject({
     filter: "saturate(0.35)",
     opacity: "0.62",
   });
   expect(sheet).not.toContain(".is-quiet .pw-dir-thumbs");
-  expect(sheet).not.toMatch(/\.pw-dir-subscribe\s*\{[^}]*margin-left: auto/);
-  expect(cssRule(sheet, ".pw-dir-foot")["justify-content"]).toBe("space-between");
   expect(cssRule(flatCss(pixiv), ".pw-mini-avatar")["font-weight"]).toBe("600");
 });
 
@@ -62,12 +60,36 @@ describe("卡片头像压住作品左下角", () => {
   it("虚拟列表算的卡高与样式里的行高、行距、内边距对得上", () => {
     const px = (value: string) => value.match(/\d+(?=px)/g)!.map(Number);
     const rows = px(grid["grid-template-rows"]);
-    const chrome = 2 * px(grid.padding)[0] + rows[0] + rows[1] + 2 * px(grid.gap)[0];
-    const meta = cssRule(sheet, '.pw-dir-card[data-mode="grid"] .pw-dir-meta');
-    expect(rows[0], "名字加两行近况放得进名牌那一行").toBeGreaterThanOrEqual(
-      px(cssRule(sheet, ".pw-dir-name")["line-height"])[0] + 2 * px(meta["line-height"])[0],
+    const compact = px(cssRule(sheet, ".pw-dir-card[data-compact]")["grid-template-rows"]);
+    const beside = px(cssRule(sheet, '.pw-dir-card[data-foot="beside"]')["grid-template-rows"]);
+    const gap = px(grid.gap)[0];
+    const height = (of: number[]) => 2 * px(grid.padding)[0] + of.reduce((sum, row) => sum + row + gap, 0);
+    const line = px(cssRule(sheet, '.pw-dir-card[data-mode="grid"] .pw-dir-meta')["line-height"])[0];
+    expect(rows[1], "宽卡的近况放得进一行").toBeGreaterThanOrEqual(line);
+    expect(compact[1], "窄卡的近况能折两行").toBeGreaterThanOrEqual(2 * line);
+    expect(beside[1], "和按钮同一行的近况能折两行").toBeGreaterThanOrEqual(2 * line);
+    expect(Number(/GRID_CHROME = (\d+)/.exec(index)?.[1])).toBe(height(rows));
+    expect(Number(/GRID_CHROME_COMPACT = (\d+)/.exec(index)?.[1])).toBe(height(compact));
+    expect(height(beside), "未订阅的卡不能比同一排已订阅的高").toBeLessThanOrEqual(height(rows));
+  });
+});
+
+describe("卡片上的操作跟着文字走，不单独占一整行", () => {
+  const sheet = flatCss(directory);
+
+  it("宽卡：订阅和关注在近况那一行的右端，收进在近况下面、与近况左边对齐", () => {
+    expect(cssRule(sheet, '.pw-dir-card[data-foot="beside"] .pw-dir-meta')["grid-area"]).toBe("3 / 2");
+    expect(cssRule(sheet, '.pw-dir-card[data-foot="beside"] .pw-dir-foot')["grid-area"]).toBe("3 / 3");
+    // 让出头像那一列（50 + 10）；图库名太长时它先缩，名字最后才截短。
+    expect(cssRule(sheet, '.pw-dir-card[data-foot="below"]:not([data-compact]) .pw-dir-foot::before').flex).toBe(
+      "0 1 60px",
     );
-    expect(Number(/GRID_CHROME = (\d+)/.exec(index)?.[1])).toBe(chrome);
+    expect(cssRule(sheet, ".pw-dir-foot .pw-library-chip.is-quiet").flex).toBe("none");
+  });
+
+  it("窄卡：操作另起一行，订阅铺满整行", () => {
+    expect(cssRule(sheet, ".pw-dir-card[data-compact] .pw-dir-foot")["grid-area"]).toBe("4 / 1 / auto / -1");
+    expect(cssRule(sheet, '.pw-dir-card[data-compact][data-foot="beside"] .pw-dir-foot > .k-btn').flex).toBe("1");
   });
 });
 

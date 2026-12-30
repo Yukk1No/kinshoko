@@ -89,6 +89,7 @@ function MoreMenu({
 export function ArtistDirectoryCard({
   row,
   mode,
+  compact,
   selecting,
   selected,
   busy,
@@ -104,6 +105,7 @@ export function ArtistDirectoryCard({
 }: {
   row: DirectoryArtist;
   mode: "grid" | "list";
+  compact: boolean;
   selecting: boolean;
   selected: boolean;
   busy: boolean;
@@ -146,6 +148,8 @@ export function ArtistDirectoryCard({
       }}
       previews={row.previewWorks}
       mode={mode}
+      compact={compact}
+      foot={subscribed ? "below" : "beside"}
       muted={!subscribed}
       now={now}
       option={{
@@ -168,7 +172,7 @@ export function ArtistDirectoryCard({
     >
       {subscribed && row.subscription ? (
         <>
-          <LibraryChip subscription={row.subscription} />
+          <LibraryChip subscription={row.subscription} quiet={mode === "grid"} />
           <MoreMenu
             row={row}
             busy={busy}

@@ -48,6 +48,7 @@ export function ArtistIdentity({
   activity,
   now,
   hideAvatar,
+  unfollowedBesideName = false,
   title,
   children,
 }: {
@@ -56,10 +57,15 @@ export function ArtistIdentity({
   activity: Activity;
   now: number;
   hideAvatar?: boolean;
+  /** “未关注”跟在名字后面，近况独占一行；平时接在近况后面。 */
+  unfollowedBesideName?: boolean;
   title: ReactNode;
   children?: ReactNode;
 }) {
   const { t } = useTranslation("subscriptions");
+  const unfollowed = activity.unfollowed && (
+    <span className="pw-dir-unfollowed k-description">{t("browse.notFollowed")}</span>
+  );
   return (
     <div className="pw-identity" data-size={size}>
       {!hideAvatar && (
@@ -71,7 +77,14 @@ export function ArtistIdentity({
         />
       )}
       <div className="pw-identity-text">
-        {title}
+        {unfollowed && unfollowedBesideName ? (
+          <div className="pw-dir-title">
+            {title}
+            {unfollowed}
+          </div>
+        ) : (
+          title
+        )}
         <div className="pw-dir-meta k-description">
           {activity.subscription?.lastError ? (
             <Tip label={failureText(activity.subscription.lastError)}>
@@ -83,7 +96,7 @@ export function ArtistIdentity({
           ) : (
             <span>{updateText(activity, t, now)}</span>
           )}
-          {activity.unfollowed && <span>{t("browse.notFollowed")}</span>}
+          {!unfollowedBesideName && unfollowed}
         </div>
         {children}
       </div>

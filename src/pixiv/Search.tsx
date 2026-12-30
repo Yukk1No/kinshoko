@@ -173,6 +173,7 @@ export function ArtistResults({
                     activity={artistActivity(directoryControl, a.userId)}
                     now={now}
                     mode="grid"
+                    compact={grid.compact}
                     previews={previews}
                     onOpen={() => {
                       grid.remember(a.userId, start + i);
