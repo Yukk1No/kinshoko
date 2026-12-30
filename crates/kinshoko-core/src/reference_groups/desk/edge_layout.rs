@@ -76,6 +76,7 @@ impl LayoutMemory {
 pub struct EdgeLayout {
     group: String,
     members: Vec<String>,
+    slots: Vec<usize>,
     revision: u64,
     display: LayoutDisplay,
     current: Vec<SavedPin>,
@@ -146,10 +147,22 @@ impl Desk {
             || !display.bounds.contains(&display.work)
             || !display.scale.is_finite()
             || display.scale <= 0.0
-            || group.members.iter().filter(|m| m.pinned).count() != self.pins.len()
         {
             return None;
         }
+        // Only active members participate. Stop at the first excess pin even
+        // for a large group, and reuse their indices after revalidation.
+        let pinned: Vec<_> = group
+            .members
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.pinned)
+            .take(self.pins.len() + 1)
+            .collect();
+        if pinned.len() != self.pins.len() {
+            return None;
+        }
+        let mut slots = Vec::with_capacity(pinned.len());
         for (i, pin) in self.pins.iter().enumerate() {
             let member = pin.member.as_ref()?;
             if pin.locked
@@ -159,16 +172,13 @@ impl Desk {
                 || pin.placement.scale <= 0.0
                 || !display.bounds.contains(&pin.rect())
                 || member.group_id != group_id
-                || !group
-                    .members
-                    .iter()
-                    .any(|m| m.id == member.member_id && m.pinned)
                 || self.pins[..i]
                     .iter()
                     .any(|p| p.member == pin.member || p.id == pin.id)
             {
                 return None;
             }
+            slots.push(pinned.iter().find(|(_, m)| m.id == member.member_id)?.0);
         }
         let (left, right) = column(&self.pins, display)?;
         // A closed member can be removed without touching any live window.
@@ -184,6 +194,7 @@ impl Desk {
         Some(EdgeLayout {
             group: group_id.to_owned(),
             members,
+            slots,
             revision: self.layout.revision,
             display: display.clone(),
             current: self.pins.clone(),
@@ -217,14 +228,8 @@ impl Desk {
             return Ok(false);
         };
         let mut group = held.group.clone();
-        for pin in &next {
-            let Some(at) = &pin.member else {
-                return Ok(false);
-            };
-            let Some(m) = group.members.iter_mut().find(|m| m.id == at.member_id) else {
-                return Ok(false);
-            };
-            m.follow(pin);
+        for (&slot, pin) in offer.slots.iter().zip(&next) {
+            group.members[slot].follow(pin);
         }
         group.updated_at = crate::library::now_ms();
         self.groups.write(&group)?;

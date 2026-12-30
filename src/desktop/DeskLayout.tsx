@@ -1,5 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DeskLayoutPreview } from "../bindings/DeskLayoutPreview";
 import type { LayoutAction } from "../bindings/LayoutAction";
@@ -10,14 +10,33 @@ import { deskLayoutMirror } from "../state/desk";
 import { ScrollArea } from "../ui/ScrollArea";
 import { useToast } from "../ui/Toast";
 
+type Confirmation = { previous: DeskLayoutPreview; action: LayoutAction; target: Positions; groupId: string };
+
 type Positions = DeskLayoutPreview["current"];
 
-function unchanged(preview: DeskLayoutPreview, target: Positions) {
-  if (preview.current.length !== target.length) return false;
+function samePositions(current: Positions, target: Positions) {
+  if (current.length !== target.length) return false;
   return target.every(({ x, y, width, height }, i) => {
-    const r = preview.current[i];
+    const r = current[i];
     return r && x === r.x && y === r.y && width === r.width && height === r.height;
   });
+}
+
+function confirmedToken(next: DeskLayoutPreview | null, { previous, action, target }: Confirmation) {
+  if (
+    !next ||
+    next.token === previous.token ||
+    next.width !== previous.width ||
+    next.height !== previous.height ||
+    !samePositions(next.current, target)
+  )
+    return null;
+  // 连续靠边保留第一次排布前的位置，还原则消耗它。
+  const restored =
+    action === "restore"
+      ? next.restore === null
+      : next.restore && samePositions(next.restore, previous.restore ?? previous.current);
+  return restored ? next.token : null;
 }
 
 /** 只画屏幕内的相对位置，不读取桌面图像、画图软件或参考图。 */
@@ -66,31 +85,41 @@ export function DeskLayout({ groupId }: { groupId: string }) {
   const [placing, setPlacing] = useState(false);
   const busy = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  const [notice, setNotice] = useState<{ message: string; target: Positions | null } | null>(null);
-  const report = (message: string, target: Positions | null = null) => {
+  const [notice, setNotice] = useState<{ message: string; confirmation?: Confirmation | string } | null>(null);
+  const report = (message: string, confirmation?: Confirmation | string) => {
     if (heading.current?.closest(".desk-layout:not([data-ending-style])")) {
-      setNotice({ message, target });
-    } else if (!target) {
-      toast.error(message);
-    }
+      setNotice({ message, confirmation });
+    } else if (!confirmation) toast.error(message);
   };
   const { value, error, refreshing } = useBackendMirror(deskLayoutMirror, groupId, open);
   useMirrorErrorReport(error, (e) => report(errorText(e)));
   const preview = !error && !refreshing ? value : null;
-  const success = preview && notice?.target && unchanged(preview, notice.target) ? notice.message : "";
+  useEffect(() => {
+    const pending = notice?.confirmation;
+    if (!notice || typeof pending !== "object" || refreshing || error) return;
+    const token = groupId === pending.groupId && confirmedToken(preview, pending);
+    setNotice(token ? { message: notice.message, confirmation: token } : null);
+  }, [notice, preview, refreshing, error, groupId]);
+  const success = preview && notice?.confirmation === preview.token ? notice.message : "";
   const refresh = () => deskLayoutMirror.invalidate(groupId);
 
   const place = async (action: LayoutAction) => {
     const target = preview?.[action];
-    if (busy.current || !preview || !target || unchanged(preview, target)) return;
+    if (busy.current || !preview || !target || samePositions(preview.current, target)) return;
     busy.current = true;
     setPlacing(true);
     setNotice(null);
     heading.current?.focus({ preventScroll: true });
+    let reread = true;
     try {
       const result = await placeDeskLayout(groupId, preview.token, action);
       if (result.kind === "applied") {
-        report(t(action === "restore" ? "layout.restored" : "layout.applied"), target);
+        // 预览和提交共用后端排布锁。事件先读完且旧凭据已被消费时，复用这次确认。
+        const latest = deskLayoutMirror.snapshot(groupId);
+        const confirmation = { previous: preview, action, target, groupId };
+        const token = latest.error || latest.refreshing ? null : confirmedToken(latest.value, confirmation);
+        reread = !token;
+        report(t(action === "restore" ? "layout.restored" : "layout.applied"), token ?? confirmation);
       } else if (result.kind === "unconfirmed") {
         const positions = new Intl.ListFormat(i18n.language).format(result.positions.map(String));
         report(t("layout.unconfirmed", { positions }));
@@ -101,7 +130,7 @@ export function DeskLayout({ groupId }: { groupId: string }) {
       report(errorText(e));
     } finally {
       // IPC 返回的是结果，位置真相只从窗口确认后的预览重读。
-      refresh();
+      if (reread) refresh();
       setSample(null);
       setPlacing(false);
       busy.current = false;
@@ -114,7 +143,7 @@ export function DeskLayout({ groupId }: { groupId: string }) {
       <button
         type="button"
         className={`k-btn is-sm${action === "restore" ? " is-quiet" : ""}`}
-        disabled={placing || unchanged(preview, preview[action])}
+        disabled={placing || samePositions(preview.current, preview[action])}
         onPointerEnter={() => setSample(action)}
         onPointerLeave={() => setSample(null)}
         onFocus={() => setSample(action)}
@@ -151,7 +180,7 @@ export function DeskLayout({ groupId }: { groupId: string }) {
                     {placing ? t("layout.placing") : success}
                   </span>
                 </div>
-                {notice && !notice.target && (
+                {notice && !notice.confirmation && (
                   <p className="k-error-text" role="alert">
                     {notice.message}
                   </p>
