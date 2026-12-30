@@ -34,31 +34,20 @@ impl Detail {
     }
 
     pub fn frontend(message: &str) -> Self {
-        match message {
-            "redacted" | "uncaught" | "rejection" | "render" | "failure" | "unexpected" => {
-                Self(message.into())
-            }
-            _ => {
-                // 兼容旧 IPC 的「出错位置: 错误码」和「错误码: 详情」。
-                let first = message.split_once(": ").map_or(message, |(s, _)| s);
-                let last = message.rsplit_once(": ").map(|(_, s)| s);
-                if let Some(code) = [Some(first), last]
-                    .into_iter()
-                    .flatten()
-                    .find(|s| is_error_code(s))
-                {
-                    return Self(code.into());
-                }
-                let fallback = if first.starts_with("render:") {
-                    "render"
-                } else if last.is_some() {
-                    "failure"
-                } else {
-                    "redacted"
-                };
-                Self(fallback.into())
-            }
-        }
+        // 兼容旧 IPC 的「出错位置: 错误码」和「错误码: 详情」。
+        let first = message.split_once(": ").map_or(message, |(s, _)| s);
+        let last = message.rsplit_once(": ").map(|(_, s)| s);
+        let safe = match message {
+            "redacted" | "uncaught" | "rejection" | "render" | "failure" | "unexpected" => message,
+            _ if is_error_code(first) => first,
+            _ => match last {
+                Some(code) if is_error_code(code) => code,
+                _ if first.starts_with("render:") => "render",
+                Some(_) => "failure",
+                None => "redacted",
+            },
+        };
+        Self(safe.into())
     }
 }
 
@@ -296,8 +285,14 @@ pub enum LogEvent {
 
 impl LogEvent {
     pub fn level(&self) -> Level {
+        self.projected_level(None)
+    }
+
+    pub(super) fn projected_level(&self, recorded: Option<Level>) -> Level {
         match self {
-            LogEvent::Problem { level, .. } | LogEvent::Frontend { level, .. } => *level,
+            LogEvent::Problem { level, .. } | LogEvent::Frontend { level, .. } => {
+                recorded.unwrap_or(*level)
+            }
             LogEvent::Panic { .. } => Level::Error,
             LogEvent::PximgFailed { .. }
             | LogEvent::PinForeground { .. }

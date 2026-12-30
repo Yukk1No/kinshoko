@@ -6,7 +6,7 @@
 //! 写的文件不会丢掉它们。
 //!
 //! 例外：界面缩放（`ui_scale`）只属于这台电脑的屏幕，单独存放，不进这里，也就不进程序设置备份。
-//! 其余本机的设置（开机自启、打标硬件、更新通道、按 sRGB 显示等）照样写进偏好设置包，
+//! 其余本机的设置（开机自启、打标硬件、更新通道、按 sRGB 显示等）在包中写默认值，
 //! 恢复时保留本机的，见 `SettingsSnapshot::with_portable_from`。
 
 use std::collections::BTreeMap;
@@ -160,56 +160,37 @@ impl SettingsSnapshot {
         }
     }
 
-    pub(crate) fn complete_portable(&self) -> Self {
-        let mut snapshot = self.clone();
-        snapshot
-            .viewer_background
-            .get_or_insert(ViewerBackground::Mid);
-        snapshot
-    }
-    /// 恢复偏好设置包后的设置：可带走的偏好取 `package` 的，本机的设置留 `self` 的（GLOSSARY
-    /// “偏好设置包”）。逐项列出、不写 `..`，新加的设置不归到一边就编译不过。
-    pub(crate) fn with_portable_from(&self, package: &SettingsSnapshot) -> SettingsSnapshot {
-        let SettingsSnapshot {
-            // 本机：开机自启、打标硬件与旧版模型、运行日志、更新通道属于这台电脑；按 sRGB 显示跟
-            // 这台电脑的显示器有关；详情面板的宽度与开合、缩略图大小是这块屏幕上的界面状态。
-            version: _,
-            autostart: _,
-            tagging_model: _,
-            tagging_device: _,
-            run_log: _,
-            usage_log: _,
-            update_channel: _,
-            inspector_width: _,
-            inspector_open: _,
-            wall_density: _,
-            force_srgb: _,
-            // 可带走。新版本写入、本版本不认识的字段跟着包走。
-            shortcuts,
-            safe_mode,
-            safe_mode_scope,
-            show_approx_source,
-            viewer_background,
-            keep_selection_on_safe_mode,
-            pin_edge_contrast,
-            tag_display,
-            subscriptions,
-            unknown,
-        } = package.clone();
-        SettingsSnapshot {
-            shortcuts,
-            safe_mode,
-            safe_mode_scope,
-            show_approx_source,
-            viewer_background,
-            keep_selection_on_safe_mode,
-            pin_edge_contrast,
-            tag_display,
-            subscriptions,
-            unknown,
-            ..self.clone()
+    /// Exhaustive by design. New fields must choose a side, including legacy keys.
+    pub(crate) fn with_portable_from(self, package: Self) -> Self {
+        Self {
+            version: self.version,
+            autostart: self.autostart,
+            tagging_model: self.tagging_model,
+            tagging_device: self.tagging_device,
+            run_log: self.run_log,
+            usage_log: self.usage_log,
+            update_channel: self.update_channel,
+            inspector_width: self.inspector_width,
+            inspector_open: self.inspector_open,
+            wall_density: self.wall_density,
+            force_srgb: self.force_srgb,
+            shortcuts: package.shortcuts,
+            safe_mode: package.safe_mode,
+            safe_mode_scope: package.safe_mode_scope,
+            show_approx_source: package.show_approx_source,
+            viewer_background: package.viewer_background.or(Some(ViewerBackground::Mid)),
+            keep_selection_on_safe_mode: package.keep_selection_on_safe_mode,
+            pin_edge_contrast: package.pin_edge_contrast,
+            tag_display: package.tag_display,
+            subscriptions: package.subscriptions,
+            unknown: package.unknown,
         }
     }
+
+    pub(crate) fn portable(self) -> Self {
+        Self::default().with_portable_from(self)
+    }
+
     pub(crate) fn safe_mode(&self) -> bool {
         self.safe_mode
     }
@@ -234,7 +215,34 @@ impl SettingsSnapshot {
         Ok(())
     }
 }
+// Only plain Copy fields. Normalization, migration and startup decisions stay explicit.
+macro_rules! setting {
+    ($field:ident, $setter:ident, $ty:ty) => {
+        pub fn $field(&self) -> $ty {
+            self.file.$field
+        }
+
+        pub fn $setter(&mut self, value: $ty) -> Result<(), SettingsError> {
+            self.update(|file| file.$field = value)
+        }
+    };
+}
+
 impl AppSettings {
+    setting!(autostart, set_autostart, bool);
+    setting!(safe_mode, set_safe_mode, bool);
+    setting!(safe_mode_scope, set_safe_mode_scope, SafeModeScope);
+    setting!(show_approx_source, set_show_approx_source, bool);
+    setting!(
+        keep_selection_on_safe_mode,
+        set_keep_selection_on_safe_mode,
+        bool
+    );
+    setting!(pin_edge_contrast, set_pin_edge_contrast, bool);
+    setting!(force_srgb, set_force_srgb, bool);
+    setting!(inspector_open, set_inspector_open, bool);
+    setting!(subscriptions, set_subscriptions, bool);
+
     /// 打开 `dir` 下的设置；目录或文件不存在时按新安装的默认值。
     pub fn open(dir: &Path) -> Result<Self, SettingsError> {
         let path = dir.join(FILE_NAME);
@@ -275,14 +283,6 @@ impl AppSettings {
     ) -> Result<(), SettingsError> {
         self.update(|f| f.viewer_background = Some(background))
     }
-    pub fn autostart(&self) -> bool {
-        self.file.autostart
-    }
-
-    pub fn set_autostart(&mut self, on: bool) -> Result<(), SettingsError> {
-        self.update(|f| f.autostart = on)
-    }
-
     /// 画师选的打标硬件档；`None` 表示自动选择。旧版本保存的模型 key 按它所在的硬件档换算
     /// （FP16 条目是显卡，FP32 条目是 CPU），不认识的 key 当作自动。
     pub fn tagging_device(&self) -> Option<Device> {
@@ -302,63 +302,9 @@ impl AppSettings {
         })
     }
 
-    /// 安全模式是否开启。
-    pub fn safe_mode(&self) -> bool {
-        self.file.safe_mode
-    }
-
-    pub fn set_safe_mode(&mut self, on: bool) -> Result<(), SettingsError> {
-        self.update(|f| f.safe_mode = on)
-    }
-
-    /// 安全模式范围（#223）。
-    pub fn safe_mode_scope(&self) -> SafeModeScope {
-        self.file.safe_mode_scope
-    }
-
-    pub fn set_safe_mode_scope(&mut self, scope: SafeModeScope) -> Result<(), SettingsError> {
-        self.update(|f| f.safe_mode_scope = scope)
-    }
-
-    /// 查找条件里是否标出相近标签的来源（内置／个人）。
-    pub fn show_approx_source(&self) -> bool {
-        self.file.show_approx_source
-    }
-
-    pub fn set_show_approx_source(&mut self, on: bool) -> Result<(), SettingsError> {
-        self.update(|f| f.show_approx_source = on)
-    }
-
-    /// 切换安全模式时是否保留当前选择。
-    pub fn keep_selection_on_safe_mode(&self) -> bool {
-        self.file.keep_selection_on_safe_mode
-    }
-
-    pub fn set_keep_selection_on_safe_mode(&mut self, on: bool) -> Result<(), SettingsError> {
-        self.update(|f| f.keep_selection_on_safe_mode = on)
-    }
-
-    /// 增强钉图边缘（#239）。
-    pub fn pin_edge_contrast(&self) -> bool {
-        self.file.pin_edge_contrast
-    }
-
-    pub fn set_pin_edge_contrast(&mut self, on: bool) -> Result<(), SettingsError> {
-        self.update(|f| f.pin_edge_contrast = on)
-    }
-
-    /// 设置里保存的“强制 sRGB”，下次启动时生效。
-    pub fn force_srgb(&self) -> bool {
-        self.file.force_srgb
-    }
-
     /// 本次运行实际采用的“强制 sRGB”（启动时读到的值）。
     pub fn force_srgb_in_effect(&self) -> bool {
         self.force_srgb_in_effect
-    }
-
-    pub fn set_force_srgb(&mut self, on: bool) -> Result<(), SettingsError> {
-        self.update(|f| f.force_srgb = on)
     }
 
     /// 是否记录运行日志。画师选过就按画师的；开过旧版使用日志的算开启；
@@ -425,16 +371,6 @@ impl AppSettings {
         self.update(|f| f.inspector_width = Some(width))
     }
 
-    /// 主窗口详情面板是否打开。
-    pub fn inspector_open(&self) -> bool {
-        self.file.inspector_open
-    }
-
-    /// 记住详情面板的开合。
-    pub fn set_inspector_open(&mut self, open: bool) -> Result<(), SettingsError> {
-        self.update(|f| f.inspector_open = open)
-    }
-
     /// 检查更新用的通道。画师选过就按画师的；没选过时测试版、候选版构建用测试版通道，
     /// 正式版构建用正式版通道。测试版通道装上正式版后仍留在测试版通道（选择不随版本变）。
     pub fn update_channel(&self) -> UpdateChannel {
@@ -462,15 +398,6 @@ impl AppSettings {
     }
 
     /// 动作当前绑定的快捷键；`None` 表示未绑定。
-    /// 订阅功能是否开着（#368）。
-    pub fn subscriptions(&self) -> bool {
-        self.file.subscriptions
-    }
-
-    pub fn set_subscriptions(&mut self, on: bool) -> Result<(), SettingsError> {
-        self.update(|f| f.subscriptions = on)
-    }
-
     pub fn shortcut(&self, action: ShortcutAction) -> Option<&str> {
         match self.file.shortcuts.get(&action) {
             Some(bound) => bound.as_deref(),
@@ -504,10 +431,7 @@ impl AppSettings {
     }
 
     pub fn replace(&mut self, snapshot: &SettingsSnapshot) -> Result<(), SettingsError> {
-        crate::atomic_file::replace_json(&self.path, snapshot)?;
-        self.file = snapshot.clone();
-        self.origin = SnapshotOrigin::Committed;
-        Ok(())
+        self.commit(snapshot.clone())
     }
 
     /// 改动先写入磁盘，成功后才生效；写入失败时内存里的设置保持原样。
@@ -515,6 +439,10 @@ impl AppSettings {
         let mut next = self.file.clone();
         change(&mut next);
         next.version = FORMAT_VERSION;
+        self.commit(next)
+    }
+
+    fn commit(&mut self, next: SettingsSnapshot) -> Result<(), SettingsError> {
         crate::atomic_file::replace_json(&self.path, &next)?;
         self.file = next;
         self.origin = SnapshotOrigin::Committed;

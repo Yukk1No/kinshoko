@@ -45,17 +45,12 @@ impl DeviceLibraries {
             .iter()
             .find(|entry| entry.id == library_id)
             .ok_or(DeviceLibraryError::UnknownLibrary)?;
-        let info = Library::inspect(&registration.root).map_err(|reason| {
+        Self::identity(&registration.root, Some(library_id), |reason| {
             DeviceLibraryError::Unavailable {
                 root: registration.root.clone(),
                 reason,
             }
         })?;
-        if info.id != library_id {
-            return Err(DeviceLibraryError::IdentityChanged {
-                root: registration.root.clone(),
-            });
-        }
         Ok(registration.root.clone())
     }
 
@@ -66,7 +61,11 @@ impl DeviceLibraries {
     ) -> Result<RegisteredLibrary, DeviceLibraryError> {
         let info = Self::inspect(root, None)?;
         self.device.add(&info)?;
-        Ok(registration(info))
+        Ok(RegisteredLibrary {
+            id: info.id,
+            name: info.name,
+            root: info.root,
+        })
     }
 
     /// 核对恢复出的资料库都还在原处、身份没变，用不了的连同原因交回；已在 `registered` 里的跳过。要读
@@ -132,13 +131,27 @@ impl DeviceLibraries {
     fn upgrade_selected(
         expected: &RegisteredLibrary,
     ) -> Result<Option<PathBuf>, DeviceLibraryError> {
-        let info = Library::inspect(&expected.root).map_err(DeviceLibraryError::Library)?;
-        if info.id != expected.id {
+        let (info, _) = Self::identity(
+            &expected.root,
+            Some(&expected.id),
+            DeviceLibraryError::Library,
+        )?;
+        Library::upgrade_at(&info.root, &info.id).map_err(DeviceLibraryError::Library)
+    }
+
+    // Old formats still have an identity, so folder lookup and upgrade stop here.
+    fn identity(
+        root: &Path,
+        expected: Option<&str>,
+        error: impl FnOnce(crate::library::Error) -> DeviceLibraryError,
+    ) -> Result<(LibraryInfo, rusqlite::Connection), DeviceLibraryError> {
+        let pair = Library::inspect_connection(root).map_err(error)?;
+        if expected.is_some_and(|id| !Self::matches_location(&pair.0, id, root)) {
             return Err(DeviceLibraryError::IdentityChanged {
-                root: expected.root.clone(),
+                root: root.to_owned(),
             });
         }
-        Library::upgrade_at(&info.root, &info.id).map_err(DeviceLibraryError::Library)
+        Ok(pair)
     }
 
     pub(super) fn inspect(
@@ -149,23 +162,10 @@ impl DeviceLibraries {
             root: root.to_path_buf(),
             reason,
         };
-        let (info, conn) = Library::inspect_connection(root).map_err(unavailable)?;
-        if expected.is_some_and(|id| id != info.id) {
-            return Err(DeviceLibraryError::IdentityChanged {
-                root: root.to_path_buf(),
-            });
-        }
+        let (info, conn) = Self::identity(root, expected, unavailable)?;
         if !crate::library::is_current(&conn).map_err(unavailable)? {
             return Err(unavailable(crate::library::Error::OutdatedLibrary));
         }
         Ok(info)
-    }
-}
-
-fn registration(info: LibraryInfo) -> RegisteredLibrary {
-    RegisteredLibrary {
-        id: info.id,
-        name: info.name,
-        root: info.root,
     }
 }

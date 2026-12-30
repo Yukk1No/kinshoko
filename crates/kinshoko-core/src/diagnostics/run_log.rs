@@ -61,6 +61,7 @@ struct Inner {
     state: Mutex<State>,
 }
 
+#[derive(Default)]
 struct State {
     enabled: bool,
     current: Option<Current>,
@@ -72,6 +73,22 @@ struct Current {
     day: String,
     file: File,
     len: u64,
+}
+
+impl Current {
+    fn open(dir: &Path, day: &str) -> io::Result<Self> {
+        fs::create_dir_all(dir)?;
+        prune(dir, day)?;
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join(file_name(day)))?;
+        Ok(Self {
+            day: day.to_owned(),
+            len: file.metadata()?.len(),
+            file,
+        })
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -125,18 +142,21 @@ const STEPS: &[&str] = &[
 
 impl Line {
     fn encode(mut self) -> Option<Vec<u8>> {
-        if !matches!(self.event, LogEvent::Took { .. })
-            || !self.step.as_deref().is_some_and(|s| STEPS.contains(&s))
-        {
-            self.step = None;
-        }
+        self.step = match self.event {
+            LogEvent::Took { step, .. } => {
+                let name = self.step.as_deref().unwrap_or(step);
+                STEPS.contains(&name).then(|| name.to_owned())
+            }
+            _ => None,
+        };
         let mut bytes = serde_json::to_vec(&self).ok()?;
         bytes.push(b'\n');
         Some(bytes)
     }
 
     fn from_disk(raw: &[u8]) -> Option<Vec<u8>> {
-        let line: Self = serde_json::from_slice(raw).ok()?;
+        let mut line: Self = serde_json::from_slice(raw).ok()?;
+        line.level = line.event.projected_level(Some(line.level));
         // 时间必须严格符合本机日志格式，拒绝时区注释等任意后缀。
         let pattern = b"0000-00-00T00:00:00.000+00:00";
         if line.at.len() != pattern.len()
@@ -163,19 +183,19 @@ impl std::fmt::Debug for RunLog {
 impl RunLog {
     /// `dir` 为日志目录，第一次记录时才创建。打开时删掉过期的日志与旧版使用日志。
     pub fn open(dir: &Path, enabled: bool, clock: Arc<dyn Clock>) -> RunLog {
-        for name in LEGACY {
-            let _ = fs::remove_file(dir.join(name));
+        if enabled {
+            for name in LEGACY {
+                let _ = fs::remove_file(dir.join(name));
+            }
+            let _ = prune(dir, &date(clock.now()));
         }
-        let today = date(clock.now());
-        let _ = prune(dir, &today);
         RunLog {
             inner: Arc::new(Inner {
                 dir: dir.to_owned(),
                 clock,
                 state: Mutex::new(State {
                     enabled,
-                    current: None,
-                    pximg: HashMap::new(),
+                    ..State::default()
                 }),
             }),
         }
@@ -213,17 +233,13 @@ impl RunLog {
         let line = Line {
             at: timestamp(now),
             level: event.level(),
-            step: match &event {
-                LogEvent::Took { step, .. } => Some((*step).into()),
-                _ => None,
-            },
+            step: None,
             event,
         };
         let Some(bytes) = line.encode() else {
             return;
         };
         if let Err(e) = self.append(&mut state, &date(now), &bytes) {
-            state.current = None;
             eprintln!("写运行日志失败：{}", e.kind());
         } else if let Some(kind) = pximg_kind {
             state.pximg.insert(kind, (now.unix_ms, 0));
@@ -232,34 +248,18 @@ impl RunLog {
 
     fn append(&self, state: &mut State, day: &str, line: &[u8]) -> io::Result<()> {
         let dir = &self.inner.dir;
-        if state.current.as_ref().is_some_and(|c| c.day != day) {
-            state.current = None;
-            prune(dir, day)?;
+        let mut current = match state.current.take().filter(|c| c.day == day) {
+            Some(current) => current,
+            None => Current::open(dir, day)?,
+        };
+        if current.len + line.len() as u64 > ROLL_BYTES {
+            drop(current);
+            fs::rename(dir.join(file_name(day)), dir.join(next_piece(dir, day)?))?;
+            current = Current::open(dir, day)?;
         }
-        if let Some(c) = &state.current
-            && c.len + line.len() as u64 > ROLL_BYTES
-        {
-            state.current = None;
-            let piece = next_piece(dir, day)?;
-            fs::rename(dir.join(file_name(day)), dir.join(piece))?;
-            prune(dir, day)?;
-        }
-        if state.current.is_none() {
-            fs::create_dir_all(dir)?;
-            let file = OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(dir.join(file_name(day)))?;
-            let len = file.metadata()?.len();
-            state.current = Some(Current {
-                day: day.to_owned(),
-                file,
-                len,
-            });
-        }
-        let c = state.current.as_mut().expect("刚打开");
-        c.file.write_all(line)?;
-        c.len += line.len() as u64;
+        current.file.write_all(line)?;
+        current.len += line.len() as u64;
+        state.current = Some(current);
         Ok(())
     }
 
@@ -351,7 +351,11 @@ fn next_piece(dir: &Path, day: &str) -> io::Result<String> {
         })
         .max()
         .unwrap_or(0);
-    Ok(format!("{PREFIX}{day}-{:04}{SUFFIX}", last + 1))
+    Ok(format!(
+        "{PREFIX}{day}-{:04}{SUFFIX}",
+        last.checked_add(1)
+            .ok_or_else(|| io::Error::other("log sequence exhausted"))?
+    ))
 }
 
 /// 删掉 [`KEEP_DAYS`] 天以前的，再从最旧的删起，直到除 `today` 正在写的那份以外的不超过

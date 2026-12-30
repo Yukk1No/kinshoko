@@ -136,6 +136,10 @@ impl Package {
         Ok(self.catalog.validate()?)
     }
 }
+fn fingerprint_of(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
 fn parse(bytes: &[u8]) -> Result<Package, SettingsBackupError> {
     let package: Package = serde_json::from_slice(bytes).map_err(SettingsBackupError::Invalid)?;
     package.validate()?;
@@ -216,7 +220,7 @@ impl ApplicationSettingsBackup {
     pub fn inspect(bytes: &[u8]) -> Result<ApplicationSettingsPreview, SettingsBackupError> {
         let package = parse(bytes)?;
         Ok(ApplicationSettingsPreview {
-            fingerprint: format!("{:x}", Sha256::digest(bytes)),
+            fingerprint: fingerprint_of(bytes),
             safe_mode: package.settings.safe_mode(),
         })
     }
@@ -225,10 +229,7 @@ impl ApplicationSettingsBackup {
         catalog: &TagCatalog,
         path: &Path,
     ) -> Result<(), SettingsBackupError> {
-        let _gate = RESTORE_GATE.lock().unwrap_or_else(|e| e.into_inner());
-        if catalog.directory().join(JOURNAL).exists() {
-            return Err(SettingsBackupError::RestoreUnfinished);
-        }
+        let _gate = Self::export_guard(catalog)?;
         if path
             .extension()
             .is_none_or(|ext| ext != "kinshoko-settings")
@@ -243,24 +244,32 @@ impl ApplicationSettingsBackup {
         settings: &AppSettings,
         catalog: &TagCatalog,
     ) -> Result<Vec<u8>, SettingsBackupError> {
-        let _gate = RESTORE_GATE.lock().unwrap_or_else(|e| e.into_inner());
-        if catalog.directory().join(JOURNAL).exists() {
-            return Err(SettingsBackupError::RestoreUnfinished);
-        }
+        let _gate = Self::export_guard(catalog)?;
         serde_json::to_vec_pretty(&Self::portable_package(settings, catalog)?)
             .map_err(SettingsBackupError::Encode)
     }
+    fn export_guard(
+        catalog: &TagCatalog,
+    ) -> Result<std::sync::MutexGuard<'static, ()>, SettingsBackupError> {
+        let gate = RESTORE_GATE.lock().unwrap_or_else(|e| e.into_inner());
+        if catalog.directory().join(JOURNAL).try_exists()? {
+            return Err(SettingsBackupError::RestoreUnfinished);
+        }
+        Ok(gate)
+    }
+
     fn portable_package(
         settings: &AppSettings,
         catalog: &TagCatalog,
     ) -> Result<Package, SettingsBackupError> {
-        let package = Package {
+        let mut package = Package {
             format: FORMAT.into(),
             version: 1,
-            settings: settings.snapshot().complete_portable(),
+            settings: settings.snapshot(),
             catalog: catalog.settings_snapshot()?.portable(),
         };
         package.validate()?;
+        package.settings = package.settings.portable();
         Ok(package)
     }
     /// 本机的偏好和新安装时不一样：改过快捷键、安全模式或标签显示等设置，或在统一标签目录里
@@ -270,16 +279,11 @@ impl ApplicationSettingsBackup {
         settings: &AppSettings,
         catalog: &TagCatalog,
     ) -> Result<bool, SettingsBackupError> {
-        // 只比可带走的设置，与恢复时替换的是同一份（`SettingsSnapshot::with_portable_from`）。
-        let portable =
-            |snapshot: &SettingsSnapshot| -> Result<serde_json::Value, SettingsBackupError> {
-                serde_json::to_value(
-                    SettingsSnapshot::default().with_portable_from(&snapshot.complete_portable()),
-                )
-                .map_err(SettingsBackupError::Encode)
-            };
+        let portable = |s: SettingsSnapshot| {
+            serde_json::to_value(s.portable()).map_err(SettingsBackupError::Encode)
+        };
         Ok(
-            portable(&settings.snapshot())? != portable(&SettingsSnapshot::default())?
+            portable(settings.snapshot())? != portable(SettingsSnapshot::default())?
                 || catalog.settings_snapshot()?.has_personal_decisions(),
         )
     }
@@ -294,13 +298,11 @@ impl ApplicationSettingsBackup {
     ) -> Result<(), SettingsBackupError> {
         let _gate = RESTORE_GATE.lock().unwrap_or_else(|e| e.into_inner());
         recover_in_place(settings, catalog)?;
-        if fingerprint != format!("{:x}", Sha256::digest(bytes)) {
+        if fingerprint != fingerprint_of(bytes) {
             return Err(SettingsBackupError::Changed);
         }
         let package = parse(bytes)?;
-        let next = settings
-            .snapshot()
-            .with_portable_from(&package.settings.complete_portable());
+        let next = settings.snapshot().with_portable_from(package.settings);
         let prepared = catalog.prepare_settings_replacement(&package.catalog)?;
         prepared.validate()?;
         let previous = Package {
