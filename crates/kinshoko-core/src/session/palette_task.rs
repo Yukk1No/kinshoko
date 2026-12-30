@@ -113,6 +113,11 @@ impl WorkspaceSession {
             return Ok(None);
         }
         let sources = self.uncoloured_sources(safe, query)?;
+        let remaining = sources
+            .iter()
+            .map(|source| &source.content_id)
+            .collect::<std::collections::HashSet<_>>()
+            .len() as u32;
         let mut slot = lock(&self.palette_task.0);
         // 清点的时候另一个请求可能已经起了同样的一批。
         if slot.as_ref().is_some_and(same) {
@@ -122,11 +127,10 @@ impl WorkspaceSession {
             old.stop();
         }
         let cancel = Arc::new(AtomicBool::new(false));
-        let contents: std::collections::HashSet<_> =
-            sources.iter().map(|source| &source.content_id).collect();
-        let (state, remaining) = match contents.len() {
-            0 => (PaletteFillState::Completed, 0),
-            n => (PaletteFillState::Running, n as u32),
+        let state = if remaining == 0 {
+            PaletteFillState::Completed
+        } else {
+            PaletteFillState::Running
         };
         *slot = Some(Batch {
             grant,
@@ -149,13 +153,14 @@ impl WorkspaceSession {
     /// `changed`，不持锁。
     pub fn run_palette_fill(&self, mut job: PaletteFillJob, changed: impl Fn()) {
         let sources = std::mem::take(&mut job.sources);
-        let ended = self.fill_palettes(job.grant.on(), sources, &job.cancel, |step| {
+        let ended = self.fill_granted(job.grant, sources, &job.cancel, |step| {
             if self.update_batch(&job.cancel, |status| status.advance(step)) {
                 changed();
             }
         });
-        self.update_batch(&job.cancel, |status| status.finish(ended));
-        changed();
+        if self.update_batch(&job.cancel, |status| status.finish(ended)) {
+            changed();
+        }
     }
 
     /// 停下正在补的一批，不等它。没有在补时什么都不做。
@@ -184,16 +189,14 @@ impl WorkspaceSession {
         change: impl FnOnce(&mut PaletteFillStatus),
     ) -> bool {
         let mut slot = lock(&self.palette_task.0);
-        let current = slot
+        let Some(batch) = slot
             .as_mut()
-            .filter(|batch| Arc::ptr_eq(&batch.cancel, cancel) && batch.is_running());
-        match current {
-            Some(batch) => {
-                change(&mut batch.status);
-                true
-            }
-            None => false,
-        }
+            .filter(|batch| Arc::ptr_eq(&batch.cancel, cancel) && batch.is_running())
+        else {
+            return false;
+        };
+        change(&mut batch.status);
+        true
     }
 }
 
@@ -209,12 +212,10 @@ impl PaletteFillStatus {
             Ok(report) => {
                 self.filled = report.filled as u32;
                 self.failed = report.failures.len() as u32;
-                self.state = match report.end {
-                    PaletteFillEnd::Completed => PaletteFillState::Completed,
-                    PaletteFillEnd::AlreadyRunning
-                    | PaletteFillEnd::Cancelled
-                    | PaletteFillEnd::VisibilityChanged
-                    | PaletteFillEnd::LibrariesChanged => PaletteFillState::Cancelled,
+                self.state = if report.end == PaletteFillEnd::Completed {
+                    PaletteFillState::Completed
+                } else {
+                    PaletteFillState::Cancelled
                 };
             }
             Err(error) => {

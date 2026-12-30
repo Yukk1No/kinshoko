@@ -11,17 +11,27 @@ pub(super) fn ext(format: ImageFormat) -> &'static str {
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    digest.iter().map(|b| format!("{b:02x}")).collect()
+    format!("{:x}", Sha256::digest(bytes))
 }
 
-/// 准备一个文件：读取、识别并完整解码、哈希、同库暂存，并用同一次解码生成占位图。只做文件 I/O 与计算，
-/// 不写资料库，可以在工作线程上并行；提交由 [`complete`] 按顺序完成。
+#[cfg(test)]
 pub(super) fn prepare_file(
     inner: &Inner,
     path: &Path,
     options: ImportOptions,
     context: &ImportContext,
+) -> Prepared {
+    prepare_input(inner, path, options, context, false)
+}
+
+/// 准备一个文件：读取、识别并完整解码、哈希、同库暂存，并用同一次解码生成占位图。只做文件 I/O 与计算，
+/// 不写资料库，可以在工作线程上并行；提交由 [`complete`] 按顺序完成。
+pub(super) fn prepare_input(
+    inner: &Inner,
+    path: &Path,
+    options: ImportOptions,
+    context: &ImportContext,
+    capture: bool,
 ) -> Prepared {
     let failed =
         |reason: ImportItemError| Prepared::Done(ImportOutcome::read_failed(reason), false);
@@ -84,8 +94,8 @@ pub(super) fn prepare_file(
     prepare(
         inner,
         &bytes,
-        original_name,
-        location,
+        (original_name, location),
+        capture,
         Origin {
             eagle,
             package: None,
@@ -175,9 +185,27 @@ pub(super) enum Prepared {
 /// 导入时与校验像素同一次解码生成的派生图，进库后再保存进缓存。生成失败的那一份为空，
 /// 浏览时按需重建（占位图由打开资料库时的后台补齐，网格缩略图由 `thumb` 协议现场生成）。
 pub(super) struct Derivatives {
+    pub(super) palette: Option<ImportedPalette>,
     pub(super) placeholder: Option<SdrDerivative>,
     /// 网格缩略图与它的档位（#123）。
     pub(super) grid: Option<(u32, SdrDerivative)>,
+}
+
+// Only prepare can bind a frame to the hash of the bytes that produced it.
+pub(crate) struct ImportedPalette(
+    crate::palette_cache::PaletteKey,
+    crate::library::ImagePalette,
+);
+
+impl ImportedPalette {
+    pub(crate) fn into_parts(
+        self,
+    ) -> (
+        crate::palette_cache::PaletteKey,
+        crate::library::ImagePalette,
+    ) {
+        (self.0, self.1)
+    }
 }
 
 impl Prepared {
@@ -264,8 +292,8 @@ pub(super) fn ingest(
     let prepared = prepare(
         inner,
         bytes,
-        original_name,
-        location,
+        (original_name, location),
+        false,
         origin,
         options,
         &context,
@@ -274,11 +302,11 @@ pub(super) fn ingest(
 }
 
 /// 完整解码（同时生成占位图）→ 哈希 → 同库暂存校验。pending、发布与提交留给 [`complete`]。
-pub(super) fn prepare(
+fn prepare(
     inner: &Inner,
     bytes: &[u8],
-    original_name: String,
-    location: String,
+    (original_name, location): (String, String),
+    capture: bool,
     origin: Origin,
     options: ImportOptions,
     context: &ImportContext,
@@ -310,15 +338,17 @@ pub(super) fn prepare(
         // 任务已取消：这一项不会提交，不再解码。
         return failed(ImportItemError::Cancelled);
     };
-    let derivatives = match timed(
+    let mut sample = None;
+    let mut derivatives = match timed(
         |s| &mut s.decode,
         || {
-            render_sdr_widths(
+            render_with_sample(
                 &decode,
                 bytes,
                 &probed,
                 &[placeholder_width, grid_px],
                 DEFAULT_DOWNSCALE,
+                capture.then_some((super::super::palette::SAMPLE, &mut sample)),
             )
         },
     ) {
@@ -326,13 +356,25 @@ pub(super) fn prepare(
             let mut rendered = rendered.into_iter().map(Result::ok);
             let placeholder = rendered.next().flatten();
             let grid = rendered.next().flatten().map(|grid| (grid_px, grid));
-            Derivatives { placeholder, grid }
+            Derivatives {
+                placeholder,
+                grid,
+                palette: None,
+            }
         }
         Err(reason) => return failed(ImportItemError::Undecodable(reason.to_string())),
     };
     drop(decode);
     let sha = timed(|s| &mut s.hash, || sha256_hex(bytes));
     drop(lane);
+    if let Some(sample) = sample
+        && let Some(key) = crate::palette_cache::PaletteKey::from_sha256(&sha)
+    {
+        derivatives.palette = std::panic::catch_unwind(|| {
+            ImportedPalette(key, super::super::palette::from_sample(&sample))
+        })
+        .ok();
+    }
     if let Some(facts) = &origin.package
         && facts.snapshot.sha256 != sha
     {

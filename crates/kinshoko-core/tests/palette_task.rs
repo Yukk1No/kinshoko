@@ -329,3 +329,18 @@ fn a_batch_started_while_the_old_thread_still_works_runs_to_the_end() {
         assert_eq!(f.pending(), 0);
     }
 }
+
+#[test]
+fn queued_fill_cannot_reacquire_a_grant_after_switching_back() {
+    let f = Fixture::new();
+    f.library("a", 0..3);
+    let job = f
+        .session
+        .start_palette_fill(true, &everywhere())
+        .unwrap()
+        .unwrap();
+    f.commit(false);
+    f.commit(true);
+    f.session.run_palette_fill(job, || {});
+    assert_eq!(f.pending(), 3);
+}

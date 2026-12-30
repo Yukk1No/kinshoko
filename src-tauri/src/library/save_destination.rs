@@ -223,18 +223,23 @@ pub(super) fn begin<R: Runtime>(
 ) -> Result<String, CommandError> {
     let state = app.state::<LibraryState>();
     let input = crate::tagging::begin_input(app);
-    let (library, events, id) = with_fixed_library(app, &destination, |library| {
+    let (library, events, id, palettes) = with_fixed_library(app, &destination, |library| {
         // Subscribe to the fixed writer before its task starts, under the same transition lock.
         let events = library.events();
-        let id = with_libraries(&state, |device| {
-            device.start_import_to_with_publication(destination.clone(), source, options)
-        })?;
-        Ok((library, events, id))
+        let (id, palettes) = state
+            .session
+            .start_import_with_palettes(destination.clone(), source, options)
+            .map_err(CommandError::from)?;
+        Ok((library, events, id, palettes))
     })?;
     let (worker, task_id) = (app.clone(), id.clone());
     if let Err(error) = std::thread::Builder::new()
         .name("kinshoko-import-owner".into())
         .spawn(move || {
+            worker
+                .state::<LibraryState>()
+                .session
+                .cache_import_palettes(palettes);
             if wait_for_import(events, &task_id, input) {
                 let failure = publish_definitions(&worker, &library).err();
                 complete(&worker, &library.info().id, &task_id, failure);

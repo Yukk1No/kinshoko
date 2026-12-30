@@ -43,7 +43,7 @@ pub(crate) fn colour_sample(
 }
 
 /// 最长边不超过 `longest` 的等比尺寸，每边至少 1。
-fn fit_within((w, h): (u32, u32), longest: u32) -> (u32, u32) {
+pub(super) fn fit_within((w, h): (u32, u32), longest: u32) -> (u32, u32) {
     let long = w.max(h);
     if long <= longest {
         return (w, h);
@@ -67,23 +67,30 @@ fn shrink(
         DynamicImage::ImageRgba32F(Rgba32FImage::from_raw(w, h, linear).ok_or("像素缓冲尺寸不符")?);
     upright.apply_orientation(inspection.orientation);
     let upright = upright.into_rgba32f();
+    from_frame(&upright, (tw, th))
+}
+
+pub(super) fn from_frame(
+    upright: &Rgba32FImage,
+    (tw, th): (u32, u32),
+) -> Result<ColourSample, String> {
     let clamp = |mut image: Rgba32FImage| {
         image.iter_mut().for_each(|v| *v = v.clamp(0.0, 1.0));
         image
     };
     if upright.dimensions() == (tw, th) {
-        let average = clamp(upright);
+        let average = clamp(upright.clone());
         return Ok(ColourSample {
             points: average.clone(),
             average,
         });
     }
-    let average = resize_to(&upright, (tw, th), fr::FilterType::Box, |pixels| {
+    let average = resize_to(upright, (tw, th), fr::FilterType::Box, |pixels| {
         Rgba32FImage::from_raw(tw, th, pixels.to_vec()).ok_or("像素缓冲尺寸不符".into())
     })?;
     Ok(ColourSample {
         average: clamp(average),
-        points: clamp(scattered(&upright, (tw, th))),
+        points: clamp(scattered(upright, (tw, th))),
     })
 }
 
