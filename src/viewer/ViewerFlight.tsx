@@ -59,13 +59,15 @@ export function useViewerFlight<T extends Openable>(options: Options<T>) {
   if (prev.id !== id || prev.scopeKey !== scopeKey) {
     const enter = viewing && prev.id === undefined;
     remember({ id, scopeKey, session: prev.session + (enter ? 1 : 0) });
-    if (prev.id !== id) {
-      setPending(null);
-      setStage(enter ? { card: viewing, phase: "measure" } : viewing ? null : pending);
-    }
-    if (!opening && prev.scopeKey !== scopeKey) setStage(null);
-  }
-  if (stage && (!animated || (!opening && sealed))) setStage(null);
+    setPending(null);
+    setStage(
+      enter && animated
+        ? { card: viewing, phase: "measure" }
+        : !viewing && animated && prev.scopeKey === scopeKey
+          ? pending
+          : null,
+    );
+  } else if (stage && (!animated || (!opening && sealed))) setStage(null);
 
   const back = useCallback(
     (image: ViewerPlaced | null) => {
@@ -87,14 +89,17 @@ export function useViewerFlight<T extends Openable>(options: Options<T>) {
         if (!s || s.card.id !== id || s.phase === "fade") return s;
         if (next.manual) return null;
         const b = s.bitmap;
-        const sameImage = b && b.settled === next.settled && b.grayscale === next.grayscale;
+        const sameImage = b && b.src === next.src && b.settled === next.settled && b.grayscale === next.grayscale;
         const sameStyle = b && b.orientation === next.orientation && b.background === next.background;
         return sameImage && sameStyle && sameRect(b.rect, next.rect) ? s : { ...s, bitmap: next };
       });
     },
     [id],
   );
-  const stop = useCallback(() => setStage(null), []);
+  const stop = useCallback(() => {
+    setPending(null);
+    setStage(null);
+  }, []);
 
   const measure = useEffectEvent((key: string) => {
     const tile = locate(key);
@@ -157,24 +162,27 @@ export function useViewerFlight<T extends Openable>(options: Options<T>) {
     };
   }, [following, frame]);
 
-  const fading = phase === "lost" || (opening && arrived && bitmap?.settled && !sealed);
-  const dim = opening && phase === "fly" && !inPlace;
-  // Visual arrival releases the controls. Only spring completion plus decode releases the bitmap.
-  const timer = fading ? "fade" : dim ? "place" : fadeMs;
+  // Visual arrival unlocks controls. The preview covers the stage until both gates pass.
+  const released = opening && arrived && bitmap?.settled && !sealed;
+  const fading = phase === "lost" || released;
+  const dim = opening && phase === "fly" && !inPlace && !arrived;
   useEffect(() => {
-    if (!timer) return;
-    const delay = timer === "place" ? arcSpring.smooth.visualDuration * 1000 : (fadeMs ?? tokenMs("--t-fast"));
-    const advance = () => setStage((s) => (s && timer === "place" ? { ...s, inPlace: true } : null));
-    const handle = window.setTimeout(advance, delay);
+    const delay = fading ? tokenMs("--t-fast") : dim ? arcSpring.smooth.visualDuration * 1000 : fadeMs;
+    if (delay === undefined) return;
+    const handle = window.setTimeout(() => {
+      setStage((s) => (s && s.flight === flight ? (dim ? { ...s, inPlace: true } : null) : s));
+    }, delay);
     return () => window.clearTimeout(handle);
-  }, [timer, fadeMs]);
+  }, [fading, fadeMs, dim, flight]);
   const landed = () =>
-    setStage((s) => (s?.phase !== "fly" || s.arrived ? s : opening ? { ...s, arrived: true } : null));
+    setStage((s) =>
+      s?.phase !== "fly" || s.flight !== flight || s.arrived ? s : opening ? { ...s, arrived: true } : null,
+    );
   const fade = phase === "fade";
   let attr: ViewerFlightAttr | undefined;
   if (fade) attr = opening ? "fade-in" : "fade-out";
   else if (stage && !opening) attr = "land";
-  else if (stage && !inPlace) attr = "fly-in";
+  else if (stage && !inPlace && !arrived) attr = "fly-in";
 
   function renderFlier(flight: Flight) {
     const { box, host, radius, rect, src } = flight;
@@ -223,7 +231,7 @@ export function useViewerFlight<T extends Openable>(options: Options<T>) {
     onPlaced,
     back,
     stop,
-    hideImage: sealed || (!!stage && !fade && !(opening && fading)),
+    hideImage: sealed || (!!stage && !fade && !released),
     windowed: !opening && bitmap?.focus,
     flier: flight && renderFlier(flight),
   };

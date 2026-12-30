@@ -135,6 +135,16 @@ afterEach(() => {
 });
 
 describe("打开", () => {
+  it("drops the opening thumbnail and tile marker on a scope change even when the id survives", () => {
+    const { rerender } = render(<Harness />);
+    press("open-a");
+    expect(flier()).toBeTruthy();
+    rerender(<Harness scope={1} />);
+    expect(flier()).toBeNull();
+    expect(document.querySelector("[data-flying]")).toBeNull();
+    expect(viewer()?.dataset.flight).toBeUndefined();
+  });
+
   it("慢解码时 H 立即镜像同一张飞行图，回程只做一次方向过渡", () => {
     render(<Harness />);
     press("open-a");
