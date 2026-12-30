@@ -613,8 +613,14 @@ fn edge_layout_recovery_keeps_a_manual_turn_and_moves_the_veiled_neighbor() {
     r.run();
     r.wait(SETTLE_MS);
     let b = r.o.id_of("second").unwrap();
-    assert_eq!(r.o.shell().window(A), Some(placed[0].rect()));
-    assert_eq!(r.o.shell().window(b), Some(original[1].rect()));
+    assert_eq!(
+        r.o.shell().window(A),
+        window_for(placed[0].rect(), &[SCREEN])
+    );
+    assert_eq!(
+        r.o.shell().window(b),
+        window_for(original[1].rect(), &[SCREEN])
+    );
     let views = r.o.views(r.now);
     let neighbor = views.iter().find(|v| v.id == b).unwrap();
     assert!(!neighbor.layout_ready && neighbor.presented.is_none());
