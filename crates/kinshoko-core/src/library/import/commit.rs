@@ -281,6 +281,12 @@ fn publish_batch(
                 && let Some(pending) = &mut row.pending
             {
                 fault::hit(fault::IMPORT_AFTER_STAGING);
+                if let Err(error) =
+                    crate::library::recovery::prepare_publication(inner, &pending.rel_path)
+                {
+                    row.result = Some(failed(ImportItemError::WriteFailed(error)));
+                    continue;
+                }
                 match inner.root.join(&pending.rel_path).try_exists() {
                     Ok(exists) => pending.target_existed = exists,
                     Err(error) => {

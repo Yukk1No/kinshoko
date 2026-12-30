@@ -307,8 +307,10 @@ pub(super) fn clear_removals(conn: &Connection, root: &Path) -> Result<Vec<Strin
             "DELETE FROM original_removal WHERE rel_path = ?1",
             [&rel_path],
         )?;
-        if let Some(path) = retired {
-            // A failed unlink is safe for the background staging sweep.
+        if let Some(path) = retired
+            && !fault::fail(fault::PERMANENT_DELETE_BEFORE_UNLINK)
+        {
+            // If unlink fails, the staging sweep or the next publication removes the witness.
             let _ = std::fs::remove_file(path);
         }
     }

@@ -25,6 +25,8 @@ pub(crate) const BACKUP_AFTER_COPY: &str = "backup_after_copy";
 pub(crate) const RESTORE_AFTER_COMMIT: &str = "content_restore_committed";
 /// 永久删除：参考图记录已删除并提交，原文件还没有清除。
 pub(super) const PERMANENT_DELETE_AFTER_COMMIT: &str = "permanent_delete_after_commit";
+/// 永久删除：待清记录已销账，撤回到暂存区的文件还没删。
+pub(super) const PERMANENT_DELETE_BEFORE_UNLINK: &str = "permanent_delete_before_unlink";
 
 /// 提交打标结果：事务里已写入模型标签，还没有写分级建议。
 pub(super) const TAGGING_AFTER_TAGS: &str = "tagging_commit_after_tags";
@@ -67,20 +69,27 @@ pub(crate) fn hit(point: &str) {
     }
 }
 
-/// A transactional storage boundary. The same subprocess injection can return SQLITE_FULL
-/// instead of terminating when KINSHOKO_FAULT_ACTION=error is explicitly requested.
-pub(crate) fn storage(point: &str) -> rusqlite::Result<()> {
+/// A fallible operation may simulate failure instead of terminating the subprocess.
+pub(super) fn fail(point: &str) -> bool {
     if let Some(armed) = armed()
         && armed.point == point
         && armed.hits.fetch_add(1, Ordering::SeqCst) + 1 == armed.nth
     {
         if std::env::var("KINSHOKO_FAULT_ACTION").as_deref() == Ok("error") {
-            return Err(rusqlite::Error::SqliteFailure(
-                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
-                Some("injected storage write failure".into()),
-            ));
+            return true;
         }
         std::process::exit(EXIT_CODE);
+    }
+    false
+}
+
+/// A transactional storage boundary. KINSHOKO_FAULT_ACTION=error returns SQLITE_FULL.
+pub(crate) fn storage(point: &str) -> rusqlite::Result<()> {
+    if fail(point) {
+        return Err(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
+            Some("injected storage write failure".into()),
+        ));
     }
     Ok(())
 }

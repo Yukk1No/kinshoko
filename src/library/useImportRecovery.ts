@@ -52,8 +52,8 @@ export function useImportRecovery() {
   }, [providers]);
   const dismiss = useCallback((recovery: LibraryRecovery) => {
     setPending((previous) => previous.filter((entry) => entry !== recovery));
-    // If the library went offline, the same paths will be offered next time.
     if (recovery.report.receiptId) {
+      // 忽略失败：确认未写入时，资料库仍保留重试路径，下次打开时会再次提示。
       void acknowledgeRecovery(recovery.libraryId, recovery.report.receiptId).catch(() => {});
     }
   }, []);

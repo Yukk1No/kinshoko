@@ -109,6 +109,35 @@ fn a_fresh_capture_moves_to_another_library_with_its_group_members() {
 }
 
 #[test]
+fn a_move_cannot_inherit_the_targets_previous_withdrawal() {
+    let w = World::new();
+    let (capture, _, placement, _) = collected_in_two_groups(&w, 12);
+    let file = w.host.history.lock().unwrap().file(&capture).unwrap();
+    let b = w.lib(&w.b);
+    b.import(ImportSource { paths: vec![file] }).wait();
+    let delete = |id: String| {
+        let ids = [id];
+        b.edit(&ids, &[ImageEdit::Delete]).unwrap();
+        let preview = b.preview_permanent_delete(&ids, &w.host.groups).unwrap();
+        b.permanent_delete(&ids, &preview.token, &w.host.groups)
+    };
+    let db = w.db(&w.b);
+    db.execute_batch(
+        "CREATE TRIGGER reject_cleanup BEFORE DELETE ON original_removal
+         BEGIN SELECT RAISE(ABORT,'rejected cleanup'); END;",
+    )
+    .unwrap();
+    assert!(delete(w.images(&w.b)[0].0.clone()).is_err());
+    assert!(w.originals(&w.b).is_empty());
+    db.execute_batch("DROP TRIGGER reject_cleanup").unwrap();
+
+    let done = w.run(&placement, &w.dest(&w.b, None), "republish").unwrap();
+    assert_eq!(w.originals(&w.b).len(), 1);
+    delete(moved_reference(&done).image_id).unwrap();
+    assert!(w.originals(&w.b).is_empty());
+}
+
+#[test]
 fn moving_into_a_library_that_already_has_the_content_reuses_its_image() {
     let w = World::new();
     let (capture, members, placement, old) = collected_in_two_groups(&w, 11);

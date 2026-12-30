@@ -14,6 +14,15 @@ fn interrupted_at(hit: usize) -> (tempfile::TempDir, PathBuf, [PathBuf; 3], Path
     import_one(&library, &paths[0]);
     drop(library);
     crash_batch(&root, fault::IMPORT_AFTER_PUBLISH, hit);
+    let original = first_pending_original(&root);
+    assert_eq!(
+        std::fs::read(&original).unwrap(),
+        std::fs::read(&paths[1]).unwrap()
+    );
+    (temp, root, paths, original)
+}
+
+fn first_pending_original(root: &Path) -> PathBuf {
     let db = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
     let rel: String = db
         .query_row(
@@ -22,12 +31,7 @@ fn interrupted_at(hit: usize) -> (tempfile::TempDir, PathBuf, [PathBuf; 3], Path
             |r| r.get(0),
         )
         .unwrap();
-    let original = root.join(rel);
-    assert_eq!(
-        std::fs::read(&original).unwrap(),
-        std::fs::read(&paths[1]).unwrap()
-    );
-    (temp, root, paths, original)
+    root.join(rel)
 }
 
 fn import_one(library: &Library, path: &Path) -> String {
@@ -131,15 +135,7 @@ fn rejected_permanent_cleanup_preserves_paths_and_both_replacements() {
     let id = import_one(&writer, &paths[0]);
     let old = writer.original_path(&id).unwrap();
     crash_batch(&root, fault::IMPORT_AFTER_PUBLISH, 1);
-    let db = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
-    let rel: String = db
-        .query_row(
-            "SELECT rel_path FROM import_pending ORDER BY rowid LIMIT 1",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    let target = root.join(rel);
+    let target = first_pending_original(&root);
     let lease =
         Library::snapshot_at(&root, &writer.info().id, &root.with_file_name("snapshot")).unwrap();
     delete(&writer, id);
@@ -253,6 +249,81 @@ fn another_writers_reuse_survives_a_failed_reconciliation() {
     );
     assert!(again.recovery().interrupted.contains(&paths[2]));
     assert!(again.recovery().orphans.is_empty());
+}
+
+fn withdrawn_with_open_writer() -> (tempfile::TempDir, Library, [PathBuf; 3], PathBuf) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = std::path::absolute(temp.path().join("library")).unwrap();
+    let paths = write_inputs(&root);
+    let writer = Library::create(&root, "batch").unwrap();
+    import_one(&writer, &paths[0]);
+    crash_batch(&root, fault::IMPORT_AFTER_PUBLISH, 1);
+    let target = first_pending_original(&root);
+    block_second_stage(&root);
+    assert!(!target.exists());
+    (temp, writer, paths, target)
+}
+
+#[test]
+fn successful_republication_can_be_deleted_before_the_next_open() {
+    let (_temp, writer, paths, target) = withdrawn_with_open_writer();
+    let id = import_one(&writer, &paths[1]);
+    assert!(target.exists());
+    delete(&writer, id);
+    assert!(!target.exists());
+    let reopened = Library::open(&writer.info().root).unwrap();
+    assert_eq!(reopened.recovery().interrupted, paths[2..]);
+}
+
+#[test]
+fn rejected_settlement_keeps_the_witness_and_blocks_publication() {
+    let (_temp, writer, paths, target) = withdrawn_with_open_writer();
+    let root = writer.info().root;
+    let db = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER reject_settlement BEFORE UPDATE OF rel_path ON import_pending
+         BEGIN SELECT RAISE(ABORT,'settlement rejected'); END;",
+    )
+    .unwrap();
+    let report = writer
+        .import(ImportSource {
+            paths: vec![paths[1].clone()],
+        })
+        .wait();
+    assert!(matches!(
+        &report.items[0].outcome,
+        ImportOutcome::ReadFailed { reason } if reason.to_string().contains("settlement rejected")
+    ));
+    assert!(!target.exists());
+    db.execute_batch("DROP TRIGGER reject_settlement").unwrap();
+    let bytes = std::fs::read(&paths[1]).unwrap();
+    std::fs::rename(&paths[1], &target).unwrap();
+    let reopened = Library::open(&root).unwrap();
+    assert_eq!(reopened.recovery().interrupted, paths[1..]);
+    assert_eq!(std::fs::read(target).unwrap(), bytes);
+}
+
+#[test]
+fn failed_republication_cannot_rearm_an_older_withdrawal() {
+    let (_temp, writer, paths, target) = withdrawn_with_open_writer();
+    let root = writer.info().root;
+    let bytes = std::fs::read(&paths[1]).unwrap();
+    std::fs::copy(&paths[1], &target).unwrap();
+    reject_middle_image(&writer);
+    let report = writer
+        .import(ImportSource {
+            paths: vec![paths[1].clone()],
+        })
+        .wait();
+    assert!(matches!(
+        &report.items[0].outcome,
+        ImportOutcome::ReadFailed { reason } if reason.to_string().contains("middle item rejected")
+    ));
+    std::fs::remove_file(&paths[1]).unwrap();
+    drop(writer);
+    let reopened = Library::open(&root).unwrap();
+    assert_eq!(reopened.recovery().interrupted, paths[1..]);
+    assert_eq!(std::fs::read(target).unwrap(), bytes);
 }
 
 #[test]

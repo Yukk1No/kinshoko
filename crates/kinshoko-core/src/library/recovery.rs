@@ -142,9 +142,32 @@ fn retired(root: &Path, rel: &str) -> PathBuf {
         .join(format!(".retired-{:x}", Sha256::digest(rel.as_bytes())))
 }
 
+/// Called under the publication lock, before registering any new owner of this path.
+/// A crash or failed unlink can leave the previous withdrawal's witness behind.
+/// First settle any old debt and turn interrupted imports into retry-only receipts.
+/// Otherwise losing the witness could rearm a deletion, or the old intent could
+/// block cleanup of the next original. If either step fails, do not publish.
+pub(super) fn prepare_publication(inner: &super::Inner, rel: &str) -> Result<(), Error> {
+    let private = retired(&inner.root, rel);
+    if !private.try_exists()? {
+        return Ok(());
+    }
+    let rel = rel.to_owned();
+    inner.commit(move |tx, _| {
+        tx.execute(
+            "UPDATE import_pending SET rel_path='', target_existed=1 WHERE rel_path=?1",
+            [&rel],
+        )?;
+        tx.execute("DELETE FROM original_removal WHERE rel_path=?1", [&rel])?;
+        Ok(())
+    })?;
+    std::fs::remove_file(private)?;
+    Ok(())
+}
+
 /// Rename, never unlink and then checkpoint. The destination is shared by all
-/// interrupted intents for this path. Even a byte-identical replacement at the
-/// public name is out of bounds once the private name exists.
+/// interrupted intents until the next publication. Even a byte-identical replacement
+/// at the public name is out of bounds once the private name exists.
 pub(super) fn retire(
     root: &Path,
     rel: &str,
