@@ -54,11 +54,11 @@ export function plateBoxes(
   }
   const rows: { from: number; end: number; height: number }[] = [];
   for (let end = ratios.length; end > 0; end = best[end]!.from) {
-    rows.unshift({ from: best[end]!.from, end, height: best[end]!.height });
+    rows.push({ from: best[end]!.from, end, height: best[end]!.height });
   }
   const boxes: PlateBox[] = [];
   let top = 0;
-  for (const row of rows) {
+  for (const row of rows.reverse()) {
     let left = 0;
     for (const ratio of ratios.slice(row.from, row.end)) {
       const width = ratio * row.height;

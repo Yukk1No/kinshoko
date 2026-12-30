@@ -145,25 +145,34 @@ fn has_image() -> bool {
         .is_ok()
 }
 
+pub(super) fn clipboard_image() -> Result<RgbaImage, CommandError> {
+    clipboard_pixels(arboard::Clipboard::new().and_then(|mut c| c.get_image()))
+}
+
+fn clipboard_pixels(
+    read: Result<arboard::ImageData<'_>, arboard::Error>,
+) -> Result<RgbaImage, CommandError> {
+    let image =
+        read.map_err(|_| CommandError::new(ErrorKind::ClipboardNoImage, "剪贴板里没有图片"))?;
+    RgbaImage::from_raw(
+        image.width as u32,
+        image.height as u32,
+        image.bytes.into_owned(),
+    )
+    .ok_or_else(|| {
+        CommandError::new(
+            ErrorKind::ClipboardImageUnrecognized,
+            "剪贴板里的图片无法识别",
+        )
+    })
+}
+
 /// 从剪贴板导入：把剪贴板里的图片写成一个暂存的 PNG，返回它的路径，由界面交给普通导入
 /// （保存位置照常选择）。剪贴板没有图片时报错。
 #[tauri::command]
 pub async fn stage_clipboard_import(app: AppHandle) -> Result<String, CommandError> {
     blocking::command(move || {
-        let image = arboard::Clipboard::new()
-            .and_then(|mut c| c.get_image())
-            .map_err(|_| CommandError::new(ErrorKind::ClipboardNoImage, "剪贴板里没有图片"))?;
-        let image = RgbaImage::from_raw(
-            image.width as u32,
-            image.height as u32,
-            image.bytes.into_owned(),
-        )
-        .ok_or_else(|| {
-            CommandError::new(
-                ErrorKind::ClipboardImageUnrecognized,
-                "剪贴板里的图片无法识别",
-            )
-        })?;
+        let image = clipboard_image()?;
         let dir = library::data_dir(&app).join(CLIPBOARD_IMPORT_DIR);
         let path = kinshoko_core::library::stage_clipboard_image(&dir, &image)?;
         Ok(path.to_string_lossy().into_owned())
@@ -199,4 +208,26 @@ pub async fn stage_dropped_image(
         Ok(path.to_string_lossy().into_owned())
     })
     .await
+}
+
+#[test]
+fn clipboard_pixels_preserve_rgba_and_distinguish_read_and_buffer_errors() {
+    let read = |bytes: Vec<u8>| {
+        clipboard_pixels(Ok(arboard::ImageData {
+            width: 1,
+            height: 1,
+            bytes: bytes.into(),
+        }))
+    };
+    assert_eq!(read(vec![3, 2, 1, 100]).unwrap().into_raw(), [3, 2, 1, 100]);
+    assert_eq!(
+        read(vec![3, 2, 1]).unwrap_err().kind(),
+        &ErrorKind::ClipboardImageUnrecognized
+    );
+    assert_eq!(
+        clipboard_pixels(Err(arboard::Error::ContentNotAvailable))
+            .unwrap_err()
+            .kind(),
+        &ErrorKind::ClipboardNoImage
+    );
 }

@@ -442,17 +442,7 @@ fn collect(
             Err(error) if error.stops_check() => return Err(error),
             Err(_) => return Ok(None),
         };
-        let page_info = SubscriptionPage {
-            source: key.source.as_str().to_owned(),
-            work_id: work.id.clone(),
-            page,
-            original_name: original_name(&work.id, page, url),
-            page_url: work.page_url.clone(),
-            author: work.author.clone(),
-            tags: work.tags.clone(),
-            explicit: work.explicit,
-            collected_at: work.posted_at,
-        };
+        let page_info = work.page_info(key.source, page, url);
         let Ok(image_id) = destination.import(&subscription.library_id, page_info, &bytes) else {
             return Ok(None);
         };
@@ -462,8 +452,24 @@ fn collect(
     Ok((!incomplete).then_some(collected))
 }
 
+impl Work {
+    pub(super) fn page_info(&self, source: SourceId, page: u32, url: &str) -> SubscriptionPage {
+        SubscriptionPage {
+            source: source.as_str().to_owned(),
+            work_id: self.id.clone(),
+            page,
+            original_name: original_name(&self.id, page, url),
+            page_url: self.page_url.clone(),
+            author: self.author.clone(),
+            tags: self.tags.clone(),
+            explicit: self.explicit,
+            collected_at: self.posted_at,
+        }
+    }
+}
+
 /// 原文件名：沿用下载地址的文件名（pixiv 为 `<作品 id>_p<页>.<扩展名>`）。
-pub(super) fn original_name(work_id: &str, page: u32, url: &str) -> String {
+fn original_name(work_id: &str, page: u32, url: &str) -> String {
     url.rsplit('/')
         .next()
         .map(|name| name.split(['?', '#']).next().unwrap_or(name))

@@ -117,3 +117,33 @@ describe("正在看的图被移走，后面的图还没读到", () => {
     expect(setViewing).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "a" }));
   });
 });
+
+it("图库连续前后步进不再读序列前缀", () => {
+  const cards = Array.from({ length: 1000 }, (_, i) => page(String(i)));
+  const read = vi.fn(() => "0");
+  Object.defineProperty(cards[0], "id", { get: read });
+  const { result, rerender } = stepFrom("998", cards, cards.length);
+  expect(result.current.viewingIndex).toBe(998);
+  read.mockClear();
+  act(() => result.current.step(1));
+  rerender({ id: "999" });
+  expect(result.current.viewingIndex).toBe(999);
+  act(() => result.current.step(-1));
+  rerender({ id: "998" });
+  expect(result.current.viewingIndex).toBe(998);
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("图库步进后重读乱序时按图片重新定位", () => {
+  const setViewing = vi.fn();
+  const wall = { current: null };
+  const { result, rerender } = renderHook(
+    ({ id, cards }) => useViewerStep({ viewing: page(id), setViewing, loadedCards: cards, resultCount: 3, wall }),
+    { initialProps: { id: "b", cards: ["a", "b", "c"].map(page) } },
+  );
+  act(() => result.current.step(1));
+  rerender({ id: "c", cards: ["c", "a", "b"].map(page) });
+  expect(result.current.viewingIndex).toBe(0);
+  act(() => result.current.step(1));
+  expect(setViewing).toHaveBeenLastCalledWith(expect.objectContaining({ id: "a" }));
+});

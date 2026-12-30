@@ -564,3 +564,14 @@ describe("订阅墙上的一摞与托盘", () => {
     expect(second.hasAttribute("aria-description")).toBe(false);
   });
 });
+
+it("托盘取消后不再派发排队的预览", async () => {
+  const item = work("20", { pages: pages("20", 20) });
+  render(<PixivWall safe={false} sections={[{ key: "artist", works: [item] }]} />);
+  fireEvent.click(screen.getByRole("button", { name: "20 页" }));
+  expect(loads).toHaveLength(6);
+  fireEvent.keyDown(document, { key: "Escape" });
+  await act(async () => finishLoads());
+  expect(loads).toHaveLength(0);
+  expect(tray()).toBeNull();
+});

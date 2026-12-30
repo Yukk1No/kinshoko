@@ -3,7 +3,6 @@ import {
   type RefObject,
   type SetStateAction,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -44,7 +43,7 @@ export function usePixivTray({
   /** 开着的托盘：哪一摞（格子 id），与打开时量好的各页尺寸。托盘开着时尺寸不再变，托盘外的格子不跳。 */
   const [tray, setTray] = useState<OpenTray | null>(null);
   /** 正在读各页尺寸、读好就开托盘的那一摞。 */
-  const [waiting, setWaiting] = useState<{ id: string; key: string; seq: number } | null>(null);
+  const [waiting, setWaiting] = useState<{ id: string; key: string; controller: AbortController } | null>(null);
   const measuring = waiting?.id ?? null;
 
   const { wallSections, trayAt } = useMemo(() => wallItems(shown, tray), [shown, tray]);
@@ -71,26 +70,34 @@ export function usePixivTray({
     live.current = { tray, itemById };
   }, [tray, itemById]);
 
-  const openSeq = useRef(0);
+  const request = useRef<AbortController | null>(null);
+
+  // 换作品、卸载或移开焦点时，取消这一回测量并同时撤掉监听。
   useLayoutEffect(() => {
     if (!waiting) return;
-    // 换作品或卸载时只取消这一回，不能连下一次点击一起取消。
-    return () => {
-      if (openSeq.current === waiting.seq) openSeq.current += 1;
+    const { controller, id } = waiting;
+    const cancel = (e: PointerEvent | KeyboardEvent) => {
+      const hit =
+        e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wall-item], [data-wall-control]") : null;
+      const same = (hit?.dataset.wallItem ?? hit?.dataset.wallControl) === id;
+      if (same && (!("key" in e) || e.key === "Enter")) return;
+      controller.abort();
+      setWaiting(null);
     };
+    const options = { capture: true, signal: controller.signal };
+    document.addEventListener("pointerdown", cancel, options);
+    document.addEventListener("keydown", cancel, options);
+    return () => controller.abort();
   }, [waiting]);
-
-  const cancelMeasure = useCallback(() => {
-    openSeq.current += 1;
-    setWaiting(null);
-  }, []);
 
   const openTray = useCallback(
     (hostId: string, work: PixivWork) => {
       if (!live.current.itemById.has(hostId) || live.current.tray?.id === hostId) return;
-      const seq = ++openSeq.current;
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
       const open = (sizes: PageSize[]) => {
-        if (seq !== openSeq.current) return;
+        if (controller.signal.aborted) return;
         setWaiting(null);
         if (!live.current.itemById.has(hostId)) return;
         // 换一摞时，旧托盘里选中的页放下，只留它的封面（同图片墙）。
@@ -103,37 +110,12 @@ export function usePixivTray({
         setTray({ id: hostId, sizes });
       };
       const sizes = knownPageSizes(work);
-      if (sizes) {
-        open(sizes);
-        return;
-      }
-      setWaiting({ id: hostId, key: pageSizeKey(work), seq });
-      void measurePageSizes(work).then(open);
+      if (sizes) return open(sizes);
+      setWaiting({ id: hostId, key: pageSizeKey(work), controller });
+      void measurePageSizes(work, controller.signal).then(open);
     },
     [setSelected, wallRef],
   );
-
-  // 等着开托盘时点到别处或按 Esc：不再打开。
-  useEffect(() => {
-    if (!measuring) return;
-    const at = (e: Event) =>
-      e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wall-item], [data-wall-control]") : null;
-    const onDown = (e: PointerEvent) => {
-      const hit = at(e);
-      if ((hit?.dataset.wallItem ?? hit?.dataset.wallControl) !== measuring) cancelMeasure();
-    };
-    // 键盘上除了在这一摞上再按 Enter，别的键（方向键、Tab、Esc……）都可能把焦点移走：同样不再打开。
-    const onKey = (e: KeyboardEvent) => {
-      const hit = at(e);
-      if (e.key !== "Enter" || (hit?.dataset.wallItem ?? hit?.dataset.wallControl) !== measuring) cancelMeasure();
-    };
-    document.addEventListener("pointerdown", onDown, true);
-    document.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("pointerdown", onDown, true);
-      document.removeEventListener("keydown", onKey, true);
-    };
-  }, [measuring, cancelMeasure]);
 
   const closeTray = useCallback(() => setTray(null), []);
   const trayConfig = useMemo<WallTrayConfig | null>(

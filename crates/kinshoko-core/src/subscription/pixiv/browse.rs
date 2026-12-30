@@ -280,17 +280,7 @@ pub(super) fn artists_page(get: &mut Get<'_>, path: &str) -> Result<ArtistsPage,
 
 /// pixiv 客户端接口里的一个作品（`illusts[]`）。字段缺失（接口变了）时为空。
 pub(super) fn pixiv_work(v: &Value) -> Option<PixivWork> {
-    let id = match &v["id"] {
-        Value::Number(n) => n.to_string(),
-        Value::String(s) if !s.is_empty() => s.clone(),
-        _ => return None,
-    };
-    let kind = match v["type"].as_str()? {
-        "illust" => WorkKind::Illustration,
-        "manga" => WorkKind::Manga,
-        "ugoira" => WorkKind::Animation,
-        _ => return None,
-    };
+    let (id, kind) = super::parse::identity(v)?;
     let (page_count, pages_complete, source_pages) = source_pages(v);
     let mut pages = Vec::new();
     for page in source_pages {

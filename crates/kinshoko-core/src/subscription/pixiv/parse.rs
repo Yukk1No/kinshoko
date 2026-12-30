@@ -5,8 +5,7 @@ use serde_json::Value;
 use crate::library::WorkTag;
 use crate::subscription::{Work, WorkKind};
 
-/// pixiv 客户端接口里的一个作品。字段缺失（接口变了）时为空。
-pub fn work_from_illust(v: &Value) -> Option<Work> {
+pub(super) fn identity(v: &Value) -> Option<(String, WorkKind)> {
     let id = match &v["id"] {
         Value::Number(n) => n.to_string(),
         Value::String(s) if !s.is_empty() => s.clone(),
@@ -18,6 +17,12 @@ pub fn work_from_illust(v: &Value) -> Option<Work> {
         "ugoira" => WorkKind::Animation,
         _ => return None,
     };
+    Some((id, kind))
+}
+
+/// pixiv 客户端接口里的一个作品。字段缺失（接口变了）时为空。
+pub fn work_from_illust(v: &Value) -> Option<Work> {
+    let (id, kind) = identity(v)?;
     let (page_count, pages_complete, source_pages) = source_pages(v);
     let pages: Vec<_> = source_pages
         .into_iter()

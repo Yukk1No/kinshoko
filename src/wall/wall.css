@@ -186,11 +186,16 @@
   transition: visibility 0s linear 160ms;
 }
 
-/* 读不出来的缩略图：图透明着（没有 data-loaded），这一层盖住占位图。 */
+/* 两面墙的错误说明盖住占位图与浏览器的破图。 */
 
 .card-error {
-  display: flex;
   position: absolute;
+  background: var(--card);
+}
+
+.card-error,
+.pw-card-error {
+  display: flex;
   inset: 0;
   z-index: 1;
   flex-direction: column;
@@ -198,12 +203,12 @@
   justify-content: center;
   gap: 6px;
   padding: 12px;
-  background: var(--card);
   text-align: center;
   pointer-events: none;
 }
 
-.card-error > svg {
+.card-error > svg,
+.pw-card-error > svg {
   color: var(--ink-3);
   flex: none;
 }

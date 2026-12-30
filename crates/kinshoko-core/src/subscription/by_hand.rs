@@ -11,10 +11,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::SourceId;
-use super::check::{Destination, SourceError, Work, WorkKind, original_name};
+use super::check::{Destination, SourceError, Work, WorkKind};
 use super::store::receipts::MAX_PAGES;
 use super::store::{BY_HAND, Coverage, Outcome, Store, WorkKey, WorkPages};
-use crate::library::SubscriptionPage;
 
 /// 一次亲手收图的结果。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -159,17 +158,7 @@ pub fn collect_by_hand(
                 continue;
             }
         };
-        let info = SubscriptionPage {
-            source: source.as_str().to_owned(),
-            work_id: work.id.clone(),
-            page,
-            original_name: original_name(&work.id, page, url),
-            page_url: work.page_url.clone(),
-            author: work.author.clone(),
-            tags: work.tags.clone(),
-            explicit: work.explicit,
-            collected_at: work.posted_at,
-        };
+        let info = work.page_info(source, page, url);
         let Ok(image_id) = destination.import(library_id, info, &bytes) else {
             report.failed += 1;
             continue;
@@ -184,6 +173,7 @@ pub fn collect_by_hand(
 
 #[cfg(test)]
 mod tests {
+    use crate::library::SubscriptionPage;
     use std::cell::RefCell;
 
     use super::*;

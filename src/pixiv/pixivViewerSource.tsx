@@ -3,33 +3,9 @@ import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
 import { returnFocusToViewer } from "../viewer/ViewerParts";
-import { loadImageSize } from "./imageSize";
-import { knownPageSizes, type PageSize } from "./pageSizes";
+import { imageCache, knownPreview, measurePreview, type PageSize, previewKey } from "./pageSizes";
 
-const MAX_IMAGES = 256;
-
-/** 两种尺寸按各自的地址独立淘汰，读到或重新量到的都移到末尾。 */
-function imageCache<T>() {
-  const entries = new Map<string, T>();
-  function set(url: string, value: T) {
-    entries.delete(url);
-    entries.set(url, value);
-    if (entries.size > MAX_IMAGES) entries.delete(entries.keys().next().value!);
-  }
-  return {
-    set,
-    get(url: string) {
-      const value = entries.get(url);
-      if (value !== undefined) set(url, value);
-      return value;
-    },
-  };
-}
-
-/** 原图读完后量到的像素尺寸（按地址记）：再看这一页时一开始就按真尺寸排。 */
-const originalSizes = imageCache<PageSize>();
-/** 预览图的比例（按地址记）：pixiv 只给第一页的尺寸，其余各页先按预览图的比例排。 */
-const previewRatios = imageCache<number>();
+const originalSizes = imageCache();
 
 /** 翻页时原图晚这么久才去读：连按方向键时不为一路翻过的每一页都读整张原图（WebView2 不取消被换掉的请求）。 */
 export const ORIGINAL_DWELL_MS = 150;
@@ -56,7 +32,7 @@ export function usePixivViewerSource(work: PixivWork, page: number) {
   const [retry, setRetry] = useState(0);
   /** 原图在这一页停够了才去读（打开查看器时的那一页立刻读）。 */
   const [requested, setRequested] = useState<string | null>(original);
-  const exact = original ? originalSizes.get(original) : undefined;
+  const exact = original ? originalSizes(original) : undefined;
   const mount = requested === original || decoded === original || !!exact;
   useEffect(() => {
     if (!original || mount) return;
@@ -64,34 +40,31 @@ export function usePixivViewerSource(work: PixivWork, page: number) {
     return () => window.clearTimeout(timer);
   }, [original, mount]);
   // 其余各页的比例：已量过托盘的用托盘的；否则读一下预览图（墙上多半已经读过，在缓存里）。
-  const known = knownPageSizes(work)?.[page];
+  const raw = current?.preview ?? "";
+  const known = knownPreview(work.id, raw);
+  const key = previewKey(work.id, raw);
   const needRatio = page > 0 && !!preview && !known && !exact;
-  const ratio = known ? known.height / known.width : needRatio ? previewRatios.get(preview) : undefined;
   // 读不出时本次按第一页排；离开就忘掉，折返时还能补测。
   const [measured, setMeasured] = useState<string | null>(null);
-  if (measured && measured !== preview) setMeasured(null);
+  if (measured && measured !== key) setMeasured(null);
   useEffect(() => {
-    if (!needRatio || ratio !== undefined) return;
+    if (!needRatio) return;
     let alive = true;
-    void loadImageSize(preview)
-      // 忽略失败：本次按封面比例排，折返时补测。
-      .catch(() => null)
-      .then((size) => {
-        if (size && size.width > 0 && size.height > 0) previewRatios.set(preview, size.height / size.width);
-        if (alive) setMeasured(preview);
-      });
+    void measurePreview(work.id, raw, () => alive).then(() => {
+      if (alive) setMeasured(key);
+    });
     return () => {
       alive = false;
     };
-  }, [needRatio, preview, ratio]);
+  }, [needRatio, work.id, raw, key]);
 
   const first = { width: Math.max(1, work.width), height: Math.max(1, work.height) };
-  const sized = !needRatio || ratio !== undefined || measured === preview;
+  const sized = !needRatio || measured === key;
   const natural: PageSize =
     exact ??
-    (page === 0 || ratio === undefined
+    (page === 0 || !known
       ? first
-      : { width: first.width, height: Math.max(1, Math.round(first.width * ratio)) });
+      : { width: first.width, height: Math.max(1, Math.round((first.width * known.height) / known.width)) });
 
   const isFailed = !!original && failed === original;
   /** 原图读完、解码完才换上：换图那一帧不空白。 */
@@ -99,7 +72,7 @@ export function usePixivViewerSource(work: PixivWork, page: number) {
     const done = () => {
       if (!image.isConnected) return;
       if (image.naturalWidth > 0 && image.naturalHeight > 0)
-        originalSizes.set(loaded, { width: image.naturalWidth, height: image.naturalHeight });
+        originalSizes(loaded, { width: image.naturalWidth, height: image.naturalHeight });
       setDecoded(loaded);
       setReady(true);
     };

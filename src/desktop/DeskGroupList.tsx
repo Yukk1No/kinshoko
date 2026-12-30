@@ -1,4 +1,4 @@
-import { useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { ChevronRight, LayoutDashboard, MoreHorizontal } from "kubai-icons-react/line";
@@ -82,13 +82,38 @@ export function DeskGroupList({
   const [olderOpen, setOlderOpen] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
 
-  const ids = useMemo(
-    () =>
-      [...lists.favorites, ...lists.recent, ...(olderOpen ? lists.older : [])]
-        .filter((g) => !g.problem && g.memberCount > 0)
-        .map((g) => g.id),
-    [lists, olderOpen],
-  );
+  const [focused, setFocused] = useState<string | null>(null);
+  const [menu, setMenu] = useState<string | null>(null);
+  const [visible, setVisible] = useState<string[]>([]);
+  const eligible = useMemo(() => {
+    const groups = [...lists.favorites, ...lists.recent, ...(olderOpen ? lists.older : [])];
+    return new Set(groups.filter((g) => !g.problem && g.memberCount > 0).map((g) => g.id));
+  }, [lists, olderOpen]);
+  // 保留所有行供键盘与读屏遍历，只在滚动区上下各多读约四行。
+  useLayoutEffect(() => {
+    const list = root.current!;
+    const windowIds = new Set<string>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const { target, isIntersecting } of entries) {
+          const id = (target as HTMLElement).dataset.id!;
+          if (isIntersecting) windowIds.add(id);
+          else windowIds.delete(id);
+        }
+        setVisible([...windowIds]);
+      },
+      { root: list.closest("[data-k-scroll-viewport]"), rootMargin: "192px 0px" },
+    );
+    for (const row of list.querySelectorAll<HTMLElement>(".desk-group")) {
+      if (eligible.has(row.dataset.id!)) observer.observe(row);
+    }
+    return () => observer.disconnect();
+  }, [eligible]);
+  const ids = useMemo(() => {
+    const wanted = new Set(visible);
+    for (const id of [focused, menu, renaming, lists.onDesk]) if (id) wanted.add(id);
+    return [...wanted].filter((id) => eligible.has(id));
+  }, [visible, focused, menu, renaming, lists.onDesk, eligible]);
   const generation = useContext(DeskViewGeneration);
   const keys = useMemo(
     () => (generation === null ? [] : ids.map((id) => deskGroupViewKey(generation, id))),
@@ -125,10 +150,16 @@ export function DeskGroupList({
         </li>
       );
     }
+    const onOpenChange = (open: boolean) => setMenu((id) => (open ? g.id : id === g.id ? null : id));
     const items = menuItems(g, {
       rename: () => setRenaming(g.id),
       leaving: () => focusAfter(firstOf(`${own} .desk-group-more`, `button${GROUP_ROW}`)),
     });
+    const popup = (
+      <MenuPopup width={210} label={t("groups.moreLabel", { name: label })}>
+        {items}
+      </MenuPopup>
+    );
     const count = home ? t("groups.memberCount", { count: g.memberCount }) : formatNumber(g.memberCount);
     const date = g.name.trim() ? null : formatMoment(g.createdAt, { time: false });
     const body = (
@@ -153,7 +184,7 @@ export function DeskGroupList({
     return (
       <li key={g.id} className="desk-group" data-id={g.id}>
         <FluidRow index={rowIndex++} className="desk-group-row">
-          <ContextMenu.Root>
+          <ContextMenu.Root onOpenChange={onOpenChange}>
             <ContextMenu.Trigger
               render={
                 g.problem ? (
@@ -172,11 +203,9 @@ export function DeskGroupList({
             >
               {body}
             </ContextMenu.Trigger>
-            <MenuPopup width={210} label={t("groups.moreLabel", { name: label })}>
-              {items}
-            </MenuPopup>
+            {popup}
           </ContextMenu.Root>
-          <Menu.Root modal={false}>
+          <Menu.Root modal={false} onOpenChange={onOpenChange}>
             <Tip label={t("groups.more")}>
               <Menu.Trigger
                 className="k-icon-btn is-sm desk-group-more"
@@ -186,9 +215,7 @@ export function DeskGroupList({
                 <MoreHorizontal size={14} strokeWidth={1.75} trigger="parent" />
               </Menu.Trigger>
             </Tip>
-            <MenuPopup width={210} label={t("groups.moreLabel", { name: label })}>
-              {items}
-            </MenuPopup>
+            {popup}
           </Menu.Root>
         </FluidRow>
         {g.problem && <p className="desk-group-problem">{describeCommandError(g.problem)}</p>}
@@ -207,7 +234,11 @@ export function DeskGroupList({
     );
 
   return (
-    <div ref={root}>
+    <div
+      ref={root}
+      onFocus={(event) => setFocused(event.target.closest<HTMLElement>(".desk-group")?.dataset.id ?? null)}
+      onBlur={() => setFocused(null)}
+    >
       <FluidList className={`desk-group-list${home ? " is-home" : ""}`} gapClick={false}>
         {section(t("deskPanel.favorites"), lists.favorites)}
         {section(t("deskPanel.recent"), lists.recent)}

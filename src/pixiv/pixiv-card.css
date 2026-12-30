@@ -14,23 +14,8 @@
 
 /* 读不出来的预览：盖住浏览器画的破图。 */
 .pw-card-error {
-  display: flex;
   position: absolute;
-  inset: 0;
-  z-index: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 12px;
   background: var(--card);
-  text-align: center;
-  pointer-events: none;
-}
-
-.pw-card-error > svg {
-  color: var(--ink-3);
-  flex: none;
 }
 
 /* 四角的标记与动作条都在 card-marks.css；这里只有订阅墙自己的。 */
