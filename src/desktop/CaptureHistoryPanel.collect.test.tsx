@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
+import type { SaveDestination } from "../bindings/SaveDestination";
 import { acceptSafeMode } from "../state/settings";
 import { tipText } from "../test/tip";
 import type { CaptureRequest } from "./captureRequest";
@@ -401,6 +402,79 @@ describe("截图侧栏：收藏", () => {
     expect(screen.getByRole("alert").textContent).toContain("新请求失败");
     expect(toastAction("重试")).toBeTruthy();
     if (which === "同一张") expect(document.querySelector(".k-toast[data-front]")?.textContent).toContain("新请求失败");
+  });
+
+  it.each([
+    ["不同图库", { libraryId: "B", folderId: "f1" }],
+    ["同一图库的不同文件夹", { libraryId: "A", folderId: "f2" }],
+  ] as const)("直存途中改记位置（%s），新位置先存好，原位置的部分失败仍要提示", async (_, original) => {
+    const pending = Promise.withResolvers<void>();
+    const target = { libraryId: "A", folderId: "f1" };
+    // 模拟后端在每次直存开始时固定位置，前端的记忆镜像还没刷新。
+    let remembered: SaveDestination = original;
+    const saved = (ids: string[]) =>
+      collectReceipt(ids, {
+        destination: remembered,
+        placeLabelParts: { library: "新图库", folders: ["配色"] },
+      });
+    ipc.collect
+      .mockImplementationOnce(async () => {
+        const destination = remembered;
+        await pending.promise;
+        return { ...partialReceipt("a", "b", "原图库"), destination };
+      })
+      .mockImplementationOnce(async (ids, destination) => {
+        if (!destination) throw new Error("Expected an explicit destination");
+        remembered = destination;
+        return { ...saved(ids), memory: { ...saving.memory, captureDestination: remembered } };
+      })
+      .mockImplementationOnce(async (ids) => saved(ids));
+
+    await show([entry("a", 1), entry("b", 2), collected("c")]);
+    const savePair = async () => {
+      fireEvent.click(card("a"), { ctrlKey: true });
+      fireEvent.click(card("b"));
+      await saveSelected();
+    };
+    await savePair();
+    fireEvent.keyDown(card("a"), { key: "Escape" });
+    fireEvent.click(collectButton("c"));
+    const dialog = await screen.findByRole("dialog", { name: "收藏截图" });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "确认" }));
+    });
+    expect(saving.accept).toHaveBeenCalledWith(expect.objectContaining({ captureDestination: target }));
+    await savePair();
+    expect(ipc.collect.mock.calls.map(([ids, destination]) => [ids, destination])).toEqual([
+      [["a", "b"], null],
+      [["c"], target],
+      [["a", "b"], null],
+    ]);
+    expect(tile("b").dataset.selected).toBeUndefined();
+    expect(document.querySelector(".k-toast[data-front]")?.textContent).toContain("新图库 / 配色");
+    await act(async () => pending.resolve());
+    expect(document.querySelector(".k-toast[data-front]")?.textContent).toContain("已收藏 1 张，1 张没存下");
+    expect(screen.getByRole("alert").textContent).toContain("原图库 / 背景");
+  });
+
+  it("直存与收藏到的实际目标相同，先返回的成功不会被迟到的部分失败覆盖", async () => {
+    const pending = Promise.withResolvers<ReturnType<typeof collectReceipt>>();
+    const destination = { libraryId: "A", folderId: "f1" };
+    ipc.collect.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(collectReceipt(["a", "b"], { destination }));
+    await show([entry("a", 1), entry("b", 2)]);
+    fireEvent.keyDown(card("a"), { key: "a", ctrlKey: true });
+    await saveSelected();
+    fireEvent.contextMenu(card("a"));
+    const menu = await screen.findByRole("menu", { name: "截图菜单" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "收藏到…" }));
+    const confirm = await screen.findByRole("button", { name: "确认" });
+    await act(async () => {
+      fireEvent.click(confirm);
+    });
+    expect(ipc.collect).toHaveBeenLastCalledWith(["a", "b"], destination, expect.any(String));
+    await act(async () => pending.resolve({ ...partialReceipt("a", "b", "原图库"), destination }));
+    expect(document.querySelector(".k-toast[data-front]")?.textContent).toContain("已收藏 2 张");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("同一组选图连续收藏，先返回的新批次决定提示和选择，旧回执不能覆盖", async () => {

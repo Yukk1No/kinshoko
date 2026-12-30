@@ -42,24 +42,40 @@ type PartialNotices = Map<
 >;
 const partialByWindow = new WeakMap<ToastApi, PartialNotices>();
 
-// 只有同一组选图、同一保存目标的请求互相替代。只跟踪在途请求，跨侧栏共享。
-type Batch = { key: string; sequence: number };
+const destinationKey = (d: SaveDestination) => JSON.stringify([d.libraryId, d.folderId]);
+
+// 直存由后端逐次固定位置。先记下同组选图中已返回的新目标，等旧回执到达再比较。
+type Batch = {
+  ids: string;
+  sequence: number;
+  requested: string | null;
+  newerDestinations: Set<string>;
+};
 const pendingByWindow = new WeakMap<ToastApi, Set<Batch>>();
 let nextBatch = 0;
 
 function beginBatch(toast: ToastApi, ids: string[], destination: SaveDestination | null): Batch {
   const pending = pendingByWindow.get(toast) ?? new Set<Batch>();
-  const batch = { key: JSON.stringify([ids.toSorted(), destinationKey(destination)]), sequence: ++nextBatch };
+  const batch: Batch = {
+    ids: JSON.stringify(ids.toSorted()),
+    sequence: ++nextBatch,
+    requested: destination && destinationKey(destination),
+    newerDestinations: new Set(),
+  };
   pending.add(batch);
   pendingByWindow.set(toast, pending);
   return batch;
 }
 
-function acceptBatch(toast: ToastApi, batch: Batch) {
+function acceptBatch(toast: ToastApi, batch: Batch, destination = batch.requested) {
   const pending = pendingByWindow.get(toast);
   if (!pending?.delete(batch)) return false;
+  if (destination !== null && batch.newerDestinations.has(destination)) return false;
   for (const other of pending) {
-    if (other.key === batch.key && other.sequence < batch.sequence) pending.delete(other);
+    if (other.ids !== batch.ids || other.sequence >= batch.sequence) continue;
+    if (destination !== null) other.newerDestinations.add(destination);
+    // 整次直存被拒时没有回执，保留同组选图最新的重试入口和选择。
+    else if (other.requested === null) pending.delete(other);
   }
   return true;
 }
@@ -82,8 +98,6 @@ function useVisiblePlace(toast: ToastApi) {
   }, [toast, visible]);
   return () => visible !== null && current.current === visible;
 }
-
-const destinationKey = (d: SaveDestination | null) => (d ? `${d.libraryId}/${d.folderId ?? ""}` : "direct");
 
 /**
  * 截图收藏（#149）：点“收藏”直存（后端按截图收藏自己的记忆解析位置，ADR-0016），提示写出实际位置并带“换位置”；
@@ -130,7 +144,7 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
       if (notice.pending.size === 0) toast.close(id);
     }
 
-    if (!acceptBatch(toast, batch)) return null;
+    if (!acceptBatch(toast, batch, destination)) return null;
     if (!done.length) {
       if (failure) toast.error(errorText(failure.error));
     } else if (failed.length) {
