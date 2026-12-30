@@ -85,25 +85,34 @@ pub(super) fn valid_name(name: &str) -> Result<String, Error> {
 }
 
 pub(super) fn ensure_folder(conn: &Connection, id: &str) -> Result<(), Error> {
-    conn.query_row("SELECT 1 FROM folder WHERE id = ?1", [id], |_| Ok(()))
+    parent_of(conn, id).map(drop)
+}
+
+fn parent_of(conn: &Connection, id: &str) -> Result<Option<String>, Error> {
+    conn.prepare_cached("SELECT parent_id FROM folder WHERE id = ?1")?
+        .query_row([id], |row| row.get(0))
         .optional()?
         .ok_or(Error::UnknownFolder)
 }
 
-/// 同一父文件夹下的子文件夹 id，按显示顺序。
-fn siblings(conn: &Connection, parent: Option<&str>) -> Result<Vec<String>, Error> {
+fn reorder(
+    conn: &Connection,
+    parent: Option<&str>,
+    id: &str,
+    position: Option<usize>,
+) -> Result<(), Error> {
+    let mut ids = conn
+        .prepare_cached(
+            "SELECT id FROM folder WHERE parent_id IS ?1 AND id<>?2 ORDER BY ord, created_at, id",
+        )?
+        .query_map(params![parent, id], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(at) = position {
+        ids.insert(at.min(ids.len()), id.to_owned());
+    }
     let mut stmt = conn.prepare_cached(
-        "SELECT id FROM folder WHERE parent_id IS ?1 ORDER BY ord, created_at, id",
+        "UPDATE folder SET parent_id=?1, ord=?2 WHERE id=?3 AND (parent_id IS NOT ?1 OR ord<>?2)",
     )?;
-    let ids = stmt
-        .query_map([parent], |row| row.get(0))?
-        .collect::<Result<_, _>>()?;
-    Ok(ids)
-}
-
-fn renumber(conn: &Connection, parent: Option<&str>, ids: &[String]) -> Result<(), Error> {
-    let mut stmt =
-        conn.prepare_cached("UPDATE folder SET parent_id = ?1, ord = ?2 WHERE id = ?3")?;
     for (ord, id) in ids.iter().enumerate() {
         stmt.execute(params![parent, ord as i64, id])?;
     }
@@ -117,12 +126,12 @@ pub(super) fn create(inner: &Inner, name: &str, parent: Option<&str>) -> Result<
         if let Some(p) = &parent {
             ensure_folder(tx, p)?;
         }
-        let ord = siblings(tx, parent.as_deref())?.len() as i64;
         let id = uuid::Uuid::now_v7().simple().to_string();
-        tx.execute(
-            "INSERT INTO folder (id, name, parent_id, ord, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![id, name, parent, ord, now_ms()],
-        )?;
+        tx.prepare_cached(
+            "INSERT INTO folder (id, name, parent_id, ord, created_at)
+             SELECT ?1, ?2, ?3, COUNT(*), ?4 FROM folder WHERE parent_id IS ?3",
+        )?
+        .execute(params![id, name, parent, now_ms()])?;
         Ok(id)
     })
 }
@@ -150,35 +159,26 @@ pub(super) fn move_to(
     let id = id.to_owned();
     let parent = parent.map(str::to_owned);
     inner.write(move |tx| {
-        let old_parent: Option<String> = tx
-            .query_row("SELECT parent_id FROM folder WHERE id = ?1", [&id], |row| {
-                row.get(0)
-            })
-            .optional()?
-            .ok_or(Error::UnknownFolder)?;
-        // 新的父文件夹不能是它自己或它的子孙。
-        let mut cursor = parent.clone();
-        while let Some(at) = cursor {
-            if at == id {
-                return Err(Error::FolderCycle);
+        let old_parent = parent_of(tx, &id)?;
+        if old_parent != parent {
+            if let Some(target) = &parent {
+                let cycle = tx
+                    .prepare_cached(
+                        "WITH RECURSIVE ancestors(id, parent_id) AS (
+                            SELECT id, parent_id FROM folder WHERE id=?1
+                            UNION SELECT f.id, f.parent_id FROM folder f
+                            JOIN ancestors a ON f.id=a.parent_id
+                         ) SELECT MAX(id=?2) FROM ancestors",
+                    )?
+                    .query_row(params![target, id], |r| r.get::<_, Option<bool>>(0))?
+                    .ok_or(Error::UnknownFolder)?;
+                if cycle {
+                    return Err(Error::FolderCycle);
+                }
             }
-            cursor = tx
-                .query_row("SELECT parent_id FROM folder WHERE id = ?1", [&at], |row| {
-                    row.get(0)
-                })
-                .optional()?
-                .ok_or(Error::UnknownFolder)?;
+            reorder(tx, old_parent.as_deref(), &id, None)?;
         }
-
-        let mut old: Vec<String> = siblings(tx, old_parent.as_deref())?;
-        old.retain(|s| s != &id);
-        renumber(tx, old_parent.as_deref(), &old)?;
-
-        let mut new: Vec<String> = siblings(tx, parent.as_deref())?;
-        new.retain(|s| s != &id);
-        let at = (position as usize).min(new.len());
-        new.insert(at, id.clone());
-        renumber(tx, parent.as_deref(), &new)
+        reorder(tx, parent.as_deref(), &id, Some(position as usize))
     })
 }
 
@@ -192,78 +192,63 @@ pub(super) fn move_to(
 pub(super) fn delete(inner: &Inner, id: &str) -> Result<DeletedFolders, Error> {
     let id = id.to_owned();
     inner.write_holding(inner.import_folders.clone(), move |tx, receiving| {
-        let parent: Option<String> = tx
-            .query_row("SELECT parent_id FROM folder WHERE id = ?1", [&id], |row| {
-                row.get(0)
-            })
-            .optional()?
-            .ok_or(Error::UnknownFolder)?;
-        const SUBTREE: &str = "WITH RECURSIVE subtree(id) AS (
-                SELECT ?1 UNION ALL SELECT f.id FROM folder f JOIN subtree s ON f.parent_id = s.id
-            )";
-        if !receiving.is_empty() {
-            let mut stmt = tx.prepare(&format!("{SUBTREE} SELECT id FROM subtree"))?;
-            let subtree = stmt
-                .query_map([&id], |row| row.get::<_, String>(0))?
-                .collect::<Result<Vec<_>, _>>()?;
-            if subtree.iter().any(|folder| receiving.contains(folder)) {
-                return Err(Error::FolderReceivingImport);
-            }
+        let folders = subtree(tx, &id)?;
+        let root = folders.first().ok_or(Error::UnknownFolder)?;
+        if folders.iter().any(|f| receiving.contains(&f.id)) {
+            return Err(Error::FolderReceivingImport);
         }
+        let ids = json(&folders.iter().map(|f| &f.id).collect::<Vec<_>>())?;
         // 截图收藏换位置（#149）已在这个资料库准备收下一张图：它的目标文件夹（含上级）到整笔移动做完前不能删。
-        let moving: bool = tx.query_row(
-            &format!(
-                "{SUBTREE} SELECT EXISTS (SELECT 1 FROM capture_move
-                    WHERE role = 'target' AND phase <> 'applied'
-                      AND json_extract(detail, '$.folderId') IN (SELECT id FROM subtree))"
-            ),
-            [&id],
-            |row| row.get(0),
-        )?;
+        let moving: bool = tx
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM capture_move
+                 WHERE role = 'target' AND phase <> 'applied'
+                 AND json_extract(detail, '$.folderId') IN (SELECT value FROM json_each(?1)))",
+            )?
+            .query_row([&ids], |row| row.get(0))?;
         if moving {
             return Err(Error::FolderReceivingImport);
         }
         #[cfg(test)]
         tests::after_receiving_check(&id);
-        let mut deleted = snapshot(tx, &id)?;
+        let parent = root.parent_id.clone();
+        let mut deleted = snapshot(tx, folders, &ids)?;
         // A root tombstone hides its smart descendants. Keep folder_id for undo.
         deleted.smart_roots = tx
-            .prepare(&format!(
-                "{SUBTREE} UPDATE smart_folder SET deleted_at={touch}, edited_at={touch}
-             WHERE folder_id IN (SELECT id FROM subtree) AND deleted_at IS NULL
+            .prepare_cached(&format!(
+                "UPDATE smart_folder SET deleted_at={touch}, edited_at={touch}
+             WHERE folder_id IN (SELECT value FROM json_each(?1)) AND deleted_at IS NULL
              RETURNING id, deleted_at",
                 touch = super::smart_folders::TOUCH
             ))?
-            .query_map(params![id, now_ms()], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .query_map(params![ids, now_ms()], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<Result<_, _>>()?;
-        for table in ["folder_member", "folder_decision", "eagle_folder"] {
-            tx.execute(
-                &format!(
-                    "{SUBTREE} DELETE FROM {table} WHERE folder_id IN (SELECT id FROM subtree)"
-                ),
-                [&id],
-            )?;
+        for (table, key) in [
+            ("folder_member", "folder_id"),
+            ("folder_decision", "folder_id"),
+            ("eagle_folder", "folder_id"),
+            ("folder", "id"),
+        ] {
+            tx.prepare_cached(&format!(
+                "DELETE FROM {table} WHERE {key} IN (SELECT value FROM json_each(?1))"
+            ))?
+            .execute([&ids])?;
         }
-        tx.execute(
-            &format!("{SUBTREE} DELETE FROM folder WHERE id IN (SELECT id FROM subtree)"),
-            [&id],
-        )?;
-        let rest = siblings(tx, parent.as_deref())?;
-        renumber(tx, parent.as_deref(), &rest)?;
+        reorder(tx, parent.as_deref(), &id, None)?;
         Ok(deleted)
     })
 }
 
-/// 记下以 `root` 为根的整棵文件夹：每个文件夹的名称、父级、顺序，以及成员、取舍与 Eagle 对应。
-fn snapshot(conn: &Connection, root: &str) -> Result<DeletedFolders, Error> {
-    const SUBTREE: &str = "WITH RECURSIVE subtree(id) AS (
-            SELECT ?1 UNION ALL SELECT f.id FROM folder f JOIN subtree s ON f.parent_id = s.id
-        )";
-    let mut all: Vec<DeletedFolder> = conn
-        .prepare(&format!(
-            "{SUBTREE} SELECT id, name, parent_id, ord, created_at FROM folder
-             WHERE id IN (SELECT id FROM subtree)"
-        ))?
+// Parents must precede their children for foreign keys during undo.
+fn subtree(conn: &Connection, root: &str) -> Result<Vec<DeletedFolder>, Error> {
+    Ok(conn
+        .prepare_cached(
+            "WITH RECURSIVE tree(id, depth) AS (
+                SELECT id, 0 FROM folder WHERE id=?1
+                UNION ALL SELECT f.id, depth+1 FROM folder f JOIN tree t ON f.parent_id=t.id
+             ) SELECT id, name, parent_id, ord, created_at FROM folder JOIN tree USING(id)
+               ORDER BY depth, ord, created_at, id",
+        )?
         .query_map([root], |row| {
             Ok(DeletedFolder {
                 id: row.get(0)?,
@@ -273,30 +258,20 @@ fn snapshot(conn: &Connection, root: &str) -> Result<DeletedFolders, Error> {
                 created_at: row.get(4)?,
             })
         })?
-        .collect::<Result<_, _>>()?;
-    // 根在前、父在子前：放回时按这个顺序插入，外键才成立。
-    let mut folders = Vec::with_capacity(all.len());
-    let at = all
-        .iter()
-        .position(|f| f.id == root)
-        .ok_or(Error::UnknownFolder)?;
-    folders.push(all.swap_remove(at));
-    let mut next = 0;
-    while next < folders.len() {
-        let parent = folders[next].id.clone();
-        let (children, rest): (Vec<_>, Vec<_>) = all
-            .into_iter()
-            .partition(|f| f.parent_id.as_deref() == Some(parent.as_str()));
-        all = rest;
-        folders.extend(children);
-        next += 1;
-    }
+        .collect::<Result<_, _>>()?)
+}
+
+fn snapshot(
+    conn: &Connection,
+    folders: Vec<DeletedFolder>,
+    ids: &str,
+) -> Result<DeletedFolders, Error> {
     let members = conn
-        .prepare(&format!(
-            "{SUBTREE} SELECT folder_id, image_id, added_at FROM folder_member
-             WHERE folder_id IN (SELECT id FROM subtree) ORDER BY rowid"
-        ))?
-        .query_map([root], |row| {
+        .prepare_cached(
+            "SELECT folder_id, image_id, added_at FROM folder_member
+             WHERE folder_id IN (SELECT value FROM json_each(?1)) ORDER BY rowid",
+        )?
+        .query_map([ids], |row| {
             Ok(DeletedMember {
                 folder_id: row.get(0)?,
                 image_id: row.get(1)?,
@@ -305,11 +280,11 @@ fn snapshot(conn: &Connection, root: &str) -> Result<DeletedFolders, Error> {
         })?
         .collect::<Result<_, _>>()?;
     let decisions = conn
-        .prepare(&format!(
-            "{SUBTREE} SELECT folder_id, image_id, member FROM folder_decision
-             WHERE folder_id IN (SELECT id FROM subtree)"
-        ))?
-        .query_map([root], |row| {
+        .prepare_cached(
+            "SELECT folder_id, image_id, member FROM folder_decision
+             WHERE folder_id IN (SELECT value FROM json_each(?1))",
+        )?
+        .query_map([ids], |row| {
             Ok(DeletedDecision {
                 folder_id: row.get(0)?,
                 image_id: row.get(1)?,
@@ -318,11 +293,11 @@ fn snapshot(conn: &Connection, root: &str) -> Result<DeletedFolders, Error> {
         })?
         .collect::<Result<_, _>>()?;
     let eagle = conn
-        .prepare(&format!(
-            "{SUBTREE} SELECT source_id, external_id, folder_id FROM eagle_folder
-             WHERE folder_id IN (SELECT id FROM subtree)"
-        ))?
-        .query_map([root], |row| {
+        .prepare_cached(
+            "SELECT source_id, external_id, folder_id FROM eagle_folder
+             WHERE folder_id IN (SELECT value FROM json_each(?1))",
+        )?
+        .query_map([ids], |row| {
             Ok(DeletedEagleLink {
                 source_id: row.get(0)?,
                 external_id: row.get(1)?,
@@ -339,127 +314,117 @@ fn snapshot(conn: &Connection, root: &str) -> Result<DeletedFolders, Error> {
     })
 }
 
+fn json(rows: &[impl Serialize]) -> Result<String, Error> {
+    Ok(serde_json::to_string(rows).map_err(std::io::Error::other)?)
+}
+
 /// 把 [`delete`] 删掉的文件夹原样放回：名称、子文件夹、成员、同级里的位置都照旧。
 /// 原来的上级已经不在了就放到顶层；删除之后被永久删除的图、被去掉的导入来源不再放回。
 pub(super) fn restore(inner: &Inner, deleted: DeletedFolders) -> Result<(), Error> {
     inner.write(move |tx| {
         // 换位置（#149）锁着的图不放回文件夹：例如移到未归类、复用的那张，放回就与回执不符。
-        let members: Vec<String> = deleted.members.iter().map(|m| m.image_id.clone()).collect();
-        super::capture_move::require_unreserved(tx, &members)?;
+        let members = json(&deleted.members)?;
+        if tx
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM capture_move WHERE role IN ('source','target')
+                 AND phase <> 'applied' AND image_id IN (SELECT value->>'imageId' FROM json_each(?1)))",
+            )?
+            .query_row([&members], |r| r.get(0))?
+        {
+            return Err(Error::CaptureMoveConflict);
+        }
         let root = deleted.folders.first().ok_or(Error::UnknownFolder)?;
         let parent = match &root.parent_id {
             Some(p) if ensure_folder(tx, p).is_ok() => Some(p.clone()),
             _ => None,
         };
-        let mut order = siblings(tx, parent.as_deref())?;
-        let at = (root.ord.max(0) as usize).min(order.len());
-        order.insert(at, root.id.clone());
-        for (i, folder) in deleted.folders.iter().enumerate() {
-            let parent_id = if i == 0 {
-                parent.as_deref()
-            } else {
-                folder.parent_id.as_deref()
-            };
-            tx.execute(
-                "INSERT INTO folder (id, name, parent_id, ord, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![folder.id, folder.name, parent_id, folder.ord, folder.created_at],
-            )?;
+        tx.prepare_cached(
+            "INSERT INTO folder (id, name, parent_id, ord, created_at)
+             SELECT value->>'id', value->>'name', CASE WHEN key=0 THEN ?2 ELSE value->>'parentId' END,
+                    value->>'ord', value->>'createdAt' FROM json_each(?1) ORDER BY key",
+        )?
+        .execute(params![json(&deleted.folders)?, parent])?;
+        let restored = tx
+            .prepare_cached(
+                "UPDATE smart_folder SET deleted_at=NULL WHERE folder_id IN (SELECT id FROM folder)
+                 AND (id, deleted_at) IN (SELECT value->>0, value->>1 FROM json_each(?1))",
+            )?
+            .execute([json(&deleted.smart_roots)?])?;
+        if restored != deleted.smart_roots.len() {
+            return Err(Error::SmartFolderUndoStale);
         }
-        for (id, stamp) in &deleted.smart_roots {
-            if tx.execute(
-                "UPDATE smart_folder SET deleted_at=NULL WHERE id=?1 AND deleted_at=?2
-                 AND folder_id IN (SELECT id FROM folder)",
-                params![id, stamp],
-            )? != 1 {
-                return Err(Error::SmartFolderUndoStale);
-            }
-        }
-        renumber(tx, parent.as_deref(), &order)?;
-        let exists = |sql: &str, id: &str| -> Result<bool, Error> {
-            Ok(tx.query_row(sql, [id], |_| Ok(())).optional()?.is_some())
-        };
-        for m in &deleted.members {
-            if exists("SELECT 1 FROM image WHERE id = ?1", &m.image_id)? {
-                tx.execute(
-                    "INSERT INTO folder_member (folder_id, image_id, added_at) VALUES (?1, ?2, ?3)",
-                    params![m.folder_id, m.image_id, m.added_at],
-                )?;
-            }
-        }
-        for d in &deleted.decisions {
-            if exists("SELECT 1 FROM image WHERE id = ?1", &d.image_id)? {
-                tx.execute(
-                    "INSERT INTO folder_decision (folder_id, image_id, member) VALUES (?1, ?2, ?3)",
-                    params![d.folder_id, d.image_id, d.member as i64],
-                )?;
-            }
-        }
-        for e in &deleted.eagle {
-            if exists("SELECT 1 FROM import_source WHERE id = ?1", &e.source_id)? {
-                tx.execute(
-                    "INSERT OR IGNORE INTO eagle_folder (source_id, external_id, folder_id) VALUES (?1, ?2, ?3)",
-                    params![e.source_id, e.external_id, e.folder_id],
-                )?;
-            }
-        }
+        reorder(tx, parent.as_deref(), &root.id, Some(root.ord.max(0) as usize))?;
+        tx.prepare_cached(
+            "INSERT INTO folder_member (folder_id, image_id, added_at)
+             SELECT j.value->>'folderId', i.id, j.value->>'addedAt'
+             FROM json_each(?1) j JOIN image i ON i.id=j.value->>'imageId' ORDER BY j.key",
+        )?
+        .execute([members])?;
+        tx.prepare_cached(
+            "INSERT INTO folder_decision (folder_id, image_id, member)
+             SELECT j.value->>'folderId', i.id, j.value->>'member'
+             FROM json_each(?1) j JOIN image i ON i.id=j.value->>'imageId'",
+        )?
+        .execute([json(&deleted.decisions)?])?;
+        tx.prepare_cached(
+            "INSERT OR IGNORE INTO eagle_folder (source_id, external_id, folder_id)
+             SELECT s.id, j.value->>'externalId', j.value->>'folderId'
+             FROM json_each(?1) j JOIN import_source s ON s.id=j.value->>'sourceId'",
+        )?
+        .execute([json(&deleted.eagle)?])?;
         Ok(())
     })
 }
 
-type FolderRow = (String, String, Option<String>);
-type FolderRowsByParent<'a> = std::collections::HashMap<Option<&'a str>, Vec<&'a FolderRow>>;
-
-/// 文件夹树，计数只算可见的图；`lens` 是浏览视角的过滤条件（安全模式）。
+/// 文件夹树，计数只算可见的图；空文件夹保留，父级不累计子级。
 pub(super) fn tree(conn: &Connection, lens: &str) -> Result<Vec<FolderNode>, Error> {
-    let mut counts = std::collections::HashMap::<String, u32>::new();
-    {
-        let mut stmt = conn.prepare_cached(&format!(
-            "SELECT m.folder_id, COUNT(*) FROM folder_member m
-             JOIN image ON image.id = m.image_id WHERE {LIVE} AND {lens} GROUP BY m.folder_id"
-        ))?;
-        for row in stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))? {
-            let (id, n): (String, u32) = row?;
-            counts.insert(id, n);
-        }
-    }
-    tree_with_counts(conn, &counts)
+    read_tree(
+        conn,
+        &format!(
+            "SELECT id, name, parent_id, coalesce(n, 0) FROM folder LEFT JOIN (
+                SELECT m.folder_id, COUNT(*) AS n FROM folder_member m
+                JOIN image ON image.id=m.image_id WHERE {LIVE} AND {lens} GROUP BY m.folder_id
+             ) ON folder_id=id ORDER BY ord, created_at, id"
+        ),
+    )
 }
 
 pub(super) fn structure(conn: &Connection) -> Result<Vec<FolderNode>, Error> {
-    tree_with_counts(conn, &Default::default())
+    read_tree(
+        conn,
+        "SELECT id, name, parent_id, 0 FROM folder ORDER BY ord, created_at, id",
+    )
 }
 
-fn tree_with_counts(
-    conn: &Connection,
-    counts: &std::collections::HashMap<String, u32>,
-) -> Result<Vec<FolderNode>, Error> {
-    let mut stmt =
-        conn.prepare_cached("SELECT id, name, parent_id FROM folder ORDER BY ord, created_at, id")?;
-    let rows: Vec<FolderRow> = stmt
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-        .collect::<Result<_, _>>()?;
-    let mut by_parent = FolderRowsByParent::new();
-    for row in &rows {
-        by_parent.entry(row.2.as_deref()).or_default().push(row);
+fn read_tree(conn: &Connection, sql: &str) -> Result<Vec<FolderNode>, Error> {
+    type Children = std::collections::HashMap<String, Vec<FolderNode>>;
+    fn attach(nodes: &mut [FolderNode], children: &mut Children) {
+        for node in nodes {
+            if let Some(mut branch) = children.remove(&node.id) {
+                attach(&mut branch, children);
+                node.children = branch;
+            }
+        }
     }
 
-    fn build<'a>(
-        parent: Option<&str>,
-        rows: &FolderRowsByParent<'a>,
-        counts: &std::collections::HashMap<String, u32>,
-    ) -> Vec<FolderNode> {
-        rows.get(&parent)
-            .into_iter()
-            .flatten()
-            .map(|(id, name, _)| FolderNode {
-                id: id.clone(),
-                name: name.clone(),
-                count: counts.get(id).copied().unwrap_or(0),
-                children: build(Some(id), rows, counts),
-            })
-            .collect()
+    let mut roots = Vec::new();
+    let mut children = Children::new();
+    let mut stmt = conn.prepare_cached(sql)?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let siblings = match row.get::<_, Option<String>>(2)? {
+            Some(parent) => children.entry(parent).or_default(),
+            None => &mut roots,
+        };
+        siblings.push(FolderNode {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            count: row.get(3)?,
+            children: Vec::new(),
+        });
     }
-    Ok(build(None, &by_parent, counts))
+    attach(&mut roots, &mut children);
+    Ok(roots)
 }
 
 #[cfg(test)]

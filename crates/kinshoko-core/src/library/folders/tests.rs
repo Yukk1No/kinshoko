@@ -132,3 +132,101 @@ fn an_import_started_while_its_folder_is_being_deleted_does_not_start() {
         other => panic!("删除与导入交错：{other:?}"),
     }
 }
+
+#[test]
+fn folders_deep_move_rejects_cycle_and_restores_parent_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::create(&dir.path().join("lib"), "test").unwrap();
+    let root = lib.create_folder("root", None).unwrap();
+    let mut leaf = root.clone();
+    for _ in 0..128 {
+        leaf = lib.create_folder("child", Some(&leaf)).unwrap();
+    }
+    assert!(matches!(
+        lib.move_folder(&root, Some(&leaf), 0),
+        Err(Error::FolderCycle)
+    ));
+    let deleted = lib.delete_folder(&root).unwrap();
+    assert_eq!(deleted.folders.len(), 129);
+    lib.restore_folder(deleted).unwrap();
+    lib.move_folder(&leaf, None, 0).unwrap();
+    assert_eq!(lib.sidebar().unwrap().folders[0].id, leaf);
+}
+
+#[test]
+fn sidebar_counts_each_image_once_for_totals_with_many_folders() {
+    use rusqlite::functions::FunctionFlags;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let conn = generated_tree_db(10_000);
+    conn.execute_batch(
+        "INSERT INTO image VALUES ('live',NULL),('hidden',NULL),('trash',1);
+         INSERT INTO folder_member SELECT folder, image.id FROM
+            (SELECT id AS folder FROM folder WHERE parent_id IS NOT NULL) JOIN image;",
+    )
+    .unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = calls.clone();
+    conn.create_scalar_function("visible", 1, FunctionFlags::default(), move |ctx| {
+        seen.fetch_add(1, Ordering::Relaxed);
+        Ok(ctx.get::<String>(0)? != "hidden")
+    })
+    .unwrap();
+    let sidebar = super::super::sidebar::project(&conn, "visible(image.id)").unwrap();
+    assert_eq!((sidebar.all, sidebar.trash), (1, 1));
+    assert_eq!(sidebar.folders[0].count, 0);
+    let mut pending = vec![&sidebar.folders[0]];
+    let mut total = 0;
+    while let Some(node) = pending.pop() {
+        total += node.count;
+        pending.extend(&node.children);
+    }
+    assert_eq!(total, 9_999);
+    assert!(calls.load(Ordering::Relaxed) <= 3 + 3 * 9_999);
+}
+
+#[test]
+fn placement_batch_survives_folder_undo_in_recorded_order() {
+    use super::super::CollectPlacement;
+
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::create(&dir.path().join("lib"), "test").unwrap();
+    let folder = lib.create_folder("batch", None).unwrap();
+    let destination = SaveDestination {
+        library_id: lib.info().id.clone(),
+        folder_id: Some(folder.clone()),
+    };
+    let paths: Vec<_> = (0..12)
+        .map(|i| {
+            let path = dir.path().join(format!("{i}.png"));
+            image::RgbImage::from_pixel(4, 4, image::Rgb([i, 0, 0]))
+                .save(&path)
+                .unwrap();
+            path
+        })
+        .collect();
+    let placement = CollectPlacement::new(
+        "batch",
+        paths
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.as_path(), i.to_string())),
+    );
+    lib.import_placed(ImportSource { paths }, &destination, placement)
+        .unwrap()
+        .wait();
+    let records = lib.collect_placements("batch").unwrap();
+    assert_eq!(records.len(), 12);
+    assert!(
+        records
+            .iter()
+            .all(|r| r.folder_id.as_ref() == Some(&folder))
+    );
+    let deleted = lib.delete_folder(&folder).unwrap();
+    assert_eq!(deleted.members.len(), 12);
+    lib.restore_folder(deleted.clone()).unwrap();
+    assert_eq!(lib.sidebar().unwrap().folders[0].count, 12);
+    assert_eq!(lib.delete_folder(&folder).unwrap(), deleted);
+    assert_eq!(lib.collect_placements("batch").unwrap(), records);
+}

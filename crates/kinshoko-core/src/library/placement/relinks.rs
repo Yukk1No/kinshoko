@@ -23,56 +23,59 @@ impl PlacementRelinks<'_> {
         self,
         reference: &CollectedCapture,
     ) -> Result<Vec<GroupMemberRef>, Error> {
-        if self.library.info().id != reference.library_id
-            || self
-                .library
-                .collect_placement(self.placement_id)?
-                .is_none_or(|row| row.image_id != reference.image_id)
-        {
+        if self.library.info().id != reference.library_id {
             return Err(Error::SourceChanged);
         }
         let conn = self.library.inner.readers.get();
         let mut stmt = conn.prepare_cached(
-            "SELECT group_id, member_id FROM collect_relink WHERE placement_id=?1 AND confirmed=0",
+            "SELECT group_id, member_id FROM collect_placement p
+             LEFT JOIN collect_relink r ON r.placement_id=p.placement_id AND confirmed=0
+             WHERE p.placement_id=?1 AND p.image_id=?2",
         )?;
-        let members = stmt.query_map([self.placement_id], |row| {
-            Ok(GroupMemberRef {
-                group_id: row.get(0)?,
+        let mut rows = stmt.query(params![self.placement_id, reference.image_id])?;
+        let mut row = rows.next()?.ok_or(Error::SourceChanged)?;
+        let mut members = Vec::new();
+        while let Some(group_id) = row.get(0)? {
+            members.push(GroupMemberRef {
+                group_id,
                 member_id: row.get(1)?,
-            })
-        })?;
-        Ok(members.collect::<Result<_, _>>()?)
+            });
+            let Some(next) = rows.next()? else { break };
+            row = next;
+        }
+        Ok(members)
     }
 
     /// Called only while the member still holds the capture. Any competing unfinished
     /// attempt on this same member therefore did not publish its reference.
     pub(crate) fn begin(self, member: &GroupMemberRef) -> Result<(), Error> {
-        let (id, member) = (self.placement_id.to_owned(), member.clone());
-        self.library.inner.writer.run(move |conn| {
-            conn.execute(
-                "INSERT OR REPLACE INTO collect_relink (placement_id, group_id, member_id, confirmed)
-                 VALUES (?1, ?2, ?3, 0)",
-                params![id, member.group_id, member.member_id],
-            )
-        })?;
-        Ok(())
+        self.write(
+            member,
+            "INSERT OR REPLACE INTO collect_relink (placement_id, group_id, member_id, confirmed)
+             VALUES (?1, ?2, ?3, 0)",
+        )
+        .map(drop)
     }
 
     /// Confirm before unlinking history. An obsolete attempt has no contribution.
     pub(crate) fn finish(self, member: &GroupMemberRef, linked: bool) -> Result<(), Error> {
-        let (id, member) = (self.placement_id.to_owned(), member.clone());
         let sql = if linked {
             "UPDATE collect_relink SET confirmed=1 WHERE placement_id=?1 AND group_id=?2 AND member_id=?3"
         } else {
             "DELETE FROM collect_relink WHERE placement_id=?1 AND group_id=?2 AND member_id=?3 AND confirmed=0"
         };
-        let changed =
-            self.library.inner.writer.run(move |conn| {
-                conn.execute(sql, params![id, member.group_id, member.member_id])
-            })?;
+        let changed = self.write(member, sql)?;
         if linked && changed == 0 {
             return Err(Error::SourceChanged);
         }
         Ok(())
+    }
+
+    fn write(self, member: &GroupMemberRef, sql: &'static str) -> Result<usize, Error> {
+        let (id, member) = (self.placement_id.to_owned(), member.clone());
+        Ok(self.library.inner.writer.run(move |conn| {
+            conn.prepare_cached(sql)?
+                .execute(params![id, member.group_id, member.member_id])
+        })?)
     }
 }
