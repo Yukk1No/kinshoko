@@ -134,8 +134,8 @@ pub(super) fn assign(
     image_id: &str,
 ) -> Result<(), Error> {
     if let Some(folder) = &destination.folder_id {
-        conn.execute("INSERT OR IGNORE INTO folder_member (folder_id, image_id, added_at) SELECT ?1, id, ?3 FROM image WHERE id=?2 AND deleted_at IS NULL", rusqlite::params![folder, image_id, super::now_ms()])?;
-        conn.execute("INSERT INTO folder_decision (folder_id, image_id, member) SELECT ?1, id, 1 FROM image WHERE id=?2 AND deleted_at IS NULL ON CONFLICT(folder_id,image_id) DO UPDATE SET member=1", rusqlite::params![folder, image_id])?;
+        let batch = serde_json::json!([image_id]).to_string();
+        super::edit::set_folder(conn, folder, &batch, true, super::now_ms())?;
     }
     Ok(())
 }

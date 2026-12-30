@@ -287,8 +287,8 @@ fn replace_source_rating_in(
     fact: Option<RatingFact>,
 ) -> Result<bool, Error> {
     require_image(tx, id)?;
-    let in_scope = format!("SELECT {}", in_scope_sql("?1", scope));
-    let was_in: bool = tx.query_row(&in_scope, [id], |r| r.get(0))?;
+    let mut check = tx.prepare_cached(&format!("SELECT {}", in_scope_sql("?1", scope)))?;
+    let was_in: bool = check.query_row([id], |r| r.get(0))?;
     tx.execute(
         "DELETE FROM rating_fact WHERE image_id = ?1 AND source = ?2",
         params![id, source.as_str()],
@@ -299,7 +299,7 @@ fn replace_source_rating_in(
             params![id, source.as_str(), f.rating.as_str(), f.score],
         )?;
     }
-    let is_in: bool = tx.query_row(&in_scope, [id], |r| r.get(0))?;
+    let is_in: bool = check.query_row([id], |r| r.get(0))?;
     let resealed = was_in != is_in;
     if resealed {
         // 安全模式下浏览结果集也变了：旧的分页游标随列表修订号失效（#77 S4）。
@@ -348,20 +348,17 @@ pub(super) fn image_rating(inner: &Inner, image_id: &str) -> Result<ImageRating,
 /// 一张图的分级：自动、人工与有效（有效分级由 [`effective_rank_sql`] 算出）。
 pub(super) fn rating_of(conn: &Connection, image_id: &str) -> Result<ImageRating, Error> {
     let (manual, effective): (Option<String>, Option<i64>) = conn
-        .query_row(
-            "SELECT rating_manual, effective_rank FROM image WHERE id = ?1",
-            [image_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
+        .prepare_cached("SELECT rating_manual, effective_rank FROM image WHERE id = ?1")?
+        .query_row([image_id], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?
         .ok_or(Error::UnknownImage)?;
     let mut stmt = conn.prepare_cached("SELECT rating FROM rating_fact WHERE image_id = ?1")?;
-    let suggested = stmt
-        .query_map([image_id], |r| r.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?
-        .iter()
-        .filter_map(|s| ContentRating::parse(s))
-        .max();
+    let mut suggested = None;
+    let mut rows = stmt.query([image_id])?;
+    while let Some(row) = rows.next()? {
+        let value = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+        suggested = suggested.max(ContentRating::parse(value));
+    }
     Ok(ImageRating {
         image_id: image_id.to_owned(),
         suggested,
@@ -374,18 +371,30 @@ pub(super) fn rating_of(conn: &Connection, image_id: &str) -> Result<ImageRating
 /// （安全模式下它们被封印或放出，浏览结果与计数都过期）。
 pub(super) fn set_manual(
     conn: &Connection,
-    ids: &[String],
+    batches: &[String],
     rating: Option<ContentRating>,
     scope: SafeModeScope,
 ) -> Result<bool, Error> {
-    let in_scope = format!("SELECT {}", in_scope_sql("?1", scope));
-    let mut update = conn.prepare_cached("UPDATE image SET rating_manual = ?1 WHERE id = ?2")?;
+    let mut check = conn.prepare_cached(&format!(
+        "SELECT {} FROM json_each(?1) wanted JOIN image ON image.id = wanted.value
+         ORDER BY wanted.key",
+        in_scope_sql("image.id", scope)
+    ))?;
+    let mut states = |batch: &str| {
+        check
+            .query_map([batch], |row| row.get::<_, bool>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()
+    };
+    let mut update = conn.prepare_cached(
+        "UPDATE image SET rating_manual = ?1 WHERE id IN (SELECT value FROM json_each(?2))",
+    )?;
     let mut resealed = false;
-    for id in ids {
-        let was: bool = conn.query_row(&in_scope, [id], |r| r.get(0))?;
-        update.execute(params![rating.map(ContentRating::as_str), id])?;
-        let is: bool = conn.query_row(&in_scope, [id], |r| r.get(0))?;
-        resealed |= was != is;
+    for batch in batches {
+        let before = (!resealed).then(|| states(batch)).transpose()?;
+        update.execute(params![rating.map(ContentRating::as_str), batch])?;
+        if let Some(before) = before {
+            resealed = before != states(batch)?;
+        }
     }
     Ok(resealed)
 }
