@@ -775,9 +775,9 @@ fn private_share_batches_bound_both_commit_phases() {
 
 #[test]
 fn private_share_checks_tail_before_writes_and_keeps_duplicate_sources() {
-    for corrupt in [true, false] {
+    for (count, corrupt) in [(3, true), (3, false), (33, false)] {
         let dir = tempfile::tempdir().unwrap();
-        let path = sample_package(dir.path(), 3, true, corrupt);
+        let path = sample_package(dir.path(), count, true, corrupt);
         let library = Library::create(&dir.path().join("new"), "new").unwrap();
         let result = PackageReader::open(&path)
             .unwrap()
@@ -793,7 +793,7 @@ fn private_share_checks_tail_before_writes_and_keeps_duplicate_sources() {
                 |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
             )
             .unwrap();
-        assert_eq!(counts, if corrupt { (0, 0) } else { (1, 3) });
+        assert_eq!(counts, if corrupt { (0, 0) } else { (1, count as i64) });
     }
 }
 

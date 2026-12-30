@@ -302,7 +302,7 @@ pub(super) fn ingest(
 }
 
 /// 完整解码（同时生成占位图）→ 哈希 → 同库暂存校验。pending、发布与提交留给 [`complete`]。
-fn prepare(
+pub(super) fn prepare(
     inner: &Inner,
     bytes: &[u8],
     (original_name, location): (String, String),

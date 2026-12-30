@@ -1,4 +1,4 @@
-//! Durable original files and single-item package/subscription ingestion.
+//! Durable originals, single-item ingestion and unpublished share batches.
 use super::*;
 
 /// 把参考组包里的一份原图连同快照导入（[`crate::library::Library::import_from_package`]）。
@@ -10,14 +10,23 @@ pub(in crate::library) fn import_package_original(
     snapshot: package::ImageSnapshot,
     destination: Option<SaveDestination>,
 ) -> (ImportOutcome, bool) {
-    let (original_name, location) = (snapshot.original_name.clone(), origin.location.clone());
+    let (names, origin) = package_input(origin, snapshot, bytes.to_vec());
+    ingest_one(inner, bytes, names, origin, destination)
+}
+
+fn package_input(
+    origin: package::PackageOrigin,
+    snapshot: package::ImageSnapshot,
+    source: Vec<u8>,
+) -> ((String, String), Origin) {
+    let names = (snapshot.original_name.clone(), origin.location.clone());
     let origin = Origin {
         eagle: None,
         package: Some(package::PackageFacts { origin, snapshot }),
         subscription: None,
-        source: MergeSource::Bytes(bytes.to_vec()),
+        source: MergeSource::Bytes(source),
     };
-    ingest_one(inner, bytes, original_name, location, origin, destination)
+    (names, origin)
 }
 
 /// 把订阅收进来的一页作品导入（[`crate::library::Library::import_from_subscription`]）。
@@ -34,19 +43,11 @@ pub(in crate::library) fn import_subscription_original(
         subscription: Some(page),
         source: MergeSource::Bytes(bytes.to_vec()),
     };
-    ingest_one(inner, bytes, original_name, location, origin, destination)
+    ingest_one(inner, bytes, (original_name, location), origin, destination)
 }
 
-/// 不经导入任务，单独收一张已在内存里的图；没有指定位置时收进未归类。
-fn ingest_one(
-    inner: &Inner,
-    bytes: &[u8],
-    original_name: String,
-    location: String,
-    origin: Origin,
-    destination: Option<SaveDestination>,
-) -> (ImportOutcome, bool) {
-    let context = ImportContext {
+fn untracked(inner: &Inner, destination: Option<SaveDestination>) -> ImportContext {
+    ImportContext {
         destination: destination.unwrap_or_else(|| SaveDestination {
             library_id: inner.info.id.clone(),
             folder_id: None,
@@ -55,109 +56,26 @@ fn ingest_one(
         decoding: Mutex::new(()),
         cancel: None,
         placement: None,
-    };
-    let options = ImportOptions::default();
+    }
+}
+
+/// 不经导入任务，单独收一张已在内存里的图；没有指定位置时收进未归类。
+fn ingest_one(
+    inner: &Inner,
+    bytes: &[u8],
+    (original_name, location): (String, String),
+    origin: Origin,
+    destination: Option<SaveDestination>,
+) -> (ImportOutcome, bool) {
     ingest(
         inner,
         bytes,
         original_name,
         location,
         origin,
-        options,
-        context,
+        ImportOptions::default(),
+        untracked(inner, destination),
     )
-}
-
-/// The private destination has no import task, placement or palette queue.
-/// Keep the owned bytes only when the commit may need to restage a merge.
-fn prepare_share(
-    inner: &Inner,
-    origin: package::PackageOrigin,
-    bytes: Vec<u8>,
-    snapshot: package::ImageSnapshot,
-) -> Prepared {
-    let failed =
-        |reason: ImportItemError| Prepared::Done(ImportOutcome::read_failed(reason), false);
-    let destination = SaveDestination {
-        library_id: inner.info.id.clone(),
-        folder_id: None,
-    };
-    if let Err(error) = save::validate_prepared(inner, &destination) {
-        return failed(ImportItemError::TargetUnavailable(error));
-    }
-    if bytes.is_empty() {
-        return Prepared::Done(ImportOutcome::EmptyFile, false);
-    }
-    let input = match inspect(&bytes) {
-        Ok(Some(input)) => input,
-        Ok(None) => return Prepared::Done(ImportOutcome::Unsupported, false),
-        Err(error) => return failed(ImportItemError::Undecodable(error)),
-    };
-    let grid = thumbnail::grid_tier();
-    let widths = [
-        thumbnail::placeholder_width(input.width, input.height),
-        grid,
-    ];
-    let Some(permit) = budget::reserve_decode(&input, None) else {
-        return failed(ImportItemError::Cancelled);
-    };
-    let mut rendered = match crate::fidelity::render::render_sdr_widths(
-        &permit,
-        &bytes,
-        &input,
-        &widths,
-        DEFAULT_DOWNSCALE,
-    ) {
-        Ok(images) => images.into_iter().map(Result::ok),
-        Err(error) => return failed(ImportItemError::Undecodable(error.to_string())),
-    };
-    drop(permit);
-    let derivatives = Derivatives {
-        placeholder: rendered.next().flatten(),
-        grid: rendered.next().flatten().map(|image| (grid, image)),
-        palette: None,
-    };
-    let sha = format!("{:x}", Sha256::digest(&bytes));
-    if sha != snapshot.sha256 {
-        return failed(ImportItemError::PackageShaMismatch);
-    }
-    let format = ext(input.format);
-    let record = Record {
-        id: uuid::Uuid::now_v7().simple().to_string(),
-        rel_path: format!("{ORIGINALS_DIR}/{}/{sha}.{format}", &sha[..2]),
-        sha,
-        size: bytes.len() as i64,
-        format,
-        width: input.width,
-        height: input.height,
-        orientation: input.orientation.to_exif(),
-        colour: input.description,
-        original_name: snapshot.original_name.clone(),
-        location: origin.location.clone(),
-        package: Some(package::PackageFacts { origin, snapshot }),
-        eagle: None,
-        subscription: None,
-        options: ImportOptions::default(),
-        destination,
-        task_created_images: Arc::default(),
-        cancel: None,
-        placement: None,
-    };
-    if already_stored(inner, &record.sha) {
-        return Prepared::Merge {
-            record,
-            source: MergeSource::Bytes(bytes),
-            derivatives,
-        };
-    }
-    match stage(inner, &bytes, &record) {
-        Ok(pending) => Prepared::Staged {
-            record,
-            pending,
-            derivatives,
-        },
-        Err(error) => failed(error),
-    }
 }
 
 impl crate::library::Library {
@@ -168,9 +86,28 @@ impl crate::library::Library {
         batch: Vec<(package::PackageOrigin, Vec<u8>, package::ImageSnapshot)>,
     ) -> Vec<Result<String, Error>> {
         use crate::library::ImageNotImported;
+        let context = untracked(&self.inner, None);
         let mut prepared = Vec::with_capacity(batch.len());
         for (origin, bytes, snapshot) in batch {
-            let item = prepare_share(&self.inner, origin, bytes, snapshot);
+            if let Err(error) = save::validate_prepared(&self.inner, &context.destination) {
+                let outcome = ImportOutcome::read_failed(ImportItemError::TargetUnavailable(error));
+                prepared.push(Prepared::Done(outcome, false));
+                break;
+            }
+            // prepare borrows the bytes. Only a merge can need them after it returns.
+            let (names, origin) = package_input(origin, snapshot, Vec::new());
+            let mut item = prepare(
+                &self.inner,
+                &bytes,
+                names,
+                false,
+                origin,
+                ImportOptions::default(),
+                &context,
+            );
+            if let Prepared::Merge { source, .. } = &mut item {
+                *source = MergeSource::Bytes(bytes);
+            }
             let failed = matches!(item, Prepared::Done(..));
             prepared.push(item);
             if failed {
