@@ -262,7 +262,7 @@
   margin-inline-start: 4px;
   font-weight: 400;
 }
-.search-more-pop .search-condition-lead ~ .search-term + .is-condition-action {
+.search-more-pop .search-condition-lead:has(.search-condition-scope) ~ .search-term + .is-condition-action {
   margin-inline-start: 4px;
 }
 .search-more-pop > .k-scroll {

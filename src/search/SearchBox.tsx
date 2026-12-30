@@ -300,8 +300,8 @@ export const SearchBox = memo(function SearchBox({
     const visible = resolved ? terms.filter((x) => x.term) : terms;
     // 几个标签任一（比如按分组的“任一成员”）时只列标签名：相近标签照样参与查找，但列出来太长，读不过来。
     const brief = visible.length > 1;
-    // 顶栏浮层里的两项标签也写明含义。相近标签只说明查找范围，不计入手选项数。
-    const tagGroup = overflow && !form && brief && visible.every(({ term }) => term?.kind === "tag");
+    // 顶栏浮层里含标签的两项条件也写明含义。相近标签只说明查找范围，不计入手选项数。
+    const tagGroup = overflow && !form && brief && visible.some(({ term }) => term?.kind === "tag");
     const lead =
       tagGroup || (overflow && resolved && visible.length >= SUMMARY_TERMS) ? summaryLead(i, visible.length) : null;
     const similar = tagGroup && visible.some(({ term }) => term?.kind === "tag" && term.similar.length > 0);

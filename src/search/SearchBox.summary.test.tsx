@@ -272,3 +272,37 @@ it("正在打字时按下收起按钮不抢走焦点（否则按钮当场变窄�
   act(() => screen.getByRole("combobox", { name: "查找参考图" }).focus());
   expect(fireEvent.mouseDown(more)).toBe(false);
 });
+
+it.each([false, true])("包含与排除分别统计同一标签和文字，排除为 %s 的组有相近标签", (negate) => {
+  const conditions = [false, true].map((excluded) => ({
+    negate: excluded,
+    any: [...anyOf(1).any, ...sky.any],
+  }));
+  const tree = treeOf({ conditions, exact: false });
+  const term = tree.conditions[Number(negate)].any[0];
+  if (term.kind !== "tag") throw new Error("Expected tag");
+  term.similar.push({ tag: { ...term.tag, id: "extra", name: "相近瞳" }, of: ["t0"], source: "builtin" });
+  box(conditions, { tree });
+  fireEvent.click(screen.getByRole("button", { name: "还有 2 个条件" }));
+  const items = within(screen.getByRole("dialog")).getAllByRole("listitem");
+  for (const [i, item] of items.entries()) {
+    expect(item.textContent).toContain(i ? "已排除 2 项" : "2 项任一");
+    expect(within(item).getByText("黑瞳")).toBeTruthy();
+    expect(item.textContent).not.toContain("相近瞳");
+    if (i === Number(negate)) expect(item.textContent).toContain(negate ? "也排除相近标签" : "含相近标签");
+    else expect(item.textContent).not.toContain("相近标签");
+  }
+});
+
+it("同名不同 ID 的标签在包含和排除中各列两项", () => {
+  const conditions = [false, true].map((negate) => ({
+    negate,
+    any: ["t0", "t0b"].map((id) => ({ kind: "tag" as const, id, dismissed: [] })),
+  }));
+  box(conditions, { exact: true });
+  fireEvent.click(screen.getByRole("button", { name: "还有 2 个条件" }));
+  const items = within(screen.getByRole("dialog")).getAllByRole("listitem");
+  expect(items[0].textContent).toContain("2 项任一 精确查找");
+  expect(items[1].textContent).toContain("已排除 2 项 精确查找");
+  for (const item of items) expect(within(item).getAllByText("黑瞳")).toHaveLength(2);
+});
