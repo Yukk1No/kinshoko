@@ -132,12 +132,8 @@ fn count_old<T>(
 }
 
 /// 一张旧图收进哪个新库：旧库、旧图、新库。
-fn placement(p: &OldPage) -> (String, String, String) {
-    (
-        p.library_id.clone(),
-        p.image_id.clone(),
-        p.target_library_id.clone(),
-    )
+fn placement(p: &OldPage) -> (&str, &str, &str) {
+    (&p.library_id, &p.image_id, &p.target_library_id)
 }
 
 /// 把这几条订阅留在旧库、能移的图移到它们现在收进的库。
@@ -150,59 +146,41 @@ pub fn move_old<E>(
     let plan = plan(store, libraries, usage, ids)?;
     let mut report = MoveReport::default();
     // 先把要移的图一张张收进新库（同一张图收进同一个新库只收一次；几条订阅收进不同的库时各收一份）。
-    let mut placed: HashMap<(String, String, String), ReceivedMove> = HashMap::new();
-    let mut failed: HashSet<(String, String, String)> = HashSet::new();
-    // 收进各新库的作品：（旧库，旧图，新库，来源，作品）。
+    // None 也记下，避免共用图的下一页重试失败的收图。
+    let mut placements = HashMap::new();
     let placed_works: HashSet<_> = plan
         .pages
         .iter()
-        .map(|o| {
-            (
-                o.library_id.as_str(),
-                o.image_id.as_str(),
-                o.target_library_id.as_str(),
-                o.source.as_str(),
-                o.work_id.as_str(),
-            )
-        })
+        .map(|p| (placement(p), p.source.as_str(), p.work_id.as_str()))
         .collect();
     for p in &plan.pages {
-        let at = placement(p);
-        if !plan.movable.contains(&key(p)) || placed.contains_key(&at) || failed.contains(&at) {
+        if !plan.movable.contains(&key(p)) {
             continue;
         }
-        // 只带收进这个新库的作品的页：别的作品收进别的库，来源层不跟过来。
-        let mut image = plan.images[&(at.0.clone(), at.1.clone())].clone();
-        image.pages.retain(|page| {
-            placed_works.contains(&(
-                at.0.as_str(),
-                at.1.as_str(),
-                at.2.as_str(),
-                page.source.as_str(),
-                page.work_id.as_str(),
-            ))
+        let at = placement(p);
+        placements.entry(at).or_insert_with(|| {
+            // 只带收进这个新库的作品的页：别的作品收进别的库，来源层不跟过来。
+            let mut image = plan.images[&(p.library_id.clone(), p.image_id.clone())].clone();
+            image.pages.retain(|page| {
+                placed_works.contains(&(at, page.source.as_str(), page.work_id.as_str()))
+            });
+            place(libraries, &image, &p.library_id, &p.target_library_id)
         });
-        match place(libraries, &image, &p.library_id, &p.target_library_id) {
-            Some(to) => {
-                placed.insert(at, to);
-            }
-            None => {
-                failed.insert(at);
-            }
-        }
     }
     // 有一张没收成的作品留下；和它共用图的作品也留下（旧库那张图还要用）。
-    let mut moving = plan.movable.clone();
+    let mut moving = plan.movable;
     loop {
-        let stuck: HashSet<(String, String)> = plan
+        let stuck: HashSet<_> = plan
             .pages
             .iter()
-            .filter(|p| failed.contains(&placement(p)) || !moving.contains(&key(p)))
-            .map(|p| (p.library_id.clone(), p.image_id.clone()))
+            .filter(|p| {
+                !moving.contains(&key(p)) || matches!(placements.get(&placement(p)), Some(None))
+            })
+            .map(|p| (&p.library_id, &p.image_id))
             .collect();
         let before = moving.len();
         for p in &plan.pages {
-            if stuck.contains(&(p.library_id.clone(), p.image_id.clone())) {
+            if stuck.contains(&(&p.library_id, &p.image_id)) {
                 moving.remove(&key(p));
             }
         }
@@ -213,7 +191,7 @@ pub fn move_old<E>(
     let mut works: BTreeMap<WorkKey, MovedWork> = BTreeMap::new();
     let mut undo_only: BTreeMap<WorkKey, MovedWork> = BTreeMap::new();
     for p in &plan.pages {
-        let Some(to) = placed.get(&placement(p)) else {
+        let Some(Some(to)) = placements.get(&placement(p)) else {
             if !moving.contains(&key(p)) {
                 report.kept += 1;
             }
@@ -272,16 +250,8 @@ pub fn move_old<E>(
         })
         .collect();
     // 新库里还有留下的作品用着的图：撤回时只去掉来源层，不按原来的样子放回回收站。
-    let kept: HashSet<(String, String)> = done
-        .iter()
-        .flat_map(|w| {
-            w.pages
-                .iter()
-                .map(|p| (w.to_library_id.clone(), p.to_image_id.clone()))
-        })
-        .collect();
     let (undo_only, mut keep) = not_received(store, undo_only.into_values())?;
-    keep.extend(kept);
+    keep.extend(new_images(&done).map(|(library, image)| (library.to_owned(), image.to_owned())));
     undo_placed(libraries, undo_only.iter(), &keep);
     if let Err(e) = store.move_works(&done) {
         // 移图期间别的订阅也把同一个作品收进了新库：它的来源层与图都留着。
