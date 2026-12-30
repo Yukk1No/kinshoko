@@ -7,6 +7,7 @@ import { CardCheck, CardMarks } from "../ui/CardMarks";
 import { MediaCardFrame } from "../ui/MediaCardFrame";
 import type { WallCardItemProps } from "../wall/core";
 import { stackInset, stackPaper } from "../wall/stackPaper";
+import { paperLayers } from "../wall/WallCard";
 import { CAP_RATIO } from "../wall/wallShared";
 import { ActionBar, CollectedBadge, CornerButton, cardOf } from "./PixivCardCorners";
 import { usePixivPreview } from "./PixivPreview";
@@ -33,47 +34,10 @@ export function pixivStackInset(work: PixivWork, columnWidth: number) {
   return stackInset(work.id, paperPages(work), columnWidth, CAP_RATIO);
 }
 
-const pose = ({ x, y, r }: { x: number; y: number; r: number }) =>
-  `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${r.toFixed(2)}deg)`;
-
-/** 封面下露出的几层纸与接触阴影。纸上不放图：只露几像素的纸边，不为它多读 pixiv 的图。 */
-function StackPaper({ work, inset, width, height }: { work: PixivWork; inset: number; width: number; height: number }) {
-  const face = { w: width - inset * 2, h: height - inset * 2 };
-  const sheets = stackPaper(work.id, paperPages(work), face);
-  return (
-    <>
-      <div
-        className="k-media-contact"
-        aria-hidden="true"
-        style={{
-          left: `${inset + 8}px`,
-          width: `${face.w - 16}px`,
-          top: `${inset + face.h - 9}px`,
-          ["--weight" as string]: 0.4 + sheets.length * 0.15,
-        }}
-      />
-      {sheets.map((sheet) => (
-        <div
-          key={sheet.page}
-          className="k-media-sheet"
-          aria-hidden="true"
-          style={{
-            left: `${inset}px`,
-            top: `${inset}px`,
-            width: `${sheet.w}px`,
-            height: `${sheet.h}px`,
-            ["--rest" as string]: pose(sheet.rest),
-            ["--hot" as string]: pose(sheet.hot),
-          }}
-        />
-      ))}
-    </>
-  );
-}
-
-/** `PixivWallCard` 要的叠纸层与纸边。 */
+/** 只露纸边，不为衬页多读预览。 */
 export function stackFrame(work: PixivWork, width: number, height: number, inset: number) {
-  return { inset, layers: <StackPaper work={work} inset={inset} width={width} height={height} /> };
+  const face = { w: width - inset * 2, h: height - inset * 2 };
+  return { inset, layers: paperLayers(face, inset, stackPaper(work.id, paperPages(work), face)) };
 }
 
 /**
@@ -124,10 +88,6 @@ export const PixivStackCount = memo(function PixivStackCount({
 export const PixivPageCard = memo(function PixivPageCard({
   work,
   page,
-  left,
-  top,
-  width,
-  height,
   on,
   collected,
   busy,
@@ -136,6 +96,7 @@ export const PixivPageCard = memo(function PixivPageCard({
   onCollect,
   itemProps,
   toggleSelect,
+  ...bounds
 }: {
   work: PixivWork;
   page: number;
@@ -171,7 +132,7 @@ export const PixivPageCard = memo(function PixivPageCard({
         aria-selected={on}
         aria-label={t("browse.pageCard", { title: work.title, page: work.pages[page].sourcePage + 1 })}
         {...cardProps}
-        style={{ left, top, width, height }}
+        style={bounds}
         corners={{
           // 收图按作品记“正在收”：已收的页不跟着显示。
           bottomStart: (
@@ -186,10 +147,7 @@ export const PixivPageCard = memo(function PixivPageCard({
         {preview}
       </MediaCardFrame>
       <CardMarks
-        left={left}
-        top={top}
-        width={width}
-        height={height}
+        {...bounds}
         corners={{
           topEnd: (
             <CardCheck

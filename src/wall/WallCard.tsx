@@ -8,7 +8,7 @@ import { thumbnailUrl } from "../ipc";
 import { i18n } from "../i18n";
 import type { Box, WallCardItemProps } from "./core";
 import { cardInset } from "./imageSets";
-import { stackPaper } from "./stackPaper";
+import { type Pose, type Sheet, stackPaper } from "./stackPaper";
 import { cardThumbnail } from "./thumbnailTier";
 import type { BrowserCard, imageDragMode } from "./wallShared";
 import { markThumbnailFailed, markThumbnailShown } from "../startupTiming";
@@ -108,30 +108,18 @@ function CardPicture({
   );
 }
 
-function stackFace(
-  card: BrowserCard,
-  b: Box,
+/** 两面墙共用接触阴影与纸层，只有图库提供逐页封印的衬图。 */
+export function paperLayers(
+  face: { w: number; h: number },
   inset: number,
-  uiScale: number,
-  thumbnailPx: number,
-  veiled: boolean,
-  veiledPages: string,
+  sheets: Sheet[],
+  pictures?: { pages: BrowserCard[]; thumbnailPx: number; veiled: boolean; hidden: Set<string> },
 ) {
-  const hidden = new Set(veiledPages.split(" "));
-  const pages = card.set!.pages;
-  const face = { w: b.w - inset * 2, h: b.h - inset * 2 };
-  const sheets = stackPaper(
-    card.set!.key,
-    pages.map((page) => ({ w: page.width, h: page.height })),
-    face,
-    1 / uiScale,
-  );
-  const pose = ({ x, y, r }: { x: number; y: number; r: number }) =>
-    `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${r.toFixed(2)}deg)`;
+  const pose = ({ x, y, r }: Pose) => `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${r.toFixed(2)}deg)`;
   return (
     <>
       <div
-        className="stack-contact k-media-contact"
+        className={pictures ? "stack-contact k-media-contact" : "k-media-contact"}
         aria-hidden="true"
         style={{
           left: `${inset + 8}px`,
@@ -141,13 +129,14 @@ function stackFace(
         }}
       />
       {sheets.map((sheet) => {
-        const page = pages[sheet.page];
+        const page = pictures?.pages[sheet.page];
+        const sealed = pictures && page && (pictures.veiled || pictures.hidden.has(page.id));
         return (
           <div
-            key={page.id}
-            className="stack-sheet k-media-sheet"
+            key={page?.id ?? sheet.page}
+            className={pictures ? "stack-sheet k-media-sheet" : "k-media-sheet"}
             aria-hidden="true"
-            data-veiled={veiled || hidden.has(page.id)}
+            data-veiled={sealed}
             style={{
               left: `${inset}px`,
               top: `${inset}px`,
@@ -157,17 +146,10 @@ function stackFace(
               ["--hot" as string]: pose(sheet.hot),
             }}
           >
-            <CardPicture card={page} thumbnailPx={thumbnailPx} veiled={veiled || hidden.has(page.id)} sheet />
+            {pictures && page && <CardPicture card={page} thumbnailPx={pictures.thumbnailPx} veiled={!!sealed} sheet />}
           </div>
         );
       })}
-      <div
-        className="stack-cover"
-        data-wall-cover=""
-        style={{ left: `${inset}px`, top: `${inset}px`, width: `${face.w}px`, height: `${face.h}px` }}
-      >
-        <CardPicture card={card} thumbnailPx={thumbnailPx} veiled={veiled} />
-      </div>
     </>
   );
 }
@@ -209,6 +191,30 @@ export function wallCardNode({
   const stack = card.set && trayPage === 0 ? card.set : null;
   const count = stack ? stack.pages.length : 0;
   const corner = stack ? cardInset(card, b.w, uiScale) : 0;
+  let face = <CardPicture card={card} thumbnailPx={thumbnailPx} veiled={veiled} />;
+  if (stack) {
+    const size = { w: b.w - 2 * corner, h: b.h - 2 * corner };
+    const pages = stack.pages;
+    const sheets = stackPaper(
+      stack.key,
+      pages.map((page) => ({ w: page.width, h: page.height })),
+      size,
+      1 / uiScale,
+    );
+    const hidden = new Set(veiledPages.split(" "));
+    face = (
+      <>
+        {paperLayers(size, corner, sheets, { pages, thumbnailPx, veiled, hidden })}
+        <div
+          className="stack-cover"
+          data-wall-cover=""
+          style={{ left: corner, top: corner, width: size.w, height: size.h }}
+        >
+          {face}
+        </div>
+      </>
+    );
+  }
   return (
     <Fragment key={card.id}>
       <div
@@ -234,11 +240,7 @@ export function wallCardNode({
           ...(stack && { ["--stack-inset" as string]: `${corner}px` }),
         }}
       >
-        {stack ? (
-          stackFace(card, b, corner, uiScale, thumbnailPx, veiled, veiledPages)
-        ) : (
-          <CardPicture card={card} thumbnailPx={thumbnailPx} veiled={veiled} />
-        )}
+        {face}
         <TrashOrigin id={card.libraryId} />
       </div>
       {/* 遮着或正在封印的卡片不渲染角上的标记：这一层在遮罩上面，张数与图库数会露出来。 */}
