@@ -9,6 +9,7 @@ use super::rating_index::{LIVE_BIT, combine};
 use super::*;
 
 /// One condition: any of these, or none of them when `negate`.
+#[derive(Default)]
 pub(super) struct Plan<'a> {
     negate: bool,
     tags: BTreeSet<&'a str>,
@@ -28,11 +29,7 @@ pub(super) fn plan(tree: &ConditionTree) -> Option<Vec<Plan<'_>>> {
         .map(|condition| {
             let mut plan = Plan {
                 negate: condition.negate,
-                tags: BTreeSet::new(),
-                ranks: 0,
-                failed: false,
-                collected: Vec::new(),
-                folders: BTreeSet::new(),
+                ..Plan::default()
             };
             for term in &condition.any {
                 match term {
@@ -140,19 +137,18 @@ fn intersect<'a>(
             )?;
         }
         for &tag in &plan.tags {
-            if let Some(bits) = cache.tags.get(tag) {
-                for (word, mask) in any.iter_mut().zip(bits) {
-                    *word |= mask;
-                }
+            let bits = if let Some(bits) = cache.tags.get(tag) {
+                bits
             } else if cache.reserve() {
                 let mut bits = vec![0; members.len()];
                 mark_tag(conn, index, tag, &mut bits)?;
-                for (word, mask) in any.iter_mut().zip(&bits) {
-                    *word |= mask;
-                }
-                cache.tags.insert(tag, bits);
+                cache.tags.entry(tag).or_insert(bits)
             } else {
                 mark_tag(conn, index, tag, &mut any)?;
+                continue;
+            };
+            for (word, mask) in any.iter_mut().zip(bits) {
+                *word |= mask;
             }
         }
         if !plan.folders.is_empty() {

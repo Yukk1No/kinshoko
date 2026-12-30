@@ -26,11 +26,8 @@ use SmartFolderBase as Base;
 use SmartFolderScope as Scope;
 
 impl Scope {
-    pub(super) fn from_columns(
-        folder: Option<String>,
-        smart: Option<String>,
-    ) -> rusqlite::Result<Self> {
-        match (folder, smart) {
+    pub(super) fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        match (row.get("scope_folder_id")?, row.get("scope_smart_id")?) {
             (None, None) => Ok(Self::Library),
             (Some(id), None) => Ok(Self::Folder { id }),
             (None, Some(id)) => Ok(Self::SmartFolder { id }),
@@ -85,10 +82,7 @@ impl ScopePlans {
         );
         let edges = db
             .prepare(&sql)?
-            .query_map([], |r| {
-                let scope = Scope::from_columns(r.get(1)?, r.get(2)?)?;
-                Ok((r.get(0)?, scope))
-            })?
+            .query_map([], |r| Ok((r.get(0)?, Scope::read(r)?)))?
             .collect::<Result<_, _>>()?;
         Ok(Self::new(edges, folders))
     }
@@ -132,15 +126,15 @@ impl ScopePlans {
     pub(in crate::library) fn scope(&self, id: &str) -> &Scope {
         &self.edges[id]
     }
-    pub(crate) fn base(&self, id: &str) -> &Base {
-        &self.bases[id]
+    pub(super) fn base(&self, id: &str) -> Result<&Base, Error> {
+        self.bases.get(id).ok_or(Error::UnknownSmartFolder)
     }
 
     /// Add the ordinary subtree once, at the terminal node. A broken chain
     /// contributes a positive empty disjunction, never an unrestricted query.
     pub(crate) fn restriction(&self, id: &str) -> Option<crate::search::ConditionInput> {
         use crate::search::{ConditionInput, TermInput};
-        let any = match (self.base(id), self.scope(id)) {
+        let any = match (&self.bases[id], self.scope(id)) {
             (Base::Unavailable, _) => vec![],
             (_, Scope::Folder { id }) => vec![TermInput::Folder { id: id.clone() }],
             _ => return None,
@@ -149,11 +143,8 @@ impl ScopePlans {
     }
 
     pub(crate) fn chain<'a>(&'a self, id: &'a str) -> Result<Vec<&'a str>, Error> {
-        if !self.edges.contains_key(id) {
-            return Err(Error::UnknownSmartFolder);
-        }
         let mut path = vec![id];
-        if self.base(id) != &Base::Unavailable {
+        if self.base(id)? != &Base::Unavailable {
             let mut at = id;
             while let Scope::SmartFolder { id } = self.scope(at) {
                 path.push(id);
@@ -171,7 +162,7 @@ impl ScopePlans {
                 if target == id || self.chain(target)?.contains(&id) {
                     return Err(Error::SmartFolderScopeCycle);
                 }
-                if self.base(target) == &Base::Unavailable {
+                if self.base(target)? == &Base::Unavailable {
                     return Err(Error::UnknownSmartFolder);
                 }
                 Ok(())

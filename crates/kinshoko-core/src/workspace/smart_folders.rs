@@ -134,11 +134,11 @@ impl Workspace {
     ) -> Result<(WorkspaceQuery, SmartFolderRead, SearchDay), CatalogError> {
         let version = library.provider_data_version()?;
         let (folders, plans) = library.smart_folders_in_catalog(&snapshot.catalog, Some(id))?;
-        let by_id = folders_by_id(&folders);
-        let saved = plans.chain(id)?;
-        let inputs: Vec<_> = saved
+        let mut by_id: BTreeMap<_, _> = live_inputs(folders, &plans).collect();
+        let inputs: Vec<_> = plans
+            .chain(id)?
             .into_iter()
-            .map(|id| live_input(by_id[id], &plans))
+            .map(|id| by_id.remove(id).unwrap())
             .collect();
         let now = (self.smart_folders.now)();
         let day = SearchDay::current(&now);
@@ -148,8 +148,12 @@ impl Workspace {
         let mut effective = query.clone();
         let mut conditions = Vec::new();
         for input in &inputs {
-            conditions
-                .extend(local_folders(resolver.resolve(input, Some(&now)), library_id).conditions);
+            conditions.extend(
+                resolver
+                    .resolve(input, Some(&now))
+                    .with_folder_owners(|_| Some(library_id))
+                    .conditions,
+            );
         }
         conditions.append(&mut effective.conditions.conditions);
         effective.conditions = ConditionTree { conditions };
@@ -272,12 +276,9 @@ impl PendingCounts {
         if folders.is_empty() {
             return Ok(Vec::new());
         }
-        let inputs: Vec<_> = folders
-            .iter()
-            .map(|folder| live_input(folder, &plans))
-            .collect();
+        let inputs: Vec<_> = live_inputs(folders, &plans).collect();
         let resolver = snapshot.resolver(
-            &inputs,
+            inputs.iter().map(|(_, input)| input),
             key.day.lang,
             key.safe,
             &self.builtin,
@@ -285,14 +286,15 @@ impl PendingCounts {
             |vocabulary| groups(snapshot, vocabulary, key.day.lang),
         )?;
         let now = &self.now;
-        let trees: Vec<_> = folders
+        let trees: Vec<_> = inputs
             .iter()
-            .zip(&inputs)
-            .map(|(folder, input)| {
+            .map(|(id, input)| {
                 (
-                    folder.id.as_str(),
+                    id.as_str(),
                     snapshot.conditions_for(
-                        &local_folders(resolver.resolve(input, Some(now)), library_id),
+                        &resolver
+                            .resolve(input, Some(now))
+                            .with_folder_owners(|_| Some(library_id)),
                         library_id,
                         key.safe,
                     ),
@@ -322,54 +324,43 @@ impl PendingCounts {
     }
 }
 
-fn folders_by_id(folders: &[SmartFolder]) -> BTreeMap<&str, &SmartFolder> {
-    folders
-        .iter()
-        .map(|folder| (folder.id.as_str(), folder))
-        .collect()
-}
-
-fn live_input(folder: &SmartFolder, plans: &ScopePlans) -> SearchInput {
-    let mut input = folder.query.clone();
-    for (condition, group) in input.conditions.iter_mut().enumerate() {
-        let mut term = 0;
-        group.any.retain_mut(|item| {
-            let missing = || {
-                folder
-                    .invalid_references
-                    .iter()
-                    .filter(|r| r.condition == condition && r.term == term)
-            };
-            let lost_term = missing().any(|r| r.kind != SmartFolderReferenceKind::DismissedTag);
-            if let TermInput::Tag { dismissed, .. } | TermInput::Text { dismissed, .. } = item {
-                dismissed.retain(|id| {
-                    !missing()
-                        .any(|r| r.kind == SmartFolderReferenceKind::DismissedTag && r.id == *id)
-                });
-            }
-            term += 1;
-            !lost_term
-        });
-    }
-    // Prepend only after removing invalid terms, whose indices refer to the saved input.
-    if let Some(condition) = plans.restriction(&folder.id) {
-        input.conditions.insert(0, condition);
-    }
-    input
-}
-
-/// Saved folder references were validated against this library in their read transaction.
-fn local_folders(mut tree: ConditionTree, library: &str) -> ConditionTree {
-    for term in tree
-        .conditions
-        .iter_mut()
-        .flat_map(|condition| &mut condition.any)
-    {
-        if let Term::Folder { library_id, .. } = term {
-            *library_id = Some(library.to_owned());
+fn live_inputs(
+    folders: Vec<SmartFolder>,
+    plans: &ScopePlans,
+) -> impl Iterator<Item = (String, SearchInput)> {
+    folders.into_iter().map(|folder| {
+        let mut input = folder.query;
+        // References arrive in saved order. Consume each term's failures before
+        // inserting the scope, while indices still refer to the original query.
+        let mut missing = folder
+            .invalid_references
+            .chunk_by(|a, b| (a.condition, a.term) == (b.condition, b.term))
+            .peekable();
+        for (condition, group) in input.conditions.iter_mut().enumerate() {
+            let mut index = 0;
+            group.any.retain_mut(|item| {
+                let term = index;
+                index += 1;
+                let Some(invalid) =
+                    missing.next_if(|rs| (rs[0].condition, rs[0].term) == (condition, term))
+                else {
+                    return true;
+                };
+                if invalid[0].kind != SmartFolderReferenceKind::DismissedTag {
+                    return false;
+                }
+                if let TermInput::Tag { dismissed, .. } | TermInput::Text { dismissed, .. } = item {
+                    let lost: BTreeSet<_> = invalid.iter().map(|r| &r.id).collect();
+                    dismissed.retain(|id| !lost.contains(id));
+                }
+                true
+            });
         }
-    }
-    tree
+        if let Some(condition) = plans.restriction(&folder.id) {
+            input.conditions.insert(0, condition);
+        }
+        (folder.id, input)
+    })
 }
 
 #[cfg(test)]

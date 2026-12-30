@@ -85,6 +85,23 @@ pub(in crate::library) const ACTIVE: &str = "WITH RECURSIVE active(id) AS (
 
 pub(super) const TOUCH: &str = "max(?2, coalesce(edited_at, created_at) + 1)";
 
+const STORED_COLUMNS: &str = "f.id,f.name,f.parent_id,f.ord,f.query,f.folder_id,
+    f.scope_folder_id,f.scope_smart_id";
+
+impl StoredSmartFolder {
+    fn decode(row: &rusqlite::Row<'_>) -> Result<Self, Error> {
+        Ok(Self {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            parent_id: row.get(2)?,
+            ord: row.get(3)?,
+            query: query::decode(row.get_ref(4)?.as_str().map_err(rusqlite::Error::from)?)?,
+            folder_id: row.get(5)?,
+            scope: SmartFolderScope::read(row)?,
+        })
+    }
+}
+
 impl Library {
     pub fn smart_folders(&self) -> Result<Vec<SmartFolder>, Error> {
         self.read_smart_folders(None, |_| None)
@@ -124,8 +141,7 @@ impl Library {
             ACTIVE
         };
         let mut stmt = tx.prepare(&format!(
-            "{active} SELECT f.id,f.name,f.parent_id,f.ord,f.query,f.folder_id,{FACTS},
-                    f.scope_folder_id,f.scope_smart_id FROM smart_folder f
+            "{active} SELECT {STORED_COLUMNS},{FACTS} FROM smart_folder f
               JOIN active a ON a.id=f.id ORDER BY f.parent_id,f.folder_id,f.ord,f.id"
         ))?;
         let mut rows = stmt.query(rusqlite::params_from_iter(target))?;
@@ -133,25 +149,13 @@ impl Library {
         let mut saved = Vec::new();
         let mut edges = std::collections::HashMap::new();
         while let Some(row) = rows.next()? {
-            let scope = SmartFolderScope::from_columns(row.get(7)?, row.get(8)?)?;
-            if let SmartFolderScope::Folder { id } = &scope {
+            let mut folder = StoredSmartFolder::decode(row)?;
+            ids.collect(&mut folder.query)?;
+            if let SmartFolderScope::Folder { id } = &folder.scope {
                 ids.folders.insert(id.clone());
             }
-            let mut query =
-                query::decode(row.get_ref(4)?.as_str().map_err(rusqlite::Error::from)?)?;
-            ids.collect(&mut query)?;
-            let id: String = row.get(0)?;
-            edges.insert(id.clone(), scope.clone());
-            let folder = StoredSmartFolder {
-                id,
-                name: row.get(1)?,
-                parent_id: row.get(2)?,
-                folder_id: row.get(5)?,
-                ord: row.get(3)?,
-                scope,
-                query,
-            };
-            saved.push((folder, row.get::<_, String>(6)?));
+            edges.insert(folder.id.clone(), folder.scope.clone());
+            saved.push((folder, row.get::<_, String>(8)?));
         }
         let refs = ids.load(&tx, current_tag)?;
         let plans = ScopePlans::new(edges, refs.folders);
@@ -159,7 +163,7 @@ impl Library {
         let mut result = Vec::with_capacity(saved.len());
         for (mut folder, facts) in saved {
             let invalid_references = query::apply(&mut folder.query, &refs.tags, plans.folders())?;
-            let base = plans.base(&folder.id);
+            let base = plans.base(&folder.id)?;
             result.push(SmartFolder {
                 scope: folder.scope,
                 scope_base: base.clone(),
@@ -182,30 +186,21 @@ impl Library {
         catalog: CatalogInspection,
     ) -> Result<String, Error> {
         let name = valid_name(&edit.name)?;
-        let SmartFolderEdit {
-            parent,
-            containing_folder_id: folder,
-            scope,
-            query: search,
-            ..
-        } = edit;
-        let library_id = self.info().id.clone();
+        let library_id = self.info().id;
         self.inner.commit(move |tx, effects| {
-            require_location(tx, parent.as_deref(), folder.as_deref())?;
-            let (query, tags_changed) = query::save(tx, &library_id, search, &catalog, None)?;
+            let parent = edit.parent.as_deref();
+            let folder = edit.containing_folder_id.as_deref();
+            require_location(tx, parent, folder)?;
+            let query = query::save(tx, effects, &library_id, edit.query, &catalog, None)?;
             let id = uuid::Uuid::now_v7().simple().to_string();
-            ScopePlans::read(tx)?.validate(&id, &scope)?;
-            let (ordinary, smart) = scope.columns();
-            let ord = siblings(tx, parent.as_deref(), folder.as_deref(), &id)?.len() as i64;
+            ScopePlans::read(tx)?.validate(&id, &edit.scope)?;
+            let (ordinary, smart) = edit.scope.columns();
+            let ord = siblings(tx, parent, folder, &id)?.len() as i64;
             tx.execute(
                 "INSERT INTO smart_folder(id,name,parent_id,ord,query,created_at,folder_id,scope_folder_id,scope_smart_id)
                  VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
                 params![id, name, parent, ord, query, now_ms(), folder, ordinary, smart],
             )?;
-            effects.list_stale();
-            if tags_changed {
-                effects.vocabulary();
-            }
             Ok(id)
         })
     }
@@ -234,9 +229,10 @@ impl Library {
     ) -> Result<(), Error> {
         let id = id.to_owned();
         let name = valid_name(&edit.name)?;
-        let library_id = self.info().id.clone();
+        let library_id = self.info().id;
         self.inner.commit(move |tx, effects| {
             let plans = checked(tx, &library_id, &id, &expected_token)?;
+            // Editing other fields can keep an unavailable scope.
             if plans.scope(&id) != &edit.scope {
                 plans.validate(&id, &edit.scope)?;
             }
@@ -256,20 +252,11 @@ impl Library {
                     usize::MAX,
                 )?;
             }
-            let (query, tags_changed) =
-                if query::read(tx, &previous)?.0 == edit.query {
-                    (previous, false)
-                } else {
-                    query::save(tx, &library_id, edit.query, &catalog, Some(&previous))?
-                };
+            let query = query::save(tx, effects, &library_id, edit.query, &catalog, Some(previous))?;
             tx.execute(
                 &format!("UPDATE smart_folder SET name=?3,query=?4,scope_folder_id=?5,scope_smart_id=?6,edited_at={TOUCH} WHERE id=?1"),
                 params![id, now_ms(), name, query, ordinary, smart],
             )?;
-            effects.list_stale();
-            if tags_changed {
-                effects.vocabulary();
-            }
             Ok(())
         })
     }
@@ -324,7 +311,7 @@ impl Library {
 
     pub fn delete_smart_folder(&self, id: &str) -> Result<DeletedSmartFolder, Error> {
         let id = id.to_owned();
-        let library_id = self.info().id.clone();
+        let library_id = self.info().id;
         self.inner.write(move |tx| {
             require_active(tx, &id)?;
             let (parent, folder, deleted_at): (Option<String>, Option<String>, i64) = tx.query_row(
@@ -415,13 +402,10 @@ fn require_location(
 }
 
 fn require_active(conn: &Connection, id: &str) -> Result<(), Error> {
-    conn.query_row(
-        &format!("{ACTIVE} SELECT 1 FROM active WHERE id=?1"),
-        [id],
-        |_| Ok(()),
-    )
-    .optional()?
-    .ok_or(Error::UnknownSmartFolder)
+    conn.prepare_cached(&format!("{ACTIVE} SELECT 1 FROM active WHERE id=?1"))?
+        .exists([id])?
+        .then_some(())
+        .ok_or(Error::UnknownSmartFolder)
 }
 
 fn siblings(
@@ -459,15 +443,15 @@ fn current_token(
     id: &str,
     plans: &ScopePlans,
 ) -> Result<String, Error> {
+    let base = plans.base(id)?;
     let facts: String = db.query_row(
         &format!("SELECT {FACTS} FROM smart_folder f WHERE id=?1"),
         [id],
         |r| r.get(0),
     )?;
-    Ok(token(library, &facts, plans.base(id)))
+    Ok(token(library, &facts, base))
 }
 fn checked(db: &Connection, library: &str, id: &str, expected: &str) -> Result<ScopePlans, Error> {
-    require_active(db, id)?;
     let plans = ScopePlans::read(db)?;
     if current_token(db, library, id, &plans)? != expected {
         return Err(Error::SmartFolderChanged);

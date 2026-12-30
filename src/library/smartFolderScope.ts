@@ -13,8 +13,14 @@ export function browseScope(libraryId: string, scope: SmartFolderScope): Workspa
 export function scopeKey(scope: SmartFolderScope) {
   return scope.kind === "library" ? scope.kind : scope.kind + ":" + scope.id;
 }
-export function scopeTargets(forest: MixedNode[]) {
-  const targets = new Map<string, { scope: SmartFolderScope; name: string; path: string }>();
+
+type Target = { scope: SmartFolderScope; name: string; path: string };
+const byForest = new WeakMap<MixedNode[], ReadonlyMap<string, Target>>();
+
+export function scopeTargets(forest: MixedNode[]): ReadonlyMap<string, Target> {
+  const cached = byForest.get(forest);
+  if (cached) return cached;
+  const targets = new Map<string, Target>();
   const visit = (nodes: MixedNode[], prefix: string) => {
     for (const node of nodes) {
       const path = prefix + node.name;
@@ -24,5 +30,6 @@ export function scopeTargets(forest: MixedNode[]) {
     }
   };
   visit(forest, "");
+  byForest.set(forest, targets);
   return targets;
 }

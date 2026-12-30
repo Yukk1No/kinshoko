@@ -1,7 +1,7 @@
 //! Translate between shared tag identities and the local IDs stored in versioned input.
 
 use super::{Error, SmartFolderReference, SmartFolderReferenceKind as Kind};
-use crate::library::{folders, tag_definitions};
+use crate::library::{folders, mutation::MutationEffects, tag_definitions};
 use crate::search::{SearchInput, TermInput};
 use crate::tag_catalog::{CatalogInspection, content_definition};
 use rusqlite::{Connection, Transaction};
@@ -149,14 +149,14 @@ impl ReferenceIds {
                 tags.insert(local, shared);
             }
         }
-        let mut folders = HashSet::new();
-        if !self.folders.is_empty() {
-            let ids = serde_json::to_string(&self.folders).map_err(Error::SmartFolderQuery)?;
-            folders = conn
-                .prepare("SELECT f.id FROM json_each(?1) j JOIN folder f ON f.id=j.value")?
-                .query_map([ids], |row| row.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-        }
+        let folders = if self.folders.is_empty() {
+            HashSet::new()
+        } else {
+            existing_folders(
+                conn,
+                &serde_json::to_string(&self.folders).map_err(Error::SmartFolderQuery)?,
+            )?
+        };
         Ok(References { tags, folders })
     }
 }
@@ -192,10 +192,7 @@ pub(super) fn apply(
     Ok(missing)
 }
 
-pub(super) fn read(
-    conn: &Connection,
-    raw: &str,
-) -> Result<(SearchInput, Vec<SmartFolderReference>), Error> {
+fn read(conn: &Connection, raw: &str) -> Result<(SearchInput, Vec<SmartFolderReference>), Error> {
     let mut query = decode(raw)?;
     let mut ids = ReferenceIds::default();
     ids.collect(&mut query)?;
@@ -206,24 +203,24 @@ pub(super) fn read(
 
 pub(super) fn save(
     tx: &Transaction<'_>,
+    effects: &mut MutationEffects,
     library_id: &str,
     mut query: SearchInput,
     catalog: &CatalogInspection,
-    previous: Option<&str>,
-) -> Result<(String, bool), Error> {
+    previous: Option<String>,
+) -> Result<String, Error> {
+    effects.list_stale();
     // An edit can keep old dangling references, including dismissed tags. New
     // dangling references would otherwise save a different search from the input.
-    let previously_missing: BTreeSet<_> = if let Some(raw) = previous {
-        read(tx, raw)?
-            .1
-            .into_iter()
-            .map(|entry| (entry.kind, entry.id))
-            .collect()
-    } else {
-        BTreeSet::new()
-    };
+    let mut previously_missing = BTreeSet::new();
+    if let Some(raw) = previous {
+        let (saved, missing) = read(tx, &raw)?;
+        if saved == query {
+            return Ok(raw);
+        }
+        previously_missing.extend(missing.into_iter().map(|entry| (entry.kind, entry.id)));
+    }
     let mut resolved = BTreeMap::<String, String>::new();
-    let mut tags_changed = false;
     visit(&mut query, |_, _, kind, id| {
         if previously_missing.contains(&(kind, id.clone())) {
             return Ok(());
@@ -256,10 +253,36 @@ pub(super) fn save(
             existing,
             |candidate| !local_mappings().any(|mapping| mapping.local_tag_id == candidate),
         )?;
-        tags_changed |= changed;
+        if changed {
+            effects.vocabulary();
+        }
         resolved.insert(id.clone(), local.clone());
         *id = local;
         Ok(())
     })?;
-    Ok((encode(query)?, tags_changed))
+    encode(query)
+}
+
+const FOLDER_LOOKUP: &str = "SELECT f.id FROM json_each(?1) j JOIN folder f ON f.id=j.value";
+
+fn existing_folders(conn: &Connection, ids: &str) -> rusqlite::Result<HashSet<String>> {
+    conn.prepare_cached(FOLDER_LOOKUP)?
+        .query_map([ids], |row| row.get(0))?
+        .collect()
+}
+
+impl super::Library {
+    pub(crate) fn search_folders(&self, ids: &str) -> Result<HashSet<String>, Error> {
+        Ok(existing_folders(&self.inner.readers.get(), ids)?)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn folder_lookup_runs(&self) -> i32 {
+        self.inner
+            .readers
+            .get()
+            .prepare_cached(FOLDER_LOOKUP)
+            .unwrap()
+            .get_status(rusqlite::StatementStatus::Run)
+    }
 }
