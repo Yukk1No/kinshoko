@@ -23,25 +23,15 @@ pub(super) async fn workspace_edit_sources<R: Runtime>(
 ) -> Result<Vec<LibraryBatchFailure<CommandError>>, CommandError> {
     blocking::command(move || {
         let results = each_library(group_sources(&targets), |batch| {
-            let writer = writable(&app, &batch.library_id)?;
-            app.state::<LibraryState>()
-                .session
-                .with_lens_at(safe_mode, Hold::Commit, Location::caller(), |w, d, c| {
-                    w.write_sources_with(
-                        d,
-                        c,
-                        &batch.targets,
-                        safe_mode,
-                        &writer,
-                        |library, ids| library.edit_batch(ids, &edits),
-                    )
-                })
-                .map_err(CommandError::from)
+            write_sources(
+                &app,
+                &batch.library_id,
+                &batch.targets,
+                safe_mode,
+                |library, ids| library.edit_batch(ids, &edits),
+            )
         });
-        if results.iter().any(|(_, result)| result.is_ok()) {
-            app.state::<LibraryState>().search().invalidate();
-            publish(&app, AppNotice::LibraryWriteCommitted);
-        }
+        publish_source_change(&app, results.iter().any(|(_, result)| result.is_ok()));
         Ok(results
             .into_iter()
             .filter_map(|(batch, result)| {
@@ -67,18 +57,10 @@ pub(super) async fn workspace_move_to_folder<R: Runtime>(
     from: Option<String>,
 ) -> Result<Vec<FolderMove>, CommandError> {
     blocking::command(move || {
-        let writer = writable(&app, &library_id)?;
-        let moves = app.state::<LibraryState>().session.with_lens_at(
-            safe_mode,
-            Hold::Commit,
-            Location::caller(),
-            |w, d, c| {
-                w.write_sources_with(d, c, &targets, safe_mode, &writer, |library, ids| {
-                    library.move_to_folder(ids, &folder_id, from.as_deref())
-                })
-            },
-        )?;
-        publish_folder_change(&app, !moves.is_empty());
+        let moves = write_sources(&app, &library_id, &targets, safe_mode, |library, ids| {
+            library.move_to_folder(ids, &folder_id, from.as_deref())
+        })?;
+        publish_source_change(&app, !moves.is_empty());
         Ok(moves)
     })
     .await
@@ -94,28 +76,37 @@ pub(super) async fn workspace_undo_move_to_folder<R: Runtime>(
     moves: Vec<FolderMove>,
 ) -> Result<(), CommandError> {
     blocking::command(move || {
-        let writer = writable(&app, &library_id)?;
-        let changed = app.state::<LibraryState>().session.with_lens_at(
-            safe_mode,
-            Hold::Commit,
-            Location::caller(),
-            |w, d, c| {
-                w.write_sources_with(d, c, &targets, safe_mode, &writer, |library, ids| {
-                    // 来源和回执一一对应，不能只撤销其中一部分却报告整批成功。
-                    if !ids.iter().eq(moves.iter().map(|moved| &moved.image_id)) {
-                        return Err(kinshoko_core::library::Error::SourceChanged);
-                    }
-                    library.undo_folder_move_with_changes(moves)
-                })
-            },
-        )?;
-        publish_folder_change(&app, changed);
+        let changed = write_sources(&app, &library_id, &targets, safe_mode, |library, ids| {
+            // 来源和回执一一对应，不能只撤销其中一部分却报告整批成功。
+            if !ids.iter().eq(moves.iter().map(|moved| &moved.image_id)) {
+                return Err(kinshoko_core::library::Error::SourceChanged);
+            }
+            library.undo_folder_move_with_changes(moves)
+        })?;
+        publish_source_change(&app, changed);
         Ok(())
     })
     .await
 }
 
-fn publish_folder_change<R: Runtime>(app: &AppHandle<R>, changed: bool) {
+#[track_caller]
+fn write_sources<R: Runtime, T>(
+    app: &AppHandle<R>,
+    library_id: &str,
+    targets: &[WorkspaceSourceTarget],
+    safe_mode: bool,
+    action: impl FnOnce(&Library, &[String]) -> Result<T, kinshoko_core::library::Error>,
+) -> Result<T, CommandError> {
+    let writer = writable(app, library_id)?;
+    app.state::<LibraryState>()
+        .session
+        .with_lens_at(safe_mode, Hold::Commit, Location::caller(), |w, d, c| {
+            w.write_sources_with(d, c, targets, safe_mode, &writer, action)
+        })
+        .map_err(CommandError::from)
+}
+
+fn publish_source_change<R: Runtime>(app: &AppHandle<R>, changed: bool) {
     if changed {
         app.state::<LibraryState>().search().invalidate();
         publish(app, AppNotice::LibraryWriteCommitted);

@@ -14,7 +14,7 @@ use kinshoko_core::workspace::selection::{
     SelectionSummary,
 };
 use kinshoko_core::workspace::{
-    WorkspaceCard, WorkspaceDirectories, WorkspaceQuery, WorkspaceStatus,
+    Workspace, WorkspaceCard, WorkspaceDirectories, WorkspaceQuery, WorkspaceStatus,
 };
 
 /// 主窗口不可见或最小化时的兜底重检间隔：平时由窗口恢复/聚焦事件即时唤醒，超时仅防漏发。
@@ -424,6 +424,28 @@ pub(super) fn read<R: Runtime>(
         .session
         .visible_source(library_id, image_id)?)
 }
+
+async fn read_image_data<R: Runtime, T: Send + 'static>(
+    app: AppHandle<R>,
+    read: impl FnOnce(
+        &mut Workspace,
+        &DeviceLibraries,
+        &mut TagCatalog,
+        &SafeModeState,
+    ) -> Result<T, CatalogError>
+    + Send
+    + 'static,
+) -> Result<T, CommandError> {
+    blocking::command(move || {
+        let state = app.state::<LibraryState>();
+        state
+            .session
+            .with_workspace_resources(|w, d, c| read(w, d, c, state.safe_mode()))
+            .map_err(CommandError::from)
+    })
+    .await
+}
+
 /// 一张图的详情。详情、标签、文件夹的可见性复核与安全模式封印都在 core（#424）。
 #[tauri::command]
 pub(super) async fn image<R: Runtime>(
@@ -431,14 +453,8 @@ pub(super) async fn image<R: Runtime>(
     library_id: String,
     image_id: String,
 ) -> Result<ImageDetail, CommandError> {
-    blocking::command(move || {
-        let state = app.state::<LibraryState>();
-        state
-            .session
-            .with_workspace_resources(|w, d, c| {
-                w.image_detail(d, c, state.safe_mode(), &library_id, &image_id)
-            })
-            .map_err(CommandError::from)
+    read_image_data(app, move |w, d, c, safe| {
+        w.image_detail(d, c, safe, &library_id, &image_id)
     })
     .await
 }
@@ -451,14 +467,8 @@ pub(super) async fn catalog_image_tags<R: Runtime>(
     image_id: String,
     lang: String,
 ) -> Result<CatalogImageTags, CommandError> {
-    blocking::command(move || {
-        let state = app.state::<LibraryState>();
-        state
-            .session
-            .with_workspace_resources(|w, d, c| {
-                w.image_tags(d, c, state.safe_mode(), &library_id, &image_id, &lang)
-            })
-            .map_err(CommandError::from)
+    read_image_data(app, move |w, d, c, safe| {
+        w.image_tags(d, c, safe, &library_id, &image_id, &lang)
     })
     .await
 }
@@ -470,14 +480,8 @@ pub(super) async fn image_set_tags<R: Runtime>(
     set_key: String,
     lang: String,
 ) -> Result<Vec<kinshoko_core::library::TagLabel>, CommandError> {
-    blocking::command(move || {
-        let state = app.state::<LibraryState>();
-        state
-            .session
-            .with_workspace_resources(|w, d, c| {
-                w.image_set_tags(d, c, state.safe_mode(), &library_id, &set_key, &lang)
-            })
-            .map_err(CommandError::from)
+    read_image_data(app, move |w, d, c, safe| {
+        w.image_set_tags(d, c, safe, &library_id, &set_key, &lang)
     })
     .await
 }
@@ -490,14 +494,8 @@ pub(super) async fn selection_overview<R: Runtime>(
     image_ids: Vec<String>,
     lang: String,
 ) -> Result<kinshoko_core::workspace::SelectionOverview, CommandError> {
-    blocking::command(move || {
-        let state = app.state::<LibraryState>();
-        state
-            .session
-            .with_workspace_resources(|w, d, c| {
-                w.selection_overview(d, c, state.safe_mode(), &library_id, &image_ids, &lang)
-            })
-            .map_err(CommandError::from)
+    read_image_data(app, move |w, d, c, safe| {
+        w.selection_overview(d, c, safe, &library_id, &image_ids, &lang)
     })
     .await
 }
