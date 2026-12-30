@@ -38,14 +38,27 @@ fn emit_progress<R: Runtime>(
     );
 }
 
-fn begin_operation(operation_id: &str) -> Arc<AtomicBool> {
-    let cancel = Arc::new(AtomicBool::new(false));
-    lock(&CANCELLATIONS).insert(operation_id.to_owned(), cancel.clone());
-    cancel
+struct Operation<'a> {
+    id: &'a str,
+    cancel: Arc<AtomicBool>,
 }
 
-fn end_operation(operation_id: &str) {
-    lock(&CANCELLATIONS).remove(operation_id);
+fn begin_operation(id: &str) -> Operation<'_> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    lock(&CANCELLATIONS).insert(id.to_owned(), cancel.clone());
+    Operation { id, cancel }
+}
+
+impl Drop for Operation<'_> {
+    fn drop(&mut self) {
+        let mut active = lock(&CANCELLATIONS);
+        if active
+            .get(self.id)
+            .is_some_and(|flag| Arc::ptr_eq(flag, &self.cancel))
+        {
+            active.remove(self.id);
+        }
+    }
 }
 
 pub(super) fn coalesce<'a>(
@@ -110,34 +123,23 @@ pub(super) async fn export_share_package<R: Runtime>(
     options: ShareExportOptions,
     operation_id: String,
 ) -> Result<(), CommandError> {
-    let cancel = begin_operation(&operation_id);
+    let operation = begin_operation(&operation_id);
+    let cancel = operation.cancel.clone();
     let worker = app.clone();
-    let operation_for_end = operation_id.clone();
+    let event_id = operation_id.clone();
     let catalog_worker = app.clone();
     // 智能文件夹引用的标签分组在导出时展开成当时的标签：分组与标签定义一起读。
     let catalog =
-        match blocking::command(move || super::content_definitions_with_groups(&catalog_worker))
-            .await
-        {
-            Ok(catalog) => catalog,
-            Err(error) => {
-                end_operation(&operation_for_end);
-                return Err(error);
-            }
-        };
-    let result = verbs::browse(app.clone(), library_id, move |library| {
+        blocking::command(move || super::content_definitions_with_groups(&catalog_worker)).await?;
+    verbs::browse(app, library_id, move |library| {
         let volume = crate::package::volume_limits(&path);
-        let mut progress = coalesce(&cancel, |p| {
-            emit_progress(&worker, &operation_id, "export", p)
-        });
+        let mut progress = coalesce(&cancel, |p| emit_progress(&worker, &event_id, "export", p));
         let (catalog, groups) = &catalog;
         library
             .export_share_package(&path, options, Some(catalog), groups, volume, &mut progress)
             .map_err(CommandError::from)
     })
-    .await;
-    end_operation(&operation_for_end);
-    result
+    .await
 }
 
 /// 打开一个分享包并读预览；不核对每份原图字节。
@@ -425,12 +427,13 @@ pub(super) async fn import_share_package<R: Runtime>(
 ) -> Result<kinshoko_core::RegisteredLibrary, CommandError> {
     let name = name.trim().to_owned();
     Library::validate_directory_name(&name)?;
-    let cancel = begin_operation(&operation_id);
+    let operation = begin_operation(&operation_id);
+    let cancel = operation.cancel.clone();
     let worker = app.clone();
     let operation_in_blocking = operation_id.clone();
     let root = parent.join(&name);
     let worker_cancel = cancel.clone();
-    let blocking = blocking::command(move || {
+    let (location, inspected) = blocking::command(move || {
         let reader = PackageReader::open_confirmed_share(&path, &package_id)?
             .ok_or_else(|| DeviceLibraryError::IdentityChanged { root: path.clone() })?;
         let catalog = super::content_definitions(&worker)?;
@@ -438,7 +441,7 @@ pub(super) async fn import_share_package<R: Runtime>(
             let mut progress = coalesce(&worker_cancel, |p| {
                 emit_progress(&worker, &operation_in_blocking, "import", p)
             });
-            reader.import_share_into(&path, library, Some(&catalog), &mut progress)?;
+            reader.import_staged_share(&path, library, Some(&catalog), &mut progress)?;
             Ok(())
         })?;
         // Inspect the expected identity outside the registry lock. Never reopen
@@ -450,15 +453,8 @@ pub(super) async fn import_share_package<R: Runtime>(
         }
         Ok((location, inspected))
     })
-    .await;
-    let (location, inspected) = match blocking {
-        Ok(value) => value,
-        Err(error) => {
-            end_operation(&operation_id);
-            return Err(error);
-        }
-    };
-    let registered = match verbs::transition_commit(
+    .await?;
+    let registered = verbs::transition_commit(
         app.clone(),
         move |libraries| {
             if cancel.load(Ordering::Relaxed) {
@@ -482,30 +478,19 @@ pub(super) async fn import_share_package<R: Runtime>(
             Ok(registered)
         },
     )
-    .await
-    {
-        Ok(registered) => registered,
-        Err(error) => {
-            end_operation(&operation_id);
-            return Err(error);
-        }
-    };
+    .await?;
     let publish_worker = app.clone();
     let publish_id = registered.id.clone();
-    let published = blocking::command(move || {
-        super::publish_definition_dependencies(&publish_worker, &publish_id)
-    })
-    .await;
-    if let Err(error) = published {
-        end_operation(&operation_id);
-        return Err(CommandError::caused_by(
-            error,
-            |cause| ErrorKind::SavedDefinitionsNotSaved { cause },
-            |error| format!("Library imported but tag definitions were not saved: {error}"),
-        ));
-    }
+    blocking::command(move || super::publish_definition_dependencies(&publish_worker, &publish_id))
+        .await
+        .map_err(|error| {
+            CommandError::caused_by(
+                error,
+                |cause| ErrorKind::SavedDefinitionsNotSaved { cause },
+                |error| format!("Library imported but tag definitions were not saved: {error}"),
+            )
+        })?;
     publish(&app, AppNotice::LibraryWriteCommitted);
-    end_operation(&operation_id);
     Ok(registered)
 }
 
@@ -516,4 +501,20 @@ pub(super) async fn cancel_share_package(operation_id: String) -> Result<(), Com
         cancel.store(true, Ordering::Relaxed);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropping_an_operation_only_unregisters_its_own_flag() {
+        let id = "reused-share-operation";
+        let old = begin_operation(id);
+        let current = begin_operation(id);
+        drop(old);
+        assert!(lock(&CANCELLATIONS).contains_key(id));
+        drop(current);
+        assert!(!lock(&CANCELLATIONS).contains_key(id));
+    }
 }

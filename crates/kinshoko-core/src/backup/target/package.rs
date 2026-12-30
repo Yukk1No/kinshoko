@@ -358,7 +358,6 @@ fn list_files(base: &Path, dir: &Path, out: &mut Vec<(String, u64)>) -> std::io:
 pub struct BackupPackage {
     reader: PackageReader,
     snapshot: Manifest,
-    root: RootManifest,
 }
 
 /// 恢复前的预览：包里有什么，参考组依赖哪些图库，偏好设置在不在。
@@ -390,26 +389,27 @@ pub struct GroupLibraries {
 }
 
 impl BackupPackage {
-    /// 打开备份包。不是单文件包时是 [`PackageError::NotAPackage`]；包类型、格式版本或必需能力
-    /// 不认识时是 [`PackageError::NeedsUpdate`]。
-    pub fn open(path: &Path) -> Result<BackupPackage, BackupError> {
-        let reader = PackageReader::open(path)?;
-        match reader.kind()? {
-            PackageKind::Backup => {}
-            // 分享包的读取上线前，这个版本打不开它。
-            PackageKind::Library => return Err(PackageError::NeedsUpdate.into()),
+    /// 分享包交给导入确认，独立备份调用者仍拒绝它。
+    pub fn open_preview(path: &Path) -> Result<Option<Self>, BackupError> {
+        Self::from_reader(PackageReader::open(path)?)
+    }
+
+    /// 独立打开（包括确认恢复时重新检查磁盘上的包）。
+    pub fn open(path: &Path) -> Result<Self, BackupError> {
+        Self::open_preview(path)?.ok_or_else(|| PackageError::NeedsUpdate.into())
+    }
+
+    fn from_reader(reader: PackageReader) -> Result<Option<Self>, BackupError> {
+        if reader.kind()? == PackageKind::Library {
+            return Ok(None);
         }
-        let root = reader.manifest().clone();
+        let root = reader.manifest();
         root.require(&[FEATURE_SNAPSHOT], &[SECTION_SNAPSHOT, SECTION_SETTINGS])?;
         let bytes = reader
             .read(&format!("{SNAPSHOT_DIR}/{MANIFEST}"), MANIFEST_LIMIT)
             .map_err(RestoreProblem::ManifestUnreadable)?;
         let snapshot = parse_manifest(&bytes)?;
-        Ok(BackupPackage {
-            reader,
-            snapshot,
-            root,
-        })
+        Ok(Some(Self { reader, snapshot }))
     }
 
     fn checked_manifest(&self, snapshot_id: &str) -> Result<&Manifest, BackupError> {
@@ -418,6 +418,10 @@ impl BackupPackage {
         } else {
             Err(BackupError::UnknownSnapshot)
         }
+    }
+
+    pub fn package_id(&self) -> &str {
+        &self.reader.manifest().package_id
     }
 
     /// 包里唯一的恢复点。
@@ -431,6 +435,7 @@ impl BackupPackage {
 
     /// 恢复前的预览。参考组读不了时它的依赖记为空，恢复时再说明。
     pub fn preview(&self) -> PackagePreview {
+        let root = self.reader.manifest();
         let group_libraries = self
             .snapshot
             .groups
@@ -438,13 +443,11 @@ impl BackupPackage {
             .map(|g| self.group_details(g))
             .collect();
         PackagePreview {
-            package_id: self.root.package_id.clone(),
+            package_id: root.package_id.clone(),
             snapshot: self.summary(),
             group_libraries,
-            settings: self.root.section(SECTION_SETTINGS).is_some(),
-            skipped_sections: self
-                .root
-                .unknown_optional_sections(&[SECTION_SNAPSHOT, SECTION_SETTINGS]),
+            settings: root.section(SECTION_SETTINGS).is_some(),
+            skipped_sections: root.unknown_optional_sections(&[SECTION_SNAPSHOT, SECTION_SETTINGS]),
         }
     }
 
@@ -475,7 +478,7 @@ impl BackupPackage {
 
     /// 包里的偏好设置包字节，与根清单记下的大小与哈希核对过；包里没有时为 `None`。
     pub fn settings(&self) -> Result<Option<Vec<u8>>, BackupError> {
-        let Some(section) = self.root.section(SECTION_SETTINGS) else {
+        let Some(section) = self.reader.manifest().section(SECTION_SETTINGS) else {
             return Ok(None);
         };
         let damaged = || BackupError::from(PackageError::Damaged(section.entry.clone()));
@@ -563,6 +566,47 @@ impl SnapshotSource for BackupPackage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_indexes_once_and_confirmation_reopens() {
+        use crate::backup::{ScopeSelection, compute_scope};
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("large.ksk");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        let root = RootManifest::new(PackageKind::Backup, 0, 0, vec![], vec![]);
+        zip.start_file(crate::package::ROOT_MANIFEST, opts).unwrap();
+        serde_json::to_writer(&mut zip, &root).unwrap();
+        zip.start_file("snapshot/manifest.json", opts).unwrap();
+        serde_json::to_writer(
+            &mut zip,
+            &Manifest {
+                format: FORMAT.into(),
+                format_version: FORMAT_VERSION,
+                id: "a".into(),
+                created_at: Stamp::new(0, 0),
+                scope: compute_scope(&[], &[], &ScopeSelection::All),
+                libraries: vec![],
+                groups: vec![],
+                skipped: vec![],
+            },
+        )
+        .unwrap();
+        for i in 0..70_000 {
+            zip.start_file(format!("originals/{i}"), opts).unwrap();
+        }
+        drop(zip.finish().unwrap());
+        PackageReader::take_index_count();
+        let preview = BackupPackage::open_preview(&path)
+            .unwrap()
+            .unwrap()
+            .preview();
+        assert_eq!(preview.package_id, root.package_id);
+        assert_eq!(PackageReader::take_index_count(), 1);
+        BackupPackage::open(&path).unwrap();
+        assert_eq!(PackageReader::take_index_count(), 1);
+    }
 
     thread_local! {
         pub(super) static MANIFEST_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };

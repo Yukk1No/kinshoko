@@ -10,7 +10,7 @@ use kinshoko_core::backup::{
     PackageExportReport, PackageProgress, PlannedName, RestoreSelection, compute_scope_without,
     restored_copies,
 };
-use kinshoko_core::package::{PACKAGE_EXTENSION, PackageError, PackageKind, PackageReader};
+use kinshoko_core::package::{PACKAGE_EXTENSION, PackageError};
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use tauri_plugin_dialog::DialogExt;
@@ -144,11 +144,9 @@ pub async fn cancel_backup_file_export(app: AppHandle) -> Result<(), CommandErro
 #[tauri::command]
 pub async fn open_package(app: AppHandle, path: PathBuf) -> Result<OpenedPackage, CommandError> {
     command(move || {
-        let kind = PackageReader::open(&path).and_then(|reader| reader.kind());
-        if matches!(kind, Ok(PackageKind::Library)) {
+        let Some(package) = BackupPackage::open_preview(&path)? else {
             return Ok(OpenedPackage::Library { path });
-        }
-        let package = BackupPackage::open(&path).map_err(CommandError::from)?;
+        };
         // 恢复好、还没登记上的先再登记一次；仍登记不上的也算已有副本，免得又整份恢复一次。
         refresh_waiting(&app.state::<BackupState>().slot, || register_waiting(&app))?;
         let registry = crate::library::registered(&app)?;
@@ -186,7 +184,7 @@ fn refresh_waiting(
 /// 打开备份文件 `path`，并确认它还是预览时那一份（`package_id`）。
 fn open_same(path: &Path, package_id: &str) -> Result<BackupPackage, CommandError> {
     let package = BackupPackage::open(path).map_err(CommandError::from)?;
-    if package.preview().package_id != package_id {
+    if package.package_id() != package_id {
         return Err(CommandError::new(
             ErrorKind::SettingsBackupChanged,
             "备份文件已变化，请重新打开",

@@ -659,3 +659,250 @@ fn entry_errors_preserve_media_failures_and_reject_corrupt_data() {
         }
     }
 }
+
+fn sample_package(dir: &Path, count: usize, duplicate: bool, corrupt_tail: bool) -> PathBuf {
+    use crate::package::{PackageWriter, RootManifest};
+    use sha2::{Digest, Sha256};
+    let path = dir.join("sample.ksk");
+    let mut writer = PackageWriter::create(&path).unwrap();
+    let mut images = Vec::new();
+    for i in 0..count {
+        let color = if duplicate { 0 } else { i };
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(2, 2, image::Rgb([color as u8, (color >> 8) as u8, 0]))
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        let bytes = bytes.into_inner();
+        let file = format!("{ORIGINALS}{i}");
+        let sha256 = if corrupt_tail && i + 1 == count {
+            "0".repeat(64)
+        } else {
+            format!("{:x}", Sha256::digest(&bytes))
+        };
+        writer.add_deflated(&file, &bytes).unwrap();
+        images.push(ShareImage {
+            id: i.to_string(),
+            file,
+            size: bytes.len() as u64,
+            folders: vec![],
+            snapshot: ImageSnapshot {
+                sha256,
+                original_name: format!("{i}.png"),
+                width: 2,
+                height: 2,
+                collected_at: 0,
+                tags: vec![],
+                note: Some(i.to_string()),
+                source_links: vec![],
+                rating: None,
+            },
+        });
+    }
+    let content = ShareContent {
+        content_version: CONTENT_VERSION,
+        library_id: "source".into(),
+        library_name: "source".into(),
+        exported_at: 0,
+        images,
+        folders: vec![],
+        smart_folders: None,
+    };
+    writer
+        .add_deflated(CONTENT, &serde_json::to_vec(&content).unwrap())
+        .unwrap();
+    writer
+        .publish(&RootManifest::new(
+            PackageKind::Library,
+            0,
+            0,
+            vec![],
+            vec![],
+        ))
+        .unwrap()
+}
+
+#[test]
+fn private_share_batches_bound_both_commit_phases() {
+    use rusqlite::functions::FunctionFlags;
+    let dir = tempfile::tempdir().unwrap();
+    let path = sample_package(dir.path(), 2048, false, false);
+    let library = Library::create(&dir.path().join("new"), "new").unwrap();
+    // A separate connection sees the same data_version throughout a writer transaction.
+    library
+        .inner
+        .writer
+        .run(|conn| {
+            let observer = rusqlite::Connection::open(conn.path().unwrap())?;
+            conn.create_scalar_function(
+                "observed_version",
+                0,
+                FunctionFlags::SQLITE_UTF8,
+                move |_| observer.query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0)),
+            )?;
+            conn.execute_batch(
+                "CREATE TEMP TABLE phases(phase TEXT, version INTEGER);
+             CREATE TEMP TRIGGER intent AFTER INSERT ON import_pending
+             BEGIN INSERT INTO phases VALUES ('intent', observed_version()); END;
+             CREATE TEMP TRIGGER content AFTER INSERT ON image
+             BEGIN INSERT INTO phases VALUES ('content', observed_version()); END;",
+            )
+        })
+        .unwrap();
+    PackageReader::open(&path)
+        .unwrap()
+        .import_staged_share(&path, &library, None, &mut tick)
+        .unwrap();
+    let counts = library
+        .inner
+        .writer
+        .run(|conn| {
+            conn.query_row(
+                "SELECT count(*),count(DISTINCT version) FILTER(WHERE phase='intent'),
+            count(DISTINCT version) FILTER(WHERE phase='content') FROM phases",
+                [],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
+                },
+            )
+        })
+        .unwrap();
+    assert_eq!(counts, (4096, 64, 64));
+}
+
+#[test]
+fn private_share_checks_tail_before_writes_and_keeps_duplicate_sources() {
+    for corrupt in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = sample_package(dir.path(), 3, true, corrupt);
+        let library = Library::create(&dir.path().join("new"), "new").unwrap();
+        let result = PackageReader::open(&path)
+            .unwrap()
+            .import_staged_share(&path, &library, None, &mut tick);
+        assert_eq!(result.is_err(), corrupt);
+        let counts = library
+            .inner
+            .readers
+            .get()
+            .query_row(
+                "SELECT count(*), (SELECT count(DISTINCT source) FROM image_source) FROM image",
+                [],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .unwrap();
+        assert_eq!(counts, if corrupt { (0, 0) } else { (1, 3) });
+    }
+}
+
+#[test]
+fn private_share_reports_the_failing_image_and_never_signals_completion() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = sample_package(dir.path(), 3, false, false);
+    for staged in [false, true] {
+        let target = Library::create(&dir.path().join(staged.to_string()), "new").unwrap();
+        target
+            .inner
+            .writer
+            .run(|db| {
+                db.execute_batch(
+            "CREATE TRIGGER reject_middle BEFORE INSERT ON image WHEN NEW.original_name='1.png'
+             BEGIN SELECT RAISE(ABORT,'middle rejected'); END;"
+        )
+            })
+            .unwrap();
+        let mut events = vec![];
+        let mut report = |p| {
+            events.push(p);
+            Ok(())
+        };
+        let reader = PackageReader::open(&path).unwrap();
+        let result = if staged {
+            reader.import_staged_share(&path, &target, None, &mut report)
+        } else {
+            reader.import_share_into(&path, &target, None, &mut report)
+        };
+        assert!(
+            matches!(result, Err(SharePackageError::ImageNotImported { file, .. }) if file == "originals/1")
+        );
+        assert!(events.iter().all(|p| p.done_bytes < p.total_bytes));
+        if !staged {
+            assert_eq!(target.sidebar().unwrap().all, 1);
+        }
+    }
+}
+
+#[test]
+fn private_share_reserves_completion_until_members_and_smart_folders_commit() {
+    use crate::library::{SmartFolderEdit, SmartFolderScope};
+    use crate::search::{ConditionInput, SearchInput, TermInput};
+    use crate::tag_catalog::TagCatalog;
+    let (dir, source, image) = fixture();
+    let folder = source.create_folder("folder", None).unwrap();
+    source
+        .edit(
+            &[image],
+            &[Edit::AddToFolder {
+                folder_id: folder.clone(),
+            }],
+        )
+        .unwrap();
+    let catalog = TagCatalog::open(&dir.path().join("catalog")).unwrap();
+    source
+        .create_smart_folder(
+            SmartFolderEdit {
+                name: "recent".into(),
+                parent: None,
+                containing_folder_id: Some(folder.clone()),
+                scope: SmartFolderScope::Folder { id: folder },
+                query: SearchInput {
+                    conditions: vec![ConditionInput {
+                        any: vec![TermInput::Collected {
+                            after: None,
+                            before: None,
+                            within_days: Some(7),
+                        }],
+                        negate: false,
+                    }],
+                    exact: false,
+                },
+            },
+            catalog.inspect().unwrap(),
+        )
+        .unwrap();
+    let path = dir.path().join("share.ksk");
+    source
+        .export_share_package(
+            &path,
+            ShareExportOptions::default(),
+            Some(&catalog.inspect().unwrap()),
+            &[],
+            VolumeLimits::default(),
+            &mut tick,
+        )
+        .unwrap();
+    for table in ["folder_member", "smart_folder"] {
+        let target = Library::create(&dir.path().join(table), "new").unwrap();
+        target.inner.writer.run(move |db| db.execute_batch(&format!(
+            "CREATE TRIGGER reject BEFORE INSERT ON {table} BEGIN SELECT RAISE(ABORT,'failed'); END;"
+        ))).unwrap();
+        let mut last = None;
+        let result = PackageReader::open(&path).unwrap().import_staged_share(
+            &path,
+            &target,
+            None,
+            &mut |p| {
+                assert!(p.done_bytes < p.total_bytes);
+                last = Some(p);
+                Ok(())
+            },
+        );
+        assert!(
+            matches!(result, Err(SharePackageError::Library(_))),
+            "{result:?}"
+        );
+        assert_eq!(last.unwrap().done_files, 1);
+    }
+}

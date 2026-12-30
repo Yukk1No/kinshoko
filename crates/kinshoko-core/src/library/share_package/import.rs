@@ -5,7 +5,6 @@ use crate::library::{ImageEdit, Library, PackageOrigin, edit};
 use crate::tag_catalog::CatalogInspection;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
-use std::io;
 use std::path::Path;
 
 /// 只读分享包预览；不核对每份原图的字节。
@@ -28,18 +27,19 @@ pub fn read_share_package(path: &Path) -> Result<SharePackagePreview, SharePacka
     })
 }
 
-struct HashWriter {
-    hasher: Sha256,
-    written: u64,
-}
-impl io::Write for HashWriter {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.hasher.update(buf);
-        self.written += buf.len() as u64;
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
+impl ShareImage {
+    fn copy_original(
+        &self,
+        reader: &PackageReader,
+        out: &mut dyn io::Write,
+        check: impl FnMut() -> Result<(), PackageError>,
+    ) -> Result<(), SharePackageError> {
+        reader
+            .copy_checked(&self.file, out, self.size, check)
+            .map_err(|error| match error {
+                PackageError::Io(error) => entry_error(&self.file, error),
+                other => other.into(),
+            })
     }
 }
 
@@ -51,16 +51,9 @@ fn verify_originals(
 ) -> Result<(), SharePackageError> {
     let mut done_bytes = 0u64;
     for image in &content.images {
-        let mut hash = HashWriter {
-            hasher: Sha256::new(),
-            written: 0,
-        };
-        // copy_into 一次写完整条目；逐字节哈希在此核对，失败时不写任何资料库内容。
-        reader
-            .copy_into(&image.file, &mut hash, image.size)
-            .map_err(|e| entry_error(&image.file, e))?;
-        let sha = crate::package::sha256_hex(&hash.hasher.finalize());
-        if hash.written != image.size || sha != image.snapshot.sha256 {
+        let mut hash = Sha256::new();
+        image.copy_original(reader, &mut hash, || progress(done_bytes))?;
+        if format!("{:x}", hash.finalize()) != image.snapshot.sha256 {
             return Err(damaged(format!("{}: 原图校验不符", image.file)));
         }
         done_bytes = done_bytes.saturating_add(image.size);
@@ -136,7 +129,18 @@ impl PackageReader {
         catalog: Option<&CatalogInspection>,
         progress: &mut dyn FnMut(ShareProgress) -> Result<(), PackageError>,
     ) -> Result<(), SharePackageError> {
-        import_from_reader(self, path, library, catalog, progress)
+        import_from_reader(self, path, library, catalog, progress, false)
+    }
+
+    /// Only for an unpublished library that will be discarded on any failure.
+    pub fn import_staged_share(
+        self,
+        path: &Path,
+        library: &Library,
+        catalog: Option<&CatalogInspection>,
+        progress: &mut dyn FnMut(ShareProgress) -> Result<(), PackageError>,
+    ) -> Result<(), SharePackageError> {
+        import_from_reader(self, path, library, catalog, progress, true)
     }
 }
 
@@ -146,6 +150,7 @@ fn import_from_reader(
     library: &Library,
     catalog: Option<&CatalogInspection>,
     progress: &mut dyn FnMut(ShareProgress) -> Result<(), PackageError>,
+    staged: bool,
 ) -> Result<(), SharePackageError> {
     let ReadContent {
         content,
@@ -186,37 +191,62 @@ fn import_from_reader(
         .into_owned();
     let mut written = 0;
     let mut by_folder: HashMap<String, Vec<String>> = HashMap::new();
-    for image in &content.images {
-        let bytes = reader
-            .read(&image.file, image.size)
-            .map_err(|e| entry_error(&image.file, e))?;
-        let origin = PackageOrigin {
-            package_id: package_id.clone(),
-            source_library_id: content.library_id.clone(),
-            source_image_id: image.id.clone(),
-            // package_import 的参考组字段在分享包里记来源图库：它不是参考组包。
-            group_id: content.library_id.clone(),
-            group_name: content.library_name.clone(),
-            exported_at: content.exported_at,
-            location: location.clone(),
+    let limit = if staged {
+        Library::SHARE_BATCH_ITEMS
+    } else {
+        1
+    };
+    let mut remaining = content.images.as_slice();
+    while !remaining.is_empty() {
+        let mut batch = Vec::new();
+        let mut size = 0u64;
+        for image in remaining.iter().take(limit) {
+            if !batch.is_empty() && size.saturating_add(image.size) > 32 << 20 {
+                break;
+            }
+            if staged {
+                progress(state)?;
+            }
+            let mut bytes = crate::package::buffer(image.size);
+            image.copy_original(&reader, &mut bytes, || progress(state))?;
+            let origin = PackageOrigin {
+                package_id: package_id.clone(),
+                source_library_id: content.library_id.clone(),
+                source_image_id: image.id.clone(),
+                // package_import 的参考组字段在分享包里记来源图库：它不是参考组包。
+                group_id: content.library_id.clone(),
+                group_name: content.library_name.clone(),
+                exported_at: content.exported_at,
+                location: location.clone(),
+            };
+            size += image.size;
+            batch.push((origin, bytes, image.snapshot.clone()));
+        }
+        let (images, rest) = remaining.split_at(batch.len());
+        remaining = rest;
+        let results = if staged {
+            library.commit_share_batch(batch)
+        } else {
+            let (origin, bytes, snapshot) = &batch[0];
+            vec![library.import_from_package(origin, bytes, snapshot)]
         };
-        let imported = library
-            .import_from_package(&origin, &bytes, &image.snapshot)
-            .map_err(|cause| SharePackageError::ImageNotImported {
+        for (image, result) in images.iter().zip(results) {
+            let imported = result.map_err(|cause| SharePackageError::ImageNotImported {
                 file: image.file.clone(),
                 cause,
             })?;
-        written += image.size;
-        state.done_files += 1;
-        // Reserve the final percent until memberships and smart folders are committed.
-        state.done_bytes = state.total_bytes / 2 + written * 49 / 100;
-        progress(state)?;
-        for folder in &image.folders {
-            if let Some(new_folder) = folders.get(folder) {
-                by_folder
-                    .entry(new_folder.clone())
-                    .or_default()
-                    .push(imported.clone());
+            written += image.size;
+            state.done_files += 1;
+            // Reserve the final percent until memberships and smart folders are committed.
+            state.done_bytes = state.total_bytes / 2 + written * 49 / 100;
+            progress(state)?;
+            for folder in &image.folders {
+                if let Some(new_folder) = folders.get(folder) {
+                    by_folder
+                        .entry(new_folder.clone())
+                        .or_default()
+                        .push(imported.clone());
+                }
             }
         }
     }

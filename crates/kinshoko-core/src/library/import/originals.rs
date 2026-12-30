@@ -68,6 +68,132 @@ fn ingest_one(
     )
 }
 
+/// The private destination has no import task, placement or palette queue.
+/// Keep the owned bytes only when the commit may need to restage a merge.
+fn prepare_share(
+    inner: &Inner,
+    origin: package::PackageOrigin,
+    bytes: Vec<u8>,
+    snapshot: package::ImageSnapshot,
+) -> Prepared {
+    let failed =
+        |reason: ImportItemError| Prepared::Done(ImportOutcome::read_failed(reason), false);
+    let destination = SaveDestination {
+        library_id: inner.info.id.clone(),
+        folder_id: None,
+    };
+    if let Err(error) = save::validate_prepared(inner, &destination) {
+        return failed(ImportItemError::TargetUnavailable(error));
+    }
+    if bytes.is_empty() {
+        return Prepared::Done(ImportOutcome::EmptyFile, false);
+    }
+    let input = match inspect(&bytes) {
+        Ok(Some(input)) => input,
+        Ok(None) => return Prepared::Done(ImportOutcome::Unsupported, false),
+        Err(error) => return failed(ImportItemError::Undecodable(error)),
+    };
+    let grid = thumbnail::grid_tier();
+    let widths = [
+        thumbnail::placeholder_width(input.width, input.height),
+        grid,
+    ];
+    let Some(permit) = budget::reserve_decode(&input, None) else {
+        return failed(ImportItemError::Cancelled);
+    };
+    let mut rendered = match crate::fidelity::render::render_sdr_widths(
+        &permit,
+        &bytes,
+        &input,
+        &widths,
+        DEFAULT_DOWNSCALE,
+    ) {
+        Ok(images) => images.into_iter().map(Result::ok),
+        Err(error) => return failed(ImportItemError::Undecodable(error.to_string())),
+    };
+    drop(permit);
+    let derivatives = Derivatives {
+        placeholder: rendered.next().flatten(),
+        grid: rendered.next().flatten().map(|image| (grid, image)),
+        palette: None,
+    };
+    let sha = format!("{:x}", Sha256::digest(&bytes));
+    if sha != snapshot.sha256 {
+        return failed(ImportItemError::PackageShaMismatch);
+    }
+    let format = ext(input.format);
+    let record = Record {
+        id: uuid::Uuid::now_v7().simple().to_string(),
+        rel_path: format!("{ORIGINALS_DIR}/{}/{sha}.{format}", &sha[..2]),
+        sha,
+        size: bytes.len() as i64,
+        format,
+        width: input.width,
+        height: input.height,
+        orientation: input.orientation.to_exif(),
+        colour: input.description,
+        original_name: snapshot.original_name.clone(),
+        location: origin.location.clone(),
+        package: Some(package::PackageFacts { origin, snapshot }),
+        eagle: None,
+        subscription: None,
+        options: ImportOptions::default(),
+        destination,
+        task_created_images: Arc::default(),
+        cancel: None,
+        placement: None,
+    };
+    if already_stored(inner, &record.sha) {
+        return Prepared::Merge {
+            record,
+            source: MergeSource::Bytes(bytes),
+            derivatives,
+        };
+    }
+    match stage(inner, &bytes, &record) {
+        Ok(pending) => Prepared::Staged {
+            record,
+            pending,
+            derivatives,
+        },
+        Err(error) => failed(error),
+    }
+}
+
+impl crate::library::Library {
+    pub(in crate::library) const SHARE_BATCH_ITEMS: usize = BATCH_ITEMS;
+
+    pub(in crate::library) fn commit_share_batch(
+        &self,
+        batch: Vec<(package::PackageOrigin, Vec<u8>, package::ImageSnapshot)>,
+    ) -> Vec<Result<String, Error>> {
+        use crate::library::ImageNotImported;
+        let mut prepared = Vec::with_capacity(batch.len());
+        for (origin, bytes, snapshot) in batch {
+            let item = prepare_share(&self.inner, origin, bytes, snapshot);
+            let failed = matches!(item, Prepared::Done(..));
+            prepared.push(item);
+            if failed {
+                break;
+            }
+        }
+        complete_batch(&self.inner, prepared)
+            .into_iter()
+            .map(|(outcome, _)| {
+                let cause = match outcome {
+                    ImportOutcome::ReadFailed { reason } => ImageNotImported::ReadFailed(reason),
+                    ImportOutcome::EmptyFile => ImageNotImported::EmptyFile,
+                    ImportOutcome::Unsupported => ImageNotImported::Unsupported,
+                    other => {
+                        return Ok(other.image_id().expect("imported package image").to_owned());
+                    }
+                };
+                Err(Error::PackageImage(Box::new(cause)))
+            })
+            .collect()
+    }
+}
+
 /// The OS releases both publication and staging locks if the process exits.
 /// The lock file has a stable identity across processes and is never renamed.
 pub(in crate::library) fn lock_file(root: &Path, name: &str) -> std::io::Result<std::fs::File> {
