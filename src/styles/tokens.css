@@ -195,6 +195,7 @@
   --t-icon: 420ms;
   /* 有名字的单项时长：只用在登记的那一处（design/ui-system/scales.md「动效」） */
   --t-progress: 600ms; /* 打标进度环的弧长变化 */
+  --t-wash: 480ms; /* 选色区展开时色谱从左往右化开 */
   --t-toast: 400ms; /* 轻提示叠放与展开时的位移 */
   --t-calm: 150ms; /* 减弱动效时留下的短淡入淡出，只有这一项在减弱动效时不归零 */
   --t-splash: 360ms; /* 启动画面退场时标志与文字淡出 */
@@ -284,6 +285,7 @@
     --t-pop: 0ms;
     --t-icon: 0ms;
     --t-progress: 0ms;
+    --t-wash: 0ms;
     --t-toast: 0ms;
     --t-splash: 0ms;
     --t-splash-hold: 0ms;

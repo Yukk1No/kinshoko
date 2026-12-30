@@ -41,7 +41,6 @@ const tagging: Translation<typeof zh> = {
     parts: "{{first}}, {{second}}",
   },
   brief: {
-    name: "Auto-tagging",
     left_one: "{{count, number}} left",
     left_other: "{{count, number}} left",
     downloading: "Downloading {{percent}}%",
@@ -51,7 +50,6 @@ const tagging: Translation<typeof zh> = {
     needsDownload: "Needs download",
     failed: "Failed",
     noDevice: "Unavailable",
-    done: "Done",
   },
   label: "Auto-tagging: {{text}}",
   openSettings: "Auto-tagging: {{text}}, open auto-tagging settings",

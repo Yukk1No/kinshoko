@@ -133,8 +133,7 @@ export default {
     refresh: "更新结果",
     readFailed: "无法读取整理颜色的进度：{{error}}",
     stopped: "无法整理其余图的颜色：{{error}}",
-    held_other: "正在为图库整理颜色（剩余 {{count, number}} 张），完成后可用",
-    where: "进度在右下角",
+    held: "颜色整理好后可用",
   },
   /** 找不到图时。 */
   nothing: {

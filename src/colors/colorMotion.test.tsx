@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBackend } from "../test/backend";
 import { setMedia } from "../test/platform";
 import { cssRule } from "../ui/cssRule";
+import tokens from "../styles/tokens.css?raw";
 import floats from "../wall/wall-floats.css?raw";
 import css from "./colors.css?raw";
 import { colorReplies, stubRulerLayout } from "./colors.fixtures";
@@ -87,6 +88,19 @@ describe("过渡的写法", () => {
     expect(cssRule(css, ".color-fold[data-leaving] > div")["overflow-y"]).toBe("clip");
     expect(cssRule(floats, ".k-pill-fold").transition).toMatch(/grid-template-columns var\(--motion-slide\)/);
     expect(cssRule(floats, ".k-pill-fold[data-leaving]")["grid-template-columns"]).toBe("0fr");
+  });
+
+  // 水彩盘、色谱与试色：时长与先后都是令牌，减弱动效时一起归零，一帧到位；色谱的遮罩只在动的时候有。
+  it("水彩盘上色、色谱化开、试色落下都只用动效令牌", () => {
+    expect(cssRule(css, ".pan > .dab:last-child").transition.replace(/\s+/g, " ")).toBe(
+      "opacity var(--t-progress) var(--ease), scale var(--t-progress) var(--ease)",
+    );
+    expect(cssRule(css, ".ruler .wash").animation).toBe("wash-run var(--t-wash) var(--ease) backwards");
+    expect(cssRule(css, ".ruler .wash").mask).toBeUndefined();
+    expect(cssRule(css, ".preset > .dab")["animation-delay"]).toBe("calc(var(--i) * var(--t-stagger))");
+    const reduced = tokens.slice(tokens.indexOf("prefers-reduced-motion"));
+    for (const token of ["--t-progress", "--t-wash", "--t-slow", "--t-stagger", "--t-indicator"])
+      expect(reduced).toContain(`${token}: 0ms;`);
   });
 
   // 顶栏按量到的宽度决定写几块（fitChips.ts）：过渡中改宽度会量错。

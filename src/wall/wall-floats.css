@@ -222,20 +222,16 @@
   stroke-linecap: round;
   transition: stroke-dasharray var(--t-progress) var(--ease);
 }
-[data-activity="paused"] .k-tagging-arc:not(.is-color) {
+[data-activity="paused"] .k-tagging-arc {
   stroke: var(--ink-3);
 }
-/* 整理颜色的一圈和色谱上选中的那道墨同色（--stroke-mark），套在打标的圈里面也分得清。 */
-.k-tagging-arc.is-color {
-  stroke: var(--stroke-mark);
-}
 /* 比例暂时未知：还没有弧时整圈明暗；有弧时底圈不变、弧自己明暗，底圈也用强调色就看不出弧了。 */
-[data-activity="busy"][data-pending] .k-tagging-track:is(:only-child, :has(+ .k-tagging-track)) {
+[data-activity="busy"][data-pending] .k-tagging-track:only-child {
   stroke: var(--accent);
   opacity: 0.55;
   animation: k-tagging-breathe 2.4s ease-in-out infinite;
 }
-[data-activity="busy"][data-pending] .k-tagging-arc:not(.is-color) {
+[data-activity="busy"][data-pending] .k-tagging-arc {
   animation: k-tagging-arc-breathe 2.4s ease-in-out infinite;
 }
 .k-tagging-now .kubai-icon-sparkles [data-l="small"] {
@@ -278,8 +274,8 @@
     animation: none;
   }
 }
-/* 后台进度的胶囊：自动标签与整理颜色共用一处。只有自动标签时外层不画，就是原来的圆钮；要写颜色时外层铺玻璃底，
-   圆钮让出自己的底，字从圆的右边展开，高度始终 40，不多挡一行画。 */
+/* 后台进度的胶囊：自动标签与整理颜色共用一处，每样是一个记号加一句剩多少。只有自动标签时外层不画，就是原来的圆钮；
+   要写颜色时外层铺玻璃底，字从右边展开，高度始终 40，不多挡一行画。水彩盘（.pans）的画法在 colors.css。 */
 .k-tagging-pill {
   display: contents;
 }
@@ -294,25 +290,37 @@
   color: var(--ink);
   transition: opacity var(--motion-slide);
 }
+/* 进了胶囊的圆钮不再有自己的底；进度环往里收，四周留出一圈白，不贴着胶囊的边。 */
 .k-tagging-pill[data-wide] > .k-tagging-activity {
+  flex: none;
   background: none;
   backdrop-filter: none;
   box-shadow: none;
 }
+/* 右边紧挨着字，焦点环画在里面。 */
+.k-tagging-pill[data-wide] > .k-tagging-activity:focus-visible {
+  outline-offset: var(--focus-inset);
+}
+.k-tagging-pill[data-wide] .k-tagging-ring {
+  scale: 0.8;
+}
+.k-tagging-activity > .k-tagging-dot {
+  top: auto;
+  right: -2px;
+  bottom: -2px;
+  pointer-events: none;
+}
 .k-color-mark {
   position: relative;
-  flex: none;
   display: grid;
   place-items: center;
   width: 40px;
   height: 40px;
   border-radius: var(--r-pill);
-  color: var(--ink-2);
-}
-.k-tagging-pill:not([data-wide]) > .k-color-mark {
   background: var(--glass-bg);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--shadow-pop);
+  color: var(--ink-2);
 }
 .k-pill-fold {
   display: grid;
@@ -342,47 +350,42 @@
   }
 }
 .k-pill-text {
-  display: grid;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   width: max-content;
-  padding: 0 16px 0 4px;
+  height: 40px;
+  padding: 0 16px 0 14px;
   font-size: 12px;
-  line-height: 16px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .k-pill-text[data-both] {
-  grid-template-columns: auto auto;
-  column-gap: 8px;
+  padding-left: 0;
 }
-.k-pill-text > span {
+.k-pill-name {
+  font-weight: 500;
+}
+.k-pill-name + .k-pill-left {
+  margin-left: -2px;
   color: var(--ink-2);
 }
-.k-pill-text > b {
-  font-weight: 500;
+.k-pill-tags {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-right: 4px;
+}
+/* 两样之间一道短细线。 */
+.k-pill-tags::after {
+  content: "";
+  width: 1px;
+  height: 14px;
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
 }
 .k-pill-update {
-  position: relative;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-xs);
-  background: none;
-  color: var(--accent-strong);
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
-}
-/* 字只有一行高，点按范围放大到 28。 */
-.k-pill-update::after {
-  content: "";
-  position: absolute;
-  inset: -6px -10px;
-}
-.k-pill-update:hover {
-  color: var(--ink);
-}
-.k-pill-update:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-inset);
+  margin-right: -8px;
+  border-radius: var(--r-pill);
 }
 /* 有图没有完成（#475）：提示图标用警示色，没有环，常驻到画师忽略。 */
 .k-tagging-activity[data-activity="unfinished"] {
@@ -536,6 +539,33 @@
 .topbar > .search .search-field {
   flex: 1 1 72px;
   min-width: 72px;
+}
+/* 主区变窄时胶囊一档一档地省字，始终不伸出主区：先是“更新结果”旁边那句“颜色已整理好”（满的水彩盘说的是同一件事），
+   再是自动标签那一句（它的圆钮上还有环，悬停也写着），最后收紧间距。 */
+@container main (max-width: 600px) {
+  .k-pill-text[data-both]:has(> .k-pill-update) > .k-pill-name {
+    display: none;
+  }
+}
+@container main (max-width: 500px) {
+  .k-pill-tags {
+    display: none;
+  }
+}
+@container main (max-width: 400px) {
+  .k-pill-text {
+    gap: 8px;
+    padding: 0 14px 0 12px;
+  }
+  .k-pill-text[data-both] {
+    padding-left: 6px;
+  }
+  .k-pill-text > .pans {
+    gap: 2px;
+  }
+  .k-pill-text:not([data-both]):has(> .k-pill-update) > .pans {
+    display: none;
+  }
 }
 @container main (max-width: 600px) {
   .wall-host:has(> .k-wall-corner) > .wall-area > .wall:has(> .wall-canvas) {

@@ -168,9 +168,10 @@
 
 | 令牌 | 值 | 用在哪里 |
 | --- | --- | --- |
-| `--t-progress` | 600 ms | 打标进度环的弧长变化（`src/wall/wall-floats.css`） |
-| `--t-indicator` | 360 ms | 左栏选中短条滑动（`src/library/useIndicatorSlide.ts`） |
-| `--t-stagger` | 18 ms | 侧栏目录展开时各行依次落下，每行晚这么多（`src/shell/sidebar.css`） |
+| `--t-progress` | 600 ms | 打标进度环的弧长变化（`src/wall/wall-floats.css`）；水彩盘一格上色（`src/colors/colors.css`） |
+| `--t-wash` | 480 ms | 选色区展开时色谱从左往右化开（`src/colors/colors.css`） |
+| `--t-indicator` | 360 ms | 左栏选中短条滑动（`src/library/useIndicatorSlide.ts`）；水彩盘整理好时各格一抬（`src/colors/colors.css`） |
+| `--t-stagger` | 18 ms | 侧栏目录展开时各行依次落下，每行晚这么多（`src/shell/sidebar.css`）；选色区展开时的试色也一样（`src/colors/colors.css`） |
 | `--t-toast` | 400 ms | 轻提示叠放与展开时的位移（`src/ui/toast.css`） |
 | `--t-calm` | 150 ms | 减弱动效时留下的短淡入淡出，只有这一项不归零（图片页与订阅页互换，`src/shell/page-swap.css`） |
 | `--t-splash` | 360 ms | 启动画面退场时标志与文字淡出（`src/shell/startup-splash.css`） |

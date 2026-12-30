@@ -59,39 +59,47 @@ async function advance(next: PaletteFillStatus) {
 const pills = () => document.querySelectorAll<HTMLElement>(".k-tagging-pill");
 const text = () => document.querySelector(".k-pill-text")?.textContent ?? null;
 const arc = (selector: string) => document.querySelector(selector)?.getAttribute("stroke-dasharray") ?? null;
+/** 水彩盘每一格里有多少颜料。 */
+const pans = (selector = ".k-pill-text") =>
+  [...document.querySelectorAll<HTMLElement>(`${selector} .pan`)].map((pan) =>
+    Number(pan.style.getPropertyValue("--wet")),
+  );
 const toasts = () => [...document.querySelectorAll(".k-toast-title")].map((t) => t.textContent);
 
 beforeEach(() => localStorage.clear());
 afterEach(() => vi.useRealTimers());
 
 describe("右下角的后台进度", () => {
-  it("只在打标时：仍是原来的圆钮，不写字、不多一圈", async () => {
+  it("只在打标时：仍是原来的圆钮，不写字、没有水彩盘", async () => {
     await mount(busy, settledFill);
     const button = await screen.findByRole("button", { name: "暂停自动标签：还剩 3 张" });
     expect(pills()).toHaveLength(1);
     expect(pills()[0].dataset.wide).toBeUndefined();
     expect(text()).toBeNull();
-    expect(arc(".k-tagging-arc.is-color")).toBeNull();
+    expect(pans(".k-tagging-pill")).toEqual([]);
     expect(await tipText(button)).toBe("还剩 3 张");
   });
 
-  it("只在整理颜色时：同一处写在做什么、剩几张，补一批走一截", async () => {
+  it("只在整理颜色时：同一处写在做什么、剩几张，水彩盘一格一格上色", async () => {
     await mount(quiet, filling(435));
-    await waitFor(() => expect(text()).toBe("正在整理颜色剩 435 张"));
+    await waitFor(() => expect(text()).toBe("整理颜色剩 435 张"));
     expect(pills()).toHaveLength(1);
+    expect(pans()).toEqual([0, 0, 0, 0, 0, 0, 0]);
     expect(screen.queryByRole("button")).toBeNull();
     // 读不出颜色的 5 张算处理过，照样往前走。
     await advance(filling(300, 95, 5));
-    await waitFor(() => expect(text()).toBe("正在整理颜色剩 300 张"));
-    expect(arc(".k-tagging-arc.is-color")).toBe("25 100");
+    await waitFor(() => expect(text()).toBe("整理颜色剩 300 张"));
+    expect(pans()).toEqual([1, 0.75, 0, 0, 0, 0, 0]);
   });
 
-  it("两样都在做时：合成一张，两圈两行，圆钮照样能暂停打标", async () => {
+  it("两样都在做时：合成一张，各是一个记号加剩多少，圆钮照样能暂停打标", async () => {
     const fake = await mount(busy, filling(300, 100));
-    await waitFor(() => expect(text()).toBe("自动标签剩 3 张整理颜色剩 300 张"));
+    await waitFor(() => expect(text()).toBe("剩 3 张整理颜色剩 300 张"));
     expect(pills()).toHaveLength(1);
-    expect(arc(".k-tagging-arc:not(.is-color)")).toBe("25 100");
-    expect(arc(".k-tagging-arc.is-color")).toBe("25 100");
+    expect(arc(".k-tagging-arc")).toBe("25 100");
+    expect(pans()).toEqual([1, 0.75, 0, 0, 0, 0, 0]);
+    // 旁边写着的时候，圆钮角上不再挂一格。
+    expect(pans(".k-tagging-activity")).toEqual([]);
     const button = screen.getByRole("button", { name: "暂停自动标签：还剩 3 张" });
     expect(await tipText(button)).toBe("还剩 3 张正在整理颜色，剩 300 张");
     fireEvent.click(button);
@@ -100,9 +108,9 @@ describe("右下角的后台进度", () => {
 
   it("两样里打标先完：留下整理颜色，还是同一张", async () => {
     await mount(busy, filling(300, 100));
-    await waitFor(() => expect(text()).toContain("自动标签"));
+    await waitFor(() => expect(text()).toContain("剩 3 张"));
     await act(() => emit("tagging-status", quiet));
-    await waitFor(() => expect(text()).toBe("正在整理颜色剩 300 张"));
+    await waitFor(() => expect(text()).toBe("整理颜色剩 300 张"));
     expect(pills()).toHaveLength(1);
   });
 
@@ -112,6 +120,7 @@ describe("右下角的后台进度", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await advance(filling(0, 116));
     await waitFor(() => expect(text()).toBe("颜色已整理好"));
+    expect(pans()).toEqual([1, 1, 1, 1, 1, 1, 1]);
     await act(() => vi.advanceTimersByTimeAsync(DONE_MS + 50));
     expect(pills()).toHaveLength(0);
 
@@ -154,11 +163,20 @@ describe("右下角的后台进度", () => {
     await waitFor(() => expect(read()).toHaveLength(1));
   });
 
-  it("旁边写不下字时只画圈，读屏与悬停写全", async () => {
+  it("旁边写不下字时水彩盘摆成一圈，读屏与悬停写全", async () => {
     await mount(quiet, filling(435), { roomy: false });
     const mark = await screen.findByRole("img", { name: "正在整理颜色，剩 435 张" });
     expect(text()).toBeNull();
+    expect(pans(".k-color-mark")).toHaveLength(7);
     expect(await tipText(mark)).toBe("正在整理颜色，剩 435 张");
+  });
+
+  it("写不下字、两样都在做时：原来的圆钮，角上挂正在上的那一格", async () => {
+    await mount(busy, filling(300, 100), { roomy: false });
+    const button = await screen.findByRole("button", { name: "暂停自动标签：还剩 3 张" });
+    await waitFor(() => expect(pans(".k-tagging-activity")).toEqual([0.75]));
+    expect(text()).toBeNull();
+    expect(await tipText(button)).toBe("还剩 3 张正在整理颜色，剩 300 张");
   });
 
   it("多选收起时是小圆点，两样都写进名称", async () => {

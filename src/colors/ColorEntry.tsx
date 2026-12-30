@@ -1,14 +1,19 @@
 import { Palette } from "kubai-icons-react/line";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useTaggingFeedback } from "../tagging/TaggingFeedbackProvider";
 import { Tip } from "../ui/Tip";
+import { OnePan, Pans } from "./Pans";
 
 /** 点了却没让打开时，说明自己显示这么久。 */
 const SAY = 3200;
 
+/** 说明越过顶栏下沿再放，不骑在那条线上。 */
+const CLEAR = 15;
+
 /**
- * 顶栏的“按颜色找”。`held` 不是 null 时一大批图还没算完颜色：按钮变淡、打不开，悬停、聚焦或点它都写明原因。
- * 用 `aria-disabled`，键盘和指针仍能走到它。
+ * 顶栏的“按颜色找”。`held` 不是 null 时一大批图还没算完颜色：按钮变淡、打不开，角上挂着正在上的那一格颜料，
+ * 悬停、聚焦或点它都写明什么时候能用、还剩几张，和右下角画的是同一只水彩盘。用 `aria-disabled`，键盘和指针仍能走到它。
  */
 export function ColorEntry({
   className,
@@ -24,7 +29,7 @@ export function ColorEntry({
   refused: number;
   onOpen: (open: boolean) => void;
 }) {
-  const { t } = useTranslation("colors");
+  const { t } = useTranslation(["colors", "tagging"]);
   const [tip, setTip] = useState(false);
   /** 点出来的说明还在：指针移开也留着，看得完。 */
   const [said, setSaid] = useState(false);
@@ -43,15 +48,20 @@ export function ColorEntry({
     setTip(false);
     setSaid(false);
   }, [off]);
-  const reason = off ? t("palettes.held", { count: held }) : undefined;
+  const colors = useTaggingFeedback()?.colors;
+  const share = colors?.state === "running" ? colors.share : 0;
+  const left = t("palettes.left", { count: held ?? 0 });
   return (
     <Tip
       label={
-        reason ? (
-          <>
-            {reason}
-            <div className="k-tip-more">{t("palettes.where")}</div>
-          </>
+        off ? (
+          <div className="held-note">
+            {t("palettes.held")}
+            <div>
+              <Pans share={share} />
+              {left}
+            </div>
+          </div>
         ) : (
           t("title")
         )
@@ -59,18 +69,26 @@ export function ColorEntry({
       open={tip || said}
       onOpenChange={setTip}
       closeOnClick={!off}
+      offset={off ? CLEAR : undefined}
     >
       <button
         type="button"
         className={className}
         aria-label={t("title")}
-        aria-description={reason}
+        aria-description={off ? t("tagging:activity.parts", { first: t("palettes.held"), second: left }) : undefined}
         aria-disabled={off || undefined}
         aria-expanded={open}
+        // 点了打不开时不拿走焦点：查找框一亮，看着就像打开了。键盘仍能走到它。
+        onMouseDown={off ? (e) => e.preventDefault() : undefined}
         onClick={() => onOpen(!open)}
         data-kubai-trigger
       >
         <Palette size={16} strokeWidth={1.75} trigger={off ? "none" : "parent"} aria-hidden="true" />
+        {off && (
+          <span className="color-btn-pan">
+            <OnePan share={share} />
+          </span>
+        )}
       </button>
     </Tip>
   );

@@ -130,9 +130,7 @@ export default {
     refresh: "Update results",
     readFailed: "Can't read the color progress: {{error}}",
     stopped: "Can't read the remaining colors: {{error}}",
-    held_one: "Reading colors for your library ({{count, number}} image left). Available when done",
-    held_other: "Reading colors for your library ({{count, number}} images left). Available when done",
-    where: "Progress is at the bottom right",
+    held: "Available once image colors are read",
   },
   nothing: {
     one: "No images with this color",

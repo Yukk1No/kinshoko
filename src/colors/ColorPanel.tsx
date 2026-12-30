@@ -1,5 +1,5 @@
 import { ChevronDown, Pipette } from "kubai-icons-react/line";
-import { type PointerEvent, useCallback, useMemo, useState } from "react";
+import { type CSSProperties, type PointerEvent, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ColorTolerance } from "../bindings/ColorTolerance";
 import { SegmentedControl } from "../ui/SegmentedControl";
@@ -214,6 +214,7 @@ function Presets({
             key={name}
             type="button"
             className="preset"
+            style={{ "--i": i } as CSSProperties}
             data-hex={hex}
             data-none={count === 0 || undefined}
             aria-pressed={search.list.some((c) => c.hex === hex)}

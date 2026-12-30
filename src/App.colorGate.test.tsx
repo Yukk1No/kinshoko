@@ -61,7 +61,9 @@ const opens = async () => {
   fireEvent.click(entry());
   await waitFor(() => expect(panel()).toBeTruthy());
 };
-const reason = (left: string) => `正在为图库整理颜色（剩余 ${left} 张），完成后可用`;
+const reason = (left: string) => `颜色整理好后可用，剩 ${left} 张`;
+/** 提示里分两行写，中间没有逗号。 */
+const note = (left: string) => `颜色整理好后可用剩 ${left} 张`;
 
 describe("多少张算一大批", () => {
   it.each([
@@ -81,8 +83,8 @@ describe("一大批图还没算完颜色", () => {
     // 仍走得到，读屏念得出原因。
     expect(entry().hasAttribute("disabled")).toBe(false);
     expect(entry().getAttribute("aria-description")).toBe(reason("435"));
-    expect(await tipText(entry())).toBe(`${reason("435")}进度在右下角`);
-    expect(document.querySelector(".k-pill-text")?.textContent).toBe("正在整理颜色剩 435 张");
+    expect(await tipText(entry())).toBe(note("435"));
+    expect(document.querySelector(".k-pill-text")?.textContent).toBe("整理颜色剩 435 张");
   });
 
   it("一直指着时原因一直在，不自己收起", async () => {
@@ -91,18 +93,20 @@ describe("一大批图还没算完颜色", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await tipText(entry());
     await act(() => vi.advanceTimersByTimeAsync(6000));
-    expect(document.querySelector(".k-tip")?.textContent).toContain(reason("435"));
+    expect(document.querySelector(".k-tip")?.textContent).toBe(note("435"));
   });
 
   it("点它不打开选色区，原因自己显示出来", async () => {
     await start(100, 435);
     await held();
+    // 指针点它不拿走焦点：查找框一亮，看着就像打开了。
+    expect(fireEvent.mouseDown(entry())).toBe(false);
     fireEvent.click(entry());
-    await waitFor(() => expect(document.querySelector(".k-tip")?.textContent).toContain(reason("435")));
+    await waitFor(() => expect(document.querySelector(".k-tip")?.textContent).toBe(note("435")));
     // 指针移开也留着，看得完；到时间自己收起。
     fireEvent.mouseLeave(entry());
     await act(async () => {});
-    expect(document.querySelector(".k-tip")?.textContent).toContain(reason("435"));
+    expect(document.querySelector(".k-tip")?.textContent).toBe(note("435"));
     expect(panel()).toBeNull();
     expect(entry().getAttribute("aria-expanded")).toBe("false");
     await waitFor(() => expect(document.querySelector(".k-tip")).toBeNull(), { timeout: 5000 });

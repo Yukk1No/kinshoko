@@ -26,6 +26,7 @@ export function Tip({
   hoverable = true,
   open,
   onOpenChange,
+  offset = 8,
   ...trigger
 }: {
   label: ReactNode;
@@ -38,6 +39,8 @@ export function Tip({
   /** 由调用方决定何时显示，例如点了暂时不能用的按钮；不给时照常跟着悬停与聚焦。 */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** 离触发元素多远；提示要越过一条边线时加大。 */
+  offset?: number;
 } & Omit<Tooltip.Trigger.Props, "render" | "children">) {
   // 别的触发器（菜单、小确认）把它当 render 时，传进来的属性与 ref 交给 Tooltip.Trigger，再落到 children 上。
   const empty = label === undefined || label === null || label === false || label === "";
@@ -53,7 +56,7 @@ export function Tip({
     >
       <Tooltip.Trigger {...trigger} render={children} />
       <Tooltip.Portal>
-        <Tooltip.Positioner className="k-positioner" side={side} align={align} sideOffset={8}>
+        <Tooltip.Positioner className="k-positioner" side={side} align={align} sideOffset={offset}>
           <Tooltip.Popup className="k-tip">
             {keys ? (
               <span className="k-tip-line">
