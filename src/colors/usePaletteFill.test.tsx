@@ -128,3 +128,28 @@ it("补的途中又导入几张：补完只放过读不出颜色的，新来的�
   await act(async () => {});
   expect(starts()).toBe(2);
 });
+
+// 后端同一份内容只补一次，剩余按内容数；墙上一张卡片算一张。
+it("同样的图在两个图库里各有一份：按墙上的张数决定拦不拦，写的张数和右下角相同", async () => {
+  fake.on("color_counts", () => ({ counts: [], palettes: { ready: 0, pending: 100, version: fill.version } }));
+  const step = (remaining: number): PaletteFillStatus => ({
+    state: "running",
+    filled: 50 - remaining,
+    failed: 0,
+    remaining,
+    version: fill.version,
+  });
+  fake.on("palette_fill_start", () => (fill = step(50)));
+  const { result } = hook(A);
+  await waitFor(() => expect(result.current.running).toBe(true));
+  await waitFor(() => expect(result.current.held).toBe(50));
+
+  // 剩 35 份内容，墙上还有 70 张没有颜色。
+  fill = step(35);
+  await act(() => pushStateChanged(["palette-fill"]));
+  await waitFor(() => expect(result.current.held).toBe(35));
+  // 剩 25 份、墙上 50 张：零星几张，放行。
+  fill = step(25);
+  await act(() => pushStateChanged(["palette-fill"]));
+  await waitFor(() => expect(result.current.held).toBeNull());
+});

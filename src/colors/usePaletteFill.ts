@@ -66,8 +66,8 @@ export function usePaletteFill({
   useMirrorErrorReport(counted.error, onError, isLensChanged);
 
   const [asking, setAsking] = useState(false);
-  /** 后端正在补的是哪里：回话到了才换，`fill` 里的剩余说的就是这里。 */
-  const [filling, setFilling] = useState("");
+  /** 后端正在补的是哪里、开始时墙上有几张没算完：回话到了才换，`fill` 里的剩余说的就是这里。 */
+  const [filling, setFilling] = useState({ place: "", pending: 0 });
   /** 各个位置补完以后仍算不出颜色的几张：走开再回来也不再为它们重启，不计入未就绪。 */
   const [spared, setSpared] = useState<Record<string, { batch: string; count: number }>>({});
   const begun = useRef({ place: "", stamp: "", total: 0 });
@@ -112,7 +112,7 @@ export function usePaletteFill({
     startPaletteFill(target, safe)
       .then(
         (status) => {
-          setFilling(at);
+          setFilling({ place: at, pending: coverage.pending });
           paletteFillMirror.accept(fillKey, status);
           // 回话可能比完成的通知晚到：再读一次，不停在旧的“正在补”上。
           paletteFillMirror.invalidate(fillKey);
@@ -141,10 +141,18 @@ export function usePaletteFill({
   ]);
 
   // 别处剩的几张不能当成这里剩的：刚走到一个新位置、后端还在补上一处时，按这里数出来的算。
-  const left = running && filling === place ? Math.min(missing, fill?.remaining ?? 0) : missing;
+  const mine = running && filling.place === place ? fill : null;
+  // 后端同一份内容只补一次，剩余按内容数；同样的图在两个图库里各有一份时，墙上还没算完的张数更多。
+  // 拦不拦看墙上的张数，写出来的用后端的剩余，和右下角同一个数。
+  const left = mine
+    ? Math.min(
+        missing,
+        Math.ceil((filling.pending * mine.remaining) / Math.max(1, mine.filled + mine.failed + mine.remaining)),
+      )
+    : missing;
   const working = running || asking;
   const stalled = useStalled(working ? `${place}/${fill?.filled}/${fill?.failed}/${fill?.remaining}/${asking}` : null);
   const bulk = isBulk(left, total);
-  const held = working && !stalled && bulk ? left : null;
+  const held = working && !stalled && bulk ? Math.min(left, mine?.remaining ?? left) : null;
   return { fill, coverage, running, bulk, held };
 }
