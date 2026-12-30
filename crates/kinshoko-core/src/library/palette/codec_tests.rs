@@ -163,3 +163,23 @@ fn whatever_is_accepted_encodes_back_to_the_same_bytes() {
     // 换一种 RGB 或权重仍然合法。
     assert!(accepted > 200);
 }
+
+#[test]
+fn checksum_matches_bitwise_crc_for_every_byte_and_position() {
+    for i in 0..ENCODED_PALETTE_LEN {
+        let mut bytes = [0; ENCODED_PALETTE_LEN];
+        for value in 0..=255 {
+            bytes[i] = value;
+            let mut crc = 0u8;
+            for (index, byte) in bytes.iter().enumerate() {
+                if index != CHECKSUM {
+                    crc ^= byte;
+                    for _ in 0..8 {
+                        crc = (crc << 1) ^ if crc & 0x80 == 0 { 0 } else { 7 };
+                    }
+                }
+            }
+            assert_eq!(checksum(&bytes), crc, "offset {i}, value {value}");
+        }
+    }
+}

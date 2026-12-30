@@ -66,6 +66,12 @@ fn layout(i: usize) -> (usize, usize, usize) {
 
 impl ImagePalette {
     pub fn encode(&self) -> [u8; ENCODED_PALETTE_LEN] {
+        let mut out = self.payload();
+        out[CHECKSUM] = checksum(&out);
+        out
+    }
+
+    fn payload(&self) -> [u8; ENCODED_PALETTE_LEN] {
         let mut out = [0; ENCODED_PALETTE_LEN];
         out[0] = VERSION;
         out[1] = if self.is_colourless() { 0 } else { COLOURED };
@@ -78,7 +84,6 @@ impl ImagePalette {
             out[at + 3..at + 6].copy_from_slice(&parts.to_le_bytes()[..3]);
             out[at + 6] = slot.weight;
         }
-        out[CHECKSUM] = checksum(&out);
         out
     }
 
@@ -95,7 +100,11 @@ impl ImagePalette {
         parse(bytes)
             .filter(ImagePalette::is_consistent)
             // 状态与槽对不上、空槽里有数时，重新编码得不到原来的字节。
-            .filter(|palette| palette.encode() == *bytes)
+            .filter(|palette| {
+                let mut canonical = palette.payload();
+                canonical[CHECKSUM] = bytes[CHECKSUM];
+                canonical == *bytes
+            })
             .ok_or(PaletteDecodeError::Contents)
     }
 
@@ -158,19 +167,25 @@ fn parse(bytes: &[u8; ENCODED_PALETTE_LEN]) -> Option<ImagePalette> {
 
 /// 校验字节以外全部字节的 CRC-8（多项式 0x07）：任何一个字节单独损坏都查得出。
 fn checksum(bytes: &[u8; ENCODED_PALETTE_LEN]) -> u8 {
-    bytes
+    const CRC: [u8; 256] = {
+        let mut table = [0; 256];
+        let mut i = 0;
+        while i < table.len() {
+            let mut crc = i as u8;
+            let mut bit = 0;
+            while bit < 8 {
+                crc = (crc << 1) ^ if crc & 0x80 == 0 { 0 } else { 7 };
+                bit += 1;
+            }
+            table[i] = crc;
+            i += 1;
+        }
+        table
+    };
+    bytes[..CHECKSUM]
         .iter()
-        .enumerate()
-        .filter(|&(i, _)| i != CHECKSUM)
-        .fold(0, |crc, (_, &byte)| {
-            (0..8).fold(crc ^ byte, |crc, _| {
-                if crc & 0x80 != 0 {
-                    crc << 1 ^ 0x07
-                } else {
-                    crc << 1
-                }
-            })
-        })
+        .chain(&bytes[CHECKSUM + 1..])
+        .fold(0, |crc, &byte| CRC[usize::from(crc ^ byte)])
 }
 
 #[cfg(test)]

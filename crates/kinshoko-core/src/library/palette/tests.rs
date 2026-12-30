@@ -410,3 +410,20 @@ fn palette_baseline_bytes() {
         );
     }
 }
+
+#[test]
+fn neutral_single_pixels_and_long_strips_have_identical_cards() {
+    for grey in [0, 128, 255] {
+        let pixel = |_, _| [grey, grey, grey, 255];
+        let card = extract_palette(&png(1, 1, pixel)).unwrap();
+        let slot = card.slots().next().unwrap();
+        assert_eq!(slot.rgb(), [grey; 3]);
+        assert_eq!((slot.area(), slot.share(), slot.weight()), (1.0, 1.0, 1.0));
+        assert!(slot.is_searchable());
+        for (w, h) in [(1, 16384), (16384, 1)] {
+            let strip = extract_palette(&png(w, h, pixel)).unwrap();
+            assert_eq!(strip.encode(), card.encode());
+            assert_eq!(ImagePalette::decode(&strip.encode()), Ok(card));
+        }
+    }
+}

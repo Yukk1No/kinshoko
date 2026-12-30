@@ -68,16 +68,18 @@ fn from_row(row: &Row) -> rusqlite::Result<ColourDescription> {
     };
     let cicp: Option<String> = row.get("cicp")?;
     let cicp = cicp.and_then(|s| {
-        let v: Vec<u8> = s.split('/').filter_map(|p| p.parse().ok()).collect();
-        match v[..] {
-            [primaries, transfer, matrix, full_range] => Some(Cicp {
-                primaries,
-                transfer,
-                matrix,
-                full_range: full_range != 0,
-            }),
-            _ => None,
-        }
+        let mut fields = s.split('/');
+        let cicp = Cicp {
+            primaries: fields.next()?.parse().ok()?,
+            transfer: fields.next()?.parse().ok()?,
+            matrix: fields.next()?.parse().ok()?,
+            full_range: match fields.next()? {
+                "0" => false,
+                "1" => true,
+                _ => return None,
+            },
+        };
+        fields.next().is_none().then_some(cicp)
     });
     Ok(ColourDescription {
         format: row.get("format")?,
@@ -137,4 +139,46 @@ pub(super) fn get(
         return Err(e.into());
     }
     Ok((description, sha, path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cicp_requires_four_valid_fields_in_position() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let read = |value: &str| {
+            conn.query_row(
+                "SELECT 'png' AS format, 8 AS bit_depth, 'rgb' AS colour_model,
+                        'cicp' AS declaration, NULL AS icc_sha256, ?1 AS cicp,
+                        0 AS alpha, 1 AS orientation, NULL AS hdr,
+                        0 AS hdr_metadata, 0 AS animated",
+                [value],
+                from_row,
+            )
+            .unwrap()
+            .cicp
+        };
+        for invalid in [
+            "9/x/16/0/1",
+            "9//16/0/1",
+            "9/16/0/1/",
+            "9/16/0/2",
+            "256/16/0/1",
+        ] {
+            assert_eq!(read(invalid), None, "{invalid}");
+        }
+        for full_range in [false, true] {
+            assert_eq!(
+                read(&format!("9/16/0/{}", u8::from(full_range))),
+                Some(Cicp {
+                    primaries: 9,
+                    transfer: 16,
+                    matrix: 0,
+                    full_range,
+                })
+            );
+        }
+    }
 }
