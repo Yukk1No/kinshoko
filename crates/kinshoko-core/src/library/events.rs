@@ -142,29 +142,18 @@ impl Pending {
     }
 
     fn add(&mut self, event: LibraryEvent) {
-        match event {
-            LibraryEvent::ListStale { .. } => self.list_stale = Some(event),
-            LibraryEvent::ImagesChanged {
-                library_id,
-                image_ids,
-            } => match &mut self.images {
-                Some(LibraryEvent::ImagesChanged {
-                    image_ids: merged, ..
-                }) => {
-                    for id in image_ids {
-                        if !merged.contains(&id) {
-                            merged.push(id);
-                        }
+        use LibraryEvent::*;
+        match (&mut self.images, event) {
+            (_, event @ ListStale { .. }) => self.list_stale = Some(event),
+            (_, event @ VocabularyChanged { .. }) => self.vocabulary = Some(event),
+            (Some(ImagesChanged { image_ids, .. }), ImagesChanged { image_ids: ids, .. }) => {
+                for id in ids {
+                    if !image_ids.contains(&id) {
+                        image_ids.push(id);
                     }
                 }
-                _ => {
-                    self.images = Some(LibraryEvent::ImagesChanged {
-                        library_id,
-                        image_ids,
-                    })
-                }
-            },
-            LibraryEvent::VocabularyChanged { .. } => self.vocabulary = Some(event),
+            }
+            (slot, event @ ImagesChanged { .. }) => *slot = Some(event),
             _ => unreachable!("只合并列表、图片与词表变化"),
         }
     }
@@ -202,6 +191,23 @@ mod tests {
             library_id: "L".into(),
             image_ids: ids.iter().map(|id| id.to_string()).collect(),
         }
+    }
+
+    #[test]
+    fn flush_preserves_first_seen_image_order_and_latest_revision() {
+        let stale = LibraryEvent::ListStale {
+            library_id: "L".into(),
+        };
+        let mut pending = Pending::default();
+        pending.add(vocabulary(1));
+        pending.add(images(&["b", "a"]));
+        pending.add(stale.clone());
+        pending.add(images(&["a", "c", "c"]));
+        pending.add(vocabulary(2));
+        let mut out = Vec::new();
+        pending.flush(&mut |event| out.push(event));
+        assert_eq!(out, [stale, images(&["b", "a", "c"]), vocabulary(2)]);
+        assert!(pending.is_empty());
     }
 
     /// 在另一个线程里按给定节奏发出事件，转发结果连同到达时刻一起收集。

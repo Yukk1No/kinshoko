@@ -110,11 +110,17 @@ pub enum ReferenceGroupsCause {
     NotReady,
 }
 
-impl From<GroupError> for ReferenceGroupsCause {
-    fn from(error: GroupError) -> Self {
-        ReferenceGroupsCause::Groups(error)
-    }
+macro_rules! from_cause {
+    ($target:ident, $($cause:ty => $variant:ident),+ $(,)?) => {$(
+        impl From<$cause> for $target {
+            fn from(error: $cause) -> Self {
+                Self::$variant(error)
+            }
+        }
+    )+};
 }
+
+from_cause!(ReferenceGroupsCause, GroupError => Groups);
 
 // 不上界面：原因交给界面时转成错误代码（error_projection），Display 只进日志
 impl fmt::Display for ReferenceGroupsCause {
@@ -148,21 +154,15 @@ pub enum TagDefinitionsCause {
     Catalog(Box<crate::tag_catalog::CatalogError>),
 }
 
-impl From<crate::portable_tags::InvalidTagDefinition> for TagDefinitionsCause {
-    fn from(problem: crate::portable_tags::InvalidTagDefinition) -> Self {
-        TagDefinitionsCause::Invalid(problem)
-    }
-}
+from_cause!(
+    TagDefinitionsCause,
+    crate::portable_tags::InvalidTagDefinition => Invalid,
+    serde_json::Error => Data,
+);
 
 impl From<crate::tag_catalog::CatalogError> for TagDefinitionsCause {
     fn from(error: crate::tag_catalog::CatalogError) -> Self {
         TagDefinitionsCause::Catalog(Box::new(error))
-    }
-}
-
-impl From<serde_json::Error> for TagDefinitionsCause {
-    fn from(error: serde_json::Error) -> Self {
-        TagDefinitionsCause::Data(error)
     }
 }
 
@@ -278,26 +278,10 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-impl From<std::io::Error> for Error {
-    fn from(e: std::io::Error) -> Self {
-        Error::Io(e)
-    }
-}
-
-impl From<rusqlite::Error> for Error {
-    fn from(e: rusqlite::Error) -> Self {
-        Error::Db(e)
-    }
-}
-
-impl From<rusqlite_migration::Error> for Error {
-    fn from(e: rusqlite_migration::Error) -> Self {
-        Error::Migration(e)
-    }
-}
-
-impl From<image::ImageError> for Error {
-    fn from(e: image::ImageError) -> Self {
-        Error::Image(e)
-    }
-}
+from_cause!(
+    Error,
+    std::io::Error => Io,
+    rusqlite::Error => Db,
+    rusqlite_migration::Error => Migration,
+    image::ImageError => Image,
+);

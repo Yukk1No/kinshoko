@@ -41,7 +41,13 @@ struct Armed {
     hits: AtomicU32,
 }
 
-fn armed() -> Option<&'static Armed> {
+impl Armed {
+    fn triggers(&self, point: &str) -> bool {
+        self.point == point && self.hits.fetch_add(1, Ordering::SeqCst) + 1 == self.nth
+    }
+}
+
+fn triggered(point: &str) -> bool {
     static ARMED: OnceLock<Option<Armed>> = OnceLock::new();
     ARMED
         .get_or_init(|| {
@@ -57,6 +63,7 @@ fn armed() -> Option<&'static Armed> {
             })
         })
         .as_ref()
+        .is_some_and(|armed| armed.triggers(point))
 }
 
 #[cfg(test)]
@@ -80,26 +87,20 @@ pub(super) fn interleave(point: &str) {
 
 /// 经过注入点 `point`。
 pub(crate) fn hit(point: &str) {
-    if let Some(armed) = armed()
-        && armed.point == point
-        && armed.hits.fetch_add(1, Ordering::SeqCst) + 1 == armed.nth
-    {
+    if triggered(point) {
         std::process::exit(EXIT_CODE);
     }
 }
 
 /// A fallible operation may simulate failure instead of terminating the subprocess.
 pub(super) fn fail(point: &str) -> bool {
-    if let Some(armed) = armed()
-        && armed.point == point
-        && armed.hits.fetch_add(1, Ordering::SeqCst) + 1 == armed.nth
-    {
-        if std::env::var("KINSHOKO_FAULT_ACTION").as_deref() == Ok("error") {
-            return true;
-        }
-        std::process::exit(EXIT_CODE);
+    if !triggered(point) {
+        return false;
     }
-    false
+    if std::env::var("KINSHOKO_FAULT_ACTION").as_deref() == Ok("error") {
+        return true;
+    }
+    std::process::exit(EXIT_CODE)
 }
 
 /// A transactional storage boundary. KINSHOKO_FAULT_ACTION=error returns SQLITE_FULL.
@@ -111,4 +112,17 @@ pub(crate) fn storage(point: &str) -> rusqlite::Result<()> {
         ));
     }
     Ok(())
+}
+
+#[test]
+fn only_matching_hits_count_towards_the_requested_occurrence() {
+    let fault = Armed {
+        point: IMPORT_AFTER_PENDING.into(),
+        nth: 2,
+        hits: AtomicU32::new(0),
+    };
+    assert!(!fault.triggers(IMPORT_AFTER_STAGING));
+    assert!(!fault.triggers(IMPORT_AFTER_PENDING));
+    assert!(fault.triggers(IMPORT_AFTER_PENDING));
+    assert!(!fault.triggers(IMPORT_AFTER_PENDING));
 }
