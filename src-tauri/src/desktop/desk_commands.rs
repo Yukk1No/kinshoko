@@ -9,6 +9,7 @@
 //! 新钉图一起打开，不加转场；之前是收起的（F4），新钉图也直接收起。窗口按桌面模块此刻的钉图对齐，
 //! 所以连按几次切换时，最后留在桌面上的只有最后那一次的钉图。
 
+use kinshoko_core::desktop::CaptureHistory;
 use kinshoko_core::reference_groups::{Desk, DeskLists, GroupError, Switched};
 use tauri::AppHandle;
 
@@ -38,7 +39,7 @@ pub(super) fn with_desk_only<T>(app: &AppHandle, f: impl FnOnce(&mut Desk) -> T)
 /// 在桌面模块上做一件事：先参考组、后钉图状态、再截图历史。
 pub(super) fn with_desk<T>(
     app: &AppHandle,
-    f: impl FnOnce(&mut Desk, &mut kinshoko_core::desktop::CaptureHistory) -> Result<T, GroupError>,
+    f: impl FnOnce(&mut Desk, &mut CaptureHistory) -> Result<T, GroupError>,
 ) -> Result<T, CommandError> {
     let _groups = lock(&state(app).groups);
     let mut store = lock(&state(app).store);
@@ -120,26 +121,28 @@ pub async fn desk_reference_groups(app: AppHandle) -> Result<DeskLists, CommandE
     blocking::command(move || with_desk(&app, |desk, _| desk.lists())).await
 }
 
-/// 整桌换成参考组 `group_id`，原来那一桌原样留着。
-#[tauri::command]
-pub async fn switch_reference_group(app: AppHandle, group_id: String) -> Result<(), CommandError> {
+async fn switch_desk(
+    app: AppHandle,
+    action: impl FnOnce(&mut Desk, &mut CaptureHistory) -> Result<Switched, GroupError> + Send + 'static,
+) -> Result<(), CommandError> {
     blocking::command(move || {
-        let switched = with_desk(&app, |desk, history| desk.switch_to(&group_id, history))?;
+        let switched = with_desk(&app, action)?;
         apply(&app, Some(switched));
         Ok(())
     })
     .await
 }
 
+/// 整桌换成参考组 `group_id`，原来那一桌原样留着。
+#[tauri::command]
+pub async fn switch_reference_group(app: AppHandle, group_id: String) -> Result<(), CommandError> {
+    switch_desk(app, move |desk, history| desk.switch_to(&group_id, history)).await
+}
+
 /// 清空桌面（“新建”）：原来那一组原样留着，之后钉下的第一张开一个新参考组。
 #[tauri::command]
 pub async fn new_reference_desk(app: AppHandle) -> Result<(), CommandError> {
-    blocking::command(move || {
-        let switched = with_desk(&app, |desk, history| desk.new_desk(history))?;
-        apply(&app, Some(switched));
-        Ok(())
-    })
-    .await
+    switch_desk(app, Desk::new_desk).await
 }
 
 /// [`repin_all_group_members`] 的结果：钉出了几张，几张钉不出来（原因进运行日志）。
@@ -259,11 +262,10 @@ pub(super) fn remove_desk_member(
             .remove_member(group_id, member_id, history)?
             .map(remember_pruned))
     })?;
-    let Some(token) = token else {
-        return Ok(None);
-    };
-    apply(app, None);
-    Ok(Some(token))
+    if token.is_some() {
+        apply(app, None);
+    }
+    Ok(token)
 }
 
 /// 参考组面板移出一个成员。是桌面上那组的成员时钉着它的钉图一起关掉，返回撤销凭据，能用
@@ -302,10 +304,7 @@ pub async fn undo_prune_unpinned(app: AppHandle, token: String) -> Result<(), Co
                 Err(e) => {
                     // 写不进时留着记录（里面可能有移出的截图仅剩的字节），可以再撤销一次；
                     // 这期间又移出了别的，就让给新的那次。
-                    LAST_PRUNED
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .get_or_insert((token.clone(), pruned));
+                    lock(&LAST_PRUNED).get_or_insert((token.clone(), pruned));
                     Err(e)
                 }
             }
@@ -368,12 +367,8 @@ pub async fn fold_into_previous(
     source_id: String,
     target_id: String,
 ) -> Result<(), CommandError> {
-    blocking::command(move || {
-        let switched = with_desk(&app, |desk, history| {
-            desk.fold_into_previous(&source_id, &target_id, history)
-        })?;
-        apply(&app, Some(switched));
-        Ok(())
+    switch_desk(app, move |desk, history| {
+        desk.fold_into_previous(&source_id, &target_id, history)
     })
     .await
 }
@@ -405,7 +400,7 @@ pub async fn split_off_reference_group(
             let to = split.to.clone();
             // 拆分已经落盘：换桌失败时也留着撤销记录，让钉图窗口跟上桌面，把错误和拆分一起交回去，
             // 前端照样给“撤销”。记录在桌面锁里登记，换位置的引用核对（#149）不会漏掉它。
-            *LAST_SPLIT.lock().unwrap_or_else(|e| e.into_inner()) = Some(split);
+            *lock(&LAST_SPLIT) = Some(split);
             Ok(Some((to, switched)))
         })?;
         let Some((to, switched)) = moved else {
@@ -432,17 +427,14 @@ pub async fn undo_split_off(app: AppHandle) -> Result<(), CommandError> {
     blocking::command(move || {
         // 记录在桌面锁里取出（同 [`undo_prune_unpinned`]）。
         let undone = with_desk(&app, |desk, history| {
-            let Some(split) = LAST_SPLIT.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+            let Some(split) = lock(&LAST_SPLIT).take() else {
                 return Ok(None);
             };
             match desk.undo_split(&split, history) {
                 Ok(switched) => Ok(Some(switched)),
                 Err(e) => {
                     // 并回失败时目标写回原样、什么都没移：留着记录可以再撤销一次。
-                    LAST_SPLIT
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .get_or_insert(split);
+                    lock(&LAST_SPLIT).get_or_insert(split);
                     Err(e)
                 }
             }
