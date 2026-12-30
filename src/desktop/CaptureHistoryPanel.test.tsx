@@ -229,6 +229,22 @@ describe("截图侧栏：单列画廊", () => {
     expect(document.querySelector(".capture-day-head")!.className).toContain("k-description");
   });
 
+  it("静置跨午夜只刷新相对日期，保留分组、焦点和选区", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const midnight = new Date(now).setHours(24, 0, 0, 0);
+    vi.setSystemTime(midnight - 100);
+    await show([entry("a", 1), entry("b", 1441)]);
+    fireEvent.click(within(tile("a")).getByRole("checkbox"));
+    const group = vi.spyOn(gallery, "captureDays");
+    const draw = vi.spyOn(gallery, "captureRatio");
+    act(() => vi.advanceTimersByTime(100));
+    expect(document.querySelector(".capture-day-head")?.textContent).toBe("昨天");
+    expect(group).not.toHaveBeenCalled();
+    expect(draw).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "a" }));
+    expect(document.activeElement).toBe(card("a"));
+    expect(card("a").getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("256 个日期段最多量 8 次，滚过分界线后按当前位置判断", () => {
     const list = document.createElement("div");
     let scroll = 0;

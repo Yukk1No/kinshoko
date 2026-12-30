@@ -68,6 +68,12 @@ function badges(nodes: HTMLElement[], host: DOMRect, offset: number) {
 type View = { host: DOMRect; theme: ExitTheme; offset: number };
 export function readWall(scroller: HTMLElement, ids: readonly string[], { host, theme, offset }: View) {
   const view = scroller.getBoundingClientRect();
+  const relative = ({ left, top, width, height }: DOMRect) => ({
+    x: left - host.left,
+    y: top - host.top,
+    width,
+    height,
+  });
   const nodes = scroller.querySelectorAll<HTMLElement>("[data-wall-item], [data-wall-control]");
   const controls = Map.groupBy(nodes, (node) => node.dataset.wallControl);
   const items = new Map((controls.get(undefined) ?? []).map((el) => [el.dataset.wallItem!, el]));
@@ -79,7 +85,7 @@ export function readWall(scroller: HTMLElement, ids: readonly string[], { host, 
     const face = el.querySelector<HTMLElement>(":scope > .stack-cover") ?? el;
     const rect = face.getBoundingClientRect();
     if (!intersects(rect, view)) continue;
-    const { left, top, width, height } = rect;
+    const box = relative(rect);
     const cs = getComputedStyle(face);
     const shape = cs.getPropertyValue("corner-shape");
     const bg = cs.backgroundColor;
@@ -87,12 +93,12 @@ export function readWall(scroller: HTMLElement, ids: readonly string[], { host, 
     const veiled = el.dataset.veiled === "true";
     const ready = veiled || (img?.complete && img.naturalWidth);
     const placeholder = ready ? null : face.querySelector<HTMLElement>(":scope > .card-placeholder");
-    const box = { id, width, height, x: left - host.left, y: top - host.top };
     const paint = { img, shape, veiled, veilCss: theme.veilCss };
     cards.push({
+      id,
       ...box,
       ...paint,
-      radius: parseBorderRadius(cs.borderRadius, width, height),
+      radius: parseBorderRadius(cs.borderRadius, box.width, box.height),
       cornerExponent: parseCornerExponent(shape),
       cardCss: bg && bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent" ? bg : theme.cardCss,
       placeholderUrl: placeholder?.style.backgroundImage.match(/url\(["']?(data:[^"')]+)["']?\)/)?.[1] ?? null,
@@ -104,8 +110,9 @@ export function readWall(scroller: HTMLElement, ids: readonly string[], { host, 
     for (const [id, el] of items) {
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height || r.bottom < view.top - 120 || r.top > view.bottom + 120) continue;
-      const cx = r.left - host.left + r.width / 2;
-      const cy = r.top - host.top + r.height / 2;
+      const { x, y, width, height } = relative(r);
+      const cx = x + width / 2;
+      const cy = y + height / 2;
       near.push({ id, el, cx, cy, prevLeft: el.style.left, prevTop: el.style.top });
     }
     return near;

@@ -26,13 +26,12 @@ import {
   emptySelectionModel,
   moveSelection,
   selectAllSelection,
-  type SelectionResult,
 } from "../ui/selectionModel";
 import { RetryNotice } from "../ui/RetryNotice";
 import { ScrollArea } from "../ui/ScrollArea";
 import { useToast } from "../ui/Toast";
 import { CaptureEmpty } from "./CaptureEmpty";
-import { captureDays, dayAt } from "./captureGallery";
+import { captureDays, dayAt, dayLabel } from "./captureGallery";
 import { CaptureDock, CaptureMenu, type CaptureMenuActions, type CaptureMenuTarget } from "./CaptureMenus";
 import { CapturePreview } from "./CapturePreview";
 import type { CaptureRequest, CaptureRequestHandled, OpenReference } from "./captureRequest";
@@ -60,8 +59,6 @@ function useThumbnailWidth(width: number) {
   }, [target, px]);
   return px;
 }
-
-const NO_SELECTION: SelectionResult = { model: emptySelectionModel, selected: new Set() };
 
 /**
  * 截图（#62 / #149）：最近的截图从新到旧排成一列，画幅保比例并封顶。点卡片钉住（桌面上已有就提到最前），
@@ -107,13 +104,31 @@ export function CaptureHistoryPanel({
   const collecting = useCaptureCollect(entries);
 
   const ids = useMemo(() => entries?.map((entry) => entry.id) ?? [], [entries]);
-  const today = new Date().setHours(0, 0, 0, 0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: captureDays 通过 i18n 生成当前语言的日期标签
-  const days = useMemo(() => captureDays(entries ?? [], today), [entries, today, i18n.language]);
-  const [selection, setSelection] = useState(NO_SELECTION);
+  const entry = (id: string) => entries?.find((e) => e.id === id) ?? null;
+  const groups = useMemo(() => captureDays(entries ?? []), [entries]);
+  const [today, setToday] = useState(() => new Date().setHours(0, 0, 0, 0));
+  useEffect(() => {
+    const midnight = new Date(today).setHours(24, 0, 0, 0);
+    const timer = window.setTimeout(() => setToday(new Date().setHours(0, 0, 0, 0)), midnight - Date.now());
+    return () => window.clearTimeout(timer);
+  }, [today]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: dayLabel reads the current locale
+  const days = useMemo(
+    () =>
+      groups.map(({ key, entries }) => ({
+        key,
+        entries,
+        label: groups.length > 1 ? dayLabel(key, today) : null,
+        // Invalidate memoized times without remounting focused cards.
+        clock: { isToday: key === today, currentYear: new Date(key).getFullYear() === new Date(today).getFullYear() },
+      })),
+    [groups, today, i18n.language],
+  );
+  const [selection, setSelection] = useState(() => clearSelection(emptySelectionModel));
   // 已删掉的不算选中。
   const selected = useMemo(() => new Set(ids.filter((id) => selection.selected.has(id))), [ids, selection.selected]);
   const multi = selected.size > 0;
+  const selectAll = () => setSelection((s) => selectAllSelection(s.model, ids));
   const clear = () => setSelection((s) => clearSelection(s.model));
   /** 回执只移除发起时这批里收成的截图，保留等待期间的勾选和取消。 */
   const afterCollect = (list: readonly string[]) => {
@@ -165,7 +180,6 @@ export function CaptureHistoryPanel({
       saving.providers.find((p) => p.registration.library.id === libraryId)?.registration.library.name ?? null,
     [saving.providers],
   );
-  const entry = (id: string) => entries?.find((e) => e.id === id) ?? null;
 
   const openReference = (shown: CaptureEntry) => {
     const first = shown.collected[0];
@@ -206,7 +220,7 @@ export function CaptureHistoryPanel({
       activate(id, e);
     },
     onToggle: (id) => {
-      setSelection((s) => clickSelection(s.model, ids, selected, id, { ctrlKey: true }));
+      activate(id, { ctrlKey: true });
       // 勾不占 Tab 位：点完把焦点交还卡片（同图片墙），Space、Enter 仍是看大图与打开，不是再点一次勾。
       if (root) tileOpen(id)(root)?.focus({ preventScroll: true });
     },
@@ -233,7 +247,7 @@ export function CaptureHistoryPanel({
     if (next.kind === "collect") collecting.collectTo([next.id]);
     else if (!entries) {
       if (!error) return;
-    } else if (!entries.some((e) => e.id === next.id)) toast.show({ title: t("revealGone"), tone: "info" });
+    } else if (!entry(next.id)) toast.show({ title: t("revealGone"), tone: "info" });
     else {
       const target = root && tileOpen(next.id)(root);
       if (!target) return;
@@ -280,58 +294,27 @@ export function CaptureHistoryPanel({
       target?.focus();
       target?.scrollIntoView({ block: "nearest" });
     };
-    switch (action) {
-      case "captures.open":
-        if (!id) return;
-        e.preventDefault();
-        activate(id);
-        return;
-      case "captures.preview":
-        if (!usable) return;
-        e.preventDefault();
-        togglePreview(id);
-        return;
-      case "captures.copy":
-        if (!usable) return;
-        e.preventDefault();
-        actions.copy(id);
-        return;
-      case "captures.delete":
-        if (multi) removeMany([...selected]);
-        else if (id) removeMany([id]);
-        else return;
-        e.preventDefault();
-        return;
-      case "captures.selectAll":
-        e.preventDefault();
-        setSelection((s) => selectAllSelection(s.model, ids));
-        return;
-      case "captures.stopSelecting":
-        if (!multi) return;
-        e.preventDefault();
-        e.stopPropagation();
-        clear();
-        return;
-      case "captures.previous":
-        step(-1);
-        return;
-      case "captures.next":
-        step(1);
-        return;
-    }
+    if (action === "captures.previous" || action === "captures.next")
+      return step(action === "captures.previous" ? -1 : 1);
+    if (action === "captures.open" && id) activate(id);
+    else if (action === "captures.preview" && usable) togglePreview(id);
+    else if (action === "captures.copy" && usable) actions.copy(id);
+    else if (action === "captures.delete" && (multi || id)) removeMany(multi ? [...selected] : [id!]);
+    else if (action === "captures.selectAll") selectAll();
+    else if (action === "captures.stopSelecting" && multi) {
+      e.stopPropagation();
+      clear();
+    } else return;
+    e.preventDefault();
   };
 
   // 右键：按点到哪里决定菜单（卡片、选中的几张或空白处）。
+  const canClean = useMemo(() => entries?.some((e) => e.collectionState === "uncollected") ?? false, [entries]);
   const [menuAt, setMenuAt] = useState<string | null>(null);
   const menuTarget: CaptureMenuTarget | null = (() => {
     if (!entries || entries.length === 0) return null;
     const shown = menuAt ? entry(menuAt) : null;
-    if (!shown)
-      return {
-        kind: "blank",
-        canSelectAll: true,
-        canClean: entries.some((e) => e.collectionState === "uncollected"),
-      };
+    if (!shown) return { kind: "blank", canSelectAll: true, canClean };
     if (multi && selected.has(shown.id))
       return { kind: "selection", ids: [...selected], collectBlocked: blockedFor(null) };
     return { kind: "card", entry: shown, issue: missing.get(shown.id), collectBlocked: blockedFor(shown) };
@@ -347,7 +330,7 @@ export function CaptureHistoryPanel({
     openInLibrary: openReference,
     remove: removeMany,
     pinMany: (list) => void actions.pinMany(list),
-    selectAll: () => setSelection((s) => selectAllSelection(s.model, ids)),
+    selectAll,
     clean: () => void actions.clearUncollected(),
   };
 
@@ -406,6 +389,7 @@ export function CaptureHistoryPanel({
                   {day.entries.map((shown) => (
                     <CaptureTile
                       key={shown.id}
+                      {...day.clock}
                       entry={shown}
                       selected={selected.has(shown.id)}
                       multi={multi}
