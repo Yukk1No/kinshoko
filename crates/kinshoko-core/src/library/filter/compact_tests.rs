@@ -489,3 +489,54 @@ fn orientation_refines_visible_tag_grade_and_time_matches() {
         BTreeSet::from(["i20".into()])
     );
 }
+
+#[test]
+fn empty_intersection_skips_remaining_tag_postings() {
+    use super::super::TAG_READS;
+
+    let f = fixture();
+    let conditions = tree(vec![
+        any(vec![tag("gone", &[])]),
+        none(vec![tag("t1", &[]), tag("t2", &[])]),
+    ]);
+    TAG_READS.set(0);
+    assert_eq!(check(&f, &conditions), [0; 32]);
+    assert_eq!(TAG_READS.get(), 1);
+}
+
+#[test]
+fn large_tag_expansion_matches_sql_beyond_the_parameter_limit() {
+    let f = fixture();
+    register(&f.db).unwrap();
+    let mut tags: Vec<_> = (0..33_000).map(|i| label(&format!("tag-{i}"))).collect();
+    tags.push(label("t1"));
+    let mut term = text("no filename matches this");
+    if let Term::Text { tags: hits, .. } = &mut term {
+        *hits = tags;
+    }
+    let query = tree(vec![any(vec![term])]);
+    let expected = tree(vec![any(vec![tag("t1", &[])])]);
+    let read = |tree| Library::read_matches(&f.db, &BrowseScope::All, tree, None).unwrap();
+    assert_eq!(read(&query), read(&expected));
+}
+
+#[test]
+fn large_folder_disjunction_matches_both_paths_with_overlapping_roots() {
+    let f = fixture();
+    f.db.execute_batch(
+        "INSERT INTO folder(id,name,parent_id,ord,created_at) VALUES
+         ('root','Root',NULL,0,0), ('child','Child','root',0,0);
+         INSERT INTO folder_member(folder_id,image_id,added_at) VALUES
+         ('root','i01',0), ('child','i02',0);",
+    )
+    .unwrap();
+    let folder = |id| Term::Folder {
+        id,
+        library_id: None,
+    };
+    let mut roots: Vec<_> = (0..1100).map(|i| folder(format!("absent-{i}"))).collect();
+    roots.extend([folder("root".into()), folder("child".into())]);
+    let query = tree(vec![any(roots)]);
+    let expected = BTreeSet::from(["i01".into(), "i02".into()]);
+    assert_eq!(check(&f, &query), xor(&expected));
+}

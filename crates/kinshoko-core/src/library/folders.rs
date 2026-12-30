@@ -132,7 +132,7 @@ pub(super) fn create(inner: &Inner, name: &str, parent: Option<&str>) -> Result<
         let id = uuid::Uuid::now_v7().simple().to_string();
         tx.prepare_cached(
             "INSERT INTO folder (id, name, parent_id, ord, created_at)
-             SELECT ?1, ?2, ?3, COUNT(*), ?4 FROM folder WHERE parent_id IS ?3",
+             SELECT ?1, ?2, ?3, coalesce(max(ord) + 1, 0), ?4 FROM folder WHERE parent_id IS ?3",
         )?
         .execute(params![id, name, parent, now_ms()])?;
         Ok(id)
@@ -195,7 +195,7 @@ pub(super) fn move_to(
 pub(super) fn delete(inner: &Inner, id: &str) -> Result<DeletedFolders, Error> {
     let id = id.to_owned();
     inner.write_holding(inner.import_folders.clone(), move |tx, receiving| {
-        let folders = subtree(tx, &id)?;
+        let mut folders = subtree(tx, &id)?;
         let root = folders.first().ok_or(Error::UnknownFolder)?;
         if folders.iter().any(|f| receiving.contains(&f.id)) {
             return Err(Error::FolderReceivingImport);
@@ -215,6 +215,14 @@ pub(super) fn delete(inner: &Inner, id: &str) -> Result<DeletedFolders, Error> {
         #[cfg(test)]
         tests::after_receiving_check(&id);
         let parent = root.parent_id.clone();
+        // Sync can leave gaps. Undo inserts into the renumbered siblings,
+        // so save the display position using the same tie-breakers as reorder.
+        folders[0].ord = tx
+            .prepare_cached(
+                "SELECT COUNT(*) FROM folder WHERE parent_id IS ?1
+                 AND (ord, created_at, id) < (?2, ?3, ?4)",
+            )?
+            .query_row(params![parent, root.ord, root.created_at, id], |r| r.get(0))?;
         let mut deleted = snapshot(tx, folders, &ids)?;
         // A root tombstone hides its smart descendants. Keep folder_id for undo.
         deleted.smart_roots = tx
@@ -244,11 +252,12 @@ pub(super) fn delete(inner: &Inner, id: &str) -> Result<DeletedFolders, Error> {
 
 // Parents must precede their children for foreign keys during undo.
 fn subtree(conn: &Connection, root: &str) -> Result<Vec<DeletedFolder>, Error> {
-    Ok(conn
+    // Each folder has one parent, so a reachable cycle must revisit the root.
+    let folders = conn
         .prepare_cached(
             "WITH RECURSIVE tree(id, depth) AS (
                 SELECT id, 0 FROM folder WHERE id=?1
-                UNION ALL SELECT f.id, depth+1 FROM folder f JOIN tree t ON f.parent_id=t.id
+                UNION ALL SELECT f.id, depth+1 FROM folder f JOIN tree t ON f.parent_id=t.id WHERE f.id<>?1
              ) SELECT id, name, parent_id, ord, created_at FROM folder JOIN tree USING(id)
                ORDER BY depth, ord, created_at, id",
         )?
@@ -261,7 +270,13 @@ fn subtree(conn: &Connection, root: &str) -> Result<Vec<DeletedFolder>, Error> {
                 created_at: row.get(4)?,
             })
         })?
-        .collect::<Result<_, _>>()?)
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(parent) = folders.first().and_then(|f| f.parent_id.as_ref())
+        && folders.iter().any(|f| &f.id == parent)
+    {
+        return Err(Error::FolderCycle);
+    }
+    Ok(folders)
 }
 
 fn snapshot(
@@ -337,9 +352,24 @@ pub(super) fn restore(inner: &Inner, deleted: DeletedFolders) -> Result<(), Erro
             return Err(Error::CaptureMoveConflict);
         }
         let root = deleted.folders.first().ok_or(Error::UnknownFolder)?;
+        // Receipts cross IPC. SQLite checks foreign keys after the entire
+        // INSERT, so even mutually referencing rows could otherwise pass.
+        let mut seen = std::collections::HashSet::with_capacity(deleted.folders.len());
+        seen.insert(&root.id);
+        for folder in &deleted.folders[1..] {
+            let parent = folder.parent_id.as_ref().ok_or(Error::UnknownFolder)?;
+            if !seen.contains(parent) || !seen.insert(&folder.id) {
+                return Err(Error::FolderCycle);
+            }
+        }
         let parent = match &root.parent_id {
-            Some(p) if ensure_folder(tx, p).is_ok() => Some(p.clone()),
-            _ => None,
+            Some(p) if seen.contains(p) => return Err(Error::FolderCycle),
+            Some(p) => match ensure_folder(tx, p) {
+                Ok(()) => Some(p.as_str()),
+                Err(Error::UnknownFolder) => None,
+                Err(err) => return Err(err),
+            },
+            None => None,
         };
         tx.prepare_cached(
             "INSERT INTO folder (id, name, parent_id, ord, created_at)
@@ -356,7 +386,7 @@ pub(super) fn restore(inner: &Inner, deleted: DeletedFolders) -> Result<(), Erro
         if restored != deleted.smart_roots.len() {
             return Err(Error::SmartFolderUndoStale);
         }
-        reorder(tx, parent.as_deref(), &root.id, Some(root.ord.max(0) as usize))?;
+        reorder(tx, parent, &root.id, Some(root.ord.max(0) as usize))?;
         tx.prepare_cached(
             "INSERT INTO folder_member (folder_id, image_id, added_at)
              SELECT j.value->>'folderId', i.id, j.value->>'addedAt'

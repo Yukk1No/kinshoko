@@ -268,6 +268,7 @@ pub(super) fn sql(tree: &ConditionTree, args: &mut Vec<Value>) -> String {
 
 fn condition(condition: &Condition, args: &mut Vec<Value>) -> String {
     let mut tags = BTreeSet::new();
+    let mut folders = BTreeSet::new();
     let mut terms = Vec::new();
     for term in &condition.any {
         match term {
@@ -276,11 +277,18 @@ fn condition(condition: &Condition, args: &mut Vec<Value>) -> String {
                 tags.extend(similar.iter().map(|s| s.tag.id.as_str()));
             }
             Term::Group { tags: members, .. } => tags.extend(members.iter().map(|t| t.id.as_str())),
+            Term::Folder { id, .. } => {
+                folders.insert(id.as_str());
+            }
             _ => terms.extend(non_tag_term(term, args)),
         }
     }
     // One IN clause keeps large tag groups within SQLite's expression depth limit.
     terms.extend(has_any_tag(tags.into_iter(), args));
+    if !folders.is_empty() {
+        let members = folder_matches(&folders, args);
+        terms.push(format!("image.id IN ({members})"));
+    }
     let any = if terms.is_empty() {
         "0".to_owned()
     } else {
@@ -300,15 +308,28 @@ fn param(args: &mut Vec<Value>, value: Value) -> String {
 
 /// 有其中任一有效标签。
 fn has_any_tag<'a>(ids: impl Iterator<Item = &'a str>, args: &mut Vec<Value>) -> Option<String> {
-    let list: Vec<String> = ids
-        .map(|id| param(args, Value::Text(id.to_owned())))
-        .collect();
-    (!list.is_empty()).then(|| {
-        format!(
-            "image.id IN (SELECT image_id FROM effective_tag_mat WHERE tag_id IN ({}))",
-            list.join(", ")
-        )
-    })
+    let ids: Vec<_> = ids.collect();
+    if ids.is_empty() {
+        return None;
+    }
+    // Bound the SQL and parameter count even for a broad text expansion.
+    let list = if ids.len() > 256 {
+        json_ids(&ids, args)
+    } else {
+        ids.into_iter()
+            .map(|id| param(args, Value::Text(id.to_owned())))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    Some(format!(
+        "image.id IN (SELECT image_id FROM effective_tag_mat WHERE tag_id IN ({list}))"
+    ))
+}
+
+fn json_ids(ids: &impl serde::Serialize, args: &mut Vec<Value>) -> String {
+    let json = serde_json::to_string(ids).expect("string array");
+    let parameter = param(args, Value::Text(json));
+    format!("SELECT value FROM json_each({parameter})")
 }
 
 /// 有效分级是其中任一档。没有分级的图记作 -1，排除时也留下。
@@ -380,11 +401,22 @@ fn image_text(needle: &str, scan_sources: bool) -> String {
     )
 }
 
-pub(super) fn folder_tree_members(root: &str) -> String {
+// A disjunction needs one walk, even for overlapping subtrees. UNION
+// visits each ID once and terminates on a corrupt cycle.
+fn folder_matches(folders: &BTreeSet<&str>, args: &mut Vec<Value>) -> String {
+    let roots = if folders.len() == 1 {
+        param(args, Value::Text(folders.first().unwrap().to_string()))
+    } else {
+        json_ids(folders, args)
+    };
+    folder_tree_members(&roots)
+}
+
+pub(super) fn folder_tree_members(roots: &str) -> String {
     format!(
         "WITH RECURSIVE descendants(id) AS (
-           SELECT id FROM folder WHERE id={root}
-           UNION ALL SELECT folder.id FROM folder JOIN descendants ON folder.parent_id=descendants.id
+           SELECT id FROM folder WHERE id IN ({roots})
+           UNION SELECT folder.id FROM folder JOIN descendants ON folder.parent_id=descendants.id
          ) SELECT image_id FROM folder_member WHERE folder_id IN (SELECT id FROM descendants)"
     )
 }
@@ -395,11 +427,7 @@ fn non_tag_term(term: &Term, args: &mut Vec<Value>) -> Option<String> {
             "image.id IN (SELECT image_id FROM tagging_state WHERE status = 'failed')".to_owned()
         }
         Term::Rating { rating } => return has_any_rating(&rating.ratings),
-        Term::Tag { .. } | Term::Group { .. } => return None,
-        Term::Folder { id, .. } => {
-            let members = folder_tree_members(&param(args, Value::Text(id.clone())));
-            format!("image.id IN ({members})")
-        }
+        Term::Tag { .. } | Term::Group { .. } | Term::Folder { .. } => return None,
         Term::SourceLink { text } => {
             let needle = fold(text.trim());
             if needle.is_empty() {
