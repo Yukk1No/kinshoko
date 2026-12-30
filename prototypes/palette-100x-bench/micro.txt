@@ -1,0 +1,26 @@
+MICRO large0.jpg 8 1 base 16 11762.2691 398.5778 167.8325 3511.808 793.6535 212.16 9.9343 0.9755
+MICRO large0.jpg 8 1 fast 16 4202.3099 37.1091 61.5171 1476.9411 723.1958 146.8729 2.5039 0.1239
+QUALITY jpgfast n=8 exact=8 accent=0 unpaired=0 paired=41 p50=0.00000 p95=0.00000 max=0.00000 queries=360 hits_fn_fp_nonempty_top1_slots_overlap_order=[1022, 0, 0, 317, 317, 966, 966, 317]
+MICRO large0.jpg 8 1 draft 16 705.5466 20.586 45.3109 501.8208 17.4995 75.8757 7.9964 0.769
+QUALITY jpgdraft n=8 exact=0 accent=2 unpaired=6 paired=38 p50=0.04375 p95=0.56975 max=0.64125 queries=360 hits_fn_fp_nonempty_top1_slots_overlap_order=[1022, 144, 66, 317, 151, 966, 809, 67]
+MICRO large0.jpg 8 1 tiny 16 4148.6459 27.2282 40.7811 1398.9598 751.5943 10.614 1.9088 0.1926
+QUALITY jpgtiny n=8 exact=0 accent=0 unpaired=0 paired=41 p50=0.00411 p95=0.22921 max=0.43706 queries=360 hits_fn_fp_nonempty_top1_slots_overlap_order=[1022, 71, 56, 317, 202, 966, 916, 142]
+MICRO large0.jpg 8 1 thumbnail 16 4612.542 66.0073 56.8972 1178.9484 32.6515 221.1365 17.1813 0.3241
+QUALITY jpgthumbnail n=8 exact=0 accent=1 unpaired=4 paired=39 p50=0.11253 p95=0.63443 max=0.64842 queries=360 hits_fn_fp_nonempty_top1_slots_overlap_order=[1022, 160, 93, 317, 133, 966, 793, 57]
+MICRO large0.png 8 1 base 16 13591.4988 106.9914 212.7271 6966.2695 1558.0983 294.8486 14.9455 0.2373
+MICRO large0.png 8 1 fast 16 10741.2688 335.1332 249.6457 6152.0956 938.4632 177.3222 32.3337 0.1796
+QUALITY pngfast n=8 exact=8 accent=0 unpaired=0 paired=41 p50=0.00000 p95=0.00000 max=0.00000 queries=342 hits_fn_fp_nonempty_top1_slots_overlap_order=[1027, 0, 0, 299, 299, 980, 980, 299]
+MICRO large0.png 8 1 tiny 16 10371.963 67.981 112.2502 5967.1751 1178.0701 31.8319 3.9608 0.1498
+QUALITY pngtiny n=8 exact=0 accent=0 unpaired=0 paired=41 p50=0.00306 p95=0.25272 max=0.43476 queries=342 hits_fn_fp_nonempty_top1_slots_overlap_order=[1027, 39, 48, 299, 211, 980, 928, 145]
+MICRO large0.png 8 1 thumbnail 16 9744.6744 154.6339 194.7193 5561.216 27.4642 152.4598 10.4925 0.1463
+QUALITY pngthumbnail n=8 exact=0 accent=0 unpaired=0 paired=41 p50=0.09486 p95=0.65240 max=0.74534 queries=342 hits_fn_fp_nonempty_top1_slots_overlap_order=[1027, 167, 103, 299, 142, 980, 809, 59]
+MICRO wall0.png 1 1 base 16 71.1478 0.5452 0.9692 39.6046 4.9456 11.3504 2.4971 0.0673
+MICRO wall0.png 1 4 fast 16 186.3983 0.0833 0.2937 54.1076 12.6831 29.8517 29.3269 0.1163
+MICRO wall0.png 100 1 base 16 11497.9578 141.9427 57.8814 2251.7066 629.733 2666.5798 85.0071 0.6633
+MICRO wall0.png 100 4 fast 16 2870.6821 89.7616 60.0317 2021.7417 673.3568 3341.7051 110.4219 2.3209
+MICRO wall0.png 100 1 thumbnail 16 7711.005 90.0104 56.0086 1210.5714 264.1296 2490.3148 56.266 2.0108
+QUALITY thumbnail n=100 exact=0 accent=17 unpaired=38 paired=495 p50=0.00718 p95=0.62429 max=0.99653 queries=2331 hits_fn_fp_nonempty_top1_slots_overlap_order=[65668, 8266, 5396, 2097, 382, 9755, 4970, 79]
+MICRO wall0.png 100 1 tiny 16 7191.6158 98.9612 77.9953 1994.2235 331.5642 225.0784 82.8168 0.9698
+QUALITY tiny n=100 exact=0 accent=10 unpaired=26 paired=501 p50=0.00404 p95=0.49221 max=0.99268 queries=2331 hits_fn_fp_nonempty_top1_slots_overlap_order=[65668, 3892, 5668, 2097, 717, 9755, 5501, 117]
+MICRO wall0.png 1000 1 base 16 68911.5991 2025.9985 487.2922 14930.1435 6267.5705 27034.6941 588.9984 28.3104
+MICRO wall0.png 1000 4 fast 16 18039.8046 1240.5674 858.4442 15554.1947 4906.2731 21687.0618 922.6274 51.3184

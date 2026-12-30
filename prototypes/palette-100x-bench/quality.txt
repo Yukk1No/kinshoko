@@ -1,0 +1,5 @@
+QUALITY draft n=8 exact=0 accent=1 unpaired=4 paired=39 p50=0.04717 p95=0.57029 max=0.63171 queries=369 hits_fn_fp_nonempty_top1_slots_overlap_order=[1073, 166, 85, 325, 128, 1015, 826, 60]
+QUALITY grid48 n=118 exact=34 accent=5 unpaired=14 paired=587 p50=0.00000 p95=0.44092 max=0.99268 queries=2583 hits_fn_fp_nonempty_top1_slots_overlap_order=[95466, 2928, 4663, 2377, 1218, 11231, 7884, 540]
+QUALITY reuse n=118 exact=118 accent=0 unpaired=0 paired=593 p50=0.00000 p95=0.00000 max=0.00000 queries=2583 hits_fn_fp_nonempty_top1_slots_overlap_order=[95466, 0, 0, 2377, 2377, 11231, 11231, 2377]
+QUALITY thumb192 n=118 exact=1 accent=11 unpaired=29 paired=581 p50=0.11869 p95=0.68662 max=0.88467 queries=2583 hits_fn_fp_nonempty_top1_slots_overlap_order=[95466, 10426, 6997, 2377, 654, 11231, 6350, 350]
+QUALITY thumb384 n=118 exact=28 accent=11 unpaired=31 paired=579 p50=0.00157 p95=0.56260 max=0.99621 queries=2583 hits_fn_fp_nonempty_top1_slots_overlap_order=[95466, 8976, 4536, 2377, 923, 11231, 6728, 473]
