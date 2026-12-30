@@ -279,12 +279,10 @@ pub fn observe_main_window(app: &AppHandle, save: bool) {
     let placement = {
         let mut placement = crate::sync::lock(&state.0);
         if let Some((maximized, size, position)) = observation {
-            placement.observe(maximized, size);
-            if let Some((monitor, point)) = position
-                && let Some(work) = work_area(&monitor)
-            {
-                placement.record_position(&work, [point.x, point.y]);
-            }
+            let bounds = position.as_ref().and_then(|(monitor, point)| {
+                work_area(monitor).map(|work| (work, [point.x, point.y]))
+            });
+            placement.observe(maximized, size, bounds);
         }
         save.then(|| placement.clone())
     };

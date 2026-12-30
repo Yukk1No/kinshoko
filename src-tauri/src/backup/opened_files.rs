@@ -29,8 +29,21 @@ fn kinshoko_files(args: &[String]) -> Vec<String> {
 }
 
 /// 把参数里的 Kinshoko 文件排进队列并通知主窗口；没有时什么也不做。
-pub(crate) fn receive_opened_files<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
-    let files = kinshoko_files(args);
+pub(crate) fn receive_opened_files<R: Runtime>(
+    app: &AppHandle<R>,
+    args: &[String],
+    cwd: Option<&Path>,
+) {
+    let mut files = kinshoko_files(args);
+    // Resolve relative arguments before enqueueing, without changing the
+    // resident process's working directory or touching the filesystem.
+    if let Some(cwd) = cwd.filter(|dir| dir.is_absolute()) {
+        for file in &mut files {
+            if Path::new(file).is_relative() {
+                *file = cwd.join(file.as_str()).to_string_lossy().into_owned();
+            }
+        }
+    }
     if files.is_empty() {
         return;
     }
