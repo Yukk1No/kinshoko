@@ -29,7 +29,7 @@ const GRID_GAP = 8;
 const GRID_CHROME = 84;
 const GRID_CHROME_COMPACT = 102;
 /** 比这窄的卡，头像右边放不下一整行近况和按钮：近况折两行，操作另起一行。窄不窄只在这里判断，样式跟 `data-compact`。 */
-const COMPACT_BELOW = 232;
+const COMPACT_BELOW = 240;
 const LIST_GAP = 6;
 const LIST_ROW = 48;
 const OVERSCAN = 2;
