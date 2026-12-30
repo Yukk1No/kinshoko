@@ -31,7 +31,7 @@ type Props = {
 
 /**
  * 找同色：平时只有颜料，选中的几段底下各有一道墨。指着一段颜料，它底下浮出“找同色 999+ 张”；
- * 再指到这句话上，写准确的张数和点了以后剩几张。点一下按这种颜色找，再点取消，不碰剪贴板；复制色号是点颜料本身。
+ * 再指到这句话上，写准确的张数和叠加后有几张。点一下按这种颜色找，再点取消，不碰剪贴板；复制色号是点颜料本身。
  */
 export function FindRow({ find, colors, hits, active, hot, onHot }: Props) {
   const { t } = useTranslation("colors");
@@ -94,7 +94,7 @@ export function FindRow({ find, colors, hits, active, hot, onHot }: Props) {
   );
 }
 
-/** 点了以后会怎样：已经在找的写“再点取消”；眼前不是整个图库时，写点了剩几张，数字和点下去的结果相同。 */
+/** 点了以后会怎样：眼前不是整个图库时，写叠加后或当前有几张，数字和点下去的结果相同；已经在找的不写。 */
 function After({ find: { search, source, narrowed }, hex, on }: { find: ColorFind; hex: string; on: boolean }) {
   const { t } = useTranslation("colors");
   const painted = search.list.length > 0;
@@ -104,8 +104,7 @@ function After({ find: { search, source, narrowed }, hex, on }: { find: ColorFin
     [on, full, narrowed, painted, search, hex],
   );
   const here = useColorCounts(source, next)?.[0];
-  if (on) return <span className="find-after">{t("card.undo")}</span>;
-  if (here === undefined || next.length === 0) return null;
+  if (on || here === undefined || next.length === 0) return null;
   return <b className="find-after">{t(painted ? "card.left" : "card.here", { count: here })}</b>;
 }
 

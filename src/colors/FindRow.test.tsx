@@ -170,25 +170,25 @@ describe("张数", () => {
     expect(row()[2].getAttribute("aria-label")).toContain("1,000");
   });
 
-  it("预告点了剩几张，点下去的条件就是预告的那组；尺寸行不动", async () => {
+  it("预告叠加后有几张，选中的只写同色张数，点下去的条件就是预告的那组；尺寸行不动", async () => {
     await card();
     await hover(0);
     expect(line()).toBe(`找同色 ${alone(HEXES[0])} 张`);
     fireEvent.click(row()[0]);
-    await waitFor(() => expect(line()).toBe(`同色 ${alone(HEXES[0])} 张 再点取消`));
+    await waitFor(() => expect(line()).toBe(`同色 ${alone(HEXES[0])} 张`));
     fireEvent.pointerLeave(row()[0]);
     await hover(3);
-    await waitFor(() => expect(line()).toMatch(/点了剩 \d+ 张/));
+    await waitFor(() => expect(line()).toMatch(/叠加后 \d+ 张/));
     expect(reading()).toBe("");
-    const promised = Number(/点了剩 (\d+) 张/.exec(line()!)![1]);
+    const promised = Number(/叠加后 (\d+) 张/.exec(line()!)![1]);
     fireEvent.click(row()[3]);
     expect(countOf(colorFilter(search.list, search.tolerance)!)).toBe(promised);
   });
 
-  it("在文件夹里时另写这里有几张", async () => {
+  it("在文件夹里时另写当前有几张", async () => {
     await card(FOLDER);
     await hover(1);
-    await waitFor(() => expect(line()).toContain(`这里有 ${alone(HEXES[1])} 张`));
+    await waitFor(() => expect(line()).toContain(`当前 ${alone(HEXES[1])} 张`));
   });
 });
 

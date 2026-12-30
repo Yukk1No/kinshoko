@@ -302,7 +302,7 @@ describe.runIf(browserAvailable())("colour search rendered geometry", () => {
     }
     const said = (name) => day.find((one) => one.name === name).words[0];
     expect(said("zh-CN 320 false paint")).toBe("找同色 999+ 张");
-    expect(said("zh-CN 280 false hot")).toBe("找同色 12,840 张 点了剩 12,840 张");
-    expect(said("zh-CN 200 false hot")).toBe("点了剩 12,840 张");
+    expect(said("zh-CN 280 false hot")).toBe("找同色 12,840 张 叠加后 12,840 张");
+    expect(said("zh-CN 200 false hot")).toBe("叠加后 12,840 张");
   });
 });

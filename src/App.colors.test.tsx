@@ -294,7 +294,7 @@ describe("旧图的颜色还没算完", () => {
     await hoverPreset("blue");
     expect((sent("color_counts").at(-1)!.query as WorkspaceQuery).paletteVersion).toBe(4);
 
-    fireEvent.click(screen.getByRole("button", { name: "点此更新" }));
+    fireEvent.click(screen.getByRole("button", { name: "更新结果" }));
     await waitFor(() => expect(queries().at(-1)!.paletteVersion).toBeUndefined());
     await rest();
     // 换过去以后又都用新的第 9 批。
@@ -306,7 +306,7 @@ describe("旧图的颜色还没算完", () => {
     await start();
     await click("greyPurple");
     await rest();
-    expect(screen.queryByRole("button", { name: "点此更新" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "更新结果" })).toBeNull();
     expect(sent("palette_fill_start")).toEqual([]);
   });
 });

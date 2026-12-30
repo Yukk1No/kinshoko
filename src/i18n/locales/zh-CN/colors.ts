@@ -74,9 +74,9 @@ export default {
     darkHuePurple: "深紫",
   },
   /** 选色区第一行：条件连起来读是一句话。 */
-  empty: "点一种颜色就开始找，可以接着点几种",
+  empty: "选一种颜色开始找，可多选",
   one: "画里有",
-  oneMore: "再点一种，就找两种都有的图",
+  oneMore: "再选一种叠加筛选",
   all: "同时有",
   any: "任选其一",
   and: "和",
@@ -94,7 +94,7 @@ export default {
   adjustMore: "微调",
   remove: "去掉{{name}}",
   tolerance: {
-    label: "找多宽",
+    label: "相近程度",
     tight: "很接近",
     medium: "差不多",
     broad: "同色系",
@@ -129,7 +129,7 @@ export default {
     pending_other: "还有 {{count, number}} 张图没算完颜色",
     ready_other: "{{count, number}} 张图刚算完颜色",
     stopped: "无法算完其余图的颜色：{{error}}",
-    refresh: "点此更新",
+    refresh: "更新结果",
   },
   /** 找不到图时。 */
   nothing: {
@@ -145,9 +145,8 @@ export default {
     found: "同色 {{count}} 张",
     label_other: "找{{name}}的图，库里有 {{count, number}} 张",
     labelPending: "找{{name}}的图",
-    undo: "再点取消",
-    left_other: "点了剩 {{count, number}} 张",
-    here_other: "这里有 {{count, number}} 张",
+    left_other: "叠加后 {{count, number}} 张",
+    here_other: "当前 {{count, number}} 张",
   },
   /** 看图取色。 */
   dropper: {
