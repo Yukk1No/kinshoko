@@ -1,3 +1,4 @@
+import { useLatestRequest } from "./useLatestRequest";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Name } from "../ui/Name";
 import { DialogShell } from "../ui/DialogShell";
@@ -18,7 +19,7 @@ import {
   useLibraryOptions,
   type ArtistChoices,
 } from "./artistOptions";
-import { normalizePixivArtistId } from "./pixivArtistId";
+import { artistIdOrRaw } from "./pixivArtistId";
 import { displayName } from "./rankingNames";
 import { UnofficialMark } from "./UnofficialMark";
 
@@ -31,13 +32,23 @@ type Lookup =
 /** 输入停下这么久才查：纯数字的每个前缀都是合法 ID，逐键查会白白消耗 pixiv 的请求节拍。 */
 const FIND_DELAY_MS = 400;
 
+function useArtistSave(message: (error: string) => string) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const start = () => {
+    setBusy(true);
+    setError(null);
+  };
+  const fail = (reason: unknown) => {
+    setError(message(errorText(reason)));
+    setBusy(false);
+  };
+  return { busy, error, start, fail };
+}
+
 /** 已订阅的画师 ID。 */
 export function subscribedArtists(list: Subscription[]): Set<string> {
-  return new Set(
-    list.flatMap((s) =>
-      s.target.kind === "pixivArtist" ? [normalizePixivArtistId(s.target.userId) ?? s.target.userId] : [],
-    ),
-  );
+  return new Set(list.flatMap((s) => (s.target.kind === "pixivArtist" ? [artistIdOrRaw(s.target.userId)] : [])));
 }
 
 /**
@@ -64,30 +75,31 @@ export function ArtistDialog({
   const fallback = defaultLibraryId ?? libraries.options[0]?.value ?? "";
   const [input, setInput] = useState("");
   const [lookup, setLookup] = useState<Lookup>({ kind: "idle" });
-  /** 第几次查找；输入改了也加一，晚到的旧结果对不上就丢掉。 */
-  const asked = useRef(0);
+  const requests = useLatestRequest();
   const inputRef = useRef<HTMLInputElement>(null);
   const [choices, setChoices] = useState<ArtistChoices>(() => initialChoices(""));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, start, fail } = useArtistSave((error) => t("failed", { error }));
   const chosen = { ...choices, libraryId: choices.libraryId || fallback };
   const showExplicit = explicitChoice(status);
   const found = lookup.kind === "found" ? lookup.artist : null;
-  const already = found !== null && subscribedArtists(list).has(normalizePixivArtistId(found.userId) ?? found.userId);
+  const already = found !== null && subscribedArtists(list).has(artistIdOrRaw(found.userId));
   const backlog = backlogOf(chosen);
 
-  const find = useCallback((text: string) => {
-    const request = ++asked.current;
-    setLookup({ kind: "finding" });
-    subscriptionFindArtist(text).then(
-      (artist) => {
-        if (request === asked.current) setLookup({ kind: "found", artist });
-      },
-      (e) => {
-        if (request === asked.current) setLookup({ kind: "failed", message: errorText(e) });
-      },
-    );
-  }, []);
+  const find = useCallback(
+    (text: string) => {
+      const isLatest = requests.begin();
+      setLookup({ kind: "finding" });
+      subscriptionFindArtist(text).then(
+        (artist) => {
+          if (isLatest()) setLookup({ kind: "found", artist });
+        },
+        (e) => {
+          if (isLatest()) setLookup({ kind: "failed", message: errorText(e) });
+        },
+      );
+    },
+    [requests],
+  );
   useEffect(() => {
     if (!input.trim()) return;
     const timer = setTimeout(() => find(input), FIND_DELAY_MS);
@@ -95,8 +107,7 @@ export function ArtistDialog({
   }, [input, find]);
   const subscribe = () => {
     if (!found || already || !backlog || !chosen.libraryId) return;
-    setBusy(true);
-    setError(null);
+    start();
     const options: ArtistOptions = {
       name: found.name,
       libraryId: chosen.libraryId,
@@ -104,13 +115,7 @@ export function ArtistDialog({
       includeManga: chosen.includeManga,
       backlog,
     };
-    onSubscribeArtist(found, options).then(
-      () => onClose(),
-      (e) => {
-        setError(t("failed", { error: errorText(e) }));
-        setBusy(false);
-      },
-    );
+    onSubscribeArtist(found, options).then(() => onClose(), fail);
   };
 
   return (
@@ -169,7 +174,7 @@ export function ArtistDialog({
                 disabled={busy}
                 spellCheck={false}
                 onChange={(e) => {
-                  asked.current++;
+                  requests.invalidate();
                   setInput(e.target.value);
                   setLookup({ kind: e.target.value.trim() ? "finding" : "idle" });
                 }}
@@ -240,27 +245,19 @@ export function ArtistSettingsDialog({
     includeManga: subscription.includeManga,
     includeExplicit: subscription.includeExplicit,
   }));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, start, fail } = useArtistSave((error) => t("saveFailed", { error }));
   // 不能选 R-18（没登录或账号没开 R-18）时不出现这一行，原来的选择照旧。
   const showExplicit = explicitChoice(status);
   const save = () => {
-    setBusy(true);
-    setError(null);
+    start();
     subscriptionSetOptions(
       subscription.id,
       showExplicit ? choices.includeExplicit : subscription.includeExplicit,
       choices.includeManga,
-    ).then(
-      (saved) => {
-        onSaved(saved);
-        onClose();
-      },
-      (e) => {
-        setError(t("saveFailed", { error: errorText(e) }));
-        setBusy(false);
-      },
-    );
+    ).then((saved) => {
+      onSaved(saved);
+      onClose();
+    }, fail);
   };
   return (
     <DialogShell

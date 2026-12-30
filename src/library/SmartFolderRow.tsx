@@ -1,47 +1,25 @@
 // 侧栏里智能文件夹的一行（docs/design/smart-folders.md 第 5 节）：从 smartFolderTree.tsx 分出来，数据与动作都在 SmartTree。
-import type { KeyboardEvent, PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { FolderSearch, FolderUp, FolderX, Pencil, SearchCheck } from "kubai-icons-react/line";
 import type { SmartFolder } from "../bindings/SmartFolder";
 import { FluidRow } from "../ui/FluidList";
 import { MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
-import { isMenuKey, openMenuAt } from "../ui/menuKey";
 import { Name } from "../ui/Name";
 import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
-import type { MixedNode } from "./folderMove";
+import { folderRowKey, type FolderRowProps } from "./folderRowKeys";
 import type { SmartTree } from "./smartFolderTree";
 import { SmartFolderQuery } from "./SmartFolderQuery";
 
 /** 智能文件夹的一行：样子与文件夹行相同，图标是 FolderSearch，张数算好再填；不接收拖来的图片。名字上悬停列出它的条件。 */
-export function SmartFolderRow({
-  tree,
-  node,
-  index,
-  depth,
-  parentId,
-  parent,
-  fold,
-  current,
-  onFold,
-  onRename,
-  onPointerDown,
-  onMoveKey,
-}: {
-  tree: SmartTree;
-  node: MixedNode;
-  index: number;
-  depth: number;
-  parentId: string | null;
-  parent: boolean;
-  fold: boolean;
-  current: boolean;
-  onFold: () => void;
-  onRename: () => void;
-  onPointerDown: (e: PointerEvent<HTMLButtonElement>) => void;
-  onMoveKey: (e: KeyboardEvent<HTMLButtonElement>) => boolean;
-}) {
+export function SmartFolderRow(
+  props: FolderRowProps & {
+    tree: SmartTree;
+    current: boolean;
+  },
+) {
+  const { tree, node, index, depth, parentId, parent, fold, current, onFold, onRename, onPointerDown } = props;
   const { t } = useTranslation("library");
   const folder = tree.folder(node.id) as SmartFolder;
   const count = tree.count(node.id);
@@ -79,19 +57,7 @@ export function SmartFolderRow({
               onBlur={(e) => delete e.currentTarget.dataset.quietFocus}
               onKeyDown={(e) => {
                 delete e.currentTarget.dataset.quietFocus;
-                if (onMoveKey(e)) return;
-                if (parent && !e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-                  if ((e.key === "ArrowLeft") !== fold) {
-                    e.preventDefault();
-                    onFold();
-                  }
-                } else if (e.key === "F2") {
-                  e.preventDefault();
-                  onRename();
-                } else if (isMenuKey(e)) {
-                  e.preventDefault();
-                  openMenuAt(e.currentTarget);
-                }
+                folderRowKey(e, props);
               }}
               data-kubai-trigger
             />

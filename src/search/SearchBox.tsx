@@ -25,7 +25,7 @@ import { useUiLang } from "../i18n";
 import { lensKey, useCandidates, useRatingCandidates, type Lens } from "./useCandidates";
 import { setTagApprox, editSharedApprox } from "../ipc";
 import { AddSimilar } from "./AddSimilar";
-import { inputLabel, resolvedTerm } from "./termResolution";
+import { appendTerm, inputLabel, resolvedTerm, tagInput } from "./termResolution";
 import { escapeKey } from "../keymap/escape";
 
 export { TagMarks, tagName, untranslatedHint } from "./tagLabel";
@@ -228,7 +228,7 @@ export const SearchBox = memo(function SearchBox({
         })),
         ...searchTagOptions(candidates, query).map((option) => ({
           ...option,
-          term: { kind: "tag" as const, id: option.tag.id, dismissed: [] },
+          term: tagInput(option.tag.id),
         })),
       ]
     : [];
@@ -236,14 +236,7 @@ export const SearchBox = memo(function SearchBox({
   const change = (conditions: SearchInput["conditions"]) => onChange({ ...input, conditions });
 
   const add = (term: TermInput, alternative: boolean) => {
-    const conditions = [...input.conditions];
-    const last = conditions.at(-1);
-    if (alternative && last) {
-      conditions[conditions.length - 1] = { ...last, any: [...last.any, term] };
-    } else {
-      conditions.push({ any: [term], negate: false });
-    }
-    change(conditions);
+    change(appendTerm(input.conditions, term, alternative));
     setText("");
   };
 

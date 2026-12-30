@@ -295,29 +295,7 @@ export function ViewerImages({
   );
 }
 
-/** 查看器右键菜单（#102 表“查看器”行，#114）：每项另有 dock 按钮或快捷键。 */
-export function ViewerMenu({
-  pin,
-  pinPart,
-  visible,
-  copy,
-  reveal,
-  reset,
-  flipped = false,
-  onToggleFlip,
-  grayscale,
-  onToggleGrayscale,
-  background,
-  setBackground,
-  inspectorOpen,
-  onToggleInspector,
-  onTrash,
-}: {
-  pin: (region: Region | null) => void;
-  pinPart: () => void;
-  visible: Region | null;
-  copy: () => void;
-  reveal: () => void;
+type ViewMenuProps = {
   reset: (next: "fit" | "pixels") => void;
   flipped?: boolean;
   onToggleFlip?: () => void;
@@ -327,6 +305,23 @@ export function ViewerMenu({
   setBackground: (background: Background) => void;
   inspectorOpen: boolean;
   onToggleInspector?: () => void;
+};
+
+/** 查看器右键菜单（#102 表“查看器”行，#114）：每项另有 dock 按钮或快捷键。 */
+export function ViewerMenu({
+  pin,
+  pinPart,
+  visible,
+  copy,
+  reveal,
+  onTrash,
+  ...view
+}: ViewMenuProps & {
+  pin: (region: Region | null) => void;
+  pinPart: () => void;
+  visible: Region | null;
+  copy: () => void;
+  reveal: () => void;
   onTrash?: () => void;
 }) {
   const { t } = useTranslation(["viewer", "common"]);
@@ -347,17 +342,7 @@ export function ViewerMenu({
         {t("common:image.copy")}
       </MenuItem>
       <MenuSeparator />
-      <ViewerViewMenuItems
-        reset={reset}
-        flipped={flipped}
-        onToggleFlip={onToggleFlip}
-        grayscale={grayscale}
-        onToggleGrayscale={onToggleGrayscale}
-        background={background}
-        setBackground={setBackground}
-        inspectorOpen={inspectorOpen}
-        onToggleInspector={onToggleInspector}
-      />
+      <ViewerViewMenuItems {...view} />
       <MenuItem icon={<FolderSearch size={14} strokeWidth={1.75} trigger="parent" />} onClick={reveal}>
         {t("common:image.reveal")}
       </MenuItem>
@@ -387,17 +372,7 @@ export function ViewerViewMenuItems({
   setBackground,
   inspectorOpen,
   onToggleInspector,
-}: {
-  reset: (next: "fit" | "pixels") => void;
-  flipped?: boolean;
-  onToggleFlip?: () => void;
-  grayscale?: boolean;
-  onToggleGrayscale?: () => void;
-  background: Background;
-  setBackground: (background: Background) => void;
-  inspectorOpen: boolean;
-  onToggleInspector?: () => void;
-}) {
+}: ViewMenuProps) {
   const { t } = useTranslation("viewer");
   return (
     <>
