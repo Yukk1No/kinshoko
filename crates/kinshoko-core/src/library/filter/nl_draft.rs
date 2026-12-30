@@ -25,30 +25,30 @@ const PHRASES: &[(DraftCondition, &[&str])] = &[
     (
         DraftCondition::Orientation(Orientation::Landscape),
         &[
-            "横图",
-            "横图比例",
-            "横長",
-            "壁纸比例",
-            "壁紙比率",
+            "\u{6a2a}\u{56fe}",
+            "\u{6a2a}\u{56fe}\u{6bd4}\u{4f8b}",
+            "\u{6a2a}\u{9577}",
+            "\u{58c1}\u{7eb8}\u{6bd4}\u{4f8b}",
+            "\u{58c1}\u{7d19}\u{6bd4}\u{7387}",
             "landscape",
             "wallpaper ratio",
         ],
     ),
     (
         DraftCondition::Orientation(Orientation::Portrait),
-        &["竖图", "縦長", "portrait"],
+        &["\u{7ad6}\u{56fe}", "\u{7e26}\u{9577}", "portrait"],
     ),
     (
         DraftCondition::Orientation(Orientation::Square),
-        &["方图", "正方形", "square"],
+        &["\u{65b9}\u{56fe}", "\u{6b63}\u{65b9}\u{5f62}", "square"],
     ),
     (
         DraftCondition::MinStars(4),
         &[
-            "四星以上",
-            "4星以上",
-            "星4以上",
-            "★4以上",
+            "\u{56db}\u{661f}\u{4ee5}\u{4e0a}",
+            "4\u{661f}\u{4ee5}\u{4e0a}",
+            "\u{661f}4\u{4ee5}\u{4e0a}",
+            "\u{2605}4\u{4ee5}\u{4e0a}",
             "4 stars or more",
             "4 stars and up",
             "at least 4 stars",
@@ -59,10 +59,10 @@ const PHRASES: &[(DraftCondition, &[&str])] = &[
     (
         DraftCondition::Stars(5),
         &[
-            "五星",
-            "5星",
-            "星5",
-            "★5",
+            "\u{4e94}\u{661f}",
+            "5\u{661f}",
+            "\u{661f}5",
+            "\u{2605}5",
             "five stars",
             "5 stars",
             "5-star",
@@ -70,20 +70,28 @@ const PHRASES: &[(DraftCondition, &[&str])] = &[
     ),
     (
         DraftCondition::Unassigned,
-        &["未归类", "未分類", "unassigned", "uncategorized"],
+        &[
+            "\u{672a}\u{5f52}\u{7c7b}",
+            "\u{672a}\u{5206}\u{985e}",
+            "unassigned",
+            "uncategorized",
+        ],
     ),
     (
         DraftCondition::LastSevenDays,
         &[
-            "最近七天",
-            "最近7天",
-            "過去7日間",
-            "直近7日間",
+            "\u{6700}\u{8fd1}\u{4e03}\u{5929}",
+            "\u{6700}\u{8fd1}7\u{5929}",
+            "\u{904e}\u{53bb}7\u{65e5}\u{9593}",
+            "\u{76f4}\u{8fd1}7\u{65e5}\u{9593}",
             "last 7 days",
             "last seven days",
         ],
     ),
-    (DraftCondition::ThisMonth, &["本月", "今月", "this month"]),
+    (
+        DraftCondition::ThisMonth,
+        &["\u{672c}\u{6708}", "\u{4eca}\u{6708}", "this month"],
+    ),
 ];
 
 fn word(byte: u8) -> bool {
@@ -117,7 +125,7 @@ impl Library {
         let mut pos = 0;
         while pos < normalized.len() {
             let ch = normalized[pos..].chars().next().unwrap();
-            let consumed = if matches!(ch, ' ' | ',' | '，' | '、' | ';' | '；') {
+            let consumed = if matches!(ch, ' ' | ',' | '\u{ff0c}' | '\u{3001}' | ';' | '\u{ff1b}') {
                 ch.len_utf8()
             } else if let Some((condition, len)) = recognize(&normalized, pos) {
                 draft.conditions.push(condition);
