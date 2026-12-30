@@ -6,6 +6,7 @@ import { overlayOpen } from "../keymap/overlay";
 import type { WorkspaceInspectorState } from "./useWorkspaceInspector";
 import type { WorkspaceProps } from "./workspaceProps";
 import { SafeIntentContext } from "../shell/safeIntent";
+import { type ColorSearch, NO_COLORS } from "../colors/colorSearch";
 import type { SearchKeep } from "./useSearchTree";
 import type { SearchInput } from "../bindings/SearchInput";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
@@ -31,6 +32,7 @@ type PendingJump = {
   cardId: string;
   scope: string;
   search: string;
+  colors: string;
   /** 定位时墙上是查找结果（要等条件解析成树）；为假时墙上没有查找条件。 */
   searched: boolean;
   /** 安全模式开关和它挡到哪一级。 */
@@ -50,6 +52,8 @@ export function useFolderJump({
   setWorkspaceScope,
   search,
   changeSearch,
+  colors,
+  changeColors,
   keep,
   invalidate,
   inspector,
@@ -70,6 +74,9 @@ export function useFolderJump({
   setWorkspaceScope: (scope: WorkspaceScope) => void;
   search: SearchInput;
   changeSearch: (next: SetStateAction<SearchInput>) => void;
+  /** 正在找的颜色：和查找条件一样，跳过去时清掉、返回时放回。 */
+  colors: ColorSearch;
+  changeColors: (next: ColorSearch) => void;
   keep: SearchKeep;
   invalidate: Invalidate;
   /** 详情面板正在整理的卡片在这里把图片编号换成墙上认的卡片编号。 */
@@ -114,6 +121,7 @@ export function useFolderJump({
     !!target &&
     (target.scope !== scope ||
       target.search !== JSON.stringify(search) ||
+      target.colors !== JSON.stringify(colors.list) ||
       target.lens !== lens ||
       (target.memory === null && !returnActive.current));
   /** 没定位到就收场：记给墙的位置换回原来的；墙在那之后自己记过新位置的不动。 */
@@ -132,11 +140,12 @@ export function useFolderJump({
   }, [stale, abandon]);
 
   /** 回到跳转前的范围和查找，尽量定位到原来那张图。 */
-  const restore = ({ search: before, scope: from, cardId, adopt }: SearchSnapshot) => {
+  const restore = ({ search: before, colors: painted, scope: from, cardId, adopt }: SearchSnapshot) => {
     abandon();
     openReference(null);
     setSources(null);
     changeSearch(before);
+    changeColors(painted);
     adopt();
     // 墙的结果会换掉，先把焦点交给仍挂着的外框，免得提示退场时带走焦点。
     host?.focus({ preventScroll: true });
@@ -147,14 +156,17 @@ export function useFolderJump({
       cardId,
       scope: JSON.stringify(from),
       search: JSON.stringify(before),
+      colors: JSON.stringify(painted.list),
       searched: before.conditions.length > 0,
       lens,
       memory: null,
     });
   };
   const vocabularyKey = keep.vocabularyKey;
+  /** 颜色留着的话，要找的那张图可能不在结果里。 */
+  const noColors: ColorSearch = colors.list.length ? { ...NO_COLORS, tolerance: colors.tolerance } : colors;
   const offerReturn = useSearchReturn(
-    { workspaceScope, search, lens, vocabularyKey, section, hidden, status },
+    { workspaceScope, search, colors, lens, vocabularyKey, section, hidden, status },
     restore,
   );
 
@@ -178,11 +190,13 @@ export function useFolderJump({
     const previous = loadStoredAnchor(key);
     const written = { id: card.id, delta: -TARGET_HEADROOM };
     saveStoredAnchor(key, written);
-    const adopt = keep.hold();
+    // 只按颜色找时没有要放回的树，照样给返回；什么都没在找就不给。
+    const adopt = search.conditions.length > 0 ? keep.hold() : colors.list.length > 0 ? () => {} : null;
     openReference(null);
     setSources(null);
     const cleared = search.conditions.length ? { conditions: [], exact: search.exact } : search;
     if (cleared !== search) changeSearch(cleared);
+    changeColors(noColors);
     setWorkspaceScope(next);
     invalidate({ kind: "scopeChanged" });
     // 只有从别处（截图页）跳过来才切页：切页会顺带打开侧栏。窗口窄时浮出的侧栏可能挡住目标图。
@@ -195,6 +209,7 @@ export function useFolderJump({
       cardId: card.id,
       scope: JSON.stringify(next),
       search: JSON.stringify(cleared),
+      colors: "[]",
       searched: false,
       lens,
       memory,
@@ -203,8 +218,8 @@ export function useFolderJump({
     // 条件还没解析出来时不给返回：拿不出对得上的结果。
     if (adopt && section === "browse")
       offerReturn(
-        { search, scope: workspaceScope, cardId: card.id, adopt },
-        { workspaceScope: next, search: cleared, lens, vocabularyKey, section, hidden, status },
+        { search, colors, scope: workspaceScope, cardId: card.id, adopt },
+        { workspaceScope: next, search: cleared, colors: noColors, lens, vocabularyKey, section, hidden, status },
       );
   };
 
@@ -221,11 +236,15 @@ export function useFolderJump({
     abandon();
     // 已经在全部图片里查这个标签：不重新查，但照样选中并定位这张图（查看器里看的可能是一摞里的某一页，
     // 也可能是从来源按钮打开的另一张）。
-    const moving = section !== "browse" || JSON.stringify([workspaceScope, search]) !== JSON.stringify([next, wanted]);
+    const moving =
+      section !== "browse" ||
+      colors.list.length > 0 ||
+      JSON.stringify([workspaceScope, search]) !== JSON.stringify([next, wanted]);
     // 原来没有查找条件（比如在智能文件夹里）：返回时没有要放回的树。
     const adopt = search.conditions.length > 0 ? keep.hold() : () => {};
     if (moving) {
       changeSearch(wanted);
+      changeColors(noColors);
       setWorkspaceScope(next);
       invalidate({ kind: "scopeChanged" });
       if (section !== "browse") onOpenBrowse();
@@ -237,6 +256,7 @@ export function useFolderJump({
       cardId: card.id,
       scope: JSON.stringify(next),
       search: JSON.stringify(wanted),
+      colors: "[]",
       searched: true,
       lens,
       memory: null,
@@ -244,9 +264,34 @@ export function useFolderJump({
     // 和点文件夹一样：从别的页面跳过来、原来的条件还没解析出来时不给返回。
     if (moving && adopt && section === "browse")
       offerReturn(
-        { search, scope: workspaceScope, cardId: card.id, adopt },
-        { workspaceScope: next, search: wanted, lens, vocabularyKey, section, hidden, status },
+        { search, colors, scope: workspaceScope, cardId: card.id, adopt },
+        { workspaceScope: next, search: wanted, colors: noColors, lens, vocabularyKey, section, hidden, status },
         "tag",
+      );
+  };
+
+  /** 看图取色点“找同色”：离开查看器，到整个图库里只找这一种颜色，给一条能退回来的提示。 */
+  const searchColor = (hex: string, cardId: string, title: string) => {
+    const next: WorkspaceScope = { kind: "all" };
+    const cleared = search.conditions.length ? { conditions: [], exact: search.exact } : search;
+    const wanted: ColorSearch = { list: [{ hex, any: false }], cur: 0, tolerance: colors.tolerance };
+    openReference(null);
+    setSources(null);
+    abandon();
+    const moving =
+      JSON.stringify([workspaceScope, search.conditions, colors.list]) !== JSON.stringify([next, [], wanted.list]);
+    if (!moving) return;
+    const adopt = search.conditions.length > 0 ? keep.hold() : () => {};
+    if (cleared !== search) changeSearch(cleared);
+    changeColors(wanted);
+    setWorkspaceScope(next);
+    invalidate({ kind: "scopeChanged" });
+    if (adopt)
+      offerReturn(
+        { search, colors, scope: workspaceScope, cardId, adopt },
+        { workspaceScope: next, search: cleared, colors: wanted, lens, vocabularyKey, section, hidden, status },
+        "color",
+        title,
       );
   };
 
@@ -262,6 +307,7 @@ export function useFolderJump({
   return {
     context,
     searchTag,
+    searchColor,
     // 查找结果里定位（返回查找、点标签查找）：要等条件按现在的查找解析成树，墙上才是查找结果；在那之前墙按
     // 旧条件读到的结果里没有这张图，不算没找到。
     reveal:

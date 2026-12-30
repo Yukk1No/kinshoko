@@ -30,7 +30,7 @@ describe("useSealRelease 引用稳定", () => {
     const revealedHistory: ReadonlySet<string>[] = [];
 
     const store: WallStore = {
-      now: () => ({ cards: [], cursor: null, total: null, stacked: 0, error: null, openSet: null }),
+      now: () => ({ cards: [], cursor: null, total: null, stacked: 0, error: null, openSet: null, palettes: null }),
       update: () => {},
     };
 

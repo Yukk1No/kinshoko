@@ -116,6 +116,12 @@ const TRAY = "罗盘托盘窄，提示居中，不是左对齐的列表档";
 const PICKER = "查找浮层里的一行，字号与左右边距同选项行";
 const BARE: Exemption[] = [
   {
+    file: "src/colors/Trays.tsx",
+    scope: "Trays",
+    prop: "span",
+    reason: "选色区里条件那句话的开头，下面就是能点的颜色，不是空状态",
+  },
+  {
     file: "src/library/SealedImportPreview.tsx",
     scope: "SealedImportPreview",
     prop: "p",

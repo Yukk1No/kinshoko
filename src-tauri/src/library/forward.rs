@@ -38,6 +38,7 @@ pub(super) fn forward_events<R: Runtime>(
     let started = std::time::Instant::now();
     let events = library.events();
     *lock(&state.reference) = library.take_reference_lens();
+    state.session.cancel_palette_fill();
     // 刚成为活动库的库不再经只读视角读取；其他库按需重开。
     state.release_readers();
     state.search().invalidate();

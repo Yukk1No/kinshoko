@@ -2,7 +2,7 @@
 // 页面上跑的是正式程序的 <App />（src/ 原样引用，尺寸与正式程序一致），后端换成 backend.ts 的样本数据；
 // 方案只是叠在最后的一张样式表 variants.css，按 <html data-variant> 生效。一次性代码，不进正式程序。
 import { createRoot } from "react-dom/client";
-import { installBackend } from "./backend";
+import { installBackend, loadCatalog } from "./backend";
 import { mountFolders } from "./Folders";
 import { mountTree } from "./Tree";
 import { mountGroups } from "./Groups";
@@ -10,6 +10,7 @@ import { Specimen } from "./Specimen";
 import { Switcher, readPose } from "./Switcher";
 
 installBackend();
+await loadCatalog();
 
 const pose = readPose();
 document.documentElement.dataset.view = "main";

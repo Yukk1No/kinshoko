@@ -294,6 +294,7 @@
 .smart-folder-tag-name {
   padding-left: 2px;
   font-weight: 500;
+  word-break: keep-all;
   overflow-wrap: anywhere;
 }
 
@@ -306,6 +307,14 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 8px;
+}
+/* 只让名称收窄，去掉哪个条件和还能收几张都要看得见。 */
+.smart-folder-removals .k-btn {
+  max-width: 100%;
+}
+.smart-folder-removals .k-label {
+  display: flex;
+  align-items: baseline;
 }
 .smart-folder-removals:empty {
   display: none;

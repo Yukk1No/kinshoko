@@ -146,6 +146,301 @@ fn a_reopened_wall_reuses_the_global_order_and_rechecks_every_source() {
 }
 
 #[test]
+fn a_reopened_source_can_seal_a_warm_wall_at_the_same_revisions() {
+    reopen_rated_copy(false);
+}
+
+#[test]
+fn a_reopened_source_can_seal_the_wall_when_another_library_changes() {
+    reopen_rated_copy(true);
+}
+
+// The list counter is internal. Only observe it, never reset either revision.
+fn revisions(library: &Library) -> (i64, i64) {
+    let db = rusqlite::Connection::open_with_flags(
+        library.info().root.join("library.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let list = db
+        .query_row("SELECT value FROM list_revision", [], |r| r.get(0))
+        .unwrap();
+    (list, library.vocabulary_revision().unwrap())
+}
+
+fn reopen_rated_copy(change_a: bool) {
+    use kinshoko_core::library::Error;
+    use kinshoko_core::tag_catalog::CatalogError;
+
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let b = device.create(&dir.path().join("b"), "B").unwrap();
+    let shared = files(dir.path(), &[&a, &b], 10);
+    let control = files(dir.path(), &[&a], 20);
+    let extra = files(dir.path(), &[&b], 30);
+    let aid = a.info().id;
+    let source = device.libraries().last().unwrap().clone();
+    assert_eq!(source.id, b.info().id);
+    drop((a, b));
+
+    // Moving leaves two complete copies (ADR 0023). Each crosses the safe-mode
+    // threshold once, on opposite images, so both vocabulary revisions advance.
+    // Trash the B-only image in both copies to keep it off the live wall.
+    let staged = device
+        .plan_move(&source, dir.path(), "moved")
+        .unwrap()
+        .stage(None, |_, _| true)
+        .unwrap();
+    let moved = device.commit_move(staged).unwrap();
+    let rate = |library: &Library, ids: &[String], rating| {
+        library.set_safe_mode(false);
+        let edit = ImageEdit::SetRating { rating };
+        library.edit(ids, &[edit]).unwrap();
+    };
+    let copy = device.switch(&moved.id).unwrap();
+    rate(&copy, &shared[1..], ContentRating::Explicit);
+    rate(&copy, &extra, ContentRating::General);
+    copy.edit(&extra, &[ImageEdit::Delete]).unwrap();
+    drop(copy);
+    let original = device.register(&source.root).unwrap();
+    rate(&original, &shared[1..], ContentRating::General);
+    rate(&original, &extra, ContentRating::Explicit);
+    original.edit(&extra, &[ImageEdit::Delete]).unwrap();
+    drop(original);
+    let check_b = |device: &DeviceLibraries, rating| {
+        assert!(device.libraries().contains(&source));
+        let b = device.read(&source.id).unwrap();
+        b.set_safe_mode(false);
+        assert_eq!(b.image(&shared[1]).unwrap().rating.manual, Some(rating));
+        revisions(&b)
+    };
+    let before = check_b(&device, ContentRating::General);
+    let other = revisions(&device.read(&aid).unwrap());
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    let gate = std::sync::Arc::default();
+    let mut wall = Workspace::open_with_gate(&app, std::sync::Arc::clone(&gate)).unwrap();
+    let q = WorkspaceQuery {
+        limit: 10,
+        ..query()
+    };
+    let scope = device.safe_mode_scope();
+    let access = |id: &str| gate.authorize(&aid, id, true, scope);
+    let warm = wall.browse(&device, &mut catalog, &q, true).unwrap();
+    assert_eq!(warm.total, 2);
+    assert!(warm.cards.iter().any(|card| card.sources.len() == 2));
+    assert!(matches!(access(&shared[0]), Some(Ok(_))));
+    let builds = wall.browse_builds();
+    let pending = wall.browse_rows(&device, &mut catalog, &q, true).unwrap();
+    assert_eq!(wall.browse_builds(), builds);
+
+    // Switching releases the held readers. The move alone changes the registered path.
+    // Simulate an external drive swap or manual folder replacement before the next browse.
+    let a = device.switch(&aid).unwrap();
+    wall.release_readers();
+    assert!(access(&shared[0]).is_none());
+    std::fs::rename(&source.root, dir.path().join("away")).unwrap();
+    std::fs::rename(&moved.root, &source.root).unwrap();
+    assert_eq!(check_b(&device, ContentRating::Explicit), before);
+    if change_a {
+        rate(&a, &control, ContentRating::General);
+    }
+    assert_eq!(revisions(&a) != other, change_a);
+
+    // Capture the first safe browse and its grant before any other snapshot request.
+    let page = wall.browse(&device, &mut catalog, &q, true).unwrap();
+    let grants = || {
+        let vetoed = matches!(access(&shared[0]), Some(Err(Error::UnknownImage)));
+        let allowed = matches!(access(&control[0]), Some(Ok(_)));
+        (vetoed, allowed)
+    };
+    let first_gate = grants();
+    let adult = |workspace: &mut Workspace, catalog: &mut TagCatalog| {
+        workspace
+            .card(&device, catalog, &aid, &shared[0], false)
+            .unwrap()
+            .adult
+    };
+    let reopened = (adult(&mut wall, &mut catalog), page.total, page.cards);
+    let retry = wall.browse(&device, &mut catalog, &q, true).unwrap();
+    let repeated = (adult(&mut wall, &mut catalog), retry.total, retry.cards);
+    let retry_gate = grants();
+    let expired = matches!(
+        wall.confirm(&device, &mut catalog, pending),
+        Err(CatalogError::Library(Error::CursorExpired))
+    );
+
+    // A fresh workspace can rewrite the durable inventory. Consult it last.
+    let mut cold = Workspace::open(&app).unwrap();
+    let page = cold.browse(&device, &mut catalog, &q, true).unwrap();
+    let fresh = (adult(&mut cold, &mut catalog), page.total, page.cards);
+    assert!(fresh.0);
+    assert_eq!(fresh.1, 1);
+    assert_eq!(fresh.2[0].image_id, control[0]);
+    assert_eq!(
+        (reopened.0, reopened.1, first_gate, retry_gate, expired),
+        (fresh.0, fresh.1, (true, true), (true, true), true),
+        "change_a={change_a}: adult, total, (shared veto, control grant) twice, page expired"
+    );
+    assert_eq!(reopened, fresh);
+    assert_eq!(repeated, fresh);
+
+    // Putting the original copy back must also lift the veto at the same revisions.
+    drop(cold);
+    wall.release_readers();
+    std::fs::rename(&source.root, &moved.root).unwrap();
+    std::fs::rename(dir.path().join("away"), &source.root).unwrap();
+    assert_eq!(check_b(&device, ContentRating::General), before);
+    let restored = wall.browse(&device, &mut catalog, &q, true).unwrap();
+    assert_eq!(restored.cards, warm.cards);
+    assert!(matches!(access(&shared[0]), Some(Ok(_))));
+}
+
+#[test]
+fn a_late_folder_page_cannot_replace_newer_results_after_reopening_the_same_library() {
+    use kinshoko_core::WorkspaceSession;
+    use kinshoko_core::library::{SafeMode, TagTranslations};
+    use kinshoko_core::search::CatalogSearch;
+    use kinshoko_core::session::WorkspaceLensError;
+    use kinshoko_core::workspace::PendingPage;
+    use kinshoko_core::workspace::selection::SelectionSeed;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let app = root.join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let library = device.create(&root.join("lib"), "L").unwrap();
+    let ids = [11, 22, 33, 44, 55, 66].map(|v| files(root, &[&library], v).remove(0));
+    let index = |id: &str| ids.iter().position(|i| i == id).unwrap();
+    let x = library.create_folder("X", None).unwrap();
+    let y = library.create_folder("Y", None).unwrap();
+    let source = device.libraries()[0].clone();
+    drop(library);
+
+    // Both copies have the same ordered originals. Only folder membership differs.
+    let staged = device
+        .plan_move(&source, root, "copy")
+        .unwrap()
+        .stage(None, |_, _| true)
+        .unwrap();
+    let moved = device.commit_move(staged).unwrap();
+    assert_eq!(moved.id, source.id);
+    let seed = |library: &Library, start: usize| {
+        for (folder_id, i) in [(x.clone(), start), (y.clone(), 2 - start)] {
+            let edit = ImageEdit::AddToFolder { folder_id };
+            library.edit(&ids[i..i + 2], &[edit]).unwrap();
+        }
+        revisions(library)
+    };
+    let rev = seed(&device.switch(&moved.id).unwrap(), 2);
+    assert_eq!(seed(&device.register(&source.root).unwrap(), 0), rev);
+    assert!(device.libraries().contains(&source));
+    drop(device);
+
+    let open = || {
+        let search = CatalogSearch::new(
+            app.clone(),
+            TagTranslations::default(),
+            BuiltinApproxTable::bundled(),
+        );
+        let safe = SafeMode::new(true, Default::default());
+        WorkspaceSession::new(app.clone(), safe, search)
+    };
+    let folder = |id| WorkspaceQuery {
+        scope: WorkspaceScope::Library {
+            library_id: source.id.clone(),
+            scope: BrowseScope::FolderTree { id },
+        },
+        ..query()
+    };
+    let (x, y) = (folder(x), folder(y));
+    let session = open();
+    let read = |q: &WorkspaceQuery| {
+        session
+            .browse(true, q, PendingPage::fill_placeholders)
+            .unwrap()
+    };
+    let first = read(&x);
+    assert_eq!(index(&first.cards[0].image_id), 1);
+    let mut old_x = x.clone();
+    old_x.cursor = Some(first.next_cursor.unwrap());
+
+    // Pause the old Y outside the locks. Simulate a drive swap, then publish
+    // both new folders before the older request gets to confirm its page.
+    let mut attempts = 0;
+    let mut newer = None;
+    let late = session
+        .browse(true, &y, |pending, gate| {
+            pending.fill_placeholders(gate);
+            attempts += 1;
+            if attempts == 1 {
+                session.release_readers();
+                std::fs::rename(&source.root, root.join("away")).unwrap();
+                std::fs::rename(&moved.root, &source.root).unwrap();
+                assert_eq!(index(&read(&x).cards[0].image_id), 3);
+                assert_eq!(index(&read(&y).cards[0].image_id), 1);
+                newer = Some(session.browse_packed(true, &y).unwrap());
+            }
+        })
+        .unwrap();
+
+    assert_eq!(late.total, 2);
+    let mut next = y.clone();
+    next.cursor = Some(late.next_cursor.unwrap());
+    let grant = session.grant();
+    let selection = session
+        .freeze_selection_from(grant, &next, SelectionSeed::All)
+        .unwrap();
+    let frozen = session
+        .resolve_for_action(grant, selection.handle, None, 10, |chunk| {
+            chunk
+                .targets
+                .iter()
+                .map(|target| index(&target.image_id))
+                .collect::<Vec<_>>()
+        })
+        .unwrap();
+    let pages = [
+        index(&late.cards[0].image_id),
+        index(&read(&next).cards[0].image_id),
+    ];
+    let json: serde_json::Value =
+        serde_json::from_str(&session.browse_json(true, &y).unwrap().1).unwrap();
+    let hot = index(json["cards"][0]["imageId"].as_str().unwrap());
+    let packed_ok = session.browse_packed(true, &y).unwrap() == newer.unwrap();
+    let expired = |q: &WorkspaceQuery| {
+        matches!(
+            session.browse(true, q, PendingPage::fill_placeholders),
+            Err(WorkspaceLensError::CursorExpired)
+        )
+    };
+    let old_x_expired = expired(&old_x);
+
+    // A fresh session may update durable facts. Consult it after all warm reads.
+    let all_y = WorkspaceQuery { limit: 2, ..y };
+    let fresh = open()
+        .browse(true, &all_y, PendingPage::fill_placeholders)
+        .unwrap();
+    let expected: Vec<_> = fresh.cards.iter().map(|c| index(&c.image_id)).collect();
+    assert_eq!(expected, [1, 0]);
+
+    // Another workspace publishing must not invalidate this reader's continuation.
+    assert_eq!(index(&read(&next).cards[0].image_id), pages[1]);
+    // Returning to the original copy must not resurrect its old cursor.
+    session.release_readers();
+    std::fs::rename(&source.root, &moved.root).unwrap();
+    std::fs::rename(root.join("away"), &source.root).unwrap();
+    assert_eq!(read(&x).cards[0].image_id, ids[1]);
+    let stale = (old_x_expired, expired(&old_x), expired(&next));
+    assert_eq!(
+        (attempts, pages, frozen, hot, packed_ok, stale),
+        (2, [1, 0], expected, 1, true, (true, true, true)),
+        "rev={rev:?}: attempts, Y pages, frozen targets, JSON first, packed unchanged, expired (X on B, X on A again, Y on A)"
+    );
+}
+
+#[test]
 fn verified_live_facts_repair_damaged_bytes_before_the_next_disconnect() {
     reconnect_repairs_inventory(false);
 }

@@ -26,7 +26,17 @@ impl WorkspaceSession {
         query: &WorkspaceQuery,
         placeholders: impl FnMut(&mut PendingPage, &ImageGate),
     ) -> Result<WorkspacePage, WorkspaceLensError> {
-        self.browse_project(safe, query, placeholders, Ok)
+        self.browse_project(safe, query, true, placeholders, Ok)
+    }
+
+    /// 同 [`Self::browse`]，排出的结果不留着翻页：给墙旁边的小预览用。
+    pub(super) fn browse_aside(
+        &self,
+        safe: bool,
+        query: &WorkspaceQuery,
+        placeholders: impl FnMut(&mut PendingPage, &ImageGate),
+    ) -> Result<WorkspacePage, WorkspaceLensError> {
+        self.browse_project(safe, query, false, placeholders, Ok)
     }
 
     /// 在资源锁外准备返回值，再按快照、筛选与安全视角复核。第一页过期时一并重做准备。
@@ -35,7 +45,7 @@ impl WorkspaceSession {
         safe: bool,
         query: &WorkspaceQuery,
     ) -> Result<(usize, Vec<u8>), WorkspaceLensError> {
-        self.browse_project(safe, query, PendingPage::fill_placeholders, |page| {
+        self.browse_project(safe, query, true, PendingPage::fill_placeholders, |page| {
             Ok((page.cards.len(), page.encode_packed()?))
         })
     }
@@ -46,7 +56,7 @@ impl WorkspaceSession {
         safe: bool,
         query: &WorkspaceQuery,
     ) -> Result<(usize, String), WorkspaceLensError> {
-        self.browse_project(safe, query, PendingPage::fill_placeholders, |page| {
+        self.browse_project(safe, query, true, PendingPage::fill_placeholders, |page| {
             Ok((page.cards.len(), serde_json::to_string(&page)?))
         })
     }
@@ -55,18 +65,23 @@ impl WorkspaceSession {
         &self,
         safe: bool,
         query: &WorkspaceQuery,
+        keep: bool,
         mut placeholders: impl FnMut(&mut PendingPage, &ImageGate),
         mut project: impl FnMut(WorkspacePage) -> Result<T, CatalogError>,
     ) -> Result<T, WorkspaceLensError> {
         let started = Instant::now();
         let grant = self.grant_expecting(safe)?;
-        let mut attempt = |held: Option<&VisibilityPermit<'_>>| {
+        let colored = query.colors.as_ref().is_some_and(|c| !c.is_empty());
+        self.settled(safe, query, colored, &grant, |held| {
             let window = self.with_lens_at(safe, Hold::Read, Location::caller(), |w, d, c| {
                 took("浏览：等资源锁", started, None);
                 w.browse_window(d, c, query, safe)
             })?;
             let reading = Instant::now();
             let mut pending = window.materialize(query);
+            if !keep {
+                pending = pending.uncached();
+            }
             placeholders(&mut pending, &self.gate);
             took("浏览：读占位图", reading, None);
             let value = project(pending.page)?;
@@ -82,21 +97,12 @@ impl WorkspaceSession {
                     VisibilityPermit::commit_grant(self, &grant, WorkspaceLensError::from, finish)
                 }
             }
-        };
-        match attempt(None) {
-            Err(error) if query.cursor.is_none() && cursor_expired(&error) => {
-                // 防饥饿重试：持许可挡住连续发布，也复核最初请求的视角。
-                let permit = self.visibility();
-                permit.confirm(&grant)?;
-                attempt(Some(&permit))
-            }
-            result => result,
-        }
+        })
     }
 }
 
 /// 与界面收到的错误代码 `cursorExpired` 一致：包在目录或登记表错误里的游标过期也算。
-fn cursor_expired(error: &WorkspaceLensError) -> bool {
+pub(super) fn cursor_expired(error: &WorkspaceLensError) -> bool {
     match error {
         WorkspaceLensError::CursorExpired
         | WorkspaceLensError::Device(DeviceLibraryError::Library(Error::CursorExpired)) => true,

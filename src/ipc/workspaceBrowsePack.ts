@@ -21,13 +21,14 @@ export function decodeWorkspaceBrowsePack(buffer: ArrayBuffer): WorkspacePage {
     return JSON.parse(utf8.decode(bytes.subarray(start, at)));
   }
   if (word() !== 0x0150424b) throw new Error("Unknown browse frame");
-  const [status, nextCursor, total, images, strings, libraries] = json() as [
+  const [status, nextCursor, total, images, strings, libraries, palettes] = json() as [
     WorkspacePage["status"],
     string | null,
     number,
     number | null,
     string[],
     [number, number][],
+    WorkspacePage["palettes"] | null,
   ];
   function text(index: number) {
     const value = strings[index];
@@ -68,6 +69,7 @@ export function decodeWorkspaceBrowsePack(buffer: ArrayBuffer): WorkspacePage {
   }
   const page: WorkspacePage = { cards: cards(), nextCursor, total, status };
   if (images !== null) page.images = images;
+  if (palettes) page.palettes = palettes;
   if (at !== bytes.length) throw new Error("Unexpected browse frame suffix");
   return page;
 }

@@ -1,8 +1,21 @@
 import { PaneOpenContext } from "../shell/paneFit";
-import { createRef, memo, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  createRef,
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
-import { PanelLeftOpen, PanelRight, Search as SearchIcon, XSmall } from "kubai-icons-react/line";
+import { Palette, PanelLeftOpen, PanelRight, Search as SearchIcon, XSmall } from "kubai-icons-react/line";
+import { ColorBadge, ColorChips } from "../colors/ColorChips";
+import { type ColorSearch, NO_COLORS } from "../colors/colorSearch";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { ImportMenu, type ImportControl } from "../library/ImportMenu";
 import { SearchBox, type SearchLeadSlot } from "../search/SearchBox";
@@ -44,6 +57,13 @@ type Props = {
   toggleInspector?: () => void;
   /** 存为智能文件夹与纸签（挡板关着时没有）。 */
   smartFolders?: SmartFolderTopbar;
+  /** 正在找的颜色，与选色区开没开着。 */
+  colors: ColorSearch;
+  changeColors: (next: ColorSearch) => void;
+  colorsOpen: boolean;
+  onColorsOpen: (open: boolean) => void;
+  /** 查找框收成钮时，颜色写到顶栏下面那一行。 */
+  onFolded: (folded: boolean) => void;
 };
 
 /** 查找框收成钮时，前面那一段的宽度与条件无关，定下来不用再告诉谁。 */
@@ -69,10 +89,22 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
   inspectorOpen,
   toggleInspector,
   smartFolders,
+  colors,
+  changeColors,
+  colorsOpen,
+  onColorsOpen,
+  onFolded,
 }: Props) {
   const paneOpen = useContext(PaneOpenContext);
-  const { t } = useTranslation(["workspace", "viewer", "search", "wall"]);
+  const { t } = useTranslation(["workspace", "viewer", "search", "wall", "colors"]);
   const [editingGroups, setEditingGroups] = useState(false);
+  /** 换一处看：查找条件与颜色一起放下。 */
+  const latestColors = useRef({ colors, changeColors });
+  latestColors.current = { colors, changeColors };
+  const clearColors = useCallback(() => {
+    const { colors, changeColors } = latestColors.current;
+    if (colors.list.length) changeColors({ ...NO_COLORS, tolerance: colors.tolerance });
+  }, []);
   // 从备份文件恢复时“打开”已有副本：回到图片页，看那个图库的全部图。
   useEffect(
     () =>
@@ -80,17 +112,33 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
         onOpenBrowse();
         setWorkspaceScope({ kind: "library", libraryId, scope: { kind: "all" } });
         changeSearch((prev) => ({ ...prev, conditions: [] }));
+        clearColors();
       }),
-    [onOpenBrowse, setWorkspaceScope, changeSearch],
+    [onOpenBrowse, setWorkspaceScope, changeSearch, clearColors],
   );
   const bar = useRef<HTMLElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const { folded, finding, button, leadRoom, find, onKeyDown } = useFoldedSearch(bar, field);
+  useLayoutEffect(() => onFolded(folded), [folded, onFolded]);
   const typed = search.conditions.length;
+  const painted = colors.list.length > 0;
+  const colorSlot = useMemo(() => {
+    if (!colors.list.length) return null;
+    const props = {
+      search: colors,
+      open: colorsOpen,
+      onChange: changeColors,
+      onOpen: (open: boolean, cur?: number) => {
+        if (cur !== undefined) changeColors({ ...colors, cur });
+        onColorsOpen(open);
+      },
+    };
+    return { full: colorsOpen ? null : <ColorChips {...props} />, brief: <ColorBadge {...props} /> };
+  }, [colors, colorsOpen, changeColors, onColorsOpen]);
   const searchExtras = useMemo(
     () => (
       <>
-        {search.conditions.length > 0 && (
+        {(typed > 0 || painted) && (
           <Tip label={t("empty.clearConditions")}>
             <button
               type="button"
@@ -98,7 +146,8 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
               aria-label={t("empty.clearConditions")}
               // 只清这次的查找，文件夹存着的条件不动；按钮随之消失，焦点交回输入框。
               onClick={() => {
-                changeSearch((prev) => ({ ...prev, conditions: [] }));
+                if (typed) changeSearch((prev) => ({ ...prev, conditions: [] }));
+                clearColors();
                 field.current?.focus();
               }}
               data-kubai-trigger
@@ -112,8 +161,9 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
             {t("wall:retry")}
           </button>
         ) : (
-          search.conditions.length > 0 && (
-            <ResultCountMenu save={smartFolders?.save ?? null}>
+          (typed > 0 || painted) && (
+            // 颜色只是临时找一找，不存进智能文件夹；带着颜色时不给“存为”，免得存下的和看见的不一样。
+            <ResultCountMenu save={painted ? null : (smartFolders?.save ?? null)}>
               <span
                 className="result-count tabular k-label"
                 role="status"
@@ -126,6 +176,18 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
             </ResultCountMenu>
           )
         )}
+        <Tip label={t("colors:title")}>
+          <button
+            type="button"
+            className="k-groups-btn color-btn"
+            aria-label={t("colors:title")}
+            aria-expanded={colorsOpen}
+            onClick={() => onColorsOpen(!colorsOpen)}
+            data-kubai-trigger
+          >
+            <Palette size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
+          </button>
+        </Tip>
         <TagGroupPicker
           workspace
           libraryId="workspace"
@@ -138,7 +200,22 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
         />
       </>
     ),
-    [search, resultCount, retrySearch, safe, vocabularyKey, changeSearch, onError, t, smartFolders?.save],
+    [
+      search,
+      typed,
+      painted,
+      resultCount,
+      retrySearch,
+      safe,
+      vocabularyKey,
+      changeSearch,
+      clearColors,
+      colorsOpen,
+      onColorsOpen,
+      onError,
+      t,
+      smartFolders?.save,
+    ],
   );
   // 查找框最前面那一段：只在看的文件夹、它的条件或安全模式视角换了时重画（查找框按它量宽度）。
   const current = smartFolders?.current ?? null;
@@ -174,12 +251,13 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
         control={importControl}
         scope={workspaceScope}
         enabled={!hidden}
-        filtered={search.conditions.length > 0}
+        filtered={typed > 0 || painted}
         onOpenTrash={(owner) => {
           onOpenBrowse();
           setWorkspaceScope({ kind: "library", libraryId: owner, scope: { kind: "trash" } });
           // 来源面板保持现状（与换左栏范围不同）。
           changeSearch({ conditions: [], exact: false });
+          clearColors();
         }}
         onShowDestination={(destination) => {
           onOpenBrowse();
@@ -190,6 +268,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
             scope: destination.folderId === null ? { kind: "all" } : { kind: "folderTree", id: destination.folderId },
           });
           changeSearch((prev) => ({ ...prev, conditions: [] }));
+          clearColors();
         }}
       />
       {!inspectorOpen && toggleInspector && (
@@ -247,6 +326,20 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
             </button>
           </Tip>
         )}
+        {folded && (
+          <Tip label={t("colors:title")}>
+            <button
+              type="button"
+              className="search-find is-color"
+              aria-label={t("colors:title")}
+              aria-expanded={colorsOpen}
+              onClick={() => onColorsOpen(!colorsOpen)}
+              data-kubai-trigger
+            >
+              <Palette size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
+            </button>
+          </Tip>
+        )}
         <SearchBox
           workspace
           libraryId="workspace"
@@ -259,8 +352,9 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
           onChange={changeSearch}
           extras={searchExtras}
           lead={folded ? undefined : lead}
+          colors={colorSlot}
           // 已经有条件时不再写提示，条件后面留白。
-          placeholder={typed ? "" : undefined}
+          placeholder={typed || painted ? "" : undefined}
           inputRef={field}
           hotkey={searchHotkey}
           onHotkey={find}

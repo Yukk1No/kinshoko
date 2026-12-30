@@ -4,9 +4,16 @@ use super::*;
 use crate::fidelity::budget::BudgetPermit;
 use std::io::Read;
 
-struct VerifiedSource {
+/// 核对过内容的原图字节，连同它占用的读入预算；用完就放下。
+pub(crate) struct VerifiedSource {
     bytes: Vec<u8>,
     _input: BudgetPermit,
+}
+
+impl VerifiedSource {
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
 }
 
 fn read_source(path: &Path, sha: &str) -> Result<VerifiedSource, Error> {
@@ -87,6 +94,18 @@ impl crate::session::ImageAccess {
         }
         let bytes = read_source(&path, &sha)?.bytes;
         Ok((media_type(&bytes), bytes))
+    }
+
+    /// 登记的原图字节，不是派生图；在 [`crate::WorkspaceSession::read_image`] 里读。文件与登记的
+    /// 内容不符时是 [`Error::SourceChanged`]。
+    pub(crate) fn original(&self) -> Result<VerifiedSource, Error> {
+        let path = self.library().original_path(&self.image_id)?;
+        read_source(&path, &self.sha256).map_err(|error| match error {
+            Error::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Error::OriginalMissing(path)
+            }
+            error => error,
+        })
     }
 }
 

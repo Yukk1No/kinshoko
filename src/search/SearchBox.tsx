@@ -15,7 +15,7 @@ import { useTranslation } from "react-i18next";
 import { Combobox, Highlight, type ComboboxOption } from "../ui/Combobox";
 import { ExactToggle } from "./ExactToggle";
 import { searchTagOptions } from "./tagOptions";
-import { chipsThatFit, leadRoom, SUMMARY_WIDTH } from "./fitChips";
+import { chipsThatFit, colorRoom, leadRoom, SUMMARY_WIDTH } from "./fitChips";
 import { RatingName, ratingName, tagName } from "./tagLabel";
 import { TermView } from "./TermView";
 import { isScopeTerm, ScopeTermName } from "./ScopeTermName";
@@ -98,6 +98,8 @@ type Props = {
   extras?: ReactNode;
   /** 放大镜前面的一段：现在在哪个文件夹里、智能文件夹存着的条件（Item #176），不算进查找条件。 */
   lead?: (slot: SearchLeadSlot) => ReactNode;
+  /** 临时的颜色条件，排在条件标签后面：写全的几块，与放不下（或选色区开着）时的角标。 */
+  colors?: { full: ReactNode; brief: ReactNode } | null;
   /** 输入框里的提示文字；不给时写“查找标签或文字”。 */
   placeholder?: string;
   /** 输入框的可访问名称；不给时写“查找参考图”。 */
@@ -133,6 +135,7 @@ export const SearchBox = memo(function SearchBox({
   workspace = false,
   extras,
   lead,
+  colors = null,
   hotkey = false,
   onHotkey,
   placeholder,
@@ -175,21 +178,25 @@ export const SearchBox = memo(function SearchBox({
   });
   const [fit, setFit] = useState(Infinity);
   const [room, setRoom] = useState(Infinity);
+  const [brief, setBrief] = useState(false);
   /** 最前面写着文件夹时，开始打字的这一刻起先保证输入框，收回那一段。 */
   const typing = !!lead && text !== "";
   const measure = useRef(() => {});
   measure.current = () => {
-    if (lead) setRoom(leadRoom(root.current, typing, uiLang));
+    const painted = colorRoom(root.current, input.conditions.length);
+    setBrief(painted.brief);
+    if (lead) setRoom(leadRoom(root.current, typing, uiLang, painted.taken));
     if (form || input.conditions.length === 0) return setFit(Infinity);
-    let shown = chipsThatFit(root.current, undefined, typing);
+    let shown = chipsThatFit(root.current, undefined, typing, painted.taken);
     // 收起按钮要写几项任一时比“+n”宽：按它再量一次，末尾的标签块让出位置。
-    if (summaryAt(input.conditions.length - shown) >= 0) shown = chipsThatFit(root.current, SUMMARY_WIDTH, typing);
+    if (summaryAt(input.conditions.length - shown) >= 0)
+      shown = chipsThatFit(root.current, SUMMARY_WIDTH, typing, painted.taken);
     setFit(shown);
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在条件、条件树、来源标记、两头的附加区或界面语言变化时量一次宽度
   useLayoutEffect(() => {
     measure.current();
-  }, [input.conditions, tree, showSource, extras, lead, uiLang, typing]);
+  }, [input.conditions, tree, showSource, extras, lead, colors, uiLang, typing]);
   useLayoutEffect(() => {
     if (!root.current) return;
     const observer = new ResizeObserver(() => measure.current());
@@ -429,7 +436,12 @@ export const SearchBox = memo(function SearchBox({
   };
   const more = summarized >= 0 ? summary() : null;
   return (
-    <div className={form ? "search is-form" : "search"} ref={root} data-summary={more ? true : undefined}>
+    <div
+      className={form ? "search is-form" : "search"}
+      ref={root}
+      data-summary={more ? true : undefined}
+      data-colors={colors ? (brief ? "brief" : "full") : undefined}
+    >
       {lead?.({ room, onFit })}
       {!form && <Search className="search-icon" size={16} strokeWidth={1.75} trigger="none" aria-hidden="true" />}
       <ul className="search-chips" aria-label={t("conditions")}>
@@ -471,6 +483,8 @@ export const SearchBox = memo(function SearchBox({
           </li>
         )}
         {input.conditions.map((c, i) => chip(c, i, i < hiddenCount, false, form))}
+        {colors?.full}
+        {colors && <li className="color-sum">{colors.brief}</li>}
       </ul>
       <div className="search-field">
         <Combobox

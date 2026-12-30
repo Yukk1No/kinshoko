@@ -25,7 +25,7 @@ describe("主窗口", () => {
     });
     render(<App />);
     window.__KINSHOKO_TEST_PICKS__ = [root];
-    fireEvent.click(await screen.findByRole("button", { name: "打开图库" }));
+    fireEvent.click(await screen.findByRole("button", { name: "打开 Kinshoko 图库" }));
     const hint = await screen.findByText("这里没有 Kinshoko 图库。要整理已有图片，请先新建图库，再导入文件夹。");
     expect(screen.queryByText(/请确认移动盘/)).toBeNull();
     fireEvent.click(within(hint.closest<HTMLElement>(".k-toast")!).getByText("新建图库", { selector: "button" }));
@@ -41,7 +41,7 @@ describe("主窗口", () => {
     });
     render(<App />);
     window.__KINSHOKO_TEST_PICKS__ = [root];
-    fireEvent.click(await screen.findByRole("button", { name: "打开图库" }));
+    fireEvent.click(await screen.findByRole("button", { name: "打开 Kinshoko 图库" }));
     expect(await screen.findByText(/请确认移动盘/)).toBeTruthy();
   });
 
@@ -296,6 +296,28 @@ describe("主窗口", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "程序设置" })).toBeNull());
   });
 
+  it("欢迎页用名称区分图库和 .ksk 文件，图片文件夹的导入说明在聚焦时出现", async () => {
+    backend(null);
+    render(<App />);
+    const welcome = within(await screen.findByRole("region", { name: "欢迎使用 Kinshoko" }));
+    expect(welcome.getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "新建图库",
+      "打开 Kinshoko 图库",
+      "从备份恢复",
+      "导入 .ksk 文件",
+    ]);
+    const create = welcome.getByRole("button", { name: "新建图库" });
+    const open = welcome.getByRole("button", { name: "打开 Kinshoko 图库" });
+    const help = "建好后可导入图片或文件夹";
+    expect(create.getAttribute("aria-description")).toBe(help);
+    expect(open.hasAttribute("aria-description")).toBe(false);
+    expect(screen.queryByText(help)).toBeNull();
+    act(() => create.focus());
+    expect(await screen.findByText(help)).toBeTruthy();
+    act(() => open.focus());
+    await waitFor(() => expect(screen.queryByText(help)).toBeNull());
+  });
+
   it("没有资料库时引导建库：选新建，选择存放位置后在那里新建并打开", async () => {
     backend(null);
     render(<App />);
@@ -388,7 +410,7 @@ describe("主窗口", () => {
     expect(screen.queryByRole("button", { name: "返回图库" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "返回" }));
     window.__KINSHOKO_TEST_PICKS__ = ["E:\\私人收藏"];
-    fireEvent.click(await screen.findByRole("button", { name: "打开图库" }));
+    fireEvent.click(await screen.findByRole("button", { name: "打开 Kinshoko 图库" }));
     await waitFor(() => expect(sent("register_library")).toEqual([{ root: "E:\\私人收藏" }]));
   });
 

@@ -2,6 +2,8 @@ import { Menu } from "@base-ui/react/menu";
 import { Check, Contrast, Copy, LayoutDashboard, Pin } from "kubai-icons-react/line";
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { type ColorFind, ColorFindContext } from "../colors/colorFind";
+import { FindRow } from "../colors/FindRow";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import { errorText } from "../ipc/commandError";
 import { thumbnailUrl } from "../ipc/tagsAndSearch";
@@ -69,7 +71,14 @@ export function ImageLook({ libraryId, detail }: { libraryId: string; detail: Im
   const tier = thumbnailTier(INSPECTOR_WIDTH.initial * window.devicePixelRatio);
   const palette = usePalette(`${libraryId}/${detail.id}/${tier}`, thumbnailUrl);
   return (
-    <PictureLook key={detail.id} imageId={detail.id} width={detail.width} height={detail.height} palette={palette} />
+    <PictureLook
+      key={detail.id}
+      imageId={detail.id}
+      width={detail.width}
+      height={detail.height}
+      palette={palette}
+      find={use(ColorFindContext)}
+    />
   );
 }
 
@@ -111,6 +120,7 @@ function useCopied() {
 /**
  * 画幅与配色（“标本卡”的一笔色卡），图库单图与订阅作品共用：一行尺寸，下面一笔颜料（`ColorStroke`）。每种颜色是一个按钮，
  * 悬停或聚焦时色值与占比写在尺寸行的空处，点一下复制，“已复制”写在色值旁边；行尾是看明度和复制整组。读不到颜色时只有尺寸。
+ * `find` 是图库里的图才有的找同色：指着哪一段，那一段底下写“找同色”；平时只有颜料。
  * `paging` 是订阅作品有几页或第几页：平时写在尺寸行的空处，看颜色时让给色值。
  * 调用处按图片给 `key`：换一张图就回到平常的颜色，也不留上一张的“已复制”。
  */
@@ -121,6 +131,7 @@ export function PictureLook({
   estimated,
   palette,
   paging,
+  find,
 }: {
   imageId: string;
   width?: number;
@@ -128,11 +139,14 @@ export function PictureLook({
   estimated?: boolean;
   palette: PaletteColor[] | null;
   paging?: string | false;
+  find?: ColorFind | null;
 }) {
   const { t } = useTranslation("inspector");
   const toast = useOptionalToast();
   const colors = useMemo(() => arrange(palette ?? []), [palette]);
   const [active, setActive] = useState(-1);
+  /** 指着第几段底下的“找同色”。 */
+  const [hot, setHot] = useState(-1);
   const [values, setValues] = useState(false);
   const [copied, beginCopy] = useCopied();
   const looking: PaletteColor | undefined = colors[active];
@@ -217,10 +231,15 @@ export function PictureLook({
           imageId={imageId}
           colors={colors}
           loading={palette === null}
-          active={active}
+          active={active >= 0 ? active : hot}
           values={values}
           onActive={setActive}
           onCopy={(color) => copy(color, t("hero.copied", { color }), color)}
+          below={
+            find
+              ? (hits) => <FindRow find={find} colors={colors} hits={hits} active={active} hot={hot} onHot={setHot} />
+              : undefined
+          }
         />
       )}
     </>

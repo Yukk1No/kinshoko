@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useToast } from "../ui/Toast";
+import type { ColorSearch } from "../colors/colorSearch";
 import type { SearchInput } from "../bindings/SearchInput";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
@@ -9,6 +10,7 @@ import type { WorkspaceProps } from "./workspaceProps";
 /** 回到跳转前的查找要记的东西。只留这一跳，只在内存里。 */
 export type SearchSnapshot = {
   search: SearchInput;
+  colors: ColorSearch;
   scope: WorkspaceScope;
   cardId: string;
   /** 放回跳转前已经解析好的条件树。 */
@@ -19,6 +21,7 @@ export type SearchSnapshot = {
 export type SearchView = {
   workspaceScope: WorkspaceScope;
   search: SearchInput;
+  colors: ColorSearch;
   lens: string;
   vocabularyKey: number;
   section: WorkspaceProps["section"];
@@ -26,9 +29,9 @@ export type SearchView = {
   status: WorkspaceStatus | null;
 };
 
-function viewKey({ workspaceScope, search, lens, vocabularyKey, section, hidden, status }: SearchView) {
+function viewKey({ workspaceScope, search, colors, lens, vocabularyKey, section, hidden, status }: SearchView) {
   const libraries = status?.libraries.map((r) => [r.library.id, r.unavailable]);
-  return JSON.stringify([workspaceScope, search, lens, vocabularyKey, section, hidden, libraries]);
+  return JSON.stringify([workspaceScope, search, colors.list, lens, vocabularyKey, section, hidden, libraries]);
 }
 
 /**
@@ -60,20 +63,25 @@ export function useSearchReturn(view: SearchView, restore: (snapshot: SearchSnap
     [toast],
   );
 
-  return (snapshot: SearchSnapshot, destination: SearchView, via: "folder" | "tag" = "folder") => {
+  return (
+    snapshot: SearchSnapshot,
+    destination: SearchView,
+    via: "folder" | "tag" | "color" = "folder",
+    title?: string,
+  ) => {
     const previous = shown.current;
     shown.current = null;
     if (previous) toast.close(previous.id);
     const claim = { id: "", key: viewKey(destination) };
     claim.id = toast.show({
-      title: via === "tag" ? t("movedToAll") : t("searchCleared"),
+      title: title ?? (via === "tag" ? t("movedToAll") : t("searchCleared")),
       onClose: () => {
         if (shown.current !== claim) return;
         shown.current = null;
         setOffered(null);
       },
       action: {
-        label: via === "tag" ? t("goBack") : t("backToSearch"),
+        label: via === "folder" ? t("backToSearch") : t("goBack"),
         // 提示收起有动画：点得到不代表还作数。
         onClick: () => {
           if (shown.current !== claim || latest.current.current !== claim.key) return;

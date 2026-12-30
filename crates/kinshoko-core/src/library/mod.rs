@@ -77,6 +77,7 @@ pub(crate) mod tag_definitions;
 mod tagging_state;
 mod tags;
 mod thumbnail;
+pub(crate) use thumbnail::VerifiedSource;
 mod types;
 mod write;
 
@@ -130,7 +131,8 @@ pub use lens::{ReferenceImage, ReferenceLens};
 pub use package::{ImageSnapshot, PackageOrigin, SnapshotTag};
 pub use palette::{
     ColorQuery, ColorQueryError, ColorTolerance, CompactPaletteRow, ENCODED_PALETTE_LEN,
-    ImagePalette, PaletteDecodeError, PaletteError, PaletteSlot, extract_palette,
+    ImagePalette, PaletteDecodeError, PaletteError, PaletteSlot, PaletteSpread, SPREAD_GREYS,
+    SPREAD_HUES, extract_palette,
 };
 pub use permanent_delete::PermanentDeletePreview;
 pub use placement::{CollectPlacement, PlacementRecord, PlacementRelinks};

@@ -45,7 +45,7 @@ pub(in crate::workspace) struct BrowseResult {
     separate_copies: bool,
     facts: SelectionFacts,
     snapshot: Arc<Snapshot>,
-    providers: Vec<ProviderMatch>,
+    providers: Arc<Vec<ProviderMatch>>,
     rows: Vec<BrowseRow>,
     images: usize,
     positions: std::sync::OnceLock<HashMap<Source, (usize, usize)>>,
@@ -64,7 +64,7 @@ impl BrowseResult {
             separate_copies: false,
             facts,
             snapshot,
-            providers,
+            providers: Arc::new(providers),
             rows,
             images,
             positions: Default::default(),
@@ -80,6 +80,56 @@ impl BrowseResult {
             separate_copies: true,
             ..Self::new(snapshot, providers, rows)
         }
+    }
+    /// 同一个位置里挑出的几格，按给的顺序排；来源的取舍不变。
+    pub(super) fn pick(&self, rows: Vec<BrowseRow>) -> Self {
+        let facts = SelectionFacts::new(&self.snapshot, &rows);
+        Self {
+            separate_copies: self.separate_copies,
+            images: facts.images,
+            facts,
+            snapshot: self.snapshot.clone(),
+            providers: self.providers.clone(),
+            rows,
+            positions: Default::default(),
+            duplicates: self.duplicates.clone(),
+        }
+    }
+    /// 每一格显示用的来源。只用于没有叠摞的结果。
+    pub(super) fn source(&self, row: usize) -> Source {
+        self.rows[row].pages()[0]
+    }
+    /// 每一格的原图内容，顺序同墙。只用于没有叠摞的结果。
+    pub(super) fn contents(&self) -> impl Iterator<Item = &str> {
+        self.rows.iter().map(|row| {
+            let (p, i) = row.pages()[0];
+            self.snapshot.providers[p].images[i].sha256.as_str()
+        })
+    }
+    /// 这一格的原图此刻能从哪里读，显示用的来源在前。
+    pub(super) fn available_sources(&self, row: usize) -> Vec<WorkspaceSourceTarget> {
+        let shown = self.source(row);
+        let (p, i) = shown;
+        let sha = &self.snapshot.providers[p].images[i].sha256;
+        let copies = self.snapshot.order.duplicates.get(sha);
+        std::iter::once(shown)
+            .chain(
+                copies
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .filter(|&s| s != shown),
+            )
+            .filter_map(|(p, i)| {
+                let provider = &self.snapshot.providers[p];
+                let online = provider.registration.unavailable.is_none();
+                online.then(|| WorkspaceSourceTarget {
+                    library_id: provider.registration.library.id.clone(),
+                    image_id: provider.images[i].id.clone(),
+                    content_id: sha.clone(),
+                })
+            })
+            .collect()
     }
     pub(in crate::workspace) fn row_id(&self, lib: &str, image: &ProviderImage) -> String {
         if self.separate_copies {
