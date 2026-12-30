@@ -1,17 +1,13 @@
-//! 打开资料库时的对账：先按 pending 撤回中断的导入项，再接受读写。
-//!
-//! - 每条剩下的 pending 都是没有提交的导入项：删掉它的暂存文件；它发布的原文件若没有
-//!   参考图引用、内容与预期一致、且不是发布前就已存在的文件，也删掉；最后结束 pending。
-//!   先删文件再删记录，对账本身中断后重来也安全。
-//! - 后台清理无人持有的暂存文件，再盘点孤立原文件。
-//! - 永久删除（#67）已提交、原文件还没清除的，接着清除。
-//! - `originals/` 里没有参考图引用的其他文件只报告，不删除。
+//! Opening a library withdraws interrupted publications under the publication lock.
+//! The private staging file is a durable witness of the rename until SQLite has
+//! replaced the intents with retry-only receipts. A receipt owns no file.
+//! Unrecognised originals are inventoried in the background, never swept.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 
 use crate::error_projection::Failure;
 
@@ -19,7 +15,15 @@ use super::import::Pending;
 use super::types::RecoveryReport;
 use super::{Error, ORIGINALS_DIR, STAGING_DIR};
 
-pub(super) fn reconcile(conn: &mut Connection, root: &Path) -> Result<RecoveryReport, Error> {
+pub(super) mod ownership;
+
+#[derive(Default)]
+pub(super) struct Reconciled {
+    report: RecoveryReport,
+    receipts: Vec<String>,
+}
+
+pub(super) fn reconcile(conn: &mut Connection, root: &Path) -> Result<Reconciled, Error> {
     let started = std::time::Instant::now();
     let guard = super::import::lock_file(root, ".import.lock")?;
     guard.lock()?;
@@ -43,11 +47,7 @@ pub(super) fn reconcile(conn: &mut Connection, root: &Path) -> Result<RecoveryRe
         .collect::<Result<Vec<_>, _>>()?
     };
 
-    let mut report = RecoveryReport::default();
-    for p in &pending {
-        undo(conn, root, p)?;
-        report.interrupted.push(PathBuf::from(&p.location));
-    }
+    withdraw(conn, root, &pending, true)?;
 
     // 永久删除提交后没来得及清除的原文件，接着清。
     for sha in super::permanent_delete::clear_removals(conn, root)? {
@@ -55,7 +55,17 @@ pub(super) fn reconcile(conn: &mut Connection, root: &Path) -> Result<RecoveryRe
     }
 
     crate::diagnostics::took("资料库：对账（中断的导入、待清原文件）", started, None);
-    Ok(report)
+    Ok(Reconciled {
+        receipts: pending.iter().map(|p| p.id.clone()).collect(),
+        report: RecoveryReport {
+            receipt_id: (!pending.is_empty()).then(|| uuid::Uuid::new_v4().to_string()),
+            interrupted: pending
+                .into_iter()
+                .map(|p| PathBuf::from(p.location))
+                .collect(),
+            ..RecoveryReport::default()
+        },
+    })
 }
 
 /// Sweep only after open. The publication lock protects files between releasing their
@@ -75,6 +85,9 @@ fn sweep_staging(
         return Err(Error::SourceChanged);
     }
     let mut discarded = 0;
+    // A different writer may have crashed since this open. Its private stage
+    // and any completed renames are evidence for the next reconciliation.
+    let protected = protected_staging(root)?;
     let staging_guard = super::import::lock_file(root, ".staging.lock")?;
     staging_guard.lock()?;
     if let Ok(entries) = std::fs::read_dir(root.join(STAGING_DIR)) {
@@ -83,6 +96,9 @@ fn sweep_staging(
                 break;
             }
             let path = entry.path();
+            if protected.contains(&path) {
+                continue;
+            }
             let removed = if path.is_dir() {
                 std::fs::remove_dir_all(&path)
             } else {
@@ -105,31 +121,174 @@ fn sweep_staging(
     Ok(discarded)
 }
 
-/// 撤回一个未提交的导入项。
-pub(super) fn undo(conn: &mut Connection, root: &Path, p: &Pending) -> Result<(), Error> {
-    fn if_present<T>(operation: std::io::Result<T>) -> std::io::Result<Option<T>> {
-        match operation {
-            Ok(value) => Ok(Some(value)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
+fn protected_staging(root: &Path) -> Result<HashSet<PathBuf>, Error> {
+    let db = super::store::inspect_db(&root.join(super::DB_FILE))?;
+    let mut query = db.prepare(
+        "SELECT rel_path, staging_path FROM import_pending WHERE rel_path <> ''
+         UNION ALL SELECT rel_path, NULL FROM original_removal",
+    )?;
+    let mut protected = HashSet::new();
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        let rel = row.get::<_, String>(0)?;
+        protected.insert(retired(root, &rel));
+        protected.insert(ownership::proof(root, &rel));
+        if let Some(stage) = row.get::<_, Option<String>>(1)? {
+            protected.insert(root.join(stage));
         }
     }
-    if_present(std::fs::remove_file(root.join(&p.staging_path)))?;
-    if !p.target_existed {
-        let referenced: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM image WHERE rel_path = ?1)",
-            [&p.rel_path],
-            |row| row.get(0),
+    Ok(protected)
+}
+
+fn retired(root: &Path, rel: &str) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    root.join(STAGING_DIR)
+        .join(format!(".retired-{:x}", Sha256::digest(rel.as_bytes())))
+}
+
+/// Called under the publication lock, before registering any new owner of this path.
+/// A crash or failed unlink can leave the previous withdrawal's witness behind.
+/// First settle any old debt and turn interrupted imports into retry-only receipts.
+/// Otherwise losing the witness could rearm a deletion, or the old intent could
+/// block cleanup of the next original. If either step fails, do not publish.
+pub(super) fn prepare_publication(inner: &super::Inner, rel: &str) -> Result<(), Error> {
+    let private = retired(&inner.root, rel);
+    if !private.try_exists()? && !ownership::resume_detached(inner, rel)? {
+        return Ok(());
+    }
+    let rel = rel.to_owned();
+    inner.commit(move |tx, _| {
+        tx.execute(
+            "UPDATE import_pending SET rel_path='', target_existed=1 WHERE rel_path=?1",
+            [&rel],
         )?;
-        let target = root.join(&p.rel_path);
-        if !referenced
-            && if_present(std::fs::metadata(&target))?.is_some_and(|m| m.len() == p.size as u64)
-            && if_present(super::hash_file(&target))?.as_deref() == Some(p.sha.as_str())
+        tx.execute("DELETE FROM original_removal WHERE rel_path=?1", [&rel])?;
+        Ok(())
+    })?;
+    std::fs::remove_file(private)?;
+    Ok(())
+}
+
+/// Rename, never unlink and then checkpoint. The destination is shared by all
+/// interrupted intents until the next publication. Even a byte-identical replacement
+/// at the public name is out of bounds once the private name exists.
+pub(super) fn retire(
+    root: &Path,
+    rel: &str,
+    sha: &str,
+    size: Option<i64>,
+    stamp: Option<&str>,
+) -> std::io::Result<PathBuf> {
+    let private = retired(root, rel);
+    if private.try_exists()? {
+        return Ok(private);
+    }
+    if ownership::withdraw(&root.join(rel), &private, sha, size, stamp)? {
+        super::fault::hit("recovery_after_withdrawal");
+        return Ok(private);
+    }
+    // Missing or foreign: record the decision too, before processing another row.
+    std::fs::File::create_new(&private)?;
+    Ok(private)
+}
+
+/// A live import rolls back only its own intent. Its caller already has the error.
+pub(super) fn undo(conn: &mut Connection, root: &Path, pending: &[Pending]) -> Result<(), Error> {
+    withdraw(conn, root, pending, false)
+}
+
+fn withdraw(
+    conn: &mut Connection,
+    root: &Path,
+    pending: &[Pending],
+    report: bool,
+) -> Result<(), Error> {
+    let active: Vec<_> = pending.iter().filter(|p| !p.rel_path.is_empty()).collect();
+    if active.is_empty() {
+        return Ok(());
+    }
+    let library: String = conn.query_row("SELECT id FROM library", [], |r| r.get(0))?;
+    let cleanup = super::backup::try_cleanup(root, &library)?;
+    let mut retired_files = HashSet::new();
+    let mut deferred = Vec::new();
+    for p in &active {
+        let staging = root.join(&p.staging_path);
+        // If the private stage is still present, publication has not finished.
+        // Give up the public name durably before losing that evidence. A
+        // matching file may have been supplied by someone else in the meantime.
+        if staging.try_exists()? {
+            if !p.target_existed {
+                conn.execute(
+                    "UPDATE import_pending SET target_existed=1 WHERE id=?1",
+                    [&p.id],
+                )?;
+            }
+            std::fs::remove_file(staging)?;
+            continue;
+        }
+        if p.target_existed
+            || conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM image WHERE rel_path=?1)
+                 OR EXISTS(SELECT 1 FROM original_removal WHERE rel_path=?1)",
+                [&p.rel_path],
+                |r| r.get::<_, bool>(0),
+            )?
+            || super::capture_move::sha_reserved(conn, &p.sha)?
         {
-            if_present(std::fs::remove_file(target))?;
+            continue;
+        }
+        // A live rollback cannot clean through a different pending owner.
+        // Transfer the debt: that owner may still be in staging, so its own
+        // rollback cannot infer ownership of the file we just published.
+        let shared = !report
+            && conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM import_pending WHERE rel_path=?1 AND id<>?2)",
+                [&p.rel_path, &p.id],
+                |r| r.get::<_, bool>(0),
+            )?;
+        if shared || cleanup.is_none() {
+            if ownership::defer(root, p)? {
+                deferred.push(*p);
+            }
+        } else {
+            retired_files.insert(retire(
+                root,
+                &p.rel_path,
+                &p.sha,
+                Some(p.size),
+                ownership::owner(&p.id),
+            )?);
         }
     }
-    conn.execute("DELETE FROM import_pending WHERE id = ?1", params![p.id])?;
+
+    // Exchange the selected intents for receipts in order. An empty relative
+    // path is never a publication, and cannot keep a permanent removal alive.
+    let tx = conn.transaction()?;
+    let mut receipts = Vec::new();
+    for p in active {
+        let created: i64 = tx
+            .prepare_cached("DELETE FROM import_pending WHERE id=?1 RETURNING created_at")?
+            .query_row([&p.id], |r| r.get(0))?;
+        if report {
+            receipts.push((p, created));
+        }
+    }
+    for (p, created) in receipts {
+        tx.prepare_cached(
+            "INSERT INTO import_pending (id,sha256,size,staging_path,rel_path,target_existed,location,created_at)
+             VALUES (?1,?2,?3,?4,'',1,?5,?6)",
+        )?.execute(rusqlite::params![p.id,p.sha,p.size,p.staging_path,p.location,created])?;
+    }
+    for p in deferred {
+        tx.execute(
+            "INSERT OR IGNORE INTO original_removal (rel_path,sha256) VALUES (?1,?2)",
+            [&p.rel_path, &p.sha],
+        )?;
+    }
+    tx.commit()?;
+    for path in retired_files {
+        std::fs::remove_file(path)?;
+    }
     Ok(())
 }
 
@@ -144,7 +303,7 @@ pub enum OrphanScanStatus<'a> {
 
 #[derive(Default)]
 pub(super) struct Recovery {
-    required: RecoveryReport,
+    required: Reconciled,
     scan: Option<Arc<OnceLock<Result<RecoveryReport, Failure>>>>,
 }
 
@@ -152,11 +311,11 @@ impl Recovery {
     pub(super) fn start(
         root: PathBuf,
         library_id: String,
-        required: RecoveryReport,
+        required: Reconciled,
     ) -> Result<Self, Error> {
         let result = Arc::new(OnceLock::new());
         let worker = Arc::clone(&result);
-        let mut report = required.clone();
+        let mut report = required.report.clone();
         std::thread::Builder::new()
             .name("kinshoko-orphans".into())
             .spawn(move || {
@@ -193,7 +352,7 @@ impl Recovery {
         self.scan
             .as_ref()
             .and_then(|scan| scan.wait().as_ref().ok())
-            .unwrap_or(&self.required)
+            .unwrap_or(&self.required.report)
     }
 }
 
@@ -237,6 +396,24 @@ pub(super) fn orphans(
 }
 
 impl super::Library {
+    /// Reading a report (including through IPC) does not deliver the notice.
+    /// A late dismissal from another opening must not consume any newer paths.
+    pub fn acknowledge_recovery(&self, receipt_id: &str) -> Result<(), Error> {
+        let required = &self.inner.recovery.required;
+        if required.report.receipt_id.as_deref() != Some(receipt_id) {
+            return Ok(());
+        }
+        let ids = required.receipts.clone();
+        self.inner.commit(move |tx, _| {
+            let mut delete =
+                tx.prepare_cached("DELETE FROM import_pending WHERE id=?1 AND rel_path=''")?;
+            for id in ids {
+                delete.execute([id])?;
+            }
+            Ok(())
+        })
+    }
+
     /// Poll the open-time inventory without waiting for disk traversal.
     pub fn orphan_scan_status(&self) -> OrphanScanStatus<'_> {
         self.inner.recovery.status()
@@ -256,12 +433,8 @@ mod tests {
     #[test]
     fn missing_library_is_a_failed_inventory() {
         let root = tempfile::tempdir().unwrap();
-        let recovery = Recovery::start(
-            root.path().into(),
-            "missing".into(),
-            RecoveryReport::default(),
-        )
-        .unwrap();
+        let recovery =
+            Recovery::start(root.path().into(), "missing".into(), Reconciled::default()).unwrap();
         recovery.report();
         assert!(
             matches!(recovery.status(), OrphanScanStatus::Failed(failure) if matches!(failure.kind, ErrorKind::NotALibrary { .. }))

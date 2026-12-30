@@ -88,6 +88,20 @@ impl Library {
     /// `fallback`（设备数据根下移动日志里的那份）复制。
     pub fn publish_moving_target(&self, operation: &str, fallback: &Path) -> Result<String, Error> {
         let root = self.inner.root.clone();
+        let guard = crate::library::import::lock_file(&root, ".import.lock")?;
+        guard.lock()?;
+        let prepared = move_row(&self.inner.readers.get(), operation, "target")?
+            .ok_or(Error::CaptureMoveConflict)?;
+        let detail = if prepared.applied {
+            None
+        } else {
+            let detail: TargetDetail =
+                serde_json::from_str(&prepared.detail).map_err(|_| Error::CaptureMoveConflict)?;
+            if detail.plan.created {
+                crate::library::recovery::prepare_publication(&self.inner, &detail.rel_path)?;
+            }
+            Some(detail)
+        };
         let staging = self.moving_target_staging(operation);
         let cleanup = staging.clone();
         let operation = operation.to_owned();
@@ -111,8 +125,10 @@ impl Library {
                 ensure_original(&path, &sha, &staged, &fallback)?;
                 return Ok(row.image_id);
             }
-            let detail: TargetDetail =
-                serde_json::from_str(&row.detail).map_err(|_| Error::CaptureMoveConflict)?;
+            if row != prepared {
+                return conflict();
+            }
+            let detail = detail.ok_or(Error::CaptureMoveConflict)?;
             let mut plan = detail.plan.clone();
             // 预留挡住了同内容的导入；万一已有同内容的活图（例如别的版本写入），并进它，不另建一张。
             let existing: Option<String> = tx

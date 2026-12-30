@@ -362,9 +362,7 @@ pub(super) fn prepare(
     };
 
     // 在暂存前快速跳过；事务提交时再次核对，覆盖导入与永久删除并发的情况。
-    if record.eagle.is_some()
-        && record.options.eagle_deleted_content == EagleDeletedContentChoice::SkipDeleted
-    {
+    if record.respects_deletion() {
         match skip_deleted(&inner.readers.get(), &record.sha) {
             Ok(true) => return Prepared::Done(ImportOutcome::SkippedDeleted, false),
             Ok(false) => {}

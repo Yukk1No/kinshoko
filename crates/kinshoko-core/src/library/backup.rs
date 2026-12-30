@@ -172,10 +172,27 @@ impl std::fmt::Display for TableCheckProblem {
 }
 
 /// 原文件租约：持有期间不清除该资料库的原文件——永久删除（#67）照常删掉记录，原文件留在待清除
-/// 表里，租约放下后的下一次永久删除或打开资料库时再清。按资料库身份登记在进程内，资料库在租约
-/// 期间打开或切换也有效。
+/// 表里，租约放下后的下一次永久删除或打开资料库时再清。进程内按资料库身份登记，
+/// 跨进程用同一把文件锁让备份持有共享锁，撤回原件时持有独占锁。
 pub struct OriginalsLease {
     library_id: String,
+    _shared: std::fs::File,
+}
+
+const ORIGINALS_LOCK: &str = ".originals.lock";
+
+/// A cleaner already holds the publication lock. Never wait for a backup
+/// while holding it: leave the debt for the next cleanup instead.
+pub(super) fn try_cleanup(root: &Path, library_id: &str) -> Result<Option<std::fs::File>, Error> {
+    if leased(library_id) {
+        return Ok(None);
+    }
+    let file = super::import::lock_file(root, ORIGINALS_LOCK)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
+    }
 }
 
 fn leases() -> &'static Mutex<HashMap<String, usize>> {
@@ -184,17 +201,26 @@ fn leases() -> &'static Mutex<HashMap<String, usize>> {
 }
 
 impl OriginalsLease {
-    fn take(library_id: &str) -> OriginalsLease {
+    fn take(root: &Path, library_id: &str) -> Result<OriginalsLease, Error> {
         // 换位置正在发布（#149）：等它做完再复制，快照里不会只有一半。
         crate::capture_move::barrier::settle(library_id);
+        let shared = match std::fs::File::open(root.join(ORIGINALS_LOCK)) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                super::import::lock_file(root, ORIGINALS_LOCK)?
+            }
+            Err(e) => return Err(e.into()),
+        };
+        shared.lock_shared()?;
         *leases()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .entry(library_id.to_owned())
             .or_default() += 1;
-        OriginalsLease {
+        Ok(OriginalsLease {
             library_id: library_id.to_owned(),
-        }
+            _shared: shared,
+        })
     }
 }
 
@@ -451,7 +477,10 @@ fn safe_key(key: &str) -> bool {
 }
 
 pub(crate) fn hash_file(path: &Path) -> std::io::Result<String> {
-    let mut file = std::fs::File::open(path)?;
+    hash_open_file(&mut std::fs::File::open(path)?)
+}
+
+pub(super) fn hash_open_file(file: &mut std::fs::File) -> std::io::Result<String> {
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1 << 16];
     loop {

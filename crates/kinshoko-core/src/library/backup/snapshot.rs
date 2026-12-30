@@ -95,7 +95,7 @@ impl Library {
     ) -> Result<LibrarySnapshot, SnapshotError> {
         check_cancel().map_err(SnapshotError::WriteCopy)?;
         let library = checked_info(root, expected_id).map_err(SnapshotError::Source)?;
-        let lease = OriginalsLease::take(&library.id);
+        let lease = OriginalsLease::take(root, &library.id).map_err(SnapshotError::Source)?;
         let source = store::inspect_db(&root.join(DB_FILE)).map_err(SnapshotError::Source)?;
         let database = into.join(DB_FILE);
         write_copy(&source, into, &database, BUSY_LIMIT).map_err(SnapshotError::WriteCopy)?;

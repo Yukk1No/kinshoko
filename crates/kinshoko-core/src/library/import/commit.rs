@@ -67,6 +67,13 @@ fn publication_gate(inner: &Inner) -> PublicationGate {
 }
 
 impl Record {
+    // Use the same rule before staging and under the final write transaction.
+    pub(super) fn respects_deletion(&self) -> bool {
+        self.options.recovery_retry == Some(true)
+            || (self.eagle.is_some()
+                && self.options.eagle_deleted_content == EagleDeletedContentChoice::SkipDeleted)
+    }
+
     fn lock_publication<'a>(
         &self,
         gate: &'a PublicationGate,
@@ -274,6 +281,12 @@ fn publish_batch(
                 && let Some(pending) = &mut row.pending
             {
                 fault::hit(fault::IMPORT_AFTER_STAGING);
+                if let Err(error) =
+                    crate::library::recovery::prepare_publication(inner, &pending.rel_path)
+                {
+                    row.result = Some(failed(ImportItemError::WriteFailed(error)));
+                    continue;
+                }
                 match inner.root.join(&pending.rel_path).try_exists() {
                     Ok(exists) => pending.target_existed = exists,
                     Err(error) => {
@@ -282,6 +295,11 @@ fn publish_batch(
                     }
                 }
                 pending.staging_file.take();
+                if let Err(error) = crate::library::recovery::ownership::bind(&inner.root, pending)
+                {
+                    row.result = Some(failed(ImportItemError::Io(error)));
+                    continue;
+                }
                 intents.push((index, pending.clone()));
             }
         }
@@ -430,6 +448,17 @@ fn write_batch(
                 failed(ImportItemError::WriteFailed(error))
             }
         };
+        // A successful retry also settles an undelivered receipt for exactly
+        // this source and content. Never touch a different live intent.
+        if result.0.image_id().is_some() {
+            // The new live reference supersedes even a deferred, unwitnessed removal.
+            tx.prepare_cached("DELETE FROM original_removal WHERE rel_path=?1")?
+                .execute([&row.record.rel_path])?;
+            tx.prepare_cached(
+                "DELETE FROM import_pending WHERE rel_path='' AND sha256=?1 AND location=?2",
+            )?
+            .execute([&row.record.sha, &row.record.location])?;
+        }
         savepoint(&tx, "RELEASE import_item")?;
         if result.0.image_id() == Some(row.record.id.as_str()) {
             created.insert(row.record.id.clone());

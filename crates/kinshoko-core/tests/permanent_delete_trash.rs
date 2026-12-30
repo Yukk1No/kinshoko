@@ -218,18 +218,86 @@ fn emptying_the_trash_remembers_eagle_images_so_reimport_does_not_bring_them_bac
 const CHILD: &str = "trash::child_deletes_the_trash_until_the_fault_point";
 const ROOT_ENV: &str = "KINSHOKO_TEST_LIBRARY";
 
-/// 子进程：打开资料库，永久删除回收站里的全部图，在注入点崩溃。走到最后说明注入点没有命中。
+/// 子进程：打开资料库，等本次清扫结束，再永久删除回收站里的全部图。
 #[test]
 #[ignore = "只在故障注入子进程里运行"]
 fn child_deletes_the_trash_until_the_fault_point() {
     let library = Library::open(Path::new(&std::env::var_os(ROOT_ENV).unwrap())).unwrap();
+    library.recovery();
     let ids = browse(&library, BrowseScope::Trash);
     let groups = FakeGroups::default();
     let preview = library.preview_permanent_delete(&ids, &groups).unwrap();
     library
         .permanent_delete(&ids, &preview.token, &groups)
         .unwrap();
-    panic!("没有在注入点崩溃");
+}
+
+fn delete_with_fault(root: &Path, point: &str, action: &str) {
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact", CHILD, "--test-threads=1"])
+        .env("KINSHOKO_FAULT", point)
+        .env("KINSHOKO_FAULT_ACTION", action)
+        .env(ROOT_ENV, root)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(if action == "error" { 0 } else { 99 }));
+}
+
+fn outstanding(root: &Path) -> i64 {
+    rusqlite::Connection::open(root.join("library.sqlite"))
+        .unwrap()
+        .query_row("SELECT count(*) FROM original_removal", [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+}
+
+#[test]
+fn a_crash_after_settlement_cannot_hide_a_later_permanent_delete() {
+    check_republication("crash");
+}
+
+#[test]
+fn a_failed_unlink_cannot_hide_a_later_permanent_delete() {
+    check_republication("error");
+}
+
+fn check_republication(action: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let (writer, ids) = library_with(dir.path(), 1, 1);
+    let root = &writer.info().root;
+    let original = writer.original_path(&ids[0]).unwrap();
+    let bytes = std::fs::read(&original).unwrap();
+
+    // Keep this writer open throughout so no subsequent opening sweeps the witness.
+    delete_with_fault(root, "permanent_delete_before_unlink", action);
+    assert_eq!(outstanding(root), 0);
+    assert!(!original.exists());
+    let private = std::fs::read_dir(root.join(".staging"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert_eq!(std::fs::read(&private).unwrap(), bytes);
+
+    let new = import_seeded(&writer, dir.path(), [0]);
+    assert_ne!(new, ids);
+    assert_eq!(writer.original_path(&new[0]).unwrap(), original);
+    assert_eq!(std::fs::read(&original).unwrap(), bytes);
+    writer.edit(&new, &[ImageEdit::Delete]).unwrap();
+    let groups = FakeGroups::default();
+    let preview = writer.preview_permanent_delete(&new, &groups).unwrap();
+    writer
+        .permanent_delete(&new, &preview.token, &groups)
+        .unwrap();
+    assert_eq!(outstanding(root), 0);
+    assert!(
+        !original.exists(),
+        "the second deletion left its original behind"
+    );
+    assert!(writer.inspect_orphans().unwrap().is_empty());
+    assert!(!private.exists());
 }
 
 /// 记录删除已提交、原文件还没清除时崩溃：重开资料库时接着清除，不留下孤立原文件。
@@ -240,28 +308,13 @@ fn a_crash_after_commit_finishes_removing_the_originals_on_reopen() {
     library.thumbnail(&ids[0], 128).unwrap();
     let files = originals(&library, &ids);
     let root = library.info().root.clone();
-    let outstanding = || {
-        rusqlite::Connection::open(root.join("library.sqlite"))
-            .unwrap()
-            .query_row("SELECT count(*) FROM original_removal", [], |row| {
-                row.get::<_, i64>(0)
-            })
-            .unwrap()
-    };
     drop(library);
-
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored", "--exact", CHILD, "--test-threads=1"])
-        .env("KINSHOKO_FAULT", "permanent_delete_after_commit")
-        .env(ROOT_ENV, &root)
-        .status()
-        .unwrap();
-    assert_eq!(status.code(), Some(99), "子进程应在注入点崩溃");
+    delete_with_fault(&root, "permanent_delete_after_commit", "crash");
     assert!(files[0].exists(), "崩溃时原文件还没清除");
 
-    assert_eq!(outstanding(), 2);
+    assert_eq!(outstanding(&root), 2);
     let library = Library::open(&root).unwrap();
-    assert_eq!(outstanding(), 0);
+    assert_eq!(outstanding(&root), 0);
     assert!(browse(&library, BrowseScope::Trash).is_empty());
     assert!(!files[0].exists() && !files[1].exists());
     assert!(files[2].exists());
