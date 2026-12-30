@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { DeskLists } from "../bindings/DeskLists";
 import { pushStateChanged } from "../test/stateChanged";
 import {
+  bad,
   changed,
   closed,
   DAY,
@@ -97,14 +98,14 @@ describe("参考组侧栏：换组", () => {
       g4: [member("c1")],
     };
     desk.states = { a1: SEALED, b1: SEALED, c1: MISSING };
-    await show(lists({ recent: [hair, hands, sealed, missing, none] }));
+    await show(lists({ recent: [none, hair, bad, hands, sealed, missing] }));
     expect(ipc.group.mock.calls.map(([id]) => id)).toEqual(["g1"]);
     const box = await openSwitcher();
     expect(new Set(ipc.group.mock.calls.map(([id]) => id))).toEqual(new Set(["g1", "g2", "g3", "g4"]));
     expect(row(box, "g2").querySelector("img")!.src).toBe("thumb://lib-a/cover/128");
     expect(row(box, "g3").querySelector(".desk-cover .k-seal-lock")).not.toBeNull();
     expect(row(box, "g4").querySelector(".desk-cover .k-warn-icon")).not.toBeNull();
-    for (const id of ["g3", "g4", "g5"]) expect(row(box, id).querySelector("img")).toBeNull();
+    for (const id of ["bad", "g3", "g4", "g5"]) expect(row(box, id).querySelector("img")).toBeNull();
   });
 
   it("名单开着时打开安全模式：重读，封印的封面不再出图", async () => {
@@ -373,4 +374,12 @@ describe("参考组侧栏：读取与订阅", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("头发");
     expect(topics.now.active()).toBe(4);
   });
+});
+
+it("indexes the first cover slot once even for repeated ids", async () => {
+  const { coverPositions } = await import("./DeskGroupList");
+  const ids = Array.from({ length: 5000 }, (_, i) => String(i));
+  const positions = coverPositions([...ids, "1"]);
+  expect(ids.every((id, i) => positions.get(id) === i)).toBe(true);
+  expect(positions.has("missing")).toBe(false);
 });

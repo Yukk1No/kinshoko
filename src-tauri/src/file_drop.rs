@@ -9,6 +9,7 @@ use webview2_com::{WebMessageReceivedEventHandler, take_pwstr};
 use windows::core::{Interface, PWSTR};
 
 use crate::command_error::CommandError;
+use crate::shell::app_origin;
 use crate::window_events::{self, FILE_DROP_EVENT, FileDropReply, WindowRequest};
 
 /// Longest request id the page may send; it uses UUIDs.
@@ -79,25 +80,6 @@ unsafe fn paths(
         }
         Ok(paths)
     }
-}
-
-fn app_origin(config: &tauri::utils::config::Config) -> Url {
-    let main = config
-        .app
-        .windows
-        .iter()
-        .find(|window| window.label == "main");
-    let scheme = if main.is_some_and(|window| window.use_https_scheme) {
-        "https"
-    } else {
-        "http"
-    };
-    if tauri::is_dev() {
-        config.build.dev_url.clone()
-    } else {
-        None
-    }
-    .unwrap_or_else(|| Url::parse(&format!("{scheme}://tauri.localhost")).expect("app origin"))
 }
 
 pub fn initialization_script(app: &AppHandle) -> String {

@@ -77,6 +77,17 @@ pub struct PreparedPalette {
 }
 
 impl PreparedPalette {
+    pub(crate) fn imported(frame: crate::library::ImportedPalette) -> (PaletteKey, Self) {
+        let (key, card) = frame.into_parts();
+        (
+            key,
+            Self {
+                key,
+                card: card.encode(),
+            },
+        )
+    }
+
     /// 刚算好的色卡与它属于哪份内容。编码由本机刚写出，解不开只会是程序错误，按没有算。
     pub(crate) fn card(&self) -> Option<(PaletteKey, ImagePalette)> {
         Some((self.key, ImagePalette::decode(&self.card).ok()?))
@@ -86,7 +97,18 @@ impl PreparedPalette {
     /// Verify and sample the same borrowed bytes, never a preview or metadata.
     /// Run off the workspace lock. An in-flight decode cannot be cancelled.
     pub fn extract(key: PaletteKey, original: &[u8]) -> Result<Self, PrepareError> {
-        if Sha256::digest(original)[..] != key.0 {
+        Self::checked(key, PaletteKey::digest(original), original)
+    }
+
+    pub(crate) fn verified(
+        key: PaletteKey,
+        source: &crate::library::VerifiedSource,
+    ) -> Result<Self, PrepareError> {
+        Self::checked(key, source.key(), source.bytes())
+    }
+
+    fn checked(key: PaletteKey, actual: PaletteKey, original: &[u8]) -> Result<Self, PrepareError> {
+        if actual != key {
             return Err(PrepareError::IdentityMismatch);
         }
         Ok(Self {
@@ -103,7 +125,16 @@ impl PreparedPalette {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PaletteKey([u8; 32]);
 
+#[cfg(test)]
+thread_local! { pub(crate) static SOURCE_HASHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
 impl PaletteKey {
+    pub(crate) fn digest(bytes: &[u8]) -> Self {
+        #[cfg(test)]
+        SOURCE_HASHES.set(SOURCE_HASHES.get() + 1);
+        Self(Sha256::digest(bytes).into())
+    }
+
     pub fn from_sha256(sha: &str) -> Option<Self> {
         if sha.len() != 64 || !sha.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')) {
             return None;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { MirrorSnapshot } from "../ipc/backendMirror";
 import { useBackendMirrors } from "../ipc/useBackendMirror";
@@ -26,31 +26,91 @@ function settle(page: HeldPage) {
   page.waiters.clear();
 }
 
-/** 各页的读取合成一份：显示用已接受的结果（重读中的旧结果照用），筛选只认读好了的。 */
-function project(pages: readonly HeldPage[], snapshots: readonly MirrorSnapshot<Ledger>[]) {
-  const collected = new Map<string, WorkReceipt>();
-  const resolved = new Set<string>();
-  const failed = new Set<string>();
+function projectReceipts(value: Ledger | null) {
+  const receipts = new Map<string, WorkReceipt>();
+  if (value) {
+    for (const [id, row] of value) {
+      const receipt = workReceipt(row);
+      if (receipt) receipts.set(id, receipt);
+    }
+  }
+  return receipts;
+}
+
+type Projection = {
+  pages: readonly HeldPage[];
+  parts: Map<
+    string,
+    { snapshot: MirrorSnapshot<Ledger>; receipts: CollectedPages; state: ReturnType<typeof reading>["kind"] }
+  >;
+  sources: Map<string, HeldPage[]>;
+  collected: CollectedPages;
+  lookup: CollectLookup;
+  error: unknown;
+};
+
+// A page owns its requested ids even when the ledger has no row for them.
+// Rebuild source order on membership changes, otherwise arbitrate only dirty ids.
+function project(
+  pages: readonly HeldPage[],
+  snapshots: readonly MirrorSnapshot<Ledger>[],
+  previous: Projection | null,
+): Projection {
+  const stable = previous?.pages === pages ? previous : null;
+  const sources = stable?.sources ?? new Map<string, HeldPage[]>();
+  const parts: Projection["parts"] = new Map();
+  const dirty = new Set<string>();
   let error: unknown = null;
+  let receiptsChanged = !stable;
+  let statesChanged = !stable;
   pages.forEach((page, i) => {
     const snapshot = snapshots[i];
-    if (!snapshot) return;
-    if (snapshot.value) {
-      for (const [id, row] of snapshot.value) {
-        const receipt = workReceipt(row);
-        if (receipt) collected.set(id, receipt);
-      }
+    const old = previous?.parts.get(page.key);
+    const part =
+      old?.snapshot === snapshot
+        ? old
+        : {
+            snapshot,
+            receipts: old?.snapshot.value === snapshot.value ? old.receipts : projectReceipts(snapshot.value),
+            state: reading(snapshot).kind,
+          };
+    parts.set(page.key, part);
+    if (snapshot.value === null) error ??= snapshot.error;
+    if (stable && part === old) return;
+    receiptsChanged ||= part.receipts !== old?.receipts;
+    statesChanged ||= part.state !== old?.state;
+    for (const id of page.ids) {
+      dirty.add(id);
+      if (stable) continue;
+      const owners = sources.get(id);
+      if (!owners) sources.set(id, [page]);
+      else if (owners.at(-1) !== page) owners.push(page);
     }
-    // 还没读成过、最近一次失败了：重试的这段时间也算同一次失败，读成了才算过去。
-    if (snapshot.value === null && snapshot.error !== null) error ??= snapshot.error;
-    const state = reading(snapshot);
-    if (state.kind === "pending") return;
-    const into = state.kind === "ready" ? resolved : failed;
-    for (const id of page.ids) into.add(id);
   });
-  const unreadable = new Set([...failed].filter((id) => !resolved.has(id)));
-  const lookup: CollectLookup = { resolved, unreadable };
-  return { collected: collected as CollectedPages, lookup, error };
+
+  // Published maps and sets can still be read by a previous render.
+  const collected = receiptsChanged ? new Map(stable?.collected) : null;
+  const resolved = statesChanged ? new Set(stable?.lookup.resolved) : null;
+  const unreadable = statesChanged ? new Set(stable?.lookup.unreadable) : null;
+  for (const id of dirty) {
+    let receipt: WorkReceipt | undefined;
+    let ready = false;
+    let failed = false;
+    for (const page of sources.get(id)!) {
+      const part = parts.get(page.key)!;
+      receipt = part.receipts.get(id) ?? receipt;
+      ready ||= part.state === "ready";
+      failed ||= part.state === "failed";
+    }
+    if (receipt) collected?.set(id, receipt);
+    else collected?.delete(id);
+    if (ready) resolved?.add(id);
+    else resolved?.delete(id);
+    if (failed && !ready) unreadable?.add(id);
+    else unreadable?.delete(id);
+  }
+  const lookup = resolved && unreadable ? { resolved, unreadable } : stable!.lookup;
+  return { pages, parts, sources, collected: collected ?? stable!.collected, lookup, error };
 }
 
 /** 墙与查看器按页共用账本。等待写后重读的调用者不占用订阅。 */
@@ -59,7 +119,11 @@ export function useCollectedPages() {
   const [pages, setPages] = useState<HeldPage[]>([]);
   const keys = useMemo(() => pages.map((page) => page.key), [pages]);
   const snapshots = useBackendMirrors(collectedLedger, keys);
-  const ledger = useMemo(() => project(pages, snapshots), [pages, snapshots]);
+  const committed = useRef<Projection | null>(null);
+  const ledger = useMemo(() => project(pages, snapshots, committed.current), [pages, snapshots]);
+  useLayoutEffect(() => {
+    committed.current = ledger;
+  }, [ledger]);
 
   useEffect(() => {
     pages.forEach((page, i) => {
@@ -125,5 +189,6 @@ export function useCollectedPages() {
     await Promise.all(waits);
   }, []);
 
-  return { track, refresh, ...ledger };
+  const { collected, lookup, error } = ledger;
+  return { track, refresh, collected, lookup, error };
 }

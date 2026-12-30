@@ -1,5 +1,6 @@
 import { libraryDisplayNames } from "../library/library-path";
 import { TrashBarSlot } from "../library/TrashWall";
+import { useWorkspaceHistory } from "../shell/useNavigationHistory";
 import { isTrashScope } from "../library/trashScope";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -306,6 +307,7 @@ export function LibraryWorkspace({
     (next: WorkspaceScope) => enterScope(next, selectWorkspaceScope),
     [enterScope, selectWorkspaceScope],
   );
+  useWorkspaceHistory(workspaceScope, view.restoringScope, onScope);
   const onEdited = useCallback(() => invalidate({ kind: "contentEdited" }), [invalidate]);
   const { host: previewHost, id: previewId, onChange: changePreview } = preview;
   const capture = useMemo(

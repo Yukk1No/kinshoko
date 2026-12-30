@@ -208,9 +208,12 @@ fn nested_scope_intersects_the_wall_and_counts_live_visible_images() {
                 .map(|card| card.image_id)
                 .collect::<Vec<_>>()
         };
+        crate::library::COUNT_INTERSECTIONS.set(0);
         let counts = workspace
             .smart_folder_counts(&device, &mut catalog, &a.info().id, safe)
             .unwrap();
+        // Each node is applied once, even though the child also uses the parent.
+        assert_eq!(crate::library::COUNT_INTERSECTIONS.get(), 2);
         assert_eq!(
             counts.iter().find(|count| count.id == child).unwrap().count,
             expected
@@ -481,11 +484,19 @@ fn relative_date_rolls_over_on_the_next_browse_and_count() {
             .count,
         2
     );
+    let mut pending = workspace
+        .prepare_counts(&device, &mut catalog, &library.info().id, true)
+        .unwrap();
+    let values = pending.compute(|_, _, _| unreachable!()).unwrap();
     workspace.smart_folders.now = || {
         "2026-03-09T00:00:00-04:00[America/New_York]"
             .parse()
             .unwrap()
     };
+    assert!(matches!(
+        pending.finish(&mut workspace, &device, &mut catalog, values),
+        Err(CatalogError::Library(Error::CursorExpired))
+    ));
     let mut continuation = query.clone();
     continuation.cursor = Some(page.next_cursor.unwrap());
     assert!(matches!(
@@ -886,4 +897,111 @@ fn counts_reject_a_replaced_reader_and_retry_on_the_new_one() {
     let count = || session.smart_folder_counts(&library.info().id, false);
     assert!(matches!(count(), Err(WorkspaceLensError::CursorExpired)));
     assert_eq!(count().unwrap()[0].count, 1);
+}
+
+#[test]
+fn hundred_smart_folders_share_catalog_and_tag_reads() {
+    use crate::library::{MATCH_TRANSACTIONS, TAG_READS};
+    use crate::workspace::vocabulary::LOCAL_BUILDS;
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let lib = device.create(&dir.path().join("a"), "A").unwrap();
+    lib.set_safe_mode(false);
+    let images = [import(&lib, 1), import(&lib, 2), import(&lib, 3)];
+    for i in 0..20 {
+        tag(&lib, &images[i % 3], &format!("pair-{i}"));
+    }
+    lib.edit(
+        &images[..1],
+        &[ImageEdit::SetRating {
+            rating: ContentRating::Explicit,
+        }],
+    )
+    .unwrap();
+    let mut catalog = TagCatalog::open(dir.path()).unwrap();
+    let inspection = catalog.synchronize(&lib).unwrap();
+    let term = |i: usize| TermInput::Tag {
+        id: inspection
+            .mappings
+            .iter()
+            .find(|m| m.legacy.names.iter().any(|n| n.name == format!("pair-{i}")))
+            .unwrap()
+            .catalog_id
+            .clone(),
+        dismissed: vec![],
+    };
+    for i in 0..100 {
+        let mut query = input(vec![term(i / 10), term(10 + i % 10)]);
+        query.exact = true;
+        lib.create_smart_folder(
+            SmartFolderEdit {
+                name: format!("Pair {i}"),
+                parent: None,
+                containing_folder_id: None,
+                scope: SmartFolderScope::Library,
+                query,
+            },
+            inspection.clone(),
+        )
+        .unwrap();
+    }
+    let mut w = Workspace::open(dir.path()).unwrap();
+    LOCAL_BUILDS.set(0);
+    for safe in [false, true, false] {
+        TAG_READS.set(0);
+        MATCH_TRANSACTIONS.set(0);
+        let counts = w
+            .smart_folder_counts(&device, &mut catalog, &lib.info().id, safe)
+            .unwrap();
+        assert_eq!(counts.len(), 100);
+        assert_eq!(LOCAL_BUILDS.get(), 1);
+        assert_eq!(MATCH_TRANSACTIONS.get(), 1);
+        if safe {
+            assert!(TAG_READS.get() <= 20);
+        } else {
+            assert_eq!(TAG_READS.get(), 20);
+        }
+        for value in counts {
+            let page = w
+                .browse(&device, &mut catalog, &smart_query(&lib, &value.id), safe)
+                .unwrap();
+            assert_eq!(value.count, page.total);
+        }
+    }
+    assert_eq!(LOCAL_BUILDS.get(), 1);
+}
+
+#[test]
+fn counts_reject_scope_change_during_matching() {
+    let (_dir, session, library, _) = count_fixture();
+    let empty = library.create_folder("Empty", None).unwrap();
+    let id = library.smart_folders().unwrap()[0].id.clone();
+    let writer = library.clone();
+    BEFORE_MATCH.replace(Some(Box::new(move || {
+        writer
+            .set_smart_folder_scope(
+                &id,
+                edit_token(&writer, &id),
+                SmartFolderScope::Folder { id: empty },
+            )
+            .unwrap();
+    })));
+    let count = || session.smart_folder_counts(&library.info().id, false);
+    assert!(matches!(count(), Err(WorkspaceLensError::CursorExpired)));
+    assert_eq!(count().unwrap()[0].count, 0);
+}
+
+#[test]
+fn counts_reject_safe_mode_round_trip_during_matching() {
+    let (_dir, session, library, _) = count_fixture();
+    let other = session.clone();
+    BEFORE_MATCH.replace(Some(Box::new(move || {
+        let permit = other.visibility();
+        permit.replace_safe_mode(true.into());
+        permit.replace_safe_mode(false.into());
+    })));
+    assert!(matches!(
+        session.smart_folder_counts(&library.info().id, false),
+        Err(WorkspaceLensError::LensStale(_))
+    ));
 }

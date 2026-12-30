@@ -8,6 +8,7 @@ import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { workspaceBrowse, isCursorExpired, isLensChanged } from "../ipc";
 import { safeTiming } from "../shell/safeTiming";
+import { appendPage } from "./core/wallPages";
 import type { MasonryWallHandle } from "./core";
 import { OVERSCAN, PAGE, type BrowserCard, type BrowsePager } from "./wallShared";
 import type { WallStore } from "./wallResults";
@@ -89,6 +90,7 @@ export function useWallPages({
   /** 画师点了重试、还没有结果。游标过期改为整面重读、或途中又从头读了一次时，等最后那次读取有结果才算。 */
   const [retrying, setRetrying] = useState(false);
   const workspaceKey = JSON.stringify(workspaceScope);
+  const accepted = useRef<{ gen: number; cards: BrowserCard[]; revision: WorkspaceStatus["revision"] } | null>(null);
   const currentColumnWidth = useRef(columnWidth);
   const prefetchCursor = useRef<string | null>(null);
   currentColumnWidth.current = columnWidth;
@@ -97,6 +99,7 @@ export function useWallPages({
   // biome-ignore lint/correctness/useExhaustiveDependencies(safeMode): 安全模式切换时作废在途请求（卡片保留）
   useLayoutEffect(() => {
     pager.invalidate();
+    accepted.current = null;
     setFailure(null);
     if (clearedFor.current === workspaceKey) return;
     clearedFor.current = workspaceKey;
@@ -235,6 +238,7 @@ export function useWallPages({
             safeTiming.mark("cards-returned");
             releasePage.current = true;
           }
+          accepted.current = { gen, cards: next, revision: acceptedStatus.revision };
           prefetchCursor.current = !shown.length && next.length < PAGE ? after : null;
           setFailure(null);
           store.update(() => ({ cards: next, cursor: after, total: count, stacked, palettes, error: null }));
@@ -287,9 +291,21 @@ export function useWallPages({
           added = added.concat(tail.cards);
           page = tail;
         }
-        const next = shown.cards.concat(added);
+        const base = accepted.current;
+        const current = store.now();
+        const continuous =
+          base?.gen === gen &&
+          base.cards === shown.cards &&
+          current.cards === shown.cards &&
+          current.cursor === cursor &&
+          !pendingRemoval.current.size &&
+          base.revision === page.status.revision &&
+          page.total === shown.total &&
+          page.nextCursor !== cursor;
+        const next = continuous ? appendPage(shown.cards, added) : shown.cards.concat(added);
         const stacked = (page.images ?? page.total) - page.total;
         if (!pager.deliver({ token: gen, status: page.status, cards: next })) return;
+        accepted.current = { gen, cards: next, revision: page.status.revision };
         syncSelection(added, true, next, page.nextCursor);
         setFailure(null);
         store.update(() => ({

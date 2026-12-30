@@ -36,9 +36,23 @@ use super::{colour, thumbnail};
 use crate::fidelity::ColourDescription;
 use crate::fidelity::budget::{self, BudgetPermit, MemoryBudget};
 use crate::fidelity::inspect::inspect;
-use crate::fidelity::render::render_sdr_widths;
+use crate::fidelity::render::render_with_sample;
 use crate::fidelity::{DEFAULT_DOWNSCALE, SdrDerivative};
 use receiving::ReceivingFolder;
+
+pub(crate) use prepare::ImportedPalette;
+pub(crate) type PaletteBatch = (
+    Arc<AtomicBool>,
+    Vec<(crate::workspace::WorkspaceSourceTarget, ImportedPalette)>,
+);
+pub(crate) type PaletteSender = std::sync::mpsc::SyncSender<PaletteBatch>;
+
+#[derive(Default)]
+pub(crate) struct ImportExtras {
+    pub(crate) track: bool,
+    pub(crate) palettes: Option<PaletteSender>,
+    pub(super) placement: Option<Arc<CollectPlacement>>,
+}
 
 /// 来源标记：普通文件导入。
 const SOURCE_FILE: &str = "file";
@@ -158,7 +172,14 @@ pub(super) fn start_to(
 ) -> ImportTask {
     // 任务开始前登记保存文件夹，结束（含中途出错）时撤下：期间删除这个文件夹会被拒绝。
     let receiving = ReceivingFolder::enter(&inner, destination.folder_id.clone());
-    spawn(inner, source, options, destination, receiving, None, false)
+    spawn(
+        inner,
+        source,
+        options,
+        destination,
+        receiving,
+        ImportExtras::default(),
+    )
 }
 
 /// 先核对保存位置再开始：核对与登记在删除文件夹用的同一把锁里一起做（见 `folders::delete`），
@@ -168,10 +189,10 @@ pub(super) fn start_validated(
     source: ImportSource,
     options: ImportOptions,
     destination: SaveDestination,
-    track: bool,
+    extras: ImportExtras,
 ) -> Result<ImportTask, Error> {
     let receiving = ReceivingFolder::enter_validated(&inner, &destination)?;
-    if track {
+    if extras.track {
         inner.writer.run(super::import_undo::install)?;
     }
     Ok(spawn(
@@ -180,8 +201,7 @@ pub(super) fn start_validated(
         options,
         destination,
         receiving,
-        None,
-        track,
+        extras,
     ))
 }
 
@@ -199,8 +219,10 @@ pub(super) fn start_placed(
         ImportOptions::default(),
         destination,
         receiving,
-        Some(Arc::new(placement)),
-        false,
+        ImportExtras {
+            placement: Some(Arc::new(placement)),
+            ..Default::default()
+        },
     ))
 }
 
@@ -210,8 +232,7 @@ fn spawn(
     options: ImportOptions,
     destination: SaveDestination,
     receiving: ReceivingFolder,
-    placement: Option<Arc<CollectPlacement>>,
-    track: bool,
+    extras: ImportExtras,
 ) -> ImportTask {
     let id = uuid::Uuid::new_v4().simple().to_string();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -229,7 +250,7 @@ fn spawn(
                     &id,
                     &source,
                     options,
-                    (&destination, placement, track),
+                    (&destination, extras),
                     &cancel,
                     &progress,
                 );
@@ -252,10 +273,16 @@ fn run(
     task_id: &str,
     source: &ImportSource,
     options: ImportOptions,
-    (destination, placement, track): (&SaveDestination, Option<Arc<CollectPlacement>>, bool),
+    (destination, extras): (&SaveDestination, ImportExtras),
     cancel: &Arc<AtomicBool>,
     shared: &Mutex<ImportProgress>,
 ) -> ImportReport {
+    let ImportExtras {
+        track,
+        placement,
+        palettes,
+    } = extras;
+    let capture = palettes.is_some();
     let library_id = inner.info.id.clone();
     let mut report = ImportReport::default();
     let mut files = Vec::new();
@@ -339,7 +366,7 @@ fn run(
                         // 提交停在它前面，其他准备线程等在提交窗口外，整个任务卡住。
                         let prepared =
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                prepare_file(inner, path, options, context)
+                                prepare_input(inner, path, options, context, capture)
                             }))
                             .unwrap_or_else(|_| {
                                 Prepared::Done(
@@ -368,7 +395,7 @@ fn run(
                 break;
             }
             for (outcome, list_changed) in
-                complete_tracked_batch(inner, batch, track.then_some(task_id))
+                complete_tracked_batch(inner, batch, track.then_some(task_id), palettes.as_ref())
             {
                 stale |= list_changed;
                 report.items.push(ImportItem {

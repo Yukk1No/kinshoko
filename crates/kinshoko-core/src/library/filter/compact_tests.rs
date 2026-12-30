@@ -404,3 +404,58 @@ fn text_other_scopes_and_the_whole_wall_keep_the_sql_path() {
         ["i14", "i28"]
     );
 }
+
+#[test]
+fn search_alternating_memberships_reuse_both_proofs() {
+    let queries = [
+        tree(vec![any(vec![tag("t1", &[])])]),
+        tree(vec![none(vec![tag("t2", &[])])]),
+    ];
+    let libraries: Vec<_> = (0..4).map(|_| fixture()).collect();
+    let warm: Vec<_> = libraries
+        .iter()
+        .map(|f| {
+            queries
+                .each_ref()
+                .map(|q| f.lib.tracked_matches(&BrowseScope::All, q).unwrap())
+        })
+        .collect();
+    super::super::MEMBERSHIP_READS.set(0);
+    for i in 0..40 {
+        for (f, pair) in libraries.iter().zip(&warm) {
+            let hit = f
+                .lib
+                .tracked_matches(&BrowseScope::All, &queries[i % 2])
+                .unwrap();
+            assert_eq!(hit.fingerprint, pair[i % 2].fingerprint);
+            assert_eq!(hit.ids.len(), pair[i % 2].ids.len());
+        }
+    }
+    assert_eq!(super::super::MEMBERSHIP_READS.get(), 0);
+}
+
+#[test]
+fn search_oversized_key_bypasses_both_slots_and_writes_expire_them() {
+    let f = fixture();
+    let read = |q: &ConditionTree| f.lib.tracked_matches(&BrowseScope::All, q).unwrap();
+    let a = tree(vec![any(vec![tag("t1", &[])])]);
+    let b = tree(vec![any(vec![tag("t2", &[])])]);
+    let first = read(&a);
+    let second = read(&b);
+    let huge = tree(vec![any(vec![Term::Group {
+        id: "x".repeat(8 * 1024 * 1024),
+        tags: vec![label("t1")],
+    }])]);
+    assert_eq!(read(&huge).fingerprint, first.fingerprint);
+    assert!(Arc::ptr_eq(&first, &read(&a)));
+    assert!(Arc::ptr_eq(&second, &read(&b)));
+    f.db.execute_batch(&format!(
+        "{}{}{}",
+        image(41),
+        tagged(41, "t1"),
+        tagged(41, "t2")
+    ))
+    .unwrap();
+    assert_eq!(read(&a).ids.len(), first.ids.len() + 1);
+    assert_eq!(read(&b).ids.len(), second.ids.len() + 1);
+}

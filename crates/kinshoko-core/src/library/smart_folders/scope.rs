@@ -129,7 +129,7 @@ impl ScopePlans {
         &self.folders
     }
 
-    pub(super) fn scope(&self, id: &str) -> &Scope {
+    pub(in crate::library) fn scope(&self, id: &str) -> &Scope {
         &self.edges[id]
     }
     pub(crate) fn base(&self, id: &str) -> &Base {

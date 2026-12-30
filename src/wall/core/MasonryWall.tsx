@@ -22,7 +22,6 @@ import {
   visible,
   type Layout,
   type LayoutBreak,
-  type LayoutInputItem,
   type SectionLayout,
 } from "./layout";
 import {
@@ -36,6 +35,7 @@ import {
   type WallScrollerProps,
   type WallSectionInput,
 } from "./types";
+import { projectItems } from "./wallPages";
 import { createInteractionState, useWallInteractions } from "./useWallInteractions";
 import { createReflowState, type LiveGeometry, useWallReflow } from "./useWallReflow";
 import { useWallHeader, WALL_CHROME_ATTR } from "./useWallHeader";
@@ -45,20 +45,6 @@ const EMPTY_SET: ReadonlySet<string> = new Set();
 
 /** Header box: contains its children's margins, and paints above the canvas pulled up beneath it. */
 const HEADER_STYLE = { display: "flow-root", position: "relative", zIndex: 1 } as const;
-
-const layoutItemCache = new WeakMap<WallItem, LayoutInputItem>();
-
-function toLayoutInput(items: readonly WallItem[]): readonly LayoutInputItem[] {
-  return items.map((item) => {
-    const cached = layoutItemCache.get(item);
-    if (cached && cached.w === item.width && cached.h === item.height && cached.inset === item.inset) {
-      return cached;
-    }
-    const next: LayoutInputItem = { w: item.width, h: item.height, inset: item.inset };
-    layoutItemCache.set(item, next);
-    return next;
-  });
-}
 
 export function MasonryWall<T extends WallItem>({
   ref,
@@ -158,12 +144,12 @@ export function MasonryWall<T extends WallItem>({
     return normalizedSections.flatMap((section) => section.items);
   }, [singleSection, items, normalizedSections]);
 
-  const ids = useMemo(() => flatItems.map((item) => item.id), [flatItems]);
-  const position = useMemo(() => {
-    const byId = new Map<string, number>();
-    ids.forEach((id, index) => byId.set(id, index));
-    return byId;
-  }, [ids]);
+  const lastItems = useRef<ReturnType<typeof projectItems> | undefined>(undefined);
+  const projected = useMemo(() => projectItems(flatItems, lastItems.current), [flatItems]);
+  useLayoutEffect(() => {
+    lastItems.current = projected;
+  }, [projected]);
+  const { ids, position, input } = projected;
   const trayIds = useMemo(() => (tray ? new Set(ids.slice(tray.at, tray.at + tray.count)) : EMPTY_SET), [ids, tray]);
 
   const liveGeometryRef = useRef<LiveGeometry>({ layout: null, ids, position });
@@ -233,26 +219,27 @@ export function MasonryWall<T extends WallItem>({
     [normalizedSections],
   );
   const bandViewportHeight = usesViewportHeight ? size.height : 0;
-  const inputs = useMemo(
-    () =>
-      normalizedSections.map((section) => {
-        let resolvedBreak: LayoutBreak | null = null;
-        if (section.break) {
-          if (section.break.kind === "band") {
-            const rawHeight = section.break.height;
-            resolvedBreak = {
-              kind: "band",
-              at: section.break.at,
-              height: typeof rawHeight === "function" ? rawHeight(bandViewportHeight) : rawHeight,
-            };
-          } else {
-            resolvedBreak = section.break;
-          }
+  const inputs = useMemo(() => {
+    let offset = 0;
+    return normalizedSections.map((section) => {
+      let resolvedBreak: LayoutBreak | null = null;
+      if (section.break) {
+        if (section.break.kind === "band") {
+          const rawHeight = section.break.height;
+          resolvedBreak = {
+            kind: "band",
+            at: section.break.at,
+            height: typeof rawHeight === "function" ? rawHeight(bandViewportHeight) : rawHeight,
+          };
+        } else {
+          resolvedBreak = section.break;
         }
-        return { key: section.key, items: toLayoutInput(section.items), break: resolvedBreak };
-      }),
-    [normalizedSections, bandViewportHeight],
-  );
+      }
+      const start = offset;
+      offset += section.items.length;
+      return { key: section.key, items: singleSection ? input : input.slice(start, offset), break: resolvedBreak };
+    });
+  }, [normalizedSections, bandViewportHeight, singleSection, input]);
   // Density only chooses a column count. Placement and canvas coordinates depend on the resulting columns.
   const columns = masonryColumns({ width: size.width, target: scaledTarget, gap: scaledGap, pad: scaledPad, padEnd });
   const [placedLead, setPlacedLead] = useState<number | null>(null);

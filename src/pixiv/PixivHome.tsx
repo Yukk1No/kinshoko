@@ -1,3 +1,4 @@
+import { useInitialSubscription, useSubscriptionHistory } from "../shell/useNavigationHistory";
 import { useArtistVisit } from "../subscriptions/artistJump";
 import { type ComponentProps, type ReactNode, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -173,12 +174,13 @@ function HomeCanvas({
   const { t } = useTranslation("subscriptions");
   const visit = useArtistVisit();
   const [returnable, setReturnable] = useState(!!visit);
-  const [place, setPlace] = useState<Place>(visit ? "artists" : "following");
+  const initial = useInitialSubscription();
+  const [place, setPlace] = useState<Place>(visit ? "artists" : (initial?.place ?? "following"));
   const [period, setPeriod] = useState<RankingPeriod>("day");
   const [visibility, setVisibility] = useState<Visibility>("public");
   /** 我的收藏的“仅看未收”（#955）：换公开 / 非公开时开关不变，墙与预算重新来。 */
   const [onlyUncollected, setOnlyUncollected] = useState(false);
-  const [artist, setArtist] = useState<ArtistHead | null>(visit?.artist ?? null);
+  const [artist, setArtist] = useState<ArtistHead | null>(visit?.artist ?? initial?.artist ?? null);
   /** 画师卷首名片与左上的岛共用的作品类型（#957 / #959）：同一状态源。 */
   const [artistKind, setArtistKind] = useState<ArtistWorkKind>("illust");
   /** 单画师页的卷首名片是否还露在顶行下面：露着时左上的岛只放返回，滚出后才写头像、名字与作品类型。 */
@@ -190,7 +192,7 @@ function HomeCanvas({
     setHeroShown(true);
   }
   /** 去过的新作、推荐：第一次去时才挂上，之后一直挂着。 */
-  const [visited, setVisited] = useState<ReadonlySet<Home>>(() => new Set(visit ? [] : ["following"]));
+  const [visited, setVisited] = useState<ReadonlySet<Home>>(() => new Set(isHome(place) ? [place] : []));
   const [indexVisited, setIndexVisited] = useState(false);
   /** 这一处是画师卡片与名片互换过来的（ArtistCardFlight）。 */
   const [carried, setCarried] = useState<string | null>(null);
@@ -296,6 +298,11 @@ function HomeCanvas({
     setPlace(next);
     if (isHome(next) && !visited.has(next)) setVisited(new Set(visited).add(next));
   };
+  useSubscriptionHistory({ section: "subscriptions", place, artist: place === "artists" ? artist : null }, (target) => {
+    go(target.place);
+    setArtist(target.artist);
+    setArtistKind("illust");
+  });
   /** 画师眼下看着的新作或推荐；在别的去处或搜索结果上时为空。 */
   const home = isHome(place) && !results ? place : null;
 

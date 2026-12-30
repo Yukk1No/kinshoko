@@ -318,6 +318,28 @@ pub fn window_seed(app: &AppHandle, page: &WindowPage) -> String {
     seed
 }
 
+#[cfg(windows)]
+pub(crate) fn app_origin(config: &tauri::utils::config::Config) -> tauri::Url {
+    let main = config
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == MAIN_WINDOW);
+    let scheme = if main.is_some_and(|window| window.use_https_scheme) {
+        "https"
+    } else {
+        "http"
+    };
+    if tauri::is_dev() {
+        config.build.dev_url.clone()
+    } else {
+        None
+    }
+    .unwrap_or_else(|| {
+        tauri::Url::parse(&format!("{scheme}://tauri.localhost")).expect("app origin")
+    })
+}
+
 /// 打开主窗口；关闭后 WebView 已销毁，这里按配置重新建一个。
 ///
 /// 新建的窗口先不显示，套上界面缩放再显示，首帧就是保存的档位。
@@ -366,6 +388,19 @@ pub fn open_main_window(app: &AppHandle) {
             if position.is_none() {
                 b = b.prevent_overflow().center();
             }
+        }
+        // A browser command may bypass DOM mouse/key events. Only the main SPA
+        // entry (including an explicit recovery reload) belongs in this WebView.
+        #[cfg(windows)]
+        {
+            let origin = app_origin(app.config()).origin();
+            b = b
+                .on_navigation(move |url| {
+                    url.origin() == origin && matches!(url.path(), "/" | "/index.html")
+                })
+                .initialization_script(
+                    "navigation.addEventListener('navigate', e => { if (e.navigationType === 'traverse') e.preventDefault(); });",
+                );
         }
         b.visible(false)
             .maximized(placement.maximized && position.is_none())
