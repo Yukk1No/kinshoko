@@ -199,7 +199,7 @@ impl Library {
     pub fn settle_collect_placement(&self, placement_id: &str, members: &str) -> Result<(), Error> {
         let (placement, members) = (placement_id.to_owned(), members.to_owned());
         let changed = self.inner.writer.run(move |conn| {
-            conn.execute(
+            conn.prepare_cached(
                 "UPDATE collect_placement SET members=(
                     SELECT json_group_array(json_object('groupId', g, 'memberId', m)) FROM (
                         SELECT DISTINCT g, m FROM (
@@ -211,8 +211,8 @@ impl Library {
                 ) WHERE placement_id=?1 AND NOT EXISTS (
                     SELECT 1 FROM collect_relink WHERE placement_id=?1 AND confirmed=0
                 )",
-                params![placement, members],
-            )
+            )?
+            .execute(params![placement, members])
         })?;
         if changed == 0 {
             return Err(Error::UnknownImage);

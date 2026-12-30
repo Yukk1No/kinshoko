@@ -19,22 +19,19 @@ pub struct Sidebar {
 }
 
 pub(super) fn get(inner: &Inner) -> Result<Sidebar, Error> {
-    let conn = inner.readers.get();
-    // 浏览视角：安全模式开启时被封印的图不计入任何计数。
-    let lens = inner.lens_filter();
-    let all = conn.query_row(
-        &format!("SELECT COUNT(*) FROM image WHERE {LIVE} AND {lens}"),
-        [],
-        |r| r.get(0),
-    )?;
-    let trash = conn.query_row(
-        &format!("SELECT COUNT(*) FROM image WHERE NOT ({LIVE}) AND {lens}"),
-        [],
-        |r| r.get(0),
-    )?;
+    project(&inner.readers.get(), &inner.lens_filter())
+}
+
+pub(super) fn project(conn: &rusqlite::Connection, lens: &str) -> Result<Sidebar, Error> {
+    let (all, trash) = conn
+        .prepare_cached(&format!(
+            "SELECT COUNT(*) FILTER (WHERE {LIVE}), COUNT(*) FILTER (WHERE NOT ({LIVE}))
+             FROM image WHERE {lens}"
+        ))?
+        .query_row([], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(Sidebar {
         all,
         trash,
-        folders: folders::tree(&conn, &lens)?,
+        folders: folders::tree(conn, lens)?,
     })
 }
