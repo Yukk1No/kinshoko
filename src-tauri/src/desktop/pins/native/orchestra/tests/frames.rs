@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use kinshoko_core::desktop::frame::{REVEAL_MS, SLIDE_MS, VEILED_SOURCE_PX};
+use kinshoko_core::reference_groups::Desk;
 
 use super::*;
 
@@ -418,30 +419,52 @@ fn removing_a_display_withdraws_the_frame_until_redrawn_at_the_new_scale() {
     assert_eq!(r.draws().last().unwrap().display_scale, 1.5);
 }
 
-fn edge_layout_pair() -> (Rig, Vec<SavedPin>, Vec<SavedPin>) {
-    let mut r = Rig::shown();
-    let first = marker();
+const OFFER: uuid::Uuid = uuid::Uuid::from_u128(1);
+
+fn open_layout(pins: &[SavedPin]) -> (Rig, [Arc<AtomicBool>; 2]) {
+    let shell = FakeShell::new(vec![Display {
+        id: "A".into(),
+        rect: SCREEN,
+        scale: 1.0,
+        profile: None,
+    }]);
+    let mut r = Rig {
+        o: Orchestra::new(shell, FakeRender::default()),
+        now: Instant::now(),
+    };
+    let owners = [(); 2].map(|_| Arc::new(AtomicBool::new(false)));
+    let above = BTreeSet::new();
+    for (pin, owner) in pins.iter().zip(&owners) {
+        let frame = Frame::at_home(pin.clone(), Look::default());
+        let ticket = Arc::downgrade(owner);
+        r.o.open_owned(frame, r.now, ticket, &above).unwrap();
+    }
+    r.finish_render();
+    r.animate(u64::from(kinshoko_core::desktop::frame::APPEAR_MS));
+    r.o.take_effects();
+    (r, owners)
+}
+
+fn edge_layout_pair() -> (Rig, [Arc<AtomicBool>; 2], Vec<SavedPin>, Vec<SavedPin>) {
     let mut second = marker();
     second.id = "second".into();
     second.placement.x = 900;
-    r.o.open(Frame::at_home(second.clone(), Look::default()), r.now)
-        .unwrap();
-    r.finish_render();
-    r.animate(u64::from(kinshoko_core::desktop::frame::APPEAR_MS));
-    let original = vec![first, second];
+    let original = vec![marker(), second];
+    let (r, owners) = open_layout(&original);
     let mut placed = original.clone();
     for (i, p) in placed.iter_mut().enumerate() {
         p.placement.x = 2200;
         p.placement.y = 30 + i as i32 * 460;
         p.placement.scale = 0.13;
     }
-    (r, original, placed)
+    (r, owners, original, placed)
 }
 
 #[test]
 fn edge_layout_waits_for_presentation_and_reverses_without_writing_as_a_gesture() {
-    let (mut r, original, placed) = edge_layout_pair();
-    assert!(r.o.place_layout(&original, &placed, r.now));
+    let (mut r, owners, original, placed) = edge_layout_pair();
+    let tickets = owners.each_ref().map(Arc::downgrade);
+    assert!(r.o.place_layout(OFFER, &original, &placed, r.now));
     let moving = r.o.views(r.now);
     assert_eq!(moving.len(), 2);
     assert!(moving.iter().all(|v| !v.layout_ready));
@@ -456,7 +479,7 @@ fn edge_layout_waits_for_presentation_and_reverses_without_writing_as_a_gesture(
             .iter()
             .any(|e| matches!(e, Effect::Saved(_)))
     );
-    r.o.recover_layout(&placed, &original, r.now);
+    r.o.recover_layout(OFFER, &original, &placed, &tickets, r.now);
     r.run();
     r.animate(SETTLE_MS + 4);
     let settled = r.o.views(r.now);
@@ -469,9 +492,67 @@ fn edge_layout_waits_for_presentation_and_reverses_without_writing_as_a_gesture(
 }
 
 #[test]
+fn edge_layout_recovery_rejects_an_old_offer_and_late_swap_receipts() {
+    let (mut r, owners, original, placed) = edge_layout_pair();
+    let tickets = owners.each_ref().map(Arc::downgrade);
+    let restore = uuid::Uuid::from_u128(2);
+    let latest = uuid::Uuid::from_u128(3);
+    assert!(r.o.place_layout(OFFER, &original, &placed, r.now));
+    r.finish_render();
+    let wakes = r.o.shell().pump();
+    assert_eq!(wakes.len(), 2);
+    for wake in &wakes {
+        r.o.input(wake.clone(), r.now);
+    }
+    r.wait(SETTLE_MS);
+    assert!(r.o.place_layout(restore, &placed, &original, r.now));
+    r.run();
+    r.wait(SETTLE_MS);
+    assert!(r.o.place_layout(latest, &original, &placed, r.now));
+    r.run();
+    r.wait(SETTLE_MS);
+
+    // Same windows and targets. Neither a refresh nor a DPI change is a drag.
+    let mut refresh = Frame::at_home(original[0].clone(), Look::default());
+    refresh.geometry = false;
+    refresh.look.dark = true;
+    r.frame(refresh);
+    r.o.shell().set_displays(vec![Display {
+        id: "A".into(),
+        rect: SCREEN,
+        scale: 1.5,
+        profile: None,
+    }]);
+    r.run();
+    r.o.recover_layout(OFFER, &original, &placed, &tickets, r.now);
+    assert!(r.o.views(r.now).iter().all(|v| v.layout_ready));
+    for pin in &placed {
+        let id = r.o.id_of(&pin.id).unwrap();
+        assert_eq!(r.o.shell().window(id), window_for(pin.rect(), &[SCREEN]));
+    }
+
+    r.o.recover_layout(latest, &original, &placed, &tickets, r.now);
+    r.finish_render();
+    for wake in wakes {
+        r.o.input(wake, r.now);
+    }
+    assert!(r.o.shell().swap_pending(A));
+    for view in r.o.views(r.now) {
+        assert!(!view.layout_ready);
+        assert_eq!(Some(view.window), r.o.shell().window(view.id));
+    }
+    r.run();
+    r.wait(SETTLE_MS);
+    for pin in &original {
+        let id = r.o.id_of(&pin.id).unwrap();
+        assert_eq!(r.o.shell().window(id), window_for(pin.rect(), &[SCREEN]));
+    }
+}
+
+#[test]
 fn edge_layout_checks_every_live_owner_before_changing_any_window() {
     for changed in 0..7 {
-        let (mut r, original, placed) = edge_layout_pair();
+        let (mut r, _owners, original, placed) = edge_layout_pair();
         let id = r.o.id_of("second").unwrap();
         let live = r.o.live(id).unwrap();
         match changed {
@@ -486,21 +567,22 @@ fn edge_layout_checks_every_live_owner_before_changing_any_window() {
                 assert!(r.o.views(r.now).iter().all(|v| v.id != id));
             }
         }
-        assert!(!r.o.place_layout(&original, &placed, r.now));
+        assert!(!r.o.place_layout(OFFER, &original, &placed, r.now));
         assert_eq!(r.o.pins[&A].pin, original[0]);
     }
 }
 
 #[test]
 fn edge_layout_failure_recovery_does_not_move_a_pin_the_artist_just_edited() {
-    let (mut r, original, placed) = edge_layout_pair();
-    assert!(r.o.place_layout(&original, &placed, r.now));
+    let (mut r, owners, original, placed) = edge_layout_pair();
+    let tickets = owners.each_ref().map(Arc::downgrade);
+    assert!(r.o.place_layout(OFFER, &original, &placed, r.now));
     r.run();
     r.animate(SETTLE_MS + 4);
     let mut edited = placed[0].clone();
     edited.placement.x -= 150;
     r.frame(Frame::at_home(edited.clone(), Look::default()));
-    r.o.recover_layout(&placed, &original, r.now);
+    r.o.recover_layout(OFFER, &original, &placed, &tickets, r.now);
     r.run();
     r.animate(SETTLE_MS + 4);
     assert_eq!(r.o.shown(A, r.now), edited.rect());
@@ -508,6 +590,173 @@ fn edge_layout_failure_recovery_does_not_move_a_pin_the_artist_just_edited() {
         r.o.shown(r.o.id_of("second").unwrap(), r.now),
         original[1].rect()
     );
+}
+
+#[test]
+fn edge_layout_recovery_keeps_a_manual_turn_and_moves_the_veiled_neighbor() {
+    let (mut r, owners, original, placed) = edge_layout_pair();
+    let tickets = owners.each_ref().map(Arc::downgrade);
+    assert!(r.o.place_layout(OFFER, &original, &placed, r.now));
+    r.run();
+    r.wait(SETTLE_MS);
+    r.key(Key::Letter('H'), false);
+    r.key(Key::Letter('H'), false);
+    r.wait(SETTLE_MS);
+    let current = r.o.views(r.now)[0].presented.clone().unwrap().1;
+    assert_eq!(current, placed[0]);
+    let mut veil = Frame::at_home(placed[1].clone(), Look::default());
+    veil.geometry = false;
+    veil.look.veiled = true;
+    r.frame(veil);
+
+    r.o.recover_layout(OFFER, &original, &placed, &tickets, r.now);
+    r.run();
+    r.wait(SETTLE_MS);
+    let b = r.o.id_of("second").unwrap();
+    assert_eq!(
+        r.o.shell().window(A),
+        window_for(placed[0].rect(), &[SCREEN])
+    );
+    assert_eq!(
+        r.o.shell().window(b),
+        window_for(original[1].rect(), &[SCREEN])
+    );
+    let views = r.o.views(r.now);
+    let neighbor = views.iter().find(|v| v.id == b).unwrap();
+    assert!(!neighbor.layout_ready && neighbor.presented.is_none());
+}
+
+fn drag_left_pin(r: &mut Rig, desk: &mut Desk, stops: &[(i32, i32)]) {
+    assert_eq!(r.o.shell().pointer_target(60, 60), Some(A));
+    r.pointer((60, 60), PointerEvent::Down(PointerButton::Primary));
+    for &at in stops {
+        r.pointer(at, PointerEvent::Move);
+    }
+    let end = *stops.last().unwrap();
+    r.pointer(end, PointerEvent::Up(PointerButton::Primary));
+    let mut writes = 0;
+    for effect in r.o.take_effects() {
+        match effect {
+            Effect::Raised(pin) => {
+                desk.raise_pin(&pin);
+            }
+            Effect::Saved(save) => {
+                assert_eq!(save.pin, "marker");
+                assert_ne!(save.placement, Some(desk.pins()[0].placement));
+                desk.edit(&save.pin, |pin| save.apply_to(pin)).unwrap();
+                writes += 1;
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(writes, stops.len());
+    r.wait(SETTLE_MS);
+}
+
+fn recover_second_left_layout(drag_back: bool) {
+    use kinshoko_core::desktop::CaptureHistory;
+    use kinshoko_core::reference_groups::{LayoutAction, LayoutDisplay, ReferenceGroups};
+
+    let dir = tempfile::tempdir().unwrap();
+    let groups = ReferenceGroups::open(&dir.path().join("reference-groups")).unwrap();
+    let mut history = CaptureHistory::open(&dir.path().join("captures")).unwrap();
+    let mut desk = Desk::open(dir.path(), groups.clone(), &mut history).unwrap();
+    let mut second = marker();
+    second.id = "second".into();
+    assert!(second.move_to(900, 100));
+    desk.pin(marker(), &mut history).unwrap();
+    desk.pin(second, &mut history).unwrap();
+    let group = desk.group().unwrap().id.clone();
+    let display = LayoutDisplay {
+        id: "A".into(),
+        bounds: SCREEN,
+        work: SCREEN,
+        scale: 1.0,
+    };
+    let first = desk.edge_layout(&group, &display).unwrap();
+    let committed = desk.commit_edge_layout(&first, LayoutAction::Left, &display);
+    assert!(committed.unwrap());
+
+    let (mut r, owners) = open_layout(desk.pins());
+
+    drag_left_pin(&mut r, &mut desk, &[(660, 60)]);
+    let offer = desk.edge_layout(&group, &display).unwrap();
+    let target = offer.targets(LayoutAction::Left).unwrap();
+    let before = offer.current();
+    assert_ne!(before[0], target[0]);
+    assert_eq!(before[1], target[1]);
+    let b = r.o.id_of("second").unwrap();
+    let old_b = r.o.shell().presented(b).unwrap();
+    assert!(r.o.place_layout(OFFER, before, &target, r.now));
+    for call in std::mem::take(&mut r.o.render().open) {
+        let RCall::Draw(job) = call else {
+            panic!("{call:?}")
+        };
+        let pin = job.pin;
+        let result = if pin == b {
+            assert_eq!(Some(job.window), r.o.shell().window(b));
+            Err("draw".into())
+        } else {
+            Ok(None)
+        };
+        r.o.render_event(RenderEvent::Drawn { pin, result }, r.now);
+    }
+    r.wait(SETTLE_MS);
+    let effects = r.o.take_effects();
+    assert!(matches!(effects.as_slice(), [Effect::Warn(_, e)] if e == "draw"));
+    let placed = r.o.shell().presented(A).unwrap();
+    if drag_back {
+        drag_left_pin(&mut r, &mut desk, &[(360, 60), (60, 60)]);
+        assert_eq!(desk.pins(), target);
+    }
+    // Only the rig clock advances. The worker would still be missing B at 2 s.
+    let elapsed = if drag_back { 2 * SETTLE_MS } else { SETTLE_MS };
+    r.wait(2_000 - elapsed);
+    let views = r.o.views(r.now);
+    let a = views.iter().find(|v| v.id == A).unwrap();
+    let failed = views.iter().find(|v| v.id == b).unwrap();
+    assert!(a.layout_ready);
+    assert_eq!(a.presented, Some((placed.generation, target[0].clone())));
+    assert_eq!(r.o.shell().presented(b), Some(old_b));
+    assert!(!failed.layout_ready && failed.presented.is_none());
+
+    let tickets = owners.each_ref().map(Arc::downgrade);
+    for (pin, owner) in target.iter().zip(&tickets) {
+        assert!(r.o.layout_owner(&pin.id, owner));
+    }
+    let order = r.o.shell().order().to_vec();
+    r.o.recover_layout(OFFER, before, &target, &tickets, r.now);
+    let pending = r.o.views(r.now);
+    let b_view = pending.iter().find(|v| v.id == b).unwrap();
+    assert!(!b_view.layout_ready && b_view.presented.is_none());
+    r.run();
+    r.wait(SETTLE_MS);
+    assert!(r.o.take_effects().is_empty());
+    assert!(r.o.views(r.now).iter().all(|v| v.layout_ready));
+    assert_ne!(r.o.shell().presented(b).unwrap(), old_b);
+    assert_eq!(r.o.shell().order(), order);
+    assert_eq!(desk.pins(), if drag_back { &target } else { before });
+    let expected_b = window_for(desk.pins()[1].rect(), &[SCREEN]);
+    assert_eq!(r.o.shell().window(b), expected_b);
+    desk.flush().unwrap();
+    let saved = groups.get(&group).unwrap();
+    assert_eq!(saved.members[0].placement, desk.pins()[0].placement);
+    assert_eq!(saved.members[1].placement, desk.pins()[1].placement);
+    assert_eq!(
+        r.o.shell().window(A),
+        window_for(desk.pins()[0].rect(), &[SCREEN]),
+        "recovery must leave A at its saved placement"
+    );
+}
+
+#[test]
+fn edge_layout_recovery_respects_a_drag_back_to_the_target() {
+    recover_second_left_layout(true);
+}
+
+#[test]
+fn edge_layout_recovery_restores_an_untouched_pin() {
+    recover_second_left_layout(false);
 }
 
 #[test]

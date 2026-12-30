@@ -132,14 +132,20 @@ pub(super) fn confirmed_window(_: Seen) -> bool {
     false
 }
 
+pub(super) enum LayoutStep {
+    Place(kinshoko_core::session::Grant),
+    Recover,
+}
+
 /// The UI thread only rechecks an existing owner, visibility generation and
 /// live frame. It never opens a window or waits for application locks.
 pub(super) fn queue_layout(
     app: &AppHandle,
+    token: uuid::Uuid,
     before: Vec<kinshoko_core::desktop::SavedPin>,
     next: Vec<kinshoko_core::desktop::SavedPin>,
     owners: Vec<Weak<AtomicBool>>,
-    grant: Option<kinshoko_core::session::Grant>,
+    step: LayoutStep,
 ) -> std::sync::mpsc::Receiver<bool> {
     let (sent, receipt) = std::sync::mpsc::channel();
     #[cfg(windows)]
@@ -149,30 +155,28 @@ pub(super) fn queue_layout(
         let deadline = Instant::now() + Duration::from_secs(1);
         host::post_existing(app, move |o| {
             let now = Instant::now();
-            let ok = if now > deadline {
-                false
-            } else if let Some(grant) = grant {
-                crate::library::workspace_session(&handle).is_grant_current(&grant)
-                    && before.len() == owners.len()
-                    && before
-                        .iter()
-                        .zip(&owners)
-                        .all(|(pin, owner)| o.layout_owner(&pin.id, owner))
-                    && o.place_layout(&before, &next, now)
-            } else {
-                for ((from, to), owner) in before.iter().zip(&next).zip(&owners) {
-                    if o.layout_owner(&from.id, owner) {
-                        o.recover_layout(std::slice::from_ref(from), std::slice::from_ref(to), now);
-                    }
+            let ok = match step {
+                _ if now > deadline => false,
+                LayoutStep::Place(grant) => {
+                    crate::library::workspace_session(&handle).is_grant_current(&grant)
+                        && before.len() == owners.len()
+                        && before
+                            .iter()
+                            .zip(&owners)
+                            .all(|(pin, owner)| o.layout_owner(&pin.id, owner))
+                        && o.place_layout(token, &before, &next, now)
                 }
-                true
+                LayoutStep::Recover => {
+                    o.recover_layout(token, &before, &next, &owners, now);
+                    true
+                }
             };
             let _ = sent.send(ok);
         });
     }
     #[cfg(not(windows))]
     {
-        let _ = (app, before, next, owners, grant);
+        let _ = (app, token, before, next, owners, step);
         let _ = sent.send(false);
     }
     receipt

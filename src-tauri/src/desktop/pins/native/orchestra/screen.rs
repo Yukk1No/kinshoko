@@ -104,6 +104,8 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let update = match save {
             SaveField::Opacity => super::PinSave::opacity(&live.key, live.pin.opacity),
             SaveField::Placement | SaveField::Turn(_) => {
+                // A drag back to the same target is still a new placement.
+                live.layout_offer = None;
                 let mut update = super::PinSave::placement(&live.key, live.pin.placement);
                 if let SaveField::Turn(trace) = save {
                     update.trace = trace;
@@ -633,6 +635,7 @@ mod tests {
         let (mut o, pin, now) = shown();
         let mut target = pin.clone();
         target.placement.x += 100;
+        let token = uuid::Uuid::from_u128(1);
         let before = std::slice::from_ref(&pin);
         let next = std::slice::from_ref(&target);
         let mut refresh = Frame::at_home(pin.clone(), Look::default());
@@ -646,12 +649,12 @@ mod tests {
         o.drawn(ID, Err("draw".into()));
         assert_eq!(o.shell.window(ID), window);
         assert!(o.views(now)[0].presented.is_none());
-        assert!(!o.place_layout(before, next, now));
+        assert!(!o.place_layout(token, before, next, now));
         assert_eq!(o.shown(ID, now), pin.rect());
 
         o.frame(refresh, now);
         o.drawn(ID, Ok(None));
-        assert!(o.place_layout(before, next, now));
+        assert!(o.place_layout(token, before, next, now));
         assert_eq!(o.shown(ID, now), target.rect());
     }
 
