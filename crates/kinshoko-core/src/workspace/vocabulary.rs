@@ -524,6 +524,10 @@ impl Workspace {
             return Err(CatalogError::Projected(Box::new(reason.clone())));
         }
         let raw = provider.vocabulary.as_ref().ok_or(Error::SourceChanged)?;
+        // Validate the provider first, but do not build or evict a picker for an empty query.
+        if limit == 0 || text.trim().is_empty() {
+            return Ok(Vec::new());
+        }
         let search = snapshot
             .local_view(false)
             .pickers

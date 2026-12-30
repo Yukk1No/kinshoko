@@ -286,13 +286,13 @@ pub(super) fn finish_tagging(
 ) -> Result<(), Error> {
     let (source, id) = (source.clone(), image_id.to_owned());
     let failed = outcome != TaggingOutcome::Done;
-    inner.writer.run(move |conn| {
+    let changed = inner.writer.run(move |conn| {
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        record_tagging_in(&tx, &source, &id, &outcome)?;
+        let changed = record_tagging_in(&tx, &source, &id, &outcome)?;
         tx.commit()?;
-        Ok::<_, Error>(())
+        Ok::<_, Error>(changed)
     })?;
-    if failed {
+    if failed && changed {
         failures_changed(inner, vec![image_id.to_owned()]);
     }
     Ok(())
@@ -303,22 +303,24 @@ pub(super) fn record_tagging_in(
     source: &FactSource,
     id: &str,
     outcome: &TaggingOutcome,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     require_image(tx, id)?;
     let (status, failure, reason) = match outcome {
         TaggingOutcome::Done => ("done", None, None),
         TaggingOutcome::BadImage(reason) => ("failed", Some("bad_image"), Some(reason.as_str())),
         TaggingOutcome::Crashed(reason) => ("failed", Some("crashed"), Some(reason.as_str())),
     };
-    tx.execute(
+    // A late failure must not invalidate an already committed result for this model.
+    let changed = tx.execute(
         "INSERT INTO tagging_state (image_id, source, status, failure, reason, at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT (image_id, source)
          DO UPDATE SET status = excluded.status, failure = excluded.failure,
-                       reason = excluded.reason, at = excluded.at",
+                       reason = excluded.reason, at = excluded.at
+         WHERE excluded.status = 'done' OR tagging_state.status <> 'done'",
         params![id, source.as_str(), status, failure, reason, now_ms()],
     )?;
-    Ok(())
+    Ok(changed != 0)
 }
 
 #[test]
@@ -340,4 +342,25 @@ fn latest_failure_is_scoped_to_the_image_and_refreshes_after_retry() {
         failure_of(&conn, "b").unwrap(),
         Some(TaggingFailure::Unreadable)
     );
+}
+
+#[test]
+fn late_failure_cannot_undo_a_completed_model_result() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE image(id TEXT PRIMARY KEY);
+         INSERT INTO image VALUES ('a');
+         CREATE TABLE tagging_state(image_id TEXT, source TEXT, status TEXT, failure TEXT,
+             reason TEXT, at INTEGER, PRIMARY KEY(image_id, source));",
+    )
+    .unwrap();
+    let model = FactSource::model("one");
+    let tx = conn.transaction().unwrap();
+    let failed = TaggingOutcome::Crashed("late".into());
+    record_tagging_in(&tx, &model, "a", &failed).unwrap();
+    record_tagging_in(&tx, &model, "a", &TaggingOutcome::Done).unwrap();
+    assert!(!record_tagging_in(&tx, &model, "a", &failed).unwrap());
+    assert_eq!(failure_of(&tx, "a").unwrap(), None);
+    record_tagging_in(&tx, &FactSource::model("two"), "a", &failed).unwrap();
+    assert_eq!(failure_of(&tx, "a").unwrap(), Some(TaggingFailure::Crashed));
 }
