@@ -574,3 +574,22 @@ fn backup_counts_shared_originals_per_reference_but_packages_them_once() {
             .all(|lib| lib["originals"].as_array().unwrap().len() == 3)
     );
 }
+
+#[test]
+fn backup_retries_a_shared_original_after_the_first_library_copy_fails() {
+    let device = Device::new();
+    import(&device.old, &device.dir.path().join("shared"), &[1]);
+    let path = device.main.original_path(&device.main_images[0]).unwrap();
+    std::fs::write(path, b"damaged").unwrap();
+
+    let folder = target(device.dir.path());
+    let report = device.backup(&folder, at(0, 1));
+    assert!(!report.complete);
+    assert_eq!((report.copied, report.reused), (5, 0));
+    assert_eq!(report.problems.len(), 1);
+    assert!(matches!(
+        &report.problems[0].kind,
+        ErrorKind::BackupOriginalProblem { name, .. } if name == &device.main.info().name
+    ));
+    assert!(folder.snapshots().unwrap().is_empty());
+}

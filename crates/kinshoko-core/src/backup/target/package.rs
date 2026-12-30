@@ -107,15 +107,30 @@ pub fn export_backup_package(
     ));
     fs::create_dir(&work).map_err(BackupError::TargetWrite)?;
     let work = WorkDir(work);
-    let prepared = snapshot::PreparedSnapshot::for_package(&work.0, export, cancel)?;
-    let manifest = prepared.manifest();
+    let mut prepared = Library::with_snapshot_cancel(cancel, || {
+        prepare_snapshot(
+            &work.0,
+            export.scope,
+            export.sources,
+            export.catalog,
+            export.at,
+            Destination::Package,
+        )
+    })?
+    .ok_or(PackageError::Cancelled)??;
+    let mut originals = Vec::new();
+    let (manifest, _) = prepared.finish(&work.0, |dep, name, duplicate| {
+        if !duplicate {
+            originals.push((dep, name));
+        }
+        Ok(())
+    })?;
     let manifest_bytes = snapshot::manifest_bytes(manifest, MANIFEST_LIMIT, serde_json::to_vec)?;
     check_readable("manifest.json", manifest_bytes.len() as u64, MANIFEST_LIMIT)?;
     write_synced(&work.0.join(MANIFEST), &manifest_bytes).map_err(BackupError::TargetWrite)?;
 
     let mut snapshot_files = Vec::new();
     list_files(&work.0, &work.0, &mut snapshot_files)?;
-    let originals = prepared.originals();
     let total_bytes = snapshot_files.iter().map(|(_, size)| size).sum::<u64>()
         + originals.iter().map(|(d, _)| d.file.size).sum::<u64>()
         + export.settings.map_or(0, |s| s.len() as u64);
@@ -160,16 +175,8 @@ pub fn export_backup_package(
         }
     }
     for (dep, library_name) in &originals {
-        let original_problem = |cause: StoreProblem| {
-            BackupError::Problems(vec![BackupProblem::caused_by(
-                cause,
-                |cause| ErrorKind::BackupOriginalProblem {
-                    name: library_name.to_string(),
-                    file: dep.file.key.clone(),
-                    cause,
-                },
-                |why| format!("资料库“{library_name}”的原图 {}：{why}", dep.file.key),
-            )])
+        let original_problem = |cause| {
+            BackupError::Problems(vec![snapshot::original_problem(dep, library_name, cause)])
         };
         let mut source = fs::File::open(&dep.source)
             .map_err(|e| original_problem(StoreProblem::Unreadable(e)))?;
