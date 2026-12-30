@@ -20,6 +20,7 @@ pub mod fidelity;
 pub mod interface_lang;
 pub mod library;
 pub mod library_batch;
+pub mod onboarding;
 pub mod package;
 pub mod palette_cache;
 mod palette_table;
