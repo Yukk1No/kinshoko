@@ -21,6 +21,7 @@ export function useShareTransfer(
     cancelling: boolean;
     cancelError: string | null;
   } | null>(null);
+  const active = useRef<{ id: string; cancelling: boolean } | null>(null);
   const operation = transfer?.id;
   const [progress, setProgress] = useState<ShareProgress | null>(null);
   const listening = useRef<((event: SharePackageProgressEvent) => void) | null>(null);
@@ -43,7 +44,9 @@ export function useShareTransfer(
   }, [operation, action]);
 
   const run = async (write: (operationId: string) => Promise<void>) => {
+    if (active.current) return;
     const id = crypto.randomUUID();
+    active.current = { id, cancelling: false };
     setTransfer({ id, cancelling: false, cancelError: null });
     setProgress(null);
     try {
@@ -52,14 +55,19 @@ export function useShareTransfer(
       if (onSavedWithWarning && isErrorCode(e, "savedDefinitionsNotSaved")) onSavedWithWarning(errorText(e));
       else if (!isErrorCode(e, "fileExportCancelled")) onError(errorText(e));
     } finally {
+      active.current = null;
       setTransfer(null);
     }
   };
   const cancel = () => {
-    if (!transfer || transfer.cancelling) return;
+    const task = active.current;
+    if (!transfer || task?.id !== transfer.id || task.cancelling) return;
+    task.cancelling = true;
     setTransfer({ ...transfer, cancelling: true, cancelError: null });
     // 取消请求送达后仍等写入结束。迟到的失败只属于原来的任务。
     void cancelSharePackage(transfer.id).catch((reason) => {
+      if (active.current !== task) return;
+      task.cancelling = false;
       const cancelError = errorText(reason);
       setTransfer((current) =>
         current?.id === transfer.id ? { ...current, cancelling: false, cancelError } : current,

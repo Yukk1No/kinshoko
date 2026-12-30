@@ -211,6 +211,9 @@ it("文件夹：新建子文件夹建在它里面；重命名可从菜单或按 
   fireEvent.click(within(await openOn(top(), "人物 的操作")).getByRole("menuitem", { name: /^重命名/ }));
   const rename = await within(section("A")).findByRole("textbox", { name: "文件夹名称" });
   fireEvent.change(rename, { target: { value: "角色" } });
+  fireEvent.keyDown(rename, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(rename, { key: "Enter", keyCode: 229 });
+  expect(document.activeElement).toBe(rename);
   fireEvent.keyDown(rename, { key: "Enter" });
   await settle();
 

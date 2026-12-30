@@ -77,7 +77,7 @@ export function BackupFileRestore({
   const [groups, setGroups] = useState(() => Object.fromEntries(snapshot.groups.map((g) => [g.id, true])));
   const [settings, setSettings] = useState(preview.settings && view.settingsDefault);
   const [into, setInto] = useState<string | null>(null);
-  const { busy, run: execute } = useRestoreExecution<string>("package");
+  const { busy, restoringKey, run: execute } = useRestoreExecution<"choose" | "restore">("package");
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ApplicationSettingsPreview | null>(null);
   const [done, setDone] = useState<Done | null>(null);
@@ -160,7 +160,7 @@ export function BackupFileRestore({
   };
 
   const reportError = (error: unknown) => setError(errorText(error));
-  const perform = (work: () => Promise<void>) => execute(view.path, work, reportError);
+  const perform = (work: () => Promise<void>) => execute("restore", work, reportError);
   /** 恢复勾选的图库与参考组；`withSettings` 时随后替换偏好设置。 */
   const run = (withSettings: boolean) =>
     perform(async () => {
@@ -203,14 +203,15 @@ export function BackupFileRestore({
       setDone((d) => d && { ...d, settings: outcome });
     });
 
-  const choose = async () => {
-    try {
-      const dir = await pickFolder();
-      if (dir) setInto(dir);
-    } catch (e) {
-      reportError(e);
-    }
-  };
+  const choose = () =>
+    execute(
+      "choose",
+      async () => {
+        const dir = await pickFolder();
+        if (dir) setInto(dir);
+      },
+      reportError,
+    );
 
   const { outcome, actions, pendingAction, reason } = useRestoreReceipt(
     done,
@@ -429,7 +430,7 @@ export function BackupFileRestore({
             </CheckList>
           )}
           {preview.skippedSections.length > 0 && <p className="k-list-desc">{t("skipped")}</p>}
-          {busy && <RestoreWriting busyText={t("busy")} />}
+          {restoringKey === "restore" && <RestoreWriting busyText={t("busy")} />}
         </>
       )}
       {error && (

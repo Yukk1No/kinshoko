@@ -206,3 +206,19 @@ describe("导入参考组包", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "参考组" })).toBeNull());
   });
 });
+
+it("Esc cancels only the row rename and restores its focus after composition", async () => {
+  await show(lists({ recent: [hair, group("g2", "手部")] }));
+  const box = await openSwitcher();
+  await rowMenu(box, "手部", "重命名");
+  const input = within(box).getByRole("textbox");
+  fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+  expect(input.isConnected).toBe(true);
+  fireEvent.keyDown(input, { key: "Escape" });
+  await waitFor(async () => {
+    await settle();
+    expect(focused()).toBe("手部");
+  });
+  expect(box.contains(document.activeElement)).toBe(true);
+  expect(ipc.rename).not.toHaveBeenCalled();
+});

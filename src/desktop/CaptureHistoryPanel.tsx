@@ -283,6 +283,11 @@ export function CaptureHistoryPanel({
     // 那边把提示（Base UI 的非模态 role="dialog"）也算作浮层，复制或删除后的几秒里快捷键会失灵。
     const action = keymapRegistry.match(e.nativeEvent, "captures")?.action;
     if (!action) return;
+    if (
+      (action === "captures.open" || action === "captures.preview") &&
+      e.target.closest("button:not(.capture-tile-open)")
+    )
+      return;
     const usable = id !== null && !missing.has(id);
     const step = (delta: -1 | 1) => {
       const at = id ? ids.indexOf(id) : -1;

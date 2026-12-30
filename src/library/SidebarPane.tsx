@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type DragEvent,
   type KeyboardEvent,
+  type PointerEvent,
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -275,6 +276,11 @@ export function SidebarPane({
   }, [newRow, parents, folded, toggleFold, nav]);
   const disarm = useRef<() => void>(() => {});
   useEffect(() => () => disarm.current(), []);
+  const arm = (e: PointerEvent<HTMLButtonElement>, target: FolderDragHost) => {
+    if (!e.isPrimary || e.button !== 0) return;
+    disarm.current();
+    disarm.current = armFolderDrag(e.currentTarget, e.nativeEvent, target);
+  };
 
   /** Alt + 方向键挪文件夹；只按 Alt 才挪，带别的修饰键或挪不动时也不让按键做别的事。 */
   const folderMoveKey = (node: MixedNode, e: KeyboardEvent<HTMLButtonElement>) => {
@@ -387,10 +393,7 @@ export function SidebarPane({
                 current={node.id === selected}
                 onFold={() => toggleFold(node.id)}
                 onRename={() => setRenaming(node.id)}
-                onPointerDown={(e) => {
-                  disarm.current();
-                  disarm.current = armFolderDrag(e.currentTarget, e.nativeEvent, smartHost);
-                }}
+                onPointerDown={(e) => arm(e, smartHost)}
                 onMoveKey={(e) => moveKey(node, e)}
               />
             ) : (
@@ -409,10 +412,7 @@ export function SidebarPane({
                 onRename={() => setRenaming(node.id)}
                 onFold={() => toggleFold(node.id)}
                 onMoveKey={(e) => folderMoveKey(node, e)}
-                onPointerDown={(e) => {
-                  disarm.current();
-                  disarm.current = armFolderDrag(e.currentTarget, e.nativeEvent, host);
-                }}
+                onPointerDown={(e) => arm(e, host)}
                 onDragOver={over(node.id)}
                 onDragLeave={() => setDropTarget(null)}
                 onDrop={drop(node.id)}

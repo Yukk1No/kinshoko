@@ -78,14 +78,21 @@ export function useRestoreReceipt(
   const busy = joining.busy || file?.busy;
   const retry = done?.settings?.ok === false ? file?.retrySettings : undefined;
   const next = waiting ? joining.run : retry;
+  const step = waiting ? (retry ? "add" : "add-only") : retry ? "settings" : "done";
+  const primaryRef = useRef<HTMLButtonElement>(null);
+  // The receipt can commit before the execution lock releases. Disabled buttons cannot take focus.
+  const focusStep = file && done && !busy ? step : null;
+  useLayoutEffect(() => {
+    if (focusStep) primaryRef.current?.focus();
+  }, [focusStep]);
   const primary = (
     <button
-      key={waiting ? (retry ? "add" : "add-only") : retry ? "settings" : "done"}
+      key={step}
       type="button"
       className={file ? (next ? "k-btn is-primary" : "k-btn is-quiet") : "k-btn is-sm is-primary"}
       disabled={busy}
       onClick={next ?? onClose}
-      autoFocus={!!file && !!done}
+      ref={primaryRef}
     >
       <span className="k-label">
         {waiting ? t(joining.busy ? "adding" : "addToList") : t(retry ? "retrySettings" : "done")}

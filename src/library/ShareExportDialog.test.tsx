@@ -184,3 +184,18 @@ it("取消导出失败时显示原因并允许重试，写入结束前不能重�
   expect(choose.disabled).toBe(false);
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("picker lock prevents duplicate exports and releases on cancellation", async () => {
+  const pick = Promise.withResolvers<string | null>();
+  fake.on("pick_share_export_path", () => pick.promise);
+  await open();
+  const choose = screen.getByRole("button", { name: "选择位置…" });
+  await act(async () => {
+    fireEvent.click(choose);
+    fireEvent.click(choose);
+  });
+  await act(async () => pick.resolve(null));
+  expect(fake.calls("pick_share_export_path")).toHaveLength(1);
+  expect(choose.matches(":disabled")).toBe(false);
+  expect(fake.calls("export_share_package")).toHaveLength(0);
+});
