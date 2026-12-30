@@ -2,7 +2,7 @@ use super::{SelectionChunk, WorkspaceCard};
 use crate::tag_catalog::CatalogError;
 use serde::Serialize;
 use std::collections::HashMap;
-use std::io::Write;
+use std::io::{BufWriter, Write};
 
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -74,7 +74,10 @@ impl SelectionChunk {
 
 fn gzip(output: Vec<u8>, frame: &impl Serialize) -> Result<Vec<u8>, CatalogError> {
     let mut encoder = flate2::write::GzEncoder::new(output, flate2::Compression::fast());
-    encoder.write_all(&serde_json::to_vec(frame)?)?;
+    let mut buffer = BufWriter::with_capacity(16 * 1024, &mut encoder);
+    serde_json::to_writer(&mut buffer, frame)?;
+    buffer.flush()?;
+    drop(buffer);
     Ok(encoder.finish()?)
 }
 

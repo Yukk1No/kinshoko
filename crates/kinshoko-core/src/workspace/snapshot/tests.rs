@@ -260,3 +260,55 @@ fn an_empty_filter_on_a_restored_wall_leaves_the_source_map_unbuilt() {
     assert_eq!(result.total, 0);
     assert!(reopened.cache.as_ref().unwrap().by_sha256.get().is_none());
 }
+
+#[test]
+fn image_access_and_image_read_recheck_peer_seals_after_a_hot_hit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let b = device.create(&dir.path().join("b"), "B").unwrap();
+    let id = import_tile(dir.path(), &a);
+    let copy = import_tile(dir.path(), &b);
+    let mut w = Workspace::open(dir.path()).unwrap();
+    let mut c = TagCatalog::open(dir.path()).unwrap();
+    let mode = crate::safe_mode::SafeModeState::default();
+    let first = w.snapshot(&device, &mut c).unwrap();
+    let hash = first.identity(&a.info().id, &id).unwrap();
+    let target = |library: &crate::Library, image: &str| WorkspaceSourceTarget {
+        library_id: library.info().id.clone(),
+        image_id: image.to_owned(),
+        content_id: hash.clone(),
+    };
+    let targets = [target(&b, &copy), target(&a, &id), target(&a, "missing")];
+    let read = |w: &mut Workspace, c: &mut TagCatalog, safe| {
+        w.visible_originals(&device, c, &targets, safe)
+            .unwrap()
+            .into_iter()
+            .map(|v| v.is_some_and(|v| v.as_requested))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(read(&mut w, &mut c, true), [true, true, false]);
+    assert!(std::sync::Arc::ptr_eq(&first, w.cache.as_ref().unwrap()));
+    b.set_safe_mode(false);
+    b.edit(
+        &[copy],
+        &[ImageEdit::SetRating {
+            rating: ContentRating::Explicit,
+        }],
+    )
+    .unwrap();
+    assert_eq!(read(&mut w, &mut c, true), [false; 3]);
+    assert_ne!(
+        first.status.revision,
+        w.cache.as_ref().unwrap().status.revision
+    );
+    assert_eq!(read(&mut w, &mut c, false), [true, true, false]);
+    assert!(matches!(
+        w.image_detail(&device, &mut c, &mode, &a.info().id, &id),
+        Err(CatalogError::Library(Error::UnknownImage))
+    ));
+    assert!(matches!(
+        w.selection_overview(&device, &mut c, &mode, &a.info().id, &[id], "en"),
+        Err(CatalogError::Library(Error::UnknownImage))
+    ));
+}

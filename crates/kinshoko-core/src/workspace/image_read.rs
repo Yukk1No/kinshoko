@@ -1,5 +1,5 @@
 //! 单图详情的读取（#424）与整理的写入（#425）：都按（资料库，图）寻址。读取不切换任何句柄；
-//! 写入用调用方按需取得的可写句柄。可见性复核与安全模式封印都在 `visible_snapshot` 这一处。
+//! 写入用调用方按需取得的可写句柄。可见性复核与安全模式封印都在 `visible_image` 这一处。
 use super::*;
 use crate::Library;
 use crate::library::{ImageDetail, PermanentDeletePreview};
@@ -21,7 +21,7 @@ impl Workspace {
         task_id: &str,
         groups: &dyn ReferenceGroupUsage,
     ) -> Result<crate::library::ImportUndoResult, CatalogError> {
-        let snapshot = self.snapshot_for_library(device, catalog, library_id)?;
+        let (snapshot, _) = self.snapshot_for_library(device, catalog, library_id)?;
         let owner = library_id.to_owned();
         Ok(
             device.undo_import_batch(library_id, task_id, groups, move |id| {
@@ -59,14 +59,9 @@ impl Workspace {
         set_key: &str,
         lang: &str,
     ) -> Result<Vec<TagLabel>, CatalogError> {
-        let expected = safe_mode.snapshot();
-        let safe = safe_mode.current().on;
-        let snapshot = self.snapshot_for_library(device, catalog, library_id)?;
-        let index = snapshot
-            .providers
-            .iter()
-            .position(|p| p.registration.library.id == library_id)
-            .ok_or(Error::UnknownImage)?;
+        let lens = safe_mode.lens();
+        let safe = lens.on();
+        let (snapshot, index) = self.snapshot_for_library(device, catalog, library_id)?;
         let provider = &snapshot.providers[index];
         // Membership is independent of the lens. Recheck visibility before reading tags.
         let pages = snapshot.local_view(false).pages.get_or_init(|| {
@@ -88,16 +83,12 @@ impl Workspace {
             .members(set_key)
             .iter()
             .map(|&i| &provider.images[i])
-            .filter(|image| !image.deleted && snapshot.visible_source(library_id, &image.id, safe))
+            .filter(|image| !image.deleted && (!safe || !snapshot.adult.contains(&image.sha256)))
             .map(|image| image.id.clone())
             .collect();
         let (first, rest) = ids.split_first().ok_or(Error::UnknownImage)?;
-        let library = device
-            .resolve(library_id, safe)
-            .map_err(CatalogError::from)?;
-        let mut memberships = library
-            .provider_tags(rest, &[], (provider.list, provider.revision))?
-            .ok_or(Error::CursorExpired)?;
+        let library = device.resolve(library_id, safe)?;
+        let rows = provider.tag_rows(&library, rest)?;
         let mut tags: Vec<_> = catalog
             .resolved_image_tags(&library, first, lang, false)?
             .image
@@ -105,21 +96,14 @@ impl Workspace {
             .into_iter()
             .map(|entry| entry.tag)
             .collect();
-        let catalog_view = snapshot.query_catalog(safe);
-        let keys = snapshot.mapping_slots().get(library_id);
-        let key = |id: &str| {
-            keys?
-                .get(id)
-                .map(|&i| catalog_view.mappings[i].catalog_id.as_str())
-        };
+        let key = snapshot.tag_key(library_id, safe);
         // Prefer a literal common membership to one present only as an alias.
         // The seed must retain every local ID until all other pages are read.
         let mut exact = tags
             .iter()
             .map(|tag| tag.id.clone())
             .collect::<BTreeSet<_>>();
-        for id in rest {
-            let member = memberships.take(id);
+        for member in rows {
             let locals = member.iter().collect::<BTreeSet<_>>();
             let shared = member
                 .iter()
@@ -137,12 +121,8 @@ impl Workspace {
         let mut seen = BTreeSet::new();
         tags.retain(|tag| key(&tag.id).is_none_or(|key| seen.insert(key)));
         tags.sort_by(|a, b| (a.namespace, &a.name, &a.id).cmp(&(b.namespace, &b.name, &b.id)));
-        if !safe_mode.still(&expected) {
-            return Err(Error::LensChanged.into());
-        }
-        if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
-            return Err(Error::CursorExpired.into());
-        }
+        lens.confirm(safe_mode).map_err(Error::from)?;
+        snapshot.confirm_revision(self.snapshot(device, catalog)?.as_ref())?;
         Ok(tags)
     }
 
@@ -177,18 +157,14 @@ impl Workspace {
         image_id: &str,
         read: impl FnOnce(&mut Self, &mut TagCatalog, &Library) -> Result<T, CatalogError>,
     ) -> Result<T, CatalogError> {
-        let expected = safe_mode.snapshot();
-        let safe = safe_mode.current().on;
-        let ids = [image_id.to_owned()];
+        let lens = safe_mode.lens();
+        let safe = lens.on();
+        let ids = [image_id];
         self.require_visible_images(device, catalog, library_id, &ids, safe)?;
-        let library = device
-            .resolve(library_id, safe)
-            .map_err(CatalogError::from)?;
+        let library = device.resolve(library_id, safe)?;
         let value = read(self, catalog, &library)?;
         self.require_visible_images(device, catalog, library_id, &ids, safe)?;
-        if !safe_mode.still(&expected) {
-            return Err(Error::LensChanged.into());
-        }
+        lens.confirm(safe_mode).map_err(Error::from)?;
         Ok(value)
     }
 
@@ -215,31 +191,15 @@ impl Workspace {
         device: &DeviceLibraries,
         catalog: &mut TagCatalog,
         library_id: &str,
-        image_ids: &[String],
+        image_ids: &[impl AsRef<str>],
         safe: bool,
     ) -> Result<(), CatalogError> {
-        self.visible_snapshot(device, catalog, library_id, image_ids, safe)
-            .map(drop)
-    }
-
-    /// 核对过这些图都可见的那份快照。接着要从快照里读内容时用它，不另取一份：
-    /// 两次之间别的资料库里的同一文件可能刚被评成成人级。
-    pub(super) fn visible_snapshot(
-        &mut self,
-        device: &DeviceLibraries,
-        catalog: &mut TagCatalog,
-        library_id: &str,
-        image_ids: &[String],
-        safe: bool,
-    ) -> Result<std::sync::Arc<Snapshot>, CatalogError> {
-        let snapshot = self.snapshot_for_library(device, catalog, library_id)?;
-        if image_ids
-            .iter()
-            .any(|id| !snapshot.visible_source(library_id, id, safe))
-        {
-            return Err(Error::UnknownImage.into());
+        let (snapshot, index) = self.snapshot_for_library(device, catalog, library_id)?;
+        let provider = &snapshot.providers[index];
+        for id in image_ids {
+            snapshot.visible_image(provider, id.as_ref(), safe)?;
         }
-        Ok(snapshot)
+        Ok(())
     }
 
     /// Emptying a library's trash uses its deletion order but only previews
@@ -252,18 +212,14 @@ impl Workspace {
         library: &Library,
         groups: &dyn ReferenceGroupUsage,
     ) -> Result<PermanentDeletePreview, CatalogError> {
-        let expected = safe_mode.snapshot();
-        let safe = safe_mode.current().on;
+        let lens = safe_mode.lens();
+        let safe = lens.on();
         let library_id = &library.info().id;
-        let snapshot = self.snapshot_for_library(device, catalog, library_id)?;
+        let (snapshot, _) = self.snapshot_for_library(device, catalog, library_id)?;
         device.require_registered_writer(library)?;
         let preview = snapshot.preview_trash(library, safe, groups)?;
-        if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
-            return Err(Error::CursorExpired.into());
-        }
-        if !safe_mode.still(&expected) {
-            return Err(Error::LensChanged.into());
-        }
+        snapshot.confirm_revision(self.snapshot(device, catalog)?.as_ref())?;
+        lens.confirm(safe_mode).map_err(Error::from)?;
         Ok(preview)
     }
 
@@ -276,8 +232,8 @@ impl Workspace {
         safe_mode: &SafeModeState,
         groups: &dyn ReferenceGroupUsage,
     ) -> Result<BTreeMap<String, PermanentDeletePreview>, CatalogError> {
-        let expected = safe_mode.snapshot();
-        let safe = safe_mode.current().on;
+        let lens = safe_mode.lens();
+        let safe = lens.on();
         let snapshot = self.snapshot(device, catalog)?;
         let mut previews = BTreeMap::new();
         for provider in &snapshot.providers {
@@ -292,12 +248,8 @@ impl Workspace {
                 previews.insert(id.clone(), preview);
             }
         }
-        if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
-            return Err(Error::CursorExpired.into());
-        }
-        if !safe_mode.still(&expected) {
-            return Err(Error::LensChanged.into());
-        }
+        snapshot.confirm_revision(self.snapshot(device, catalog)?.as_ref())?;
+        lens.confirm(safe_mode).map_err(Error::from)?;
         Ok(previews)
     }
 
@@ -320,22 +272,35 @@ impl Workspace {
         }
     }
 
-    fn snapshot_for_library(
+    pub(super) fn snapshot_for_library(
         &mut self,
         device: &DeviceLibraries,
         catalog: &mut TagCatalog,
         library_id: &str,
-    ) -> Result<std::sync::Arc<Snapshot>, CatalogError> {
+    ) -> Result<(std::sync::Arc<Snapshot>, usize), CatalogError> {
         let snapshot = self.settled_snapshot(device, catalog)?;
-        let provider = snapshot
-            .providers
-            .iter()
-            .find(|p| p.registration.library.id == library_id)
+        let index = snapshot
+            .provider_index(library_id)
             .ok_or(Error::UnknownImage)?;
+        let provider = &snapshot.providers[index];
         if let Some(reason) = &provider.registration.unavailable {
             return Err(CatalogError::Projected(Box::new(reason.clone())));
         }
-        Ok(snapshot)
+        Ok((snapshot, index))
+    }
+}
+
+impl Provider {
+    // One JSON binding and one revision-checked transaction for all distinct IDs.
+    pub(super) fn tag_rows(
+        &self,
+        library: &Library,
+        ids: &[String],
+    ) -> Result<Vec<crate::library::provider::ProviderTags>, CatalogError> {
+        let mut tags = library
+            .provider_tags(ids, &[], (self.list, self.revision))?
+            .ok_or(Error::CursorExpired)?;
+        Ok(ids.iter().map(|id| tags.take(id)).collect())
     }
 }
 
@@ -352,7 +317,30 @@ impl Snapshot {
         Ok(library.preview_permanent_delete(&ids, groups)?)
     }
 
-    fn visible_source(&self, library_id: &str, image_id: &str, safe: bool) -> bool {
+    pub(super) fn tag_key<'a>(
+        &'a self,
+        library_id: &str,
+        safe: bool,
+    ) -> impl Fn(&str) -> Option<&'a str> {
+        let catalog = self.query_catalog(safe);
+        let keys = self.mapping_slots().get(library_id);
+        move |id| Some(catalog.mappings[*keys?.get(id)?].catalog_id.as_str())
+    }
+
+    pub(super) fn visible_image<'a>(
+        &self,
+        provider: &'a Provider,
+        id: &str,
+        safe: bool,
+    ) -> Result<&'a ProviderImage, Error> {
+        provider
+            .images
+            .by_id(id)
+            .filter(|image| !safe || !self.adult.contains(&image.sha256))
+            .ok_or(Error::UnknownImage)
+    }
+
+    pub(super) fn visible_source(&self, library_id: &str, image_id: &str, safe: bool) -> bool {
         self.identity(library_id, image_id)
             .is_some_and(|hash| !safe || !self.adult.contains(hash))
     }

@@ -69,86 +69,56 @@ impl Workspace {
         image_ids: &[String],
         lang: &str,
     ) -> Result<SelectionOverview, CatalogError> {
-        let expected = safe_mode.snapshot();
-        let safe = safe_mode.current().on;
-        let snapshot = self.visible_snapshot(device, catalog, library_id, image_ids, safe)?;
-        let provider = snapshot
-            .providers
-            .iter()
-            .find(|p| p.registration.library.id == library_id)
-            .ok_or(Error::UnknownImage)?;
-        let wanted = image_ids
-            .iter()
-            .map(String::as_str)
-            .collect::<BTreeSet<_>>();
-        let ids = wanted.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
-        let library = device
-            .resolve(library_id, safe)
-            .map_err(CatalogError::from)?;
-        let mut memberships = library
-            .provider_tags(&ids, &[], (provider.list, provider.revision))?
-            .ok_or(Error::CursorExpired)?;
-        let shared = snapshot
-            .query_catalog(safe)
-            .mappings
-            .iter()
-            .filter(|m| m.library_id == library_id)
-            .map(|m| (m.local_tag_id.as_str(), m.catalog_id.as_str()))
-            .collect::<FastMap<_, _>>();
-
+        let lens = safe_mode.lens();
+        let safe = lens.on();
+        let (snapshot, index) = self.snapshot_for_library(device, catalog, library_id)?;
+        let provider = &snapshot.providers[index];
+        let mut ids = image_ids.to_vec();
+        ids.sort_unstable();
+        ids.dedup();
         let mut folders = BTreeMap::<&str, u32>::new();
         let mut ratings = BTreeMap::<Option<ContentRating>, u32>::new();
-        for image in provider.images.iter() {
-            if !wanted.contains(image.id.as_str()) {
-                continue;
-            }
+        for id in &ids {
+            let image = snapshot.visible_image(provider, id, safe)?;
             for folder in &image.folders {
                 *folders.entry(folder).or_default() += 1;
             }
             *ratings.entry(image.effective_rating()).or_default() += 1;
         }
-
-        // 统一标签 → 张数，以及带着它的一张图：名称从那张图读，与单张详情同一个写法。
-        let mut tally = BTreeMap::<String, u32>::new();
-        let mut seen_on = BTreeMap::<String, &String>::new();
-        let mut locals = BTreeMap::<String, BTreeSet<String>>::new();
-        for id in &ids {
-            let mut own = BTreeSet::new();
-            for local in memberships.take(id).iter() {
-                let key = shared.get(local.as_str()).copied().unwrap_or(local);
-                locals
-                    .entry(key.to_owned())
-                    .or_default()
-                    .insert(local.to_string());
-                own.insert(key.to_owned());
-            }
-            for key in own {
-                seen_on.entry(key.clone()).or_insert(id);
-                *tally.entry(key).or_default() += 1;
+        let library = device.resolve(library_id, safe)?;
+        let rows = provider.tag_rows(&library, &ids)?;
+        let shared = snapshot.tag_key(library_id, safe);
+        // Keep the membership dictionary alive so every tally borrows its IDs.
+        let mut tally = BTreeMap::new();
+        let mut locals = BTreeMap::new();
+        for (id, row) in ids.iter().zip(&rows) {
+            for local in row {
+                let key = shared(local).unwrap_or(local);
+                let (_, last, names) = locals.entry(key).or_insert((id, None, BTreeSet::new()));
+                names.insert(local);
+                if last.replace(id) != Some(id) {
+                    *tally.entry(key).or_default() += 1;
+                }
             }
         }
-        let top = ranked(tally)
-            .into_iter()
-            .take(TAG_LIMIT)
-            .collect::<Vec<_>>();
+        let mut top = ranked(tally);
+        top.truncate(TAG_LIMIT);
         let mut labels = BTreeMap::<String, TagLabel>::new();
-        for (key, _) in &top {
+        for &(key, _) in &top {
             if labels.contains_key(key) {
                 continue;
             }
-            let read = catalog.resolved_image_tags(&library, seen_on[key], lang, false)?;
+            let read = catalog.resolved_image_tags(&library, locals[key].0, lang, false)?;
             for entry in read.image.tags {
-                let owner = shared
-                    .get(entry.tag.id.as_str())
-                    .map_or_else(|| entry.tag.id.clone(), |id| (*id).to_owned());
+                let owner = shared(&entry.tag.id).unwrap_or(&entry.tag.id).to_owned();
                 labels.entry(owner).or_insert(entry.tag);
             }
         }
         let tags = top
             .into_iter()
             .filter_map(|(key, count)| {
-                let local_ids = locals.remove(&key)?.into_iter().collect();
-                labels.remove(&key).map(|tag| SelectionTag {
+                let local_ids = locals.remove(key)?.2.into_iter().cloned().collect();
+                labels.remove(key).map(|tag| SelectionTag {
                     tag,
                     count,
                     local_ids,
@@ -156,12 +126,8 @@ impl Workspace {
             })
             .collect();
 
-        if !safe_mode.still(&expected) {
-            return Err(Error::LensChanged.into());
-        }
-        if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
-            return Err(Error::CursorExpired.into());
-        }
+        lens.confirm(safe_mode).map_err(Error::from)?;
+        snapshot.confirm_revision(self.snapshot(device, catalog)?.as_ref())?;
         Ok(SelectionOverview {
             tags,
             folders: ranked(folders)

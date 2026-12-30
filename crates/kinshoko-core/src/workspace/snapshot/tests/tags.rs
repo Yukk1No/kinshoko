@@ -141,3 +141,28 @@ fn a_top_up_reads_tags_and_group_usage_only_at_the_same_revisions() {
     let stale = (revisions.0 - 1, revisions.1);
     assert!(library.provider_tags(&[], &[], stale).unwrap().is_none());
 }
+
+#[test]
+fn selection_overview_counts_distinct_images_above_the_legacy_bind_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let conn = rusqlite::Connection::open(a.info().root.join(crate::library::DB_FILE)).unwrap();
+    conn.execute_batch(
+        "WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<1024)
+         INSERT INTO image(seq,id,sha256,size,format,rel_path,width,height,orientation,original_name,imported_at)
+         SELECT i,i,i,1,'png',i,2,2,1,i,i FROM ids;",
+    ).unwrap();
+    let mut ids: Vec<_> = (1..=1024).map(|i| i.to_string()).collect();
+    add_tag(&a, &ids[..2], "pair");
+    ids.push(ids[0].clone());
+    let mut w = Workspace::open(dir.path()).unwrap();
+    let mut c = TagCatalog::open(dir.path()).unwrap();
+    let mode = crate::safe_mode::SafeModeState::default();
+    let view = w
+        .selection_overview(&device, &mut c, &mode, &a.info().id, &ids, "en")
+        .unwrap();
+    assert_eq!(view.ratings[0].count, 1024);
+    assert_eq!(view.tags[0].count, 2);
+    assert_eq!(view.tags[0].local_ids, [local_tag(&a, "pair")]);
+}

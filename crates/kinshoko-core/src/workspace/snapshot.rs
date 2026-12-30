@@ -65,6 +65,26 @@ fn read_live(
     })
 }
 
+impl Snapshot {
+    pub(super) fn confirm_revision(&self, current: &Snapshot) -> Result<(), Error> {
+        if self.status.revision != current.status.revision {
+            return Err(Error::CursorExpired);
+        }
+        Ok(())
+    }
+
+    // Providers follow the sorted fingerprint order, independent of display order.
+    pub(super) fn provider_index(&self, id: &str) -> Option<usize> {
+        self.providers
+            .binary_search_by_key(&id, |p| p.registration.library.id.as_str())
+            .ok()
+    }
+
+    pub(super) fn provider(&self, id: &str) -> Option<&std::sync::Arc<Provider>> {
+        Some(&self.providers[self.provider_index(id)?])
+    }
+}
+
 impl Workspace {
     /// Cache hits check the registry, readers, provider/catalog revisions and availability.
     /// Inventory, tag counts and source safety indexes rebuild only after those facts change.
@@ -103,48 +123,66 @@ impl Workspace {
                 Err(Error::CursorExpired.into())
             }
         };
-        let mut readers = BTreeMap::new();
-        let mut observed = Vec::new();
         let scope = device.safe_mode_scope();
-        let opened = self.gate.readers(device.libraries(), scope);
-        for (registration, result) in device.libraries().iter().zip(opened) {
+        let registrations = device.libraries();
+        let opened = self.gate.readers(registrations, scope);
+        let revision = catalog.revision()?;
+        // Compare all fingerprint inputs directly for live hits. Offline hits still
+        // need projected failures and the data_version proof below.
+        let candidate = self.cache.as_ref().filter(|cache| {
+            cache.scope == scope
+                && cache.catalog.revision == revision
+                && cache.status.libraries.len() == registrations.len()
+                && registrations
+                    .iter()
+                    .zip(&cache.status.libraries)
+                    .zip(&opened)
+                    .all(|((r, old), result)| {
+                        r == &old.library
+                            && r.root.as_os_str() == old.library.root.as_os_str()
+                            && match result {
+                                Ok((reader, versions)) => cache.provider(&r.id).is_some_and(|p| {
+                                    old.unavailable.is_none()
+                                        && p.same_reader(reader)
+                                        && (p.list, p.revision) == *versions
+                                }),
+                                Err(_) => old.unavailable.is_some(),
+                            }
+                    })
+        });
+        let offline = opened.iter().any(Result::is_err);
+        if !offline && let Some(cache) = candidate {
+            confirm_registry()?;
+            return Ok((cache.clone(), registry));
+        }
+        let mut readers = BTreeMap::new();
+        let mut observed = Vec::with_capacity(registrations.len());
+        for (registration, result) in registrations.iter().zip(opened) {
             match result {
                 Ok((library, (list, revision))) => {
                     readers.insert(registration.id.clone(), library);
-                    observed.push((registration.clone(), None, list, revision));
+                    observed.push((registration, None, list, revision));
                 }
                 // Project only while assembling the provider's status and revision fingerprint.
                 Err(error) => observed.push((
-                    registration.clone(),
+                    registration,
                     Some(crate::error_projection::Failure::project(error)),
                     -1,
                     -1,
                 )),
             }
         }
-        observed.sort_by(|a, b| a.0.id.cmp(&b.0.id));
+        observed.sort_unstable_by(|a, b| a.0.id.cmp(&b.0.id));
         // 安全模式范围变了，被封印的图跟着变：修订号不同，旧游标与界面的结果都作废（#223）。
         let fingerprint = |revision| -> Result<String, CatalogError> {
             Ok(digest(&serde_json::to_vec(&(revision, &observed, scope))?))
         };
-        let key = fingerprint(catalog.revision()?)?;
-        if let Some(cache) = &self.cache
-            && cache.observed_revision == key
-            && cache.providers.iter().all(|p| {
-                p.registration.unavailable.is_some()
-                    || readers
-                        .get(&p.registration.library.id)
-                        .is_some_and(|library| p.same_reader(library))
-            })
-            && cache
-                .status
-                .libraries
-                .iter()
-                .map(|r| &r.library.id)
-                .eq(device.libraries().iter().map(|r| &r.id))
+
+        if let Some(cache) = candidate
+            && cache.observed_revision == fingerprint(revision)?
         {
             let mut current = true;
-            if observed.iter().any(|entry| entry.1.is_some()) {
+            {
                 let tx = self.conn.transaction()?;
                 let version = tx.query_row("PRAGMA data_version", [], |r| r.get(0))?;
                 if self.offline_version != Some(version) {
@@ -180,9 +218,8 @@ impl Workspace {
             // Both direct reuse and a delta must continue the same reader's inventory.
             let prior = self.cache.as_ref().and_then(|cache| {
                 cache
-                    .providers
-                    .iter()
-                    .find(|p| p.registration.library == *registration && p.same_reader(library))
+                    .provider(&registration.id)
+                    .filter(|p| p.registration.library == **registration && p.same_reader(library))
             });
             if let Some(prior) = prior
                 && prior.list == *list
@@ -286,8 +323,8 @@ impl Workspace {
                 Inventory::Offline => {
                     if let Some(cache) = &self.cache
                         && self.offline_version == Some(workspace_version)
-                        && let Some(prior) = cache.providers.iter().find(|p| {
-                            p.registration.library == *registration
+                        && let Some(prior) = cache.provider(&registration.id).filter(|p| {
+                            p.registration.library == **registration
                                 && p.registration.unavailable == *unavailable
                         })
                     {
@@ -310,7 +347,7 @@ impl Workspace {
             providers.push(std::sync::Arc::new(Provider {
                 inventory_digest,
                 registration: LibraryRegistration {
-                    library: registration.clone(),
+                    library: (*registration).clone(),
                     unavailable: unavailable.clone(),
                 },
                 images,
@@ -327,18 +364,16 @@ impl Workspace {
         let order = order::Building::start(&providers, self.cache.as_deref(), same_order);
         let listing = tag_facts::start(&providers, &readers, self.cache.as_deref())?;
         // Reject an inventory assembled across a provider change.
-        for (id, reader) in &readers {
-            let (_, _, list, revision) = observed
-                .iter()
-                .find(|(r, _, _, _)| &r.id == id)
-                .expect("registered reader");
-            if reader.provider_revision()? != (*list, *revision) {
+        for (r, _, list, revision) in &observed {
+            if let Some(reader) = readers.get(&r.id)
+                && reader.provider_revision()? != (*list, *revision)
+            {
                 return Err(Error::CursorExpired.into());
             }
         }
         // 所有资料库的旧分组都迁过一遍以后，才决定要不要预置“发色”“瞳色”（#484）。
         // 有资料库打不开时，它的旧分组还不知道，只当作“还没迁完”：已有分组的决定照样记下。
-        let pending = observed.iter().any(|o| o.1.is_some())
+        let pending = offline
             || readers.values().any(|l| {
                 l.tag_group_definitions()
                     .map(|g| !g.is_empty())

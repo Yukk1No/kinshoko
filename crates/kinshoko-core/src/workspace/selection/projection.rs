@@ -119,9 +119,7 @@ impl FrozenSelection {
         let mut changed = false;
         for group in &mut self.libraries {
             let offline = snapshot
-                .providers
-                .iter()
-                .find(|p| p.registration.library.id == group.library_id)
+                .provider(&group.library_id)
                 .is_none_or(|p| p.registration.unavailable.is_some());
             changed |= group.unavailable != offline;
             group.unavailable = offline;
@@ -135,6 +133,9 @@ impl FrozenSelection {
         let mut old = Arc::unwrap_or_clone(std::mem::take(&mut self.leaves)).into_iter();
         let selected = std::mem::take(&mut self.selected);
         let ends = std::mem::take(&mut self.row_ends);
+        Arc::make_mut(&mut self.leaves).reserve(old.len());
+        Arc::make_mut(&mut self.by_id).reserve(old.len());
+        self.selected.reserve(old.len());
         let mut removed = Vec::new();
         let mut lost = Vec::new();
         let mut previous = 0;
