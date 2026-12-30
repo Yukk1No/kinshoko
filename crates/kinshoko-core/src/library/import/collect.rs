@@ -1,125 +1,144 @@
 //! 导入的第一步：把所选的文件与文件夹展开成要逐项准备的文件。
 use super::*;
 
-/// 与 collect 相同的 Eagle 识别边界，预检只读取目录，不提前登记或刷新来源。
+/// Probe and collection always walk independently, including after confirmation.
 pub(in crate::library) fn contains_eagle(source: &ImportSource) -> bool {
-    fn contains(path: &Path, ancestry: &mut Vec<PathBuf>) -> bool {
-        if eagle::is_library(path) || eagle::is_item(path) {
-            return true;
-        }
-        if !path.is_dir() || !enter(path, ancestry) {
-            return false;
-        }
-        let found = std::fs::read_dir(path).is_ok_and(|entries| {
-            entries
-                .flatten()
-                .any(|entry| contains(&entry.path(), ancestry))
-        });
-        ancestry.pop();
-        found
-    }
     source
         .paths
         .iter()
-        .any(|path| contains(path, &mut Vec::new()))
+        .any(|path| Scan::Probe.walk(path, &mut Vec::new()))
 }
 
-/// 进入文件夹前查它是否已在正在展开的这条路径上：目录链接（符号链接、Windows 目录联接）
-/// 指回上层时不再进入，免得一层层绕回同一批文件。可以进入时记下它，离开时由调用方弹出。
-fn enter(dir: &Path, ancestry: &mut Vec<PathBuf>) -> bool {
-    let identity = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    if ancestry.contains(&identity) {
-        return false;
-    }
-    ancestry.push(identity);
-    true
-}
-
-/// 展开文件夹（含子文件夹，按名称排序）。读不了的位置记为读取失败；指回上层文件夹的目录链接跳过。
 pub(super) fn collect(
     inner: &Inner,
     path: &Path,
     files: &mut Vec<PathBuf>,
     report: &mut ImportReport,
 ) {
-    walk(inner, path, files, report, &mut Vec::new());
+    Scan::Collect(inner, files, report).walk(path, &mut Vec::new());
 }
 
-fn walk(
-    inner: &Inner,
-    path: &Path,
-    files: &mut Vec<PathBuf>,
-    report: &mut ImportReport,
-    ancestry: &mut Vec<PathBuf>,
-) {
-    if let Some(layout) = crate::backup::layout_containing(path) {
-        // 备份里的原图按哈希存放，当散图导入会丢掉文件夹、备注与回收站，只能经恢复还原。
-        report.items.push(ImportItem {
-            path: layout.to_path_buf(),
-            outcome: ImportOutcome::read_failed(ImportItemError::BackupFolder),
-        });
-        return;
-    }
-    if eagle::is_library(path) {
-        match eagle::collect(inner, path) {
-            Ok(collected) => {
-                report.from_eagle = true;
-                files.extend(collected.items);
-                report.eagle_missing += collected.missing;
-            }
-            Err(eagle::CollectError::Relocation(proposal)) => {
-                report.eagle_relocations.push(proposal);
-            }
-            Err(eagle::CollectError::Failed(reason)) => report.items.push(ImportItem {
-                path: path.to_path_buf(),
-                outcome: ImportOutcome::read_failed(reason),
-            }),
+enum Scan<'a> {
+    Probe,
+    Collect(&'a Inner, &'a mut Vec<PathBuf>, &'a mut ImportReport),
+}
+
+impl Scan<'_> {
+    fn reject(&mut self, path: &Path, outcome: ImportOutcome) {
+        if let Self::Collect(_, _, report) = self {
+            report.items.push(ImportItem {
+                path: path.to_owned(),
+                outcome,
+            });
         }
-        return;
     }
-    if eagle::is_item(path) {
-        report.from_eagle = true;
-        files.push(path.to_path_buf());
-        return;
+
+    fn read_error(&mut self, path: &Path, error: std::io::Error) {
+        let reason = ImportItemError::source_read(error);
+        self.reject(path, ImportOutcome::read_failed(reason));
     }
-    match std::fs::metadata(path) {
-        Err(e) => read_failed(path, report, ImportItemError::source_read(e)),
-        Ok(meta) if meta.is_dir() => {
-            walk_directory(inner, path, files, report, ancestry);
+
+    /// Only a probe stops early. Collection isolates each failure and continues.
+    fn walk(&mut self, path: &Path, ancestry: &mut Vec<PathBuf>) -> bool {
+        // Backup originals must be restored with their metadata.
+        if let Some(layout) = crate::backup::layout_containing(path) {
+            self.reject(
+                layout,
+                ImportOutcome::read_failed(ImportItemError::BackupFolder),
+            );
+        } else if eagle::is_library(path) {
+            let Self::Collect(inner, files, report) = self else {
+                return true;
+            };
+            match eagle::collect(inner, path) {
+                Ok(collected) => {
+                    report.from_eagle = true;
+                    files.extend(collected.items);
+                    report.eagle_missing += collected.missing;
+                }
+                Err(eagle::CollectError::Relocation(proposal)) => {
+                    report.eagle_relocations.push(proposal)
+                }
+                Err(eagle::CollectError::Failed(reason)) => {
+                    self.reject(path, ImportOutcome::read_failed(reason))
+                }
+            }
+        } else if eagle::is_item(path) {
+            let Self::Collect(_, files, report) = self else {
+                return true;
+            };
+            report.from_eagle = true;
+            files.push(path.to_owned());
+        } else {
+            match std::fs::metadata(path) {
+                Err(e) => self.read_error(path, e),
+                Ok(meta) if meta.is_dir() => return self.directory(path, ancestry),
+                Ok(_) => {
+                    if let Self::Collect(_, files, _) = self {
+                        files.push(path.to_owned());
+                    }
+                }
+            }
         }
-        Ok(_) => files.push(path.to_path_buf()),
+        false
+    }
+
+    fn directory(&mut self, path: &Path, ancestry: &mut Vec<PathBuf>) -> bool {
+        // Only block links back to ancestors, never a sibling or a later selection.
+        let identity = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+        if ancestry.contains(&identity) {
+            return false;
+        }
+        let entries = match std::fs::read_dir(path) {
+            Ok(entries) => entries,
+            Err(e) => {
+                self.read_error(path, e);
+                return false;
+            }
+        };
+        ancestry.push(identity);
+        let mut children = entries.flatten().map(|entry| entry.path());
+        let found = match self {
+            Self::Probe => children.any(|child| self.walk(&child, ancestry)),
+            Self::Collect(..) => {
+                let mut sorted: Vec<_> = children.collect();
+                sorted.sort();
+                sorted.iter().any(|child| self.walk(child, ancestry))
+            }
+        };
+        ancestry.pop();
+        found
     }
 }
 
-fn read_failed(path: &Path, report: &mut ImportReport, reason: ImportItemError) {
-    report.items.push(ImportItem {
-        path: path.to_path_buf(),
-        outcome: ImportOutcome::read_failed(reason),
-    });
-}
+#[cfg(all(test, unix))]
+#[test]
+fn probe_and_collection_skip_ancestor_links_but_revisit_siblings_after_changes() {
+    use std::fs;
+    use std::os::unix::fs::symlink;
 
-fn walk_directory(
-    inner: &Inner,
-    path: &Path,
-    files: &mut Vec<PathBuf>,
-    report: &mut ImportReport,
-    ancestry: &mut Vec<PathBuf>,
-) {
-    if !enter(path, ancestry) {
-        return;
-    }
-    match std::fs::read_dir(path) {
-        Err(e) => read_failed(path, report, ImportItemError::source_read(e)),
-        Ok(entries) => {
-            let mut children: Vec<PathBuf> =
-                entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
-            children.sort();
-            for child in children {
-                walk(inner, &child, files, report, ancestry);
-            }
-        }
-    }
-    ancestry.pop();
+    let dir = tempfile::tempdir().unwrap();
+    let library = super::super::Library::create(&dir.path().join("library"), "Library").unwrap();
+    let root = dir.path().join("selected");
+    let images = root.join("images");
+    fs::create_dir_all(&images).unwrap();
+    symlink(&root, images.join("loop")).unwrap();
+    let source = ImportSource {
+        paths: vec![root.clone()],
+    };
+    assert!(!source.contains_eagle());
+    fs::create_dir(images.join("new.info")).unwrap();
+    assert!(source.contains_eagle());
+
+    fs::remove_dir(images.join("new.info")).unwrap();
+    fs::write(images.join("new.png"), []).unwrap();
+    symlink(&images, root.join("alias")).unwrap();
+    let mut files = Vec::new();
+    let mut report = ImportReport::default();
+    collect(&library.inner, &root, &mut files, &mut report);
+    assert_eq!(files, [root.join("alias/new.png"), images.join("new.png")]);
+    assert!(!report.from_eagle);
+    assert!(report.items.is_empty());
 }
 
 #[cfg(test)]
@@ -133,13 +152,7 @@ fn a_folder_removed_after_metadata_reports_its_missing_source() {
     std::fs::remove_dir(&path).unwrap();
 
     let mut report = ImportReport::default();
-    walk_directory(
-        &library.inner,
-        &path,
-        &mut Vec::new(),
-        &mut report,
-        &mut Vec::new(),
-    );
+    Scan::Collect(&library.inner, &mut Vec::new(), &mut report).directory(&path, &mut Vec::new());
     let [item] = report.items.as_slice() else {
         panic!("expected one rejected folder: {report:?}");
     };

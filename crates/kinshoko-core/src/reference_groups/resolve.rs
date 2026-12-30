@@ -136,6 +136,14 @@ impl ReferenceGroupView {
 /// 核对参考组的每个成员，按成员的先后。组内截图没有内容分级，总是照常显示；它的文件在不在由
 /// [`super::ReferenceGroups::view`] 核对。
 pub fn resolve(group: &ReferenceGroup, source: &dyn ReferenceSource) -> Vec<MemberStatus> {
+    resolve_with(group, source, |_| true)
+}
+
+pub(super) fn resolve_with(
+    group: &ReferenceGroup,
+    source: &dyn ReferenceSource,
+    capture_exists: impl Fn(&super::GroupMember) -> bool,
+) -> Vec<MemberStatus> {
     group
         .members
         .iter()
@@ -143,6 +151,9 @@ pub fn resolve(group: &ReferenceGroup, source: &dyn ReferenceSource) -> Vec<Memb
             member_id: m.id.clone(),
             source: m.source.clone(),
             state: match m.source.library_image() {
+                None if !capture_exists(m) => MemberState::Unavailable {
+                    reason: UnavailableReason::CaptureMissing,
+                },
                 None => MemberState::Available { sealed: false },
                 Some((library_id, image_id)) => match source.image(library_id, image_id) {
                     Ok(image) => MemberState::Available {
