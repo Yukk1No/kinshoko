@@ -211,6 +211,11 @@ pub(super) unsafe extern "system" fn slot_proc(
 }
 
 fn slot_message(hwnd: HWND, data: &SlotData, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    let mouse_at = || client_to_screen(origin(hwnd), lparam_point(lp.0));
+    let mouse_button = || match msg {
+        WM_LBUTTONDOWN | WM_LBUTTONUP => PointerButton::Primary,
+        _ => PointerButton::Secondary,
+    };
     let handled = Some(LRESULT(0));
     match msg {
         WM_SETCURSOR if (lp.0 & 0xffff) as u32 == HTCLIENT => {
@@ -224,27 +229,19 @@ fn slot_message(hwnd: HWND, data: &SlotData, msg: u32, wp: WPARAM, lp: LPARAM) -
             handled
         }
         WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
-            let button = if msg == WM_LBUTTONDOWN {
-                PointerButton::Primary
-            } else {
-                PointerButton::Secondary
-            };
+            let button = mouse_button();
             take_keys(hwnd);
             // SAFETY：本线程的窗口。
             unsafe { SetCapture(hwnd) };
             data.mouse_pressed.set(true);
             data.button.set(button);
-            let at = client_to_screen(origin(hwnd), lparam_point(lp.0));
+            let at = mouse_at();
             pointer(data, PointerKind::Mouse, at, PointerEvent::Down(button));
             handled
         }
         WM_LBUTTONUP | WM_RBUTTONUP => {
-            let button = if msg == WM_LBUTTONUP {
-                PointerButton::Primary
-            } else {
-                PointerButton::Secondary
-            };
-            let at = client_to_screen(origin(hwnd), lparam_point(lp.0));
+            let button = mouse_button();
+            let at = mouse_at();
             if !buttons_held(wp.0) {
                 data.mouse_pressed.set(false);
                 // SAFETY：释放本线程的捕获；随后的 WM_CAPTURECHANGED 因 `mouse_pressed` 已清掉不报取消。
@@ -266,7 +263,7 @@ fn slot_message(hwnd: HWND, data: &SlotData, msg: u32, wp: WPARAM, lp: LPARAM) -
                 data.tracking
                     .set(unsafe { TrackMouseEvent(&mut t) }.is_ok());
             }
-            let at = client_to_screen(origin(hwnd), lparam_point(lp.0));
+            let at = mouse_at();
             pointer(data, PointerKind::Mouse, at, PointerEvent::Move);
             handled
         }

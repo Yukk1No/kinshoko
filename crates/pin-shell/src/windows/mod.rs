@@ -129,20 +129,16 @@ impl WinShell {
         window::register(Some(proc::slot_proc), Some(proc::host_proc))
             .map_err(|e| err("注册窗口类", e))?;
         let host = window::create_host().map_err(|e| err("建宿主窗口", e))?;
-        // SAFETY：不需要参数；失败时销毁刚建的宿主窗口。
-        let dcomp: IDCompositionDesktopDevice = match unsafe { DCompositionCreateDevice3(None) } {
-            Ok(d) => d,
-            Err(e) => {
-                // SAFETY：刚建的本线程窗口。
-                let _ = unsafe { DestroyWindow(host) };
-                return Err(err("建 DComp 设备", e));
-            }
-        };
-        let clock = clock::Clock::start(host, proc::WM_COMPOSED).map_err(|e| {
-            // SAFETY: no hook or binding has been installed yet.
+        let cleanup = |error: ShellError| {
+            // SAFETY: newly created host, no hook or binding installed yet.
             let _ = unsafe { DestroyWindow(host) };
-            ShellError(e.to_string())
-        })?;
+            error
+        };
+        // SAFETY：不需要参数。
+        let dcomp: IDCompositionDesktopDevice = unsafe { DCompositionCreateDevice3(None) }
+            .map_err(|e| cleanup(err("建 DComp 设备", e)))?;
+        let clock = clock::Clock::start(host, proc::WM_COMPOSED)
+            .map_err(|e| cleanup(ShellError(e.to_string())))?;
         let mut watch = DisplayWatch::default();
         watch.update(monitors::layouts());
         let state = Rc::new(RefCell::new(State {
@@ -685,13 +681,7 @@ impl PinShell for WinShell {
         p.swap_at = None;
         for slot in &mut p.windows {
             if slot.ticket.owns_window() {
-                set_pos(
-                    slot.hwnd,
-                    None,
-                    None,
-                    SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
-                );
-                slot.shown = false;
+                hide_slot(slot);
             }
         }
         s.publish();

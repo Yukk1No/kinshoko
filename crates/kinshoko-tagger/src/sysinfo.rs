@@ -3,12 +3,14 @@
 #![allow(unsafe_code)]
 
 /// 专用显存至少这么多才算独立显卡；集成显卡通常只报告几百 MB。
+#[cfg(windows)]
 const DISCRETE_MIN_VRAM: u64 = 1 << 30;
 
 /// 一块独立显卡。
 #[derive(Debug, Clone)]
 pub struct Gpu {
     /// DXGI 枚举序号，也是 DirectML 的设备号。
+    #[cfg(windows)]
     pub index: u32,
     pub name: String,
     /// 系统当前允许本进程使用的显存额度。

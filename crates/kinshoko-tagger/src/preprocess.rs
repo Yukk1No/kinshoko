@@ -35,27 +35,36 @@ impl<I: GenericImageView<Pixel = Rgba<u8>>> GenericImageView for OnWhite<'_, I> 
     }
 }
 
-pub fn prepare(img: DynamicImage) -> Prepared {
-    let (w, h) = img.dimensions();
-    let r = (SIDE as f64 / h as f64).min(SIDE as f64 / w as f64);
-    let (nw, nh) = (
-        ((w as f64 * r) as u32).clamp(1, SIDE),
-        ((h as f64 * r) as u32).clamp(1, SIDE),
-    );
-    let resized = image::imageops::resize(&OnWhite(&img), nw, nh, FilterType::Triangle);
-    drop(img);
-    let (left, top) = ((SIDE - nw) / 2, (SIDE - nh) / 2);
-    let n = (SIDE * SIDE) as usize;
-    let mut data = vec![-1f32; 3 * n];
-    for (x, y, p) in resized.enumerate_pixels() {
-        let i = ((y + top) * SIDE + x + left) as usize;
-        for c in 0..3 {
-            data[c * n + i] = (p[c] as f32 / 255.0 - 0.5) / 0.5;
+impl Default for Prepared {
+    fn default() -> Self {
+        Self {
+            shape: [1, 3, SIDE as usize, SIDE as usize],
+            data: vec![-1.0; 3 * (SIDE * SIDE) as usize],
         }
     }
-    Prepared {
-        shape: [1, 3, SIDE as usize, SIDE as usize],
-        data,
+}
+
+impl Prepared {
+    pub fn prepare(&mut self, img: DynamicImage) {
+        let (w, h) = img.dimensions();
+        let r = (SIDE as f64 / h as f64).min(SIDE as f64 / w as f64);
+        let (nw, nh) = (
+            ((w as f64 * r) as u32).clamp(1, SIDE),
+            ((h as f64 * r) as u32).clamp(1, SIDE),
+        );
+        let resized = image::imageops::resize(&OnWhite(&img), nw, nh, FilterType::Triangle);
+        drop(img);
+        let (left, top) = ((SIDE - nw) / 2, (SIDE - nh) / 2);
+        let n = (SIDE * SIDE) as usize;
+        if (nw, nh) != (SIDE, SIDE) {
+            self.data.fill(-1.0);
+        }
+        for (x, y, p) in resized.enumerate_pixels() {
+            let i = ((y + top) * SIDE + x + left) as usize;
+            for c in 0..3 {
+                self.data[c * n + i] = (p[c] as f32 / 255.0 - 0.5) / 0.5;
+            }
+        }
     }
 }
 
@@ -112,13 +121,16 @@ mod tests {
         let gray = image::ImageBuffer::from_fn(9, 23, |x, y| {
             image::LumaA([(x * 3089 + y) as u16, (y * 2903 + x) as u16])
         });
+        let mut actual = Prepared::default();
+        let buffer = actual.data.as_ptr();
         for img in [
             DynamicImage::ImageRgba8(rgba),
             DynamicImage::ImageLumaA16(gray),
             DynamicImage::ImageRgb8(RgbImage::from_pixel(SIDE, 7, Rgb([13, 67, 201]))),
         ] {
             let expected = reference(&img);
-            let actual = prepare(img);
+            actual.prepare(img);
+            assert_eq!(actual.data.as_ptr(), buffer);
             assert_eq!(actual.shape, expected.shape);
             assert_eq!(actual.data.len(), expected.data.len());
             for (i, (a, b)) in actual.data.iter().zip(expected.data).enumerate() {
@@ -165,7 +177,8 @@ mod tests {
         // 2016 × 1008 的纯红图：缩到 1008 × 504，上下各留 252 行。
         let img =
             DynamicImage::ImageRgba8(RgbaImage::from_pixel(2016, 1008, Rgba([255, 0, 0, 255])));
-        let p = prepare(img);
+        let mut p = Prepared::default();
+        p.prepare(img);
         assert_eq!(p.shape, [1, 3, 1008, 1008]);
         assert_eq!(at(&p, 0, 500, 0), -1.0, "留白是黑色（归一化后 −1）");
         assert_eq!(at(&p, 0, 500, 251), -1.0);
@@ -178,7 +191,8 @@ mod tests {
     #[test]
     fn transparent_pixels_become_white() {
         let img = DynamicImage::ImageRgba8(RgbaImage::from_pixel(1008, 1008, Rgba([0, 0, 0, 0])));
-        let p = prepare(img);
+        let mut p = Prepared::default();
+        p.prepare(img);
         for c in 0..3 {
             assert_eq!(at(&p, c, 10, 10), 1.0);
         }

@@ -22,10 +22,10 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, GWLP_USERDATA, GetClassNameW, GetCursorPos, GetWindowLongPtrW,
     GetWindowThreadProcessId, HCURSOR, IDC_ARROW, IDC_SIZEALL, IDC_SIZENWSE, LoadCursorW,
-    RegisterClassExW, SetWindowLongPtrW, WNDCLASSEXW, WNDPROC, WS_EX_NOACTIVATE,
+    RegisterClassExW, SetWindowLongPtrW, WINDOW_EX_STYLE, WNDCLASSEXW, WNDPROC, WS_EX_NOACTIVATE,
     WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WindowFromPoint,
 };
-use windows::core::{Interface, PCWSTR, w};
+use windows::core::{Interface, PCWSTR, Result, w};
 
 use crate::types::{PinCursor, PinId};
 use crate::{PointerButton, PointerKind};
@@ -158,7 +158,7 @@ impl Slot {
 }
 
 /// 注册两个窗口类；已注册过不算错。
-pub(super) fn register(slot_proc: WNDPROC, host_proc: WNDPROC) -> windows::core::Result<()> {
+pub(super) fn register(slot_proc: WNDPROC, host_proc: WNDPROC) -> Result<()> {
     // SAFETY：类名是静态串，窗口过程是本模块的 `extern "system"` 函数。
     unsafe {
         let instance = GetModuleHandleW(None)?;
@@ -179,18 +179,22 @@ pub(super) fn register(slot_proc: WNDPROC, host_proc: WNDPROC) -> windows::core:
     }
 }
 
-pub(super) fn create_host() -> windows::core::Result<HWND> {
+pub(super) fn create_host() -> Result<HWND> {
+    popup(HOST_CLASS, w!("Kinshoko pins"), WINDOW_EX_STYLE(0), 0)
+}
+
+fn popup(class: PCWSTR, title: PCWSTR, extra: WINDOW_EX_STYLE, side: i32) -> Result<HWND> {
     // SAFETY：窗口类已注册；不带创建参数。
     unsafe {
         CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            HOST_CLASS,
-            w!("Kinshoko pins"),
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | extra,
+            class,
+            title,
             WS_POPUP,
             0,
             0,
-            0,
-            0,
+            side,
+            side,
             None,
             None,
             Some(GetModuleHandleW(None)?.into()),
@@ -206,7 +210,7 @@ pub(super) fn create_slot(
     opacity: f32,
     ink: Ink,
     allocated: &mut Option<Ticket>,
-) -> windows::core::Result<Slot> {
+) -> Result<Slot> {
     let destroyed = Arc::new(AtomicBool::new(false));
     let data = Box::new(SlotData {
         destroyed: destroyed.clone(),
@@ -220,27 +224,17 @@ pub(super) fn create_slot(
     // SAFETY：窗口类已注册。建好之后再把 `data` 的所有权交给窗口（GWLP_USERDATA，WM_NCDESTROY
     // 收回）；在那之前窗口过程看到的是空指针，按普通窗口处理。
     unsafe {
-        let hwnd = CreateWindowExW(
-            WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+        let hwnd = popup(
             SLOT_CLASS,
             w!("Kinshoko pin"),
-            WS_POPUP,
-            0,
-            0,
+            WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST,
             1,
-            1,
-            None,
-            None,
-            Some(GetModuleHandleW(None)?.into()),
-            None,
         )?;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(data) as isize);
         let ticket = Ticket { hwnd, destroyed };
         *allocated = Some(ticket.clone());
-        let composed = dcomp
-            .CreateTargetForHwnd(hwnd, true)
-            .and_then(|target| Ok((new_visual(dcomp, &target, opacity)?, target)));
-        let (visual, target) = composed?;
+        let target = dcomp.CreateTargetForHwnd(hwnd, true)?;
+        let visual = new_visual(dcomp, &target, opacity)?;
         Ok(Slot {
             ticket,
             hwnd,
@@ -256,7 +250,7 @@ pub(super) fn new_visual(
     dcomp: &IDCompositionDesktopDevice,
     target: &IDCompositionTarget,
     opacity: f32,
-) -> windows::core::Result<IDCompositionVisual3> {
+) -> Result<IDCompositionVisual3> {
     // SAFETY：设备与目标都有效；改动在下一次 Commit 时生效。
     unsafe {
         let visual: IDCompositionVisual3 = dcomp.CreateVisual()?.cast()?;
