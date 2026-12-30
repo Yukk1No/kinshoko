@@ -9,7 +9,7 @@ use crate::library::tag_definitions;
 use crate::portable_tags::PortableTagDefinition;
 use crate::search::SearchInput;
 use rusqlite::{Connection, OptionalExtension, params};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 /// One smart folder and its saved input. On export the input holds this library's IDs;
 /// on import it holds the package's.
@@ -77,74 +77,52 @@ impl Library {
                     tag_definitions::resolve_snapshot(tx, definition, definition.namespace)?;
                 local_tags.insert(definition.id.clone(), local);
             }
-            // Placement determines insertion order; scopes can point forward.
             let smart_ids: HashMap<_, _> = folders
                 .iter()
                 .map(|row| (row.id.clone(), uuid::Uuid::now_v7().simple().to_string()))
                 .collect();
-            let mut by_parent: BTreeMap<Option<String>, Vec<StoredSmartFolder>> = BTreeMap::new();
-            for folder in folders {
-                by_parent
-                    .entry(folder.parent_id.clone())
-                    .or_default()
-                    .push(folder);
-            }
-            let mut queue: Vec<(Option<String>, Option<String>)> = vec![(None, None)];
+            // Parsing has validated and ordered placement; scopes may still point forward.
             let created_at = now_ms();
-            while let Some((source_parent, parent)) = queue.pop() {
-                let Some(mut children) = by_parent.remove(&source_parent) else {
-                    continue;
-                };
-                children.sort_by_key(|folder| folder.ord);
-                let mut positions = HashMap::new();
-                for folder in children {
-                    let location = folder
-                        .folder_id
-                        .as_ref()
-                        .map(|key| folder_ids.get(key).ok_or(Error::UnknownFolder))
-                        .transpose()?;
-                    let ord = positions.entry(location).or_insert(0_i64);
-                    let id = smart_ids[&folder.id].clone();
-                    let mut scope = folder.scope;
-                    match &mut scope {
-                        SmartFolderScope::Library => {}
-                        SmartFolderScope::Folder { id } => {
-                            *id = mapped_target(tx, id, &folder_ids, Error::UnknownFolder)?;
-                        }
-                        SmartFolderScope::SmartFolder { id } => {
-                            *id = mapped_target(tx, id, &smart_ids, Error::UnknownSmartFolder)?;
-                        }
-                    }
-                    let (ordinary, smart) = scope.columns();
-                    let mut search = folder.query;
-                    references(&mut search, |kind, reference| {
-                        let mapped = match kind {
-                            SmartFolderReferenceKind::Folder => folder_ids.get(reference),
-                            _ => local_tags.get(reference),
-                        };
-                        *reference = mapped
-                            .cloned()
-                            .unwrap_or_else(|| uuid::Uuid::now_v7().simple().to_string());
-                        Ok(())
-                    })?;
-                    tx.execute(
-                        "INSERT INTO smart_folder(id,name,parent_id,ord,query,created_at,folder_id,scope_folder_id,scope_smart_id)
-                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-                        params![
-                            id,
-                            valid_name(&folder.name)?,
-                            parent,
-                            *ord,
-                            query::encode(search)?,
-                            created_at,
-                            location,
-                            ordinary,
-                            smart
-                        ],
-                    )?;
-                    *ord += 1;
-                    queue.push((Some(folder.id), Some(id)));
-                }
+            let mut positions = HashMap::new();
+            for folder in folders {
+                let parent = folder.parent_id.as_ref().map(|id| &smart_ids[id]);
+                let location = folder
+                    .folder_id
+                    .as_ref()
+                    .map(|key| folder_ids.get(key).ok_or(Error::UnknownFolder))
+                    .transpose()?;
+                let ord = positions.entry((parent, location)).or_insert(0_i64);
+                let id = &smart_ids[&folder.id];
+                let (ordinary, smart) = folder.scope.columns();
+                let ordinary = ordinary.map(|id| mapped_target(tx, id, &folder_ids, Error::UnknownFolder)).transpose()?;
+                let smart = smart.map(|id| mapped_target(tx, id, &smart_ids, Error::UnknownSmartFolder)).transpose()?;
+                let mut search = folder.query;
+                references(&mut search, |kind, reference| {
+                    let mapped = match kind {
+                        SmartFolderReferenceKind::Folder => folder_ids.get(reference),
+                        _ => local_tags.get(reference),
+                    };
+                    *reference = mapped
+                        .cloned()
+                        .unwrap_or_else(|| uuid::Uuid::now_v7().simple().to_string());
+                    Ok(())
+                })?;
+                tx.execute(
+                    "INSERT INTO smart_folder(id,name,parent_id,ord,query,created_at,folder_id,scope_folder_id,scope_smart_id)
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                    params![
+                        id,
+                        valid_name(&folder.name)?,
+                        parent,
+                        *ord,
+                        query::encode(search)?,
+                        created_at,
+                        location,
+                        ordinary,
+                        smart
+                    ],
+                )?;
+                *ord += 1;
             }
             effects.list_stale();
             if !tags.is_empty() {

@@ -3,7 +3,7 @@
 //! 图片墙、预告张数、颜色分布与取色预览都从同一份 [`ColorPool`] 算出，所以预告几张，点下去就是
 //! 几张。色卡先由会话在锁外查进内存（[`Workspace::unread_palettes`]），这里只取用；遇到还没查过
 //! 的内容就按游标过期处理，由会话补查再来，不当成没有色卡。
-use super::matches::Matches;
+use super::matches::{color_cursor, result_key};
 use super::*;
 use crate::error_projection::Failure;
 use crate::library::{ColorQuery, CompactPaletteRow, PaletteSpread};
@@ -187,39 +187,26 @@ impl Workspace {
         safe: bool,
     ) -> Result<Matches, CatalogError> {
         // 游标记着它是哪一批色卡排出来的：`键:位置:批`。
-        let cursor = query
-            .cursor
-            .as_deref()
-            .map(|cursor| {
-                let mut parts = cursor.splitn(3, ':');
-                let key = parts.next()?;
-                let offset = parts.next()?.parse::<usize>().ok()?;
-                let version = parts.next()?.parse::<u32>().ok()?;
-                Some((key, offset, version))
-            })
-            .map(|parsed| parsed.ok_or(Error::InvalidCursor))
-            .transpose()?;
+        let cursor = query.cursor.as_deref().map(color_cursor).transpose()?;
         let version = cursor.map_or(query.palette_version, |(_, _, version)| Some(version));
         let (filters, place, base) = self.color_place(device, catalog, snapshot, query, safe)?;
         let pool = self.pool_at(&place, base, version)?;
         let stacked = query.stack_sets && query.scope != WorkspaceScope::Trash;
         let filter = query.colors.clone().unwrap_or_default();
-        let key = digest(&serde_json::to_vec(&(
+        let key = result_key((
             place,
             pool.version,
             sorted(filter.all),
             sorted(filter.any),
             filter.tolerance,
             stacked,
-        ))?);
+        ))?;
         let offset = match cursor {
             Some((expected, _, _)) if expected != key => return Err(Error::CursorExpired.into()),
             Some((_, offset, _)) => offset,
             None => 0,
         };
-        let cached = self.browse_cache.get(&key);
-        let cache_on_confirm = cached.is_none();
-        let rows = cached.unwrap_or_else(|| {
+        self.page_matches(filters, key, offset, Some(pool.coverage()), |_, _| {
             let hits = pool.ranked(colors);
             let rows = if stacked {
                 stack(hits.into_iter().map(|shown @ (p, i)| {
@@ -231,15 +218,7 @@ impl Workspace {
             } else {
                 hits.into_iter().map(BrowseRow::Image).collect()
             };
-            Arc::new(pool.base.pick(rows))
-        });
-        Ok(Matches {
-            filters,
-            offset,
-            key,
-            rows,
-            cache_on_confirm,
-            palettes: Some(pool.coverage()),
+            Ok(Arc::new(pool.base.pick(rows)))
         })
     }
 
@@ -262,31 +241,20 @@ impl Workspace {
         if let Some(known) = self.colors.get(&resolved.key) {
             return Ok((resolved.filters, resolved.key, known.base.clone()));
         }
-        let base = match self.browse_cache.get(&resolved.key) {
-            Some(rows) => rows,
-            None => {
-                let rows = self.sorted_rows(
-                    device,
-                    snapshot,
-                    &revision,
-                    &resolved.query,
-                    safe,
-                    &resolved.filters,
-                )?;
-                if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
-                    return Err(Error::CursorExpired.into());
-                }
-                resolved.filters.confirm()?;
-                rows
+        let matched = self.place_rows(device, snapshot, &revision, resolved, safe)?;
+        if matched.cache_on_confirm {
+            if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
+                return Err(Error::CursorExpired.into());
             }
-        };
+            matched.filters.confirm()?;
+        }
         self.colors.recent.push_front(Place {
-            key: resolved.key.clone(),
-            base: base.clone(),
+            key: matched.key.clone(),
+            base: matched.rows.clone(),
             pool: None,
         });
         self.colors.recent.truncate(ColorPlaces::KEEP);
-        Ok((resolved.filters, resolved.key, base))
+        Ok((matched.filters, matched.key, matched.rows))
     }
 
     fn pool_at(

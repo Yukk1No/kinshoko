@@ -165,6 +165,10 @@ impl From<Reason> for RuleError {
     }
 }
 
+fn nonblank(value: &Value) -> Result<&str, RuleError> {
+    required(value.as_str().filter(|text| !text.trim().is_empty()))
+}
+
 fn required<T>(value: Option<T>) -> Result<T, RuleError> {
     value.ok_or(Reason::InvalidValue.into())
 }
@@ -210,8 +214,7 @@ impl Resolver<'_, '_> {
                 let terms = values
                     .iter()
                     .map(|value| {
-                        let value =
-                            required(value.as_str().filter(|text| !text.trim().is_empty()))?;
+                        let value = nonblank(value)?;
                         if property == "tags" {
                             self.tag(value)
                         } else {
@@ -231,7 +234,7 @@ impl Resolver<'_, '_> {
                 })
             }
             ("url", "contain" | "startWith") => {
-                let text = required(value.as_str().filter(|text| !text.trim().is_empty()))?;
+                let text = nonblank(value)?;
                 Ok(Rule::one(
                     TermInput::SourceLink { text: text.into() },
                     (method == "startWith").then_some(Reason::SubstringInsteadOfPrefix),
@@ -244,7 +247,7 @@ impl Resolver<'_, '_> {
                 change: None,
             }),
             ("annotation" | "name", "contain") => {
-                let text = required(value.as_str().filter(|text| !text.trim().is_empty()))?;
+                let text = nonblank(value)?;
                 Ok(Rule::one(
                     TermInput::Text {
                         text: text.into(),
@@ -361,70 +364,55 @@ pub(super) fn convert(
             ("OR", "FALSE") => Some((Join::All, true)),
             _ => None,
         };
-        let mut supported = Vec::new();
+        let mut report = |index: usize, loss, reason| {
+            issues.push(EagleSmartFolderRuleIssue::new(
+                group_index,
+                index,
+                &group.rules[index],
+                loss,
+                reason,
+            ));
+        };
+        let Some((join, negate)) = settings else {
+            for index in 0..group.rules.len() {
+                report(index, Loss::Unsupported, Reason::UnsupportedGroup);
+            }
+            continue;
+        };
+        let mut clauses = Some(match join {
+            Join::All => vec![],
+            Join::Any => vec![vec![]],
+        });
+        let mut converted = Vec::new();
         for (index, raw) in group.rules.iter().enumerate() {
-            let parsed = if settings.is_some() {
-                resolver.rule(raw)
-            } else {
-                Err(Reason::UnsupportedGroup.into())
-            };
-            match parsed {
-                Ok(rule) => supported.push((index, rule)),
-                Err(RuleError::Report(reason)) => issues.push(EagleSmartFolderRuleIssue::new(
-                    group_index,
-                    index,
-                    raw,
-                    Loss::Unsupported,
-                    reason,
-                )),
+            // After overflow keep parsing for individual losses and storage errors.
+            match resolver.rule(raw) {
+                Ok(rule) => {
+                    converted.push((index, rule.change));
+                    clauses = clauses.and_then(|left| combine(left, rule.clauses(negate), join));
+                }
+                Err(RuleError::Report(reason)) => report(index, Loss::Unsupported, reason),
                 Err(RuleError::Storage(error)) => return Err(error),
             }
         }
-        let Some((join, negate)) = settings.filter(|_| !supported.is_empty()) else {
-            continue;
-        };
-        let mut clauses = match join {
-            Join::All => vec![],
-            Join::Any => vec![vec![]],
-        };
-        let converted: Vec<_> = supported
-            .iter()
-            .map(|(index, rule)| (*index, rule.change))
-            .collect();
-        let complete = supported.into_iter().try_for_each(|(_, rule)| {
-            clauses = combine(std::mem::take(&mut clauses), rule.clauses(negate), join)?;
-            Some(())
-        });
-        let representable = complete.is_some()
-            && conditions.len() + clauses.len() <= MAX_CLAUSES
-            && clauses.iter().all(|clause| {
-                // A negated Kinshoko condition means NONE of its terms, so an
-                // OR clause can only express negative literals one at a time.
-                clause.len() <= 1 || clause.iter().all(|literal| !literal.negate)
-            });
-        if !representable {
-            issues.extend(converted.into_iter().map(|(index, _)| {
-                EagleSmartFolderRuleIssue::new(
-                    group_index,
-                    index,
-                    &group.rules[index],
-                    Loss::Unsupported,
-                    Reason::UnsupportedGroup,
-                )
-            }));
+        if converted.is_empty() {
             continue;
         }
-        issues.extend(converted.into_iter().filter_map(|(index, change)| {
-            change.map(|reason| {
-                EagleSmartFolderRuleIssue::new(
-                    group_index,
-                    index,
-                    &group.rules[index],
-                    Loss::ChangedScope,
-                    reason,
-                )
-            })
-        }));
+        let clauses = clauses.filter(|clauses| {
+            conditions.len() + clauses.len() <= MAX_CLAUSES
+                && clauses.iter().all(|clause| {
+                    // A negated condition means NONE, so negative literals must stand alone.
+                    clause.len() <= 1 || clause.iter().all(|literal| !literal.negate)
+                })
+        });
+        for (index, change) in converted {
+            if clauses.is_none() {
+                report(index, Loss::Unsupported, Reason::UnsupportedGroup);
+            } else if let Some(reason) = change {
+                report(index, Loss::ChangedScope, reason);
+            }
+        }
+        let Some(clauses) = clauses else { continue };
         for clause in clauses {
             let negate = clause.first().is_some_and(|literal| literal.negate);
             let any = clause
@@ -448,6 +436,37 @@ pub(super) fn convert(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn eagle_smart_folders_overflow_still_reports_later_rules_in_source_order() {
+        let mut db = rusqlite::Connection::open_in_memory().unwrap();
+        let tx = db.transaction().unwrap();
+        let mut rules =
+            vec![json!({"property":"url","method":"startWith","value":"x"}); MAX_CLAUSES + 1];
+        rules.push(json!({"property":"future", "value":42}));
+        let group = Group {
+            join: "AND".into(),
+            boolean: "TRUE".into(),
+            rules,
+        };
+        let (query, issues) = convert(&tx, "source", &[group], &TimeZone::UTC, &mut false).unwrap();
+        assert!(query.conditions.is_empty());
+        assert_eq!(issues.len(), MAX_CLAUSES + 2);
+        for (index, issue) in issues.iter().enumerate() {
+            assert_eq!(
+                (issue.group, issue.rule, issue.loss),
+                (0, index, Loss::Unsupported)
+            );
+            assert_eq!(
+                issue.reason,
+                if index <= MAX_CLAUSES {
+                    Reason::UnsupportedGroup
+                } else {
+                    Reason::UnsupportedRule
+                }
+            );
+        }
+    }
 
     #[test]
     fn an_eagle_day_includes_the_whole_local_date_across_a_dst_change() {

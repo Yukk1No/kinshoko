@@ -66,48 +66,47 @@ fn legacy_scope(parent: Option<&str>, ordinary: Option<&str>) -> WireScope {
     }
 }
 
-// Visit a package relation in dependency order. No recursion or per-row path copies.
-fn dependency_order<'a>(edges: &HashMap<&'a str, Option<&'a str>>) -> Option<Vec<&'a str>> {
-    let mut done = BTreeSet::new();
-    let mut order = Vec::new();
-    for &start in edges.keys() {
-        let mut path = Vec::new();
-        let mut at = Some(start);
-        while let Some(id) = at {
-            if !done.insert(id) {
-                break;
-            }
-            path.push(id);
-            at = *edges.get(id)?;
-        }
-        if let Some(id) = at
-            && path.contains(&id)
-        {
-            return None;
-        }
-        order.extend(path.into_iter().rev());
+// Each ID occurs once. A cycle or missing parent leaves nodes unreachable from roots.
+// Stable preorder lets an independent child take its omitted parent's slot.
+fn dependency_order<'a>(
+    edges: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+) -> Option<Vec<&'a str>> {
+    let mut children = HashMap::<_, Vec<_>>::new();
+    for (id, parent) in edges {
+        children.entry(parent).or_default().push(id);
     }
-    Some(order)
+    let mut stack = children.remove(&None).unwrap_or_default();
+    stack.reverse();
+    let mut order = Vec::new();
+    while let Some(id) = stack.pop() {
+        order.push(id);
+        if let Some(nested) = children.remove(&Some(id)) {
+            stack.extend(nested.into_iter().rev());
+        }
+    }
+    children.is_empty().then_some(order)
 }
 
-// Follow every active scope edge even when a later target is missing.
-// A broken chain still carries its upstream private conditions.
-fn needs(folders: &[StoredSmartFolder]) -> Result<HashMap<&str, SmartFolderNeeds>, Error> {
+// A missing target ends the chain, but all active upstream conditions still apply.
+fn scope_order<'a, T>(
+    rows: &'a HashMap<&'a str, T>,
+    scope: impl Fn(&'a T) -> &'a Scope,
+) -> Option<Vec<&'a str>> {
+    dependency_order(rows.iter().map(|(&id, row)| {
+        let target = scope(row).columns().1.filter(|id| rows.contains_key(id));
+        (id, target)
+    }))
+}
+
+type ExportRows<'a> = HashMap<&'a str, (&'a StoredSmartFolder, SmartFolderNeeds)>;
+
+fn needs(folders: &[StoredSmartFolder]) -> Result<ExportRows<'_>, Error> {
     let by_id: HashMap<_, _> = folders.iter().map(|f| (f.id.as_str(), f)).collect();
-    let edges: HashMap<_, _> = folders
-        .iter()
-        .map(|f| {
-            let target = match &f.scope {
-                Scope::SmartFolder { id } if by_id.contains_key(id.as_str()) => Some(id.as_str()),
-                _ => None,
-            };
-            (f.id.as_str(), target)
-        })
-        .collect();
-    let mut total = HashMap::new();
-    for id in dependency_order(&edges).ok_or(Error::SmartFolderScopeCycle)? {
+    let mut total = ExportRows::new();
+    for id in scope_order(&by_id, |f| &f.scope).ok_or(Error::SmartFolderScopeCycle)? {
         let folder = by_id[id];
-        let mut needs: SmartFolderNeeds = edges[id].map(|target| total[target]).unwrap_or_default();
+        let inherited = folder.scope.columns().1.and_then(|id| total.get(id));
+        let mut needs = inherited.map(|(_, needs)| *needs).unwrap_or_default();
         for term in folder.query.conditions.iter().flat_map(|c| &c.any) {
             match term {
                 // 文字项也查备注与来源链接（image_fts）。
@@ -121,7 +120,7 @@ fn needs(folders: &[StoredSmartFolder]) -> Result<HashMap<&str, SmartFolderNeeds
                 _ => {}
             }
         }
-        total.insert(id, needs);
+        total.insert(folder.id.as_str(), (folder, needs));
     }
     Ok(total)
 }
@@ -132,7 +131,7 @@ pub(super) fn preview(conn: &rusqlite::Connection) -> Result<Vec<SmartFolderNeed
     let needs = needs(&folders)?;
     Ok(folders
         .iter()
-        .map(|folder| needs[folder.id.as_str()])
+        .map(|folder| needs[folder.id.as_str()].1)
         .filter(|needs| needs.notes || needs.source_links)
         .collect())
 }
@@ -149,40 +148,25 @@ pub(super) fn export(
 ) -> Result<Option<serde_json::Value>, Error> {
     let all = stored(conn)?;
     let needs = needs(&all)?;
-    let mut children: BTreeMap<_, Vec<_>> = BTreeMap::new();
-    for row in &all {
-        children
-            .entry(row.parent_id.as_deref())
-            .or_default()
-            .push(row);
-    }
-    // Depth-first tree order lets a retained child occupy its omitted parent's slot.
+    let placement = dependency_order(all.iter().map(|f| (f.id.as_str(), f.parent_id.as_deref())))
+        .ok_or(Error::SmartFolderCycle)?;
+    let mut destinations = HashMap::new();
     let mut kept: BTreeMap<_, Vec<_>> = BTreeMap::new();
-    let mut stack: Vec<_> = children
-        .remove(&None)
-        .unwrap_or_default()
-        .into_iter()
-        .rev()
-        .map(|row| (row, None, row.folder_id.as_deref()))
-        .collect();
-    while let Some((row, parent, ordinary)) = stack.pop() {
-        let required = needs[row.id.as_str()];
+    for id in placement {
+        let (row, required) = needs[id];
+        let location = row
+            .parent_id
+            .as_deref()
+            .map_or((None, row.folder_id.as_deref()), |p| destinations[p]);
         let omit = (required.notes && !options.include_notes)
             || (required.source_links && !options.include_source_links);
         let destination = if omit {
-            (parent, ordinary)
+            location
         } else {
-            kept.entry((parent, ordinary)).or_default().push(row);
-            (Some(row.id.as_str()), None)
+            kept.entry(location).or_default().push(row);
+            (Some(id), None)
         };
-        if let Some(nested) = children.remove(&Some(row.id.as_str())) {
-            stack.extend(
-                nested
-                    .into_iter()
-                    .rev()
-                    .map(|child| (child, destination.0, destination.1)),
-            );
-        }
+        destinations.insert(id, destination);
     }
     if kept.is_empty() {
         return Ok(None);
@@ -192,18 +176,17 @@ pub(super) fn export(
     // 写回资料库时，工作区已经按新的对应读条件（同 `apply_content_definitions`）。
     // 再按 id 取图片标签用的定义，同一个 id 在包里只有一种定义；然后取应用的统一标签目录，
     // 最后取本库记下的定义。
-    let image_tags: HashMap<&str, &PortableTagDefinition> = images
-        .iter()
-        .flat_map(|image| &image.snapshot.tags)
-        .filter_map(|tag| Some((tag.local_tag_id.as_deref()?, tag.definition.as_ref()?)))
-        .collect();
-    let image_definitions: HashMap<&str, &PortableTagDefinition> = images
-        .iter()
-        .flat_map(|image| &image.snapshot.tags)
-        .filter_map(|tag| tag.definition.as_ref())
-        .map(|definition| (definition.id.as_str(), definition))
-        .collect();
-    let definition_of = |id: &str, fallback: Option<PortableTagDefinition>| {
+    let mut image_tags = HashMap::new();
+    let mut image_definitions = HashMap::new();
+    for tag in images.iter().flat_map(|image| &image.snapshot.tags) {
+        if let Some(definition) = &tag.definition {
+            image_definitions.insert(definition.id.as_str(), definition);
+            if let Some(local) = tag.local_tag_id.as_deref() {
+                image_tags.insert(local, definition);
+            }
+        }
+    }
+    let definition_of = |id: &str| {
         image_definitions
             .get(id)
             .map(|definition| (*definition).clone())
@@ -212,10 +195,14 @@ pub(super) fn export(
                     .and_then(|catalog| catalog.tags.iter().find(|tag| tag.id == id))
                     .map(content_definition)
             })
-            .or(fallback)
     };
     let folder_ids: BTreeSet<&str> = folders.iter().map(|folder| folder.id.as_str()).collect();
     let mut tags: BTreeMap<String, PortableTagDefinition> = BTreeMap::new();
+    let mut register = |definition: PortableTagDefinition| {
+        let id = definition.id.clone();
+        tags.entry(id.clone()).or_insert(definition);
+        id
+    };
     let mut shared = Vec::new();
     let mut version = 1;
     for ((parent, ordinary), siblings) in kept {
@@ -232,56 +219,49 @@ pub(super) fn export(
                     }
                     return Ok(());
                 }
-                match bound_definition(conn, id)? {
-                    Some(bound) => {
-                        let definition = match image_tags.get(id.as_str()) {
-                            Some(definition) => (*definition).clone(),
-                            None => {
-                                let shared_id = catalog
-                                    .and_then(|catalog| {
-                                        catalog.mappings.iter().find(|mapping| {
-                                            mapping.library_id == library_id
-                                                && mapping.local_tag_id == *id
-                                        })
-                                    })
-                                    .map_or_else(|| bound.id.clone(), |m| m.catalog_id.clone());
-                                definition_of(&shared_id, Some(bound))
-                                    .expect("a fallback definition is present")
-                            }
-                        };
-                        id.clone_from(&definition.id);
-                        tags.entry(definition.id.clone()).or_insert(definition);
-                    }
-                    None => *id = INVALID.into(),
-                }
+                let Some(bound) = bound_definition(conn, id)? else {
+                    *id = INVALID.into();
+                    return Ok(());
+                };
+                let definition = image_tags
+                    .get(id.as_str())
+                    .copied()
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        let mapping = catalog.and_then(|c| {
+                            c.mappings
+                                .iter()
+                                .find(|m| m.library_id == library_id && m.local_tag_id == *id)
+                        });
+                        let shared_id = mapping.map_or(&bound.id, |m| &m.catalog_id);
+                        definition_of(shared_id).unwrap_or(bound)
+                    });
+                *id = register(definition);
                 Ok(())
             })?;
             for condition in &mut query.conditions {
-                condition.any = std::mem::take(&mut condition.any)
-                    .into_iter()
-                    .flat_map(|term| {
-                        let TermInput::Group { id } = term else {
-                            return vec![term];
-                        };
-                        // 分组里的标签在这一刻的样子；分组删掉了就什么都不剩，和读取时一样谁都不满足。
-                        groups
-                            .iter()
-                            .find(|group| group.id == id)
-                            .map(|group| group.members.as_slice())
-                            .unwrap_or_default()
-                            .iter()
-                            .filter_map(|member| definition_of(member, None))
-                            .map(|definition| {
-                                let id = definition.id.clone();
-                                tags.entry(id.clone()).or_insert(definition);
-                                TermInput::Tag {
-                                    id,
-                                    dismissed: Vec::new(),
-                                }
-                            })
-                            .collect()
-                    })
-                    .collect();
+                let Some(first) = condition
+                    .any
+                    .iter()
+                    .position(|t| matches!(t, TermInput::Group { .. }))
+                else {
+                    continue;
+                };
+                for term in condition.any.split_off(first) {
+                    let TermInput::Group { id } = term else {
+                        condition.any.push(term);
+                        continue;
+                    };
+                    // A deleted group contributes no terms.
+                    if let Some(group) = groups.iter().find(|group| group.id == id) {
+                        for member in group.members.iter().filter_map(|id| definition_of(id)) {
+                            condition.any.push(TermInput::Tag {
+                                id: register(member),
+                                dismissed: Vec::new(),
+                            });
+                        }
+                    }
+                }
             }
             let scope = match &folder.scope {
                 Scope::Library => WireScope::Library {},
@@ -351,17 +331,18 @@ pub(super) fn parse(
         }
     }
     let package_folders: BTreeSet<&str> = folders.iter().map(|folder| folder.id.as_str()).collect();
-    let parents: HashMap<&str, Option<&str>> = section
-        .folders
-        .iter()
-        .map(|folder| (folder.id.as_str(), folder.parent_id.as_deref()))
-        .collect();
-    if parents.keys().any(|id| id.trim().is_empty()) || parents.len() != section.folders.len() {
+    let ids: BTreeSet<_> = section.folders.iter().map(|f| f.id.as_str()).collect();
+    if ids.iter().any(|id| id.trim().is_empty()) || ids.len() != section.folders.len() {
         return Err(damaged("smartFolders: 智能文件夹重复"));
     }
-    if dependency_order(&parents).is_none() {
-        return Err(damaged("smartFolders: invalid placement"));
-    }
+    let mut siblings: Vec<_> = section.folders.iter().collect();
+    siblings.sort_by_key(|f| f.ord);
+    let placement = dependency_order(
+        siblings
+            .into_iter()
+            .map(|f| (f.id.as_str(), f.parent_id.as_deref())),
+    )
+    .ok_or_else(|| damaged("smartFolders: invalid placement"))?;
     let mut scopes = HashMap::new();
     for folder in &section.folders {
         if let Some(id) = &folder.folder_id
@@ -388,27 +369,17 @@ pub(super) fn parse(
             {
                 Scope::Folder { id }
             }
-            WireScope::SmartFolder { id } if parents.contains_key(id.as_str()) => {
-                Scope::SmartFolder { id }
-            }
+            WireScope::SmartFolder { id } if ids.contains(id.as_str()) => Scope::SmartFolder { id },
             WireScope::MissingFolder {} => Scope::Folder { id: INVALID.into() },
             WireScope::MissingSmartFolder {} => Scope::SmartFolder { id: INVALID.into() },
             _ => return Err(damaged("smartFolders: unknown scope target")),
         };
         scopes.insert(folder.id.as_str(), scope);
     }
-    let mut edges = HashMap::new();
-    for (&id, scope) in &scopes {
-        let target = match scope {
-            Scope::SmartFolder { id } if id != INVALID => Some(id.as_str()),
-            _ => None,
-        };
-        edges.insert(id, target);
-    }
-    if dependency_order(&edges).is_none() {
+    if scope_order(&scopes, |scope| scope).is_none() {
         return Err(damaged("smartFolders: scope cycle"));
     }
-    let mut saved = Vec::new();
+    let mut saved = HashMap::new();
     for folder in &section.folders {
         let Ok(mut query) = serde_json::from_value::<SearchInput>(folder.query.clone()) else {
             return Ok(None);
@@ -431,19 +402,25 @@ pub(super) fn parse(
         if !valid || groups {
             return Err(damaged("smartFolders: 条件引用无效"));
         }
-        saved.push(StoredSmartFolder {
-            id: folder.id.clone(),
-            name: folder.name.clone(),
-            parent_id: folder.parent_id.clone(),
-            folder_id: folder.folder_id.clone(),
-            ord: folder.ord,
-            scope: scopes[folder.id.as_str()].clone(),
-            query,
-        });
+        saved.insert(
+            folder.id.as_str(),
+            StoredSmartFolder {
+                id: folder.id.clone(),
+                name: folder.name.clone(),
+                parent_id: folder.parent_id.clone(),
+                folder_id: folder.folder_id.clone(),
+                ord: folder.ord,
+                scope: scopes.remove(folder.id.as_str()).unwrap(),
+                query,
+            },
+        );
     }
     Ok(Some(SharedSmartFolders {
         tags: section.tags,
-        folders: saved,
+        folders: placement
+            .into_iter()
+            .map(|id| saved.remove(id).unwrap())
+            .collect(),
     }))
 }
 
@@ -459,5 +436,23 @@ impl SharedSmartFolders {
         folders: HashMap<String, String>,
     ) -> Result<(), Error> {
         library.insert_shared_smart_folders(self.folders, self.tags, folders)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn share_package_dependency_order_keeps_siblings_and_rejects_unreachable_nodes() {
+        let edges = [
+            ("b", Some("a")),
+            ("a", None),
+            ("c", Some("a")),
+            ("d", Some("b")),
+        ];
+        assert_eq!(dependency_order(edges).unwrap(), ["a", "b", "d", "c"]);
+        assert!(dependency_order([("a", None), ("b", Some("missing"))]).is_none());
+        assert!(dependency_order([("a", Some("b")), ("b", Some("a"))]).is_none());
     }
 }
