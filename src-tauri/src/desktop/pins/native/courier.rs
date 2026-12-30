@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use pin_shell::{HookEvent, Key};
 use tauri::AppHandle;
 
+use super::super::alignment::{NativeReport, native_report};
+use super::super::{native_menu, request_key_close};
 use super::diagnostics::{HookDiagnostics, shortcut_name};
 use super::inbox::Inbox;
 use super::orchestra::Effect;
@@ -70,25 +72,9 @@ pub fn send(app: &AppHandle, job: Job) {
                         Ok(Job::Hook(event)) => diagnostics.report(event),
                         Ok(Job::PumpFailed(key, reason, inbox)) => {
                             timers.retries.push_back((Instant::now() + RETRY, inbox));
-                            warn_pump(
-                                &mut last_pump_warning,
-                                "钉图界面线程未能取走输入",
-                                key,
-                                reason,
-                            );
+                            warn_pump(&mut last_pump_warning, key, reason);
                         }
-                        Ok(Job::Effect(effect, owner)) => {
-                            let current = match (effect.key(), owner.as_ref()) {
-                                (None, _) => true,
-                                (Some(key), Some(ticket)) => {
-                                    super::current_owner(&app, key, ticket)
-                                }
-                                _ => false,
-                            };
-                            if current {
-                                apply(&app, effect, owner);
-                            }
-                        }
+                        Ok(Job::Effect(effect, owner)) => apply(&app, effect, owner),
                         Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
@@ -169,17 +155,10 @@ impl Timers {
     }
 }
 
-fn warn_pump(
-    last: &mut [Option<Instant>; 3],
-    site: &'static str,
-    key: Option<Key>,
-    error: impl std::fmt::Display,
-) {
-    let last = &mut last[match key {
-        Some(Key::Escape) => 0,
-        Some(Key::Letter('R')) => 1,
-        _ => 2,
-    }];
+// 不上界面：输入泵异常只写入运行日志。
+fn warn_pump(last: &mut [Option<Instant>; 3], key: Option<Key>, error: String) {
+    let site = "钉图界面线程未能取走输入";
+    let last = &mut last[key.and_then(Key::trace_slot).unwrap_or(2)];
     if last.is_some_and(|at| at.elapsed() < Duration::from_secs(2)) {
         return;
     }
@@ -193,11 +172,20 @@ fn warn_pump(
 }
 
 fn apply(app: &AppHandle, effect: Effect, owner: Option<Weak<std::sync::atomic::AtomicBool>>) {
+    if let Some(key) = effect.key()
+        && owner
+            .as_ref()
+            .is_none_or(|ticket| !super::current_owner(app, key, ticket))
+    {
+        return;
+    }
+    let report = |receipt| native_report(app, receipt);
     match effect {
-        Effect::Saved(update) => super::super::alignment::native_report(
-            app,
-            super::super::alignment::NativeReport::Saved(update),
-        ),
+        Effect::Saved(update) => report(NativeReport::Saved(update)),
+        Effect::Shown(pin) => report(NativeReport::Shown(pin)),
+        Effect::Closed(pin) => report(NativeReport::Closed(pin)),
+        Effect::Cancelled(pin) => report(NativeReport::Failed(pin)),
+        Effect::Failed(pin) => report(NativeReport::Failing(pin)),
         Effect::Raised(pin) => {
             if lock(&state(app).store).desk().raise_pin(&pin) {
                 state(app)
@@ -205,34 +193,18 @@ fn apply(app: &AppHandle, effect: Effect, owner: Option<Weak<std::sync::atomic::
                     .store(true, std::sync::atomic::Ordering::Relaxed);
             }
         }
-        Effect::Shown(pin) => super::super::alignment::native_report(
-            app,
-            super::super::alignment::NativeReport::Shown(pin),
-        ),
         Effect::CloseRequested(pin, trace, stamp) => {
             if let Some(owner) = owner {
-                super::super::request_key_close(app, &pin, trace, stamp, owner);
+                request_key_close(app, &pin, trace, stamp, owner);
             }
         }
-        Effect::Menu { pin, reveal, keys } => super::super::native_menu(app, pin, reveal, keys),
+        Effect::Menu { pin, reveal, keys } => native_menu(app, pin, reveal, keys),
         Effect::Released(pin) => {
             lock(&state(app).edge).release(&pin);
             if let Some(r) = lock(&state(app).pins).get_mut(&pin) {
                 r.click_through = false;
             }
         }
-        Effect::Closed(pin) => super::super::alignment::native_report(
-            app,
-            super::super::alignment::NativeReport::Closed(pin),
-        ),
-        Effect::Cancelled(pin) => super::super::alignment::native_report(
-            app,
-            super::super::alignment::NativeReport::Failed(pin),
-        ),
-        Effect::Failed(pin) => super::super::alignment::native_report(
-            app,
-            super::super::alignment::NativeReport::Failing(pin),
-        ),
         Effect::Warn(site, detail) => crate::run_log::warn(site, detail),
     }
 }

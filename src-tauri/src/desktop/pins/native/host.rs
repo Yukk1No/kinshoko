@@ -43,7 +43,7 @@ pub(in crate::desktop) fn shutdown(app: &AppHandle) {
         std::mem::forget(native);
         crate::run_log::warn("pin shutdown", "renderer release unconfirmed");
     }
-    super::publish(Default::default());
+    *lock(&super::SEEN) = Default::default();
 }
 
 /// 逐帧核对（`tools/pin-frame-check --app`）读的提交记录：设了这个环境变量时每次提交追加一行。
@@ -155,22 +155,8 @@ fn with(
             return Ok(());
         };
         let result = f(o);
-        let preview_ready = super::publish(
-            o.published_views(Instant::now())
-                .filter_map(|v| {
-                    let hwnd = o.platform().window_handle(v.id)?;
-                    let seen = super::Seen {
-                        content: v.content,
-                        window: v.window,
-                        presented: v.presented,
-                        layout_ready: v.layout_ready,
-                        click_through: v.click_through,
-                        hwnd,
-                    };
-                    Some((v.key, seen))
-                })
-                .collect(),
-        );
+        let batch = o.publication(Instant::now(), WinShell::window_handle);
+        let preview_ready = lock(&super::SEEN).publish(batch);
         for effect in o.take_effects() {
             let owner = o.effect_owner(&effect);
             courier::send(app, Job::Effect(effect, owner));

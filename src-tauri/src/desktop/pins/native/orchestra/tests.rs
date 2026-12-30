@@ -777,3 +777,84 @@ fn a_menu_cycle_click_through_and_a_new_instance_invalidate_shortcuts() {
             .any(|e| matches!(e, Effect::CloseRequested(..)))
     );
 }
+
+#[test]
+fn incremental_publication_matches_full_frames_and_preserves_effects() {
+    let (mut r, mut reference) = (Rig::shown(), Rig::shown());
+    let mut frames = super::super::PublishedFrames::default();
+    let mut batch = |step: fn(&mut Rig)| {
+        step(&mut r);
+        step(&mut reference);
+        let mut count = 0;
+        let update = r.o.publication(r.now, |_, id| {
+            count += 1;
+            Some(id.0 as isize)
+        });
+        frames.publish(update);
+        // Receipt generations are process-global, so sample both views from this shell.
+        let expected =
+            r.o.views(r.now)
+                .into_iter()
+                .map(|v| (v.key.clone(), v))
+                .collect();
+        assert_eq!(frames.views, expected);
+        assert_eq!(r.o.take_effects(), reference.o.take_effects());
+        count
+    };
+    let opened = batch(|r| {
+        for i in 1..100 {
+            let mut pin = marker();
+            pin.id = i.to_string();
+            r.o.open(Frame::at_home(pin, Look::default()), r.now)
+                .unwrap();
+        }
+        r.run();
+        r.animate(1000);
+    });
+    assert_eq!(opened, 100);
+    assert_eq!(batch(|_| {}), 0);
+    assert_eq!(batch(|r| r.pointer((200, 300), PointerEvent::Move)), 0);
+    assert_eq!(batch(|r| r.wheel(1.0, false)), 1);
+    assert_eq!(batch(|r| r.now += Duration::from_millis(10)), 1);
+    assert_eq!(batch(|r| r.animate(1000)), 100);
+    batch(|r| {
+        r.o.shell().fail_commit = true;
+        let mut pin = r.o.pins[&A].pin.clone();
+        pin.turn(kinshoko_core::desktop::Turn::RotateClockwise);
+        r.frame(Frame::at_home(pin, Look::default()));
+    });
+    batch(|r| r.wait(300));
+    batch(|r| {
+        r.o.shell().fail_commit = false;
+        let mut frame = Frame::at_home(marker(), Look::default());
+        frame.look.veiled = true;
+        r.frame(frame);
+    });
+    assert_eq!(batch(|r| r.o.close("marker", Default::default())), 1);
+    batch(Rig::run);
+    batch(|r| {
+        r.o.open(Frame::at_home(marker(), Look::default()), r.now)
+            .unwrap();
+        r.run();
+    });
+    batch(|r| {
+        r.o.input(
+            PinInput::Swapped {
+                pin: A,
+                waited_ms: 1.0,
+            },
+            r.now,
+        )
+    });
+    batch(|r| {
+        r.o.shell().set_displays(vec![Display {
+            id: "B".into(),
+            rect: SCREEN,
+            scale: 1.5,
+            profile: None,
+        }]);
+        r.run();
+    });
+    batch(|r| r.o.render_event(RenderEvent::DeviceLost, r.now));
+    batch(Rig::run);
+}

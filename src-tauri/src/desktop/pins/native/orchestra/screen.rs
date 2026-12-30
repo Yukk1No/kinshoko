@@ -119,6 +119,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
 
     /// 按钉图现在的状态走一次 [`plan`]。路上有事时先记下。
     pub(super) fn update(&mut self, pin: PinId, gesture: bool) {
+        self.invalidate(pin);
         let (now, at) = (self.now, self.ms(self.now));
         let Some(live) = self.pins.get_mut(&pin).filter(|l| !l.closing) else {
             return;
@@ -292,6 +293,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     }
 
     pub(super) fn drawn(&mut self, pin: PinId, result: Result<Option<ScreenRect>, String>) {
+        self.invalidate(pin);
         let (now, self_ms) = (self.now, self.ms(self.now));
         let Some(live) = self.pins.get_mut(&pin) else {
             return;
@@ -412,6 +414,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     }
 
     pub(super) fn swapped(&mut self, pin: PinId) {
+        self.invalidate(pin);
         let Some(live) = self.pins.get_mut(&pin) else {
             return;
         };

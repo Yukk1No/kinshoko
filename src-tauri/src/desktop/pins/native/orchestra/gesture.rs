@@ -139,6 +139,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                     held: false,
                     grab,
                 });
+                self.invalidate(p.pin);
                 if self.shell.raise(p.pin) {
                     self.effects
                         .push(Effect::Raised(self.pins[&p.pin].key.clone()));
@@ -201,12 +202,15 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 }) {
                     live.menu_press = None;
                 }
-                let g = live.gesture.take();
-                if g.is_some() && live.gesture_until.is_some() {
+                let Some(g) = live.gesture.take() else {
+                    return;
+                };
+                if live.gesture_until.is_some() {
                     // 松开后重新计时收尾（拖动中途停着不动时不收）。
                     live.extend_gesture(now, 0);
                 }
-                if g.is_some_and(|g| g.grab == Grab::Group) {
+                self.invalidate(p.pin);
+                if g.grab == Grab::Group {
                     self.end_group_drag();
                 }
             }
@@ -296,12 +300,11 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             self.key_ignored(key, "菜单正在打开或已经打开");
             return;
         }
-        if self.live(pin).is_none() {
+        let Some(live) = self.pins.get(&pin).filter(|l| !l.closing) else {
             trace.mark(Step::Missing);
             self.key_ignored(key, "目标钉图已关闭或正在关闭");
             return;
-        }
-        let live = &self.pins[&pin];
+        };
         let cancelled = self.owners.get(&live.key).is_some_and(|owner| {
             owner
                 .upgrade()
@@ -328,6 +331,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             (Key::Escape, _) => {
                 let key = live.key.clone();
                 live.gesture = None;
+                self.invalidate(pin);
                 trace.mark(Step::CloseRequested);
                 self.effects.push(Effect::CloseRequested(key, trace, stamp));
                 return;
@@ -349,11 +353,8 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
 
     // 不上界面：钉图快捷键交给编排后未作用于钉图的原因。
     fn key_ignored(&mut self, key: Key, reason: &'static str) {
-        let (slot, name) = match key {
-            Key::Escape => (0, "Esc"),
-            Key::Letter('R') => (1, "R"),
-            _ => return,
-        };
+        let Some(slot) = key.trace_slot() else { return };
+        let name = ["Esc", "R"][slot];
         let last = &mut self.key_ignored_at[slot];
         if last.is_some_and(|at| self.now.saturating_duration_since(at) < Duration::from_secs(2)) {
             return;
@@ -371,6 +372,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let Some(live) = self.live(pin) else { return };
         live.gesture = None;
         let key = live.key.clone();
+        self.invalidate(pin);
         self.end_group_drag();
         self.disarm_group_move();
         self.effects.push(Effect::Menu {
@@ -423,6 +425,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             self.shell.set_click_through(pin, false);
         }
         let key = live.key.clone();
+        self.invalidate(pin);
         self.effects.push(Effect::Released(key));
     }
 }

@@ -10,9 +10,10 @@ use std::sync::Weak;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
+use super::super::{Publication, Seen};
 use kinshoko_core::desktop::frame::{SLIDE_MS, ZOOM_MS, source_size};
 use kinshoko_core::desktop::{PinMotion, SavedPin, ScreenRect};
-use pin_shell::PinShell;
+use pin_shell::{PinId, PinShell};
 
 use super::super::render::LoadReceipts;
 use super::{Live, Orchestra, Reveal};
@@ -117,6 +118,9 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
             || f.pin.crop != live.pin.crop
             || (live.placeholder && f.look.unavailable.is_none() && !live.loading);
         let veil_changed = f.look.veiled != live.look.veiled;
+        if veil_changed {
+            self.pending_views = None;
+        }
         if live.look.veiled && !f.look.veiled {
             // 确认显示：清晰的源图到了才淡出（不必换图时马上淡出）。
             live.reveal = Reveal::Waiting;
@@ -211,20 +215,6 @@ impl Live {
     }
 }
 
-/// 应用壳看得到的一张钉图此刻的样子。
-#[derive(Debug, Clone, PartialEq)]
-pub struct View {
-    pub key: String,
-    pub id: pin_shell::PinId,
-    /// 内容此刻在屏幕上的位置。
-    pub content: ScreenRect,
-    /// 看得见的窗口：内容盖满一台显示器时让出一行，那一行露出的是桌面。
-    pub window: ScreenRect,
-    pub presented: Option<(u64, SavedPin)>,
-    pub layout_ready: bool,
-    pub click_through: bool,
-}
-
 impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
     pub fn layout_owner(&self, id: &str, owner: &Weak<AtomicBool>) -> bool {
         self.owners.get(id).is_some_and(|live| live.ptr_eq(owner))
@@ -303,34 +293,75 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
         }
     }
 
-    /// 各钉图此刻的样子（还没显示、正在关的不算）。
-    pub fn published_views(&self, now: Instant) -> impl Iterator<Item = View> + '_ {
-        let at = self.ms(now);
-        self.pins.iter().filter_map(move |(&id, live)| {
-            let frame = live.visible_frame(at)?;
-            let presented = frame.capture.and_then(|source| {
-                // 桌面写回可能还在等，方向和代次只认可见槽的绘制回执。
-                let receipt = self.shell.presented(id)?;
-                let mut pin = source.clone();
-                pin.placement.flip_h = receipt.flip_h;
-                pin.placement.flip_v = receipt.flip_v;
-                pin.placement.rotation = receipt.rotation;
-                Some((receipt.generation, pin))
-            });
-            Some(View {
-                key: live.key.clone(),
-                id,
-                content: frame.content,
-                window: frame.window,
-                presented,
-                layout_ready: frame.layout.is_some(),
-                click_through: live.click_through,
-            })
+    fn view(&self, id: PinId, live: &Live, at: f64, hwnd: isize) -> Option<Seen> {
+        let frame = live.visible_frame(at)?;
+        let presented = frame.capture.and_then(|source| {
+            // 桌面写回可能还在等，方向和代次只认可见槽的绘制回执。
+            let receipt = self.shell.presented(id)?;
+            let mut pin = source.clone();
+            pin.placement.flip_h = receipt.flip_h;
+            pin.placement.flip_v = receipt.flip_v;
+            pin.placement.rotation = receipt.rotation;
+            Some((receipt.generation, pin))
+        });
+        Some(Seen {
+            hwnd,
+            #[cfg(test)]
+            key: live.key.clone(),
+            id,
+            content: frame.content,
+            window: frame.window,
+            presented,
+            layout_ready: frame.layout.is_some(),
+            click_through: live.click_through,
         })
     }
 
+    pub(in super::super) fn publication(
+        &mut self,
+        now: Instant,
+        mut handle: impl FnMut(&S, PinId) -> Option<isize>,
+    ) -> Publication {
+        let at = self.ms(now);
+        let pending = self.pending_views.take();
+        let mut sample = |id, live: &Live| {
+            handle(&self.shell, id).and_then(|hwnd| self.view(id, live, at, hwnd))
+        };
+        // Motion advances even on a batch for another pin.
+        let moving = |live: &Live| !live.closing && !live.motion.done(at);
+        let reset = pending.is_none();
+        let mut ids = pending.unwrap_or_default();
+        let batch = if reset {
+            let mut views = std::collections::BTreeMap::new();
+            for (&id, live) in &self.pins {
+                if moving(live) {
+                    ids.insert(id);
+                }
+                if let Some(view) = sample(id, live) {
+                    views.insert(live.key.clone(), view);
+                }
+            }
+            Publication::Full(views)
+        } else {
+            let mut changes = Vec::with_capacity(ids.len());
+            ids.retain(|&id| {
+                let Some(live) = self.pins.get(&id) else {
+                    return false;
+                };
+                changes.push((live.key.clone(), sample(id, live)));
+                moving(live)
+            });
+            Publication::Delta(changes)
+        };
+        self.pending_views = Some(ids);
+        batch
+    }
+
     #[cfg(test)]
-    pub fn views(&self, now: Instant) -> Vec<View> {
-        self.published_views(now).collect()
+    pub fn views(&self, now: Instant) -> Vec<Seen> {
+        self.pins
+            .iter()
+            .filter_map(|(&id, live)| self.view(id, live, self.ms(now), id.0 as isize))
+            .collect()
     }
 }

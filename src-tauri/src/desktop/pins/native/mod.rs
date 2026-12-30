@@ -45,6 +45,9 @@ pub(in crate::desktop) use host::shutdown;
 /// 一张原生钉图此刻的样子：F1 截图冻结时据此把选区映射回原图（界面线程每次用完编排后更新）。
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Seen {
+    pub id: pin_shell::PinId,
+    #[cfg(test)]
+    pub key: String,
     /// 内容此刻在屏幕上的位置。
     pub content: ScreenRect,
     /// 看得见的窗口（内容盖满显示器时让出了一行）。
@@ -61,7 +64,12 @@ pub(super) struct Seen {
 // During motion wait for one settled frame instead of reporting every move.
 enum PreviewWake {
     Edit,
-    Settled(String),
+    Settled(String, pin_shell::PinId),
+}
+
+enum Publication {
+    Full(BTreeMap<String, Seen>),
+    Delta(Vec<(String, Option<Seen>)>),
 }
 
 #[derive(Default)]
@@ -71,13 +79,13 @@ struct PublishedFrames {
 }
 
 impl PublishedFrames {
-    fn preview(&mut self, pin: &str) -> Option<Seen> {
+    fn preview(&mut self, pin: &str) -> Option<&Seen> {
         let view = self.views.get(pin)?;
         if view.layout_ready {
             self.waiting = Some(PreviewWake::Edit);
-            return Some(view.clone());
+            return Some(view);
         }
-        self.waiting = Some(PreviewWake::Settled(pin.to_owned()));
+        self.waiting = Some(PreviewWake::Settled(pin.to_owned(), view.id));
         None
     }
 
@@ -87,12 +95,23 @@ impl PublishedFrames {
             .is_some()
     }
 
-    fn publish(&mut self, views: BTreeMap<String, Seen>) -> bool {
-        self.views = views;
-        let Some(PreviewWake::Settled(pin)) = &self.waiting else {
+    fn publish(&mut self, batch: Publication) -> bool {
+        match batch {
+            Publication::Full(views) => self.views = views,
+            Publication::Delta(changes) => {
+                for (key, view) in changes {
+                    if let Some(view) = view {
+                        self.views.insert(key, view);
+                    } else {
+                        self.views.remove(&key);
+                    }
+                }
+            }
+        }
+        let Some(PreviewWake::Settled(pin, id)) = &self.waiting else {
             return false;
         };
-        let frame = self.views.get(pin);
+        let frame = self.views.get(pin).filter(|v| v.id == *id);
         if frame.is_some_and(|v| !v.layout_ready) {
             return false;
         }
@@ -182,10 +201,6 @@ pub(super) fn queue_layout(
     receipt
 }
 
-fn publish(seen: BTreeMap<String, Seen>) -> bool {
-    crate::desktop::lock(&SEEN).publish(seen)
-}
-
 #[cfg(windows)]
 fn current_owner(app: &AppHandle, key: &str, owner: &Weak<AtomicBool>) -> bool {
     let pins = super::lock(&super::state(app).pins);
@@ -272,15 +287,10 @@ pub(super) fn open(
         move |e| {
             let _ = take_opening(&key, version);
             crate::run_log::error("无法打开原生钉图", e);
-            std::thread::spawn(move || {
-                if !current_owner(&handle, &key, &owner) {
-                    return;
-                }
-                super::alignment::native_report(
-                    &handle,
-                    super::alignment::NativeReport::Failed(key),
-                );
-            });
+            courier::send(
+                &handle,
+                courier::Job::Effect(orchestra::Effect::Cancelled(key), Some(owner)),
+            );
         },
     );
 }
@@ -418,6 +428,8 @@ fn edge_layout_requested_during_drag_wakes_once_when_that_pin_settles() {
             height: 200,
         };
         Seen {
+            id: pin_shell::PinId(1),
+            key: String::new(),
             content: rect,
             window: rect,
             presented: None,
@@ -427,9 +439,9 @@ fn edge_layout_requested_during_drag_wakes_once_when_that_pin_settles() {
         }
     };
     let pair = |x, ready| {
-        BTreeMap::from([
-            ("moving".into(), view(x, ready)),
-            ("other".into(), view(540, true)),
+        Publication::Delta(vec![
+            ("moving".into(), Some(view(x, ready))),
+            ("other".into(), Some(view(540, true))),
         ])
     };
     // First move straddles the left display edge. No layout is possible here.
@@ -439,14 +451,23 @@ fn edge_layout_requested_during_drag_wakes_once_when_that_pin_settles() {
     assert!(frames.preview("moving").is_none());
     assert!(!frames.publish(pair(33, false)));
     assert!(frames.publish(pair(84, true)));
-    assert_eq!(frames.preview("moving"), Some(view(84, true)));
+    assert_eq!(frames.preview("moving"), Some(&view(84, true)));
     assert!(!frames.publish(pair(84, true)));
     assert!(!frames.publish(pair(100, false)));
     assert!(!frames.publish(pair(130, true)));
     assert!(!frames.publish(pair(145, false)));
     assert!(frames.preview("moving").is_none());
-    assert!(!frames.publish(BTreeMap::new()));
+    assert!(!frames.publish(Publication::Delta(vec![("moving".into(), None)])));
     assert!(!frames.publish(pair(145, true)));
+
+    assert!(!frames.publish(pair(145, false)));
+    assert!(frames.preview("moving").is_none());
+    let mut reopened = view(145, true);
+    reopened.id = pin_shell::PinId(2);
+    assert!(!frames.publish(Publication::Full(BTreeMap::from([(
+        "moving".into(),
+        reopened
+    )]))));
 
     // Release with part of the pin off-screen. The settled preview cannot
     // offer any positions, but the next drag can make the desk eligible.
@@ -454,7 +475,7 @@ fn edge_layout_requested_during_drag_wakes_once_when_that_pin_settles() {
     assert!(frames.preview("moving").is_none());
     assert!(!frames.edited());
     assert!(frames.publish(pair(-65, true)));
-    assert_eq!(frames.preview("moving"), Some(view(-65, true)));
+    assert_eq!(frames.preview("moving"), Some(&view(-65, true)));
     assert!(!frames.publish(pair(-50, false)));
     assert!(frames.edited());
     assert!(!frames.edited());
