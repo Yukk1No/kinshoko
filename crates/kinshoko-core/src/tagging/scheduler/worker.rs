@@ -6,6 +6,7 @@ struct Counts {
     source: FactSource,
     external: i64,
     local: i64,
+    max_seq: i64,
     remaining: u32,
     failed: FailedTagging,
 }
@@ -40,11 +41,40 @@ fn counts(
             source: source.clone(),
             external,
             local,
+            max_seq: i64::MAX,
             remaining,
             failed,
         },
     );
     Ok((remaining, failed))
+}
+
+fn next_batch(
+    hit: Option<&mut Counts>,
+    library: &Library,
+    source: &FactSource,
+) -> Result<Vec<String>, LibraryError> {
+    let Some(hit) = hit else {
+        return library.images_to_tag(source, BATCH);
+    };
+    let (mut ids, mut next) = library.tagging_batch(source, BATCH, hit.max_seq)?;
+    if ids.is_empty() && hit.max_seq != i64::MAX {
+        // A bounded miss is never evidence that the entire library is empty.
+        (ids, next) = library.tagging_batch(source, BATCH, i64::MAX)?;
+    }
+    // Provisional until record_commits and the next pass's revision check.
+    hit.max_seq = next;
+    Ok(ids)
+}
+
+impl Counts {
+    fn record_commits(&mut self, committed: u32, batch_len: usize) {
+        self.local += i64::from(committed);
+        self.remaining = self.remaining.saturating_sub(committed);
+        if committed as usize != batch_len {
+            self.max_seq = i64::MAX;
+        }
+    }
 }
 
 impl Worker {
@@ -282,9 +312,7 @@ impl Worker {
         // Predict only successful commits. Extra writes (including failures,
         // imports and reservations) invalidate the prediction on the next pass.
         if let Some(hit) = cache.get_mut(&library_id) {
-            let committed = self.tagged - before;
-            hit.local += i64::from(committed);
-            hit.remaining = hit.remaining.saturating_sub(committed);
+            hit.record_commits(self.tagged - before, ids.len());
         }
         self.shared.set_tagging(None);
     }
@@ -310,9 +338,11 @@ impl Worker {
             };
             pick.failed = pick.failed + failed;
             if count > 0 && pick.batch.is_none() {
-                match library.images_to_tag(source, BATCH) {
+                match next_batch(cache.get_mut(&id), &library, source) {
                     Ok(ids) if !ids.is_empty() => pick.batch = Some((library, ids)),
-                    Ok(_) => {}
+                    Ok(_) => {
+                        cache.remove(&id);
+                    }
                     Err(_) => {
                         pick.unknown += 1;
                         continue;
@@ -546,4 +576,69 @@ fn vram_wanted(spec: &ModelSpec) -> u64 {
 /// 给画师看的大小，例如 `2.3 GB`。
 fn gigabytes(bytes: u64) -> String {
     format!("{:.1} GB", bytes as f64 / 1e9)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frontier_requires_a_complete_batch_and_matching_library_revision_and_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Arc::new(Library::create(dir.path(), "test").unwrap());
+        let db = rusqlite::Connection::open(dir.path().join("library.sqlite")).unwrap();
+        db.execute_batch(
+            "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<36)
+             INSERT INTO image(seq,id,sha256,size,format,rel_path,width,height,orientation,original_name,imported_at)
+             SELECT x,x,x,1,'png',x,1,1,1,x,0 FROM n;
+             INSERT INTO capture_move VALUES('m','local','prepared','p','35','35','{}',0);",
+        ).unwrap();
+        let source = FactSource::model("a");
+        library
+            .finish_tagging(&source, "36", TaggingOutcome::BadImage("bad".into()))
+            .unwrap();
+        let mut cache = CountCache::new();
+        let key = &library.info().id;
+        let pick = |cache: &mut CountCache, source: &FactSource| {
+            counts(cache, key, &library, source).unwrap();
+            next_batch(cache.get_mut(key), &library, source).unwrap()
+        };
+        let first = pick(&mut cache, &source);
+        assert_eq!(first.len(), BATCH as usize);
+        assert_eq!(first[0], "34");
+        for id in &first {
+            library
+                .finish_tagging(&source, id, TaggingOutcome::Done)
+                .unwrap();
+        }
+        cache
+            .get_mut(key)
+            .unwrap()
+            .record_commits(BATCH, first.len());
+        counts(&mut cache, key, &library, &source).unwrap();
+        assert_eq!(cache[key].max_seq, 18);
+        let second = pick(&mut cache, &source);
+        assert_eq!(second[0], "18");
+        library
+            .finish_tagging(&source, "18", TaggingOutcome::Done)
+            .unwrap();
+        cache.get_mut(key).unwrap().record_commits(1, second.len());
+        assert_eq!(pick(&mut cache, &source)[0], "17");
+
+        db.execute_batch("UPDATE capture_move SET phase='applied'")
+            .unwrap();
+        assert_eq!(pick(&mut cache, &source)[0], "35");
+        library
+            .retry_failed_tagging(&source, RetryTagging::AllFailed)
+            .unwrap();
+        assert_eq!(pick(&mut cache, &source)[0], "36");
+        db.execute_batch(
+            "INSERT INTO image(id,sha256,size,format,rel_path,width,height,orientation,original_name,imported_at)
+             VALUES('new','new',1,'png','new',1,1,1,'new',0)",
+        ).unwrap();
+        assert_eq!(pick(&mut cache, &source)[0], "new");
+        assert_eq!(pick(&mut cache, &FactSource::model("b"))[0], "new");
+        cache.get_mut(key).unwrap().max_seq = 0;
+        assert_eq!(pick(&mut cache, &FactSource::model("b"))[0], "new");
+    }
 }

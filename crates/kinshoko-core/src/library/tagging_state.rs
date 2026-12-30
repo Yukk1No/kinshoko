@@ -61,24 +61,28 @@ impl std::ops::Add for FailedTagging {
     }
 }
 
-pub(super) fn images_to_tag(
-    inner: &Inner,
-    source: &FactSource,
-    limit: u32,
-) -> Result<Vec<String>, Error> {
-    let conn = inner.readers.get();
-    let mut stmt = conn.prepare_cached(
-        "SELECT i.id FROM image i
-         WHERE i.deleted_at IS NULL AND NOT EXISTS (
+const BATCH_SQL: &str = "SELECT i.id, i.seq FROM image i
+         WHERE i.deleted_at IS NULL AND i.seq <= ?3 AND NOT EXISTS (
             SELECT 1 FROM tagging_state s WHERE s.image_id = i.id AND s.source = ?1)
            AND NOT EXISTS (
             SELECT 1 FROM capture_move m WHERE m.image_id = i.id AND m.phase <> 'applied')
-         ORDER BY i.seq DESC LIMIT ?2",
-    )?;
-    let ids = stmt
-        .query_map(params![source.as_str(), limit], |r| r.get(0))?
-        .collect::<Result<Vec<String>, _>>()?;
-    Ok(ids)
+         ORDER BY i.seq DESC LIMIT ?2";
+
+pub(super) fn images_to_tag(
+    conn: &Connection,
+    source: &FactSource,
+    limit: u32,
+    max_seq: i64,
+) -> Result<(Vec<String>, i64), Error> {
+    let mut stmt = conn.prepare_cached(BATCH_SQL)?;
+    let mut rows = stmt.query(params![source.as_str(), limit, max_seq])?;
+    let mut ids = Vec::new();
+    let mut next = i64::MAX;
+    while let Some(row) = rows.next()? {
+        ids.push(row.get(0)?);
+        next = row.get::<_, i64>(1)?.checked_sub(1).unwrap_or(i64::MAX);
+    }
+    Ok((ids, next))
 }
 
 const PENDING: &str = "SELECT COUNT(*) FROM image i
@@ -86,9 +90,11 @@ const PENDING: &str = "SELECT COUNT(*) FROM image i
             SELECT 1 FROM tagging_state s WHERE s.image_id = i.id AND s.source = ?1)
            AND NOT EXISTS (
             SELECT 1 FROM capture_move m WHERE m.image_id = i.id AND m.phase <> 'applied')";
+// CROSS JOIN keeps sparse failures on the outer loop. Read-only libraries
+// without the partial index can still use the original source index.
 const FAILED: &str = "SELECT coalesce(SUM(s.failure = 'bad_image'), 0),
                 coalesce(SUM(s.failure = 'crashed'), 0)
-         FROM tagging_state s JOIN image i ON i.id = s.image_id
+         FROM tagging_state s CROSS JOIN image i ON i.id = s.image_id
          WHERE s.source = ?1 AND s.status = 'failed' AND i.deleted_at IS NULL";
 
 fn pending_count(conn: &Connection, source: &FactSource) -> Result<u32, Error> {
@@ -137,7 +143,7 @@ fn track_tagging_changes(conn: &mut Connection) -> rusqlite::Result<()> {
     for table in ["image", "capture_move", "tagging_state"] {
         for op in ["INSERT", "DELETE", "UPDATE"] {
             let columns = match (table, op) {
-                ("image", "UPDATE") => " OF id, deleted_at",
+                ("image", "UPDATE") => " OF id, seq, deleted_at",
                 ("capture_move", "UPDATE") => " OF image_id, phase",
                 _ => "",
             };
@@ -321,6 +327,112 @@ pub(super) fn record_tagging_in(
         params![id, source.as_str(), status, failure, reason, now_ms()],
     )?;
     Ok(changed != 0)
+}
+
+#[test]
+fn failure_counts_seek_sparse_failures_and_work_without_the_index() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = super::store::create_db(&path, "test").unwrap();
+    let source = FactSource::model("test");
+    db.execute_batch(
+        "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<100)
+         INSERT INTO image(seq,id,sha256,size,format,rel_path,width,height,orientation,original_name,imported_at)
+         SELECT x,x,x,1,'png',x,1,1,1,x,0 FROM n;
+         INSERT INTO tagging_state(image_id,source,status,at) SELECT id,'model:test','done',0 FROM image;
+         INSERT INTO tagging_state(image_id,source,status,failure,at) VALUES ('1','model:other','failed','crashed',0);",
+    ).unwrap();
+    assert_eq!(
+        failure_counts(&db, &source).unwrap(),
+        FailedTagging::default()
+    );
+    let plan: String = db
+        .query_row(
+            &format!("EXPLAIN QUERY PLAN {FAILED}"),
+            [source.as_str()],
+            |r| r.get(3),
+        )
+        .unwrap();
+    assert!(plan.contains("tagging_failed_by_source"), "{plan}");
+    db.execute_batch(
+        "UPDATE tagging_state SET status='failed', failure='crashed'
+                      WHERE source='model:test' AND image_id='1'",
+    )
+    .unwrap();
+    assert_eq!(failure_counts(&db, &source).unwrap().crashed, 1);
+    db.execute_batch(
+        "UPDATE tagging_state SET status='failed', failure='bad_image'
+         WHERE source='model:test' AND CAST(image_id AS INTEGER) BETWEEN 2 AND 50;
+         UPDATE image SET deleted_at=1 WHERE id='50';",
+    )
+    .unwrap();
+    let expected = FailedTagging {
+        unreadable: 48,
+        crashed: 1,
+    };
+    assert_eq!(failure_counts(&db, &source).unwrap(), expected);
+    db.execute_batch("DROP INDEX tagging_failed_by_source")
+        .unwrap();
+    assert_eq!(failure_counts(&db, &source).unwrap(), expected);
+    drop(db);
+    let db = super::store::open_db(&path).unwrap();
+    assert!(
+        db.prepare("SELECT 1 FROM sqlite_schema WHERE name='tagging_failed_by_source'")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+    retry_images(&db, &["1".into()]).unwrap();
+    assert_eq!(failure_counts(&db, &source).unwrap().crashed, 0);
+    assert_eq!(pending_count(&db, &source).unwrap(), 1);
+}
+
+#[test]
+fn local_reordering_invalidates_the_tagging_frontier() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = super::Library::create(temp.path(), "test").unwrap();
+    library.inner.writer.run(|db| db.execute_batch(
+        "INSERT INTO image(id,sha256,size,format,rel_path,width,height,orientation,original_name,imported_at)
+         VALUES('a','a',1,'png','a',1,1,1,'a',0)",
+    )).unwrap();
+    let before = library.tagging_version().unwrap();
+    library
+        .inner
+        .writer
+        .run(|db| db.execute_batch("UPDATE image SET seq=42 WHERE id='a'"))
+        .unwrap();
+    assert_ne!(library.tagging_version().unwrap(), before);
+}
+
+#[test]
+fn bounded_tail_seeks_past_completed_images() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE image(seq INTEGER PRIMARY KEY, id TEXT UNIQUE, deleted_at INTEGER);
+         CREATE INDEX image_deleted ON image(deleted_at, seq);
+         CREATE TABLE tagging_state(image_id TEXT, source TEXT, PRIMARY KEY(image_id,source));
+         CREATE TABLE capture_move(image_id TEXT PRIMARY KEY, phase TEXT);
+         WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<100000)
+         INSERT INTO image SELECT x,x,NULL FROM n;
+         INSERT INTO tagging_state SELECT id,'model:test' FROM image WHERE seq>100;",
+    )
+    .unwrap();
+    let source = FactSource::model("test");
+    let steps = || {
+        db.prepare_cached(BATCH_SQL)
+            .unwrap()
+            .reset_status(rusqlite::StatementStatus::VmStep)
+    };
+    let full = images_to_tag(&db, &source, 16, i64::MAX).unwrap();
+    let full_steps = steps();
+    let bounded = images_to_tag(&db, &source, 16, 100).unwrap();
+    let bounded_steps = steps();
+    assert_eq!(full, bounded);
+    assert_eq!(bounded.1, 84);
+    assert!(
+        bounded_steps * 100 < full_steps,
+        "{bounded_steps} vs {full_steps}"
+    );
 }
 
 #[test]

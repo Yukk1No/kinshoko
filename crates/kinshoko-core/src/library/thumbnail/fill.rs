@@ -10,45 +10,71 @@ use super::{
 /// 后台补齐时每攒这么多张写一次库。
 const FILL_BATCH: usize = 32;
 
+fn missing_batch(
+    conn: &rusqlite::Connection,
+    max_seq: i64,
+) -> rusqlite::Result<Vec<(i64, PlaceholderSource)>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT i.seq, i.sha256, i.rel_path, i.width, i.height FROM image i
+         WHERE i.seq <= ?1 AND NOT EXISTS (
+             SELECT 1 FROM placeholder p WHERE p.sha256 = i.sha256 AND p.pipeline = ?2)
+         ORDER BY i.seq DESC LIMIT ?3",
+    )?;
+    stmt.query_map(
+        rusqlite::params![max_seq, PIPELINE, FILL_BATCH as i64],
+        |row| {
+            Ok((
+                row.get(0)?,
+                PlaceholderSource {
+                    sha: row.get(1)?,
+                    rel_path: row.get(2)?,
+                    width: row.get(3)?,
+                    height: row.get(4)?,
+                },
+            ))
+        },
+    )?
+    .collect()
+}
+
 /// 为缺少占位图（或只有旧管线版本的）参考图补齐，从新到旧（先补最可能在眼前的）。在后台线程里
 /// 调用。之前存成文件的读进来，写进库后删掉文件；没有的现场生成。
 /// 只持有弱引用：资料库关闭后在下一批之前停下，不让数据库连接活得比资料库久。
 /// 失败只是这张图继续退回中性底色，下次打开再试。
 pub(in crate::library) fn fill_placeholders(inner: Weak<Inner>) {
     let started = std::time::Instant::now();
-    let (root, sources) = {
-        let Some(inner) = inner.upgrade() else {
-            return;
-        };
-        let conn = inner.readers.get();
-        let sources = conn
-            .prepare(
-                "SELECT sha256, rel_path, width, height FROM image
-                 WHERE sha256 NOT IN (SELECT sha256 FROM placeholder WHERE pipeline = ?1)
-                 GROUP BY sha256 ORDER BY MAX(seq) DESC",
-            )
-            .and_then(|mut stmt| {
-                stmt.query_map([PIPELINE], |row| {
-                    Ok(PlaceholderSource {
-                        sha: row.get(0)?,
-                        rel_path: row.get(1)?,
-                        width: row.get(2)?,
-                        height: row.get(3)?,
-                    })
-                })?
-                .collect::<Result<Vec<_>, _>>()
-            });
-        match sources {
-            Ok(sources) => (inner.root.clone(), sources),
-            Err(_) => return,
-        }
+    let Some(root) = inner.upgrade().map(|library| library.root.clone()) else {
+        return;
     };
-    crate::diagnostics::took("占位图补齐：查缺", started, Some(sources.len()));
+    let mut total = 0;
     let mut failed = 0;
-    for batch in sources.chunks(FILL_BATCH) {
+    let mut max_seq = Some(i64::MAX);
+    while let Some(ceiling) = max_seq {
+        let batch = {
+            let Some(library) = inner.upgrade() else {
+                return;
+            };
+            let Ok(batch) = missing_batch(&library.readers.get(), ceiling) else {
+                return;
+            };
+            batch
+        };
+        if total == 0 {
+            crate::diagnostics::took("占位图补齐：查缺", started, Some(batch.len()));
+        }
+        let Some((last, _)) = batch.last() else {
+            break;
+        };
+        // Advance on selection, even when every file in the batch is unreadable.
+        max_seq = if batch.len() == FILL_BATCH {
+            last.checked_sub(1)
+        } else {
+            None
+        };
+        total += batch.len();
         let mut rows = Vec::new();
         let mut files = Vec::new();
-        for source in batch {
+        for (_, source) in &batch {
             if inner.strong_count() == 0 {
                 return;
             }
@@ -74,8 +100,8 @@ pub(in crate::library) fn fill_placeholders(inner: Weak<Inner>) {
             let _ = std::fs::remove_file(file);
         }
     }
-    if !sources.is_empty() {
-        crate::diagnostics::took("占位图补齐：完成", started, Some(sources.len()));
+    if total > 0 {
+        crate::diagnostics::took("占位图补齐：完成", started, Some(total));
     }
     if failed > 0 {
         crate::diagnostics::took("占位图补齐：失败张数", started, Some(failed));
@@ -136,4 +162,68 @@ fn sweep_placeholder_files(inner: &Weak<Inner>, root: &Path) {
             .writer
             .run(|conn| conn.execute_batch("DROP TABLE placeholder_files_pending;"));
     }
+}
+
+#[test]
+fn fill_advances_past_failures_and_rechecks_the_next_page_after_writing() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = crate::Library::create(dir.path(), "test").unwrap();
+    let db = rusqlite::Connection::open(dir.path().join("library.sqlite")).unwrap();
+    image::RgbImage::new(2, 2)
+        .save(dir.path().join("ok.png"))
+        .unwrap();
+    db.execute_batch(
+        "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<34)
+         INSERT INTO image(seq,id,sha256,size,format,rel_path,width,height,orientation,original_name,imported_at)
+         SELECT x,x,x,1,'png',CASE WHEN x IN (1,2,34) THEN 'ok.png' ELSE 'missing' END,2,2,1,x,0 FROM n;
+         INSERT INTO placeholder VALUES('1','old','image/png',X'00');
+         CREATE TRIGGER concurrent_fill AFTER INSERT ON placeholder WHEN NEW.sha256='34'
+         BEGIN
+            INSERT INTO placeholder VALUES('2',NEW.pipeline,'image/png',X'42');
+            INSERT INTO image(id,sha256,size,format,rel_path,width,height,orientation,original_name,imported_at)
+            VALUES('new','new',1,'png','ok.png',2,2,1,'new',0);
+         END;",
+    ).unwrap();
+    let weak = std::sync::Arc::downgrade(&library.inner);
+    fill_placeholders(weak.clone());
+    let current = || {
+        db.query_row(
+            "SELECT count(*) FROM placeholder WHERE pipeline=?1",
+            [PIPELINE],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(current(), 3);
+    assert!(
+        db.query_row(
+            "SELECT bytes=X'42' FROM placeholder WHERE sha256='2'",
+            [],
+            |r| r.get::<_, bool>(0)
+        )
+        .unwrap()
+    );
+    drop(library);
+    fill_placeholders(weak);
+    assert_eq!(current(), 3);
+}
+
+#[test]
+fn missing_batch_is_bounded_newest_first_and_skips_current_placeholders() {
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE image(seq INTEGER PRIMARY KEY, sha256 TEXT UNIQUE, rel_path TEXT, width INT, height INT);
+         CREATE TABLE placeholder(sha256 TEXT PRIMARY KEY, pipeline TEXT);
+         WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<65)
+         INSERT INTO image SELECT x,x,x,2,2 FROM n;",
+    ).unwrap();
+    let batch = missing_batch(&db, i64::MAX).unwrap();
+    assert_eq!(batch.len(), FILL_BATCH);
+    assert_eq!((batch[0].0, batch.last().unwrap().0), (65, 34));
+    db.execute(
+        "INSERT INTO placeholder SELECT sha256,?1 FROM image",
+        [PIPELINE],
+    )
+    .unwrap();
+    assert!(missing_batch(&db, i64::MAX).unwrap().is_empty());
 }
