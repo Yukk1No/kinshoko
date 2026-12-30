@@ -54,14 +54,10 @@ function tagNames(tags: TagLabel[]) {
 }
 
 /** 一个条件写成名称：标签、文字、分级照原样，几项任一用顿号隔开；文件夹、日期这类项写不成时为 null。 */
-export function conditionName(input: SearchInput["conditions"][number], resolved: Condition | undefined) {
-  return conditionText(input, resolved, (tag) => tag.name);
-}
-
-function conditionText(
+export function conditionName(
   input: SearchInput["conditions"][number],
   resolved: Condition | undefined,
-  label: typeof tagName,
+  label: typeof tagName = (tag) => tag.name,
 ) {
   const names = input.any.flatMap((item) => {
     if (item.kind === "text") return [item.text];
@@ -99,15 +95,7 @@ function Removals({
   generation,
   onRemove,
   onError,
-}: {
-  scope: WorkspaceScope;
-  tree: ConditionTree;
-  input: SearchInput;
-  safe: boolean;
-  generation: number;
-  onRemove: (condition: number) => void;
-  onError: (error: unknown) => void;
-}) {
+}: PreviewProps & Pick<OutcomeProps, "input" | "onRemove"> & { tree: ConditionTree }) {
   const { t } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
   // 键照内容比较：每次渲染的 `scope` 是新对象，键没变就不重新订阅。
   const wanted = JSON.stringify(
@@ -131,7 +119,7 @@ function Removals({
       {found.map(({ value }, at) => {
         const condition = input.conditions[at];
         if (!value?.total || !condition) return null;
-        const name = conditionText(condition, tree.conditions[at], label);
+        const name = conditionName(condition, tree.conditions[at], label);
         const [before, after] =
           name === null
             ? [t("withoutNth", { nth: at + 1, count: value.total }), ""]
@@ -166,16 +154,7 @@ function CommonTags({
   enabled,
   onTag,
   onError,
-}: {
-  scope: WorkspaceScope;
-  range: OutcomeRange;
-  exact: boolean;
-  safe: boolean;
-  generation: number;
-  enabled: boolean;
-  onTag: (id: string) => void;
-  onError: (error: unknown) => void;
-}) {
+}: PreviewProps & Pick<OutcomeProps, "range" | "onTag"> & { exact: boolean; enabled: boolean }) {
   const { t } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
   const key = commonTagsKey(scope, useUiLang(), exact, safe, generation);
   const { value: tags, error } = useBackendMirror(commonTagsMirror, key, enabled);
@@ -215,14 +194,7 @@ function Rescue({
   generation,
   onUse,
   onError,
-}: {
-  scope: WorkspaceScope;
-  tree: ConditionTree;
-  safe: boolean;
-  generation: number;
-  onUse: () => void;
-  onError: (error: unknown) => void;
-}) {
+}: PreviewProps & { tree: ConditionTree; onUse: () => void }) {
   const { t } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
   const { value, error } = useBackendMirror(
     smartFolderPreviewMirror,
@@ -237,21 +209,7 @@ function Rescue({
   );
 }
 
-export function SmartFolderOutcome({
-  libraryId,
-  scope,
-  generation,
-  range,
-  whole,
-  input,
-  tree,
-  saved,
-  safe,
-  open,
-  onTag,
-  onRemove,
-  onError,
-}: {
+type OutcomeProps = {
   libraryId: string;
   scope: WorkspaceScope;
   generation: number;
@@ -269,7 +227,11 @@ export function SmartFolderOutcome({
   onRemove: (condition: number) => void;
   /** 常用标签、去掉条件后的张数读取失败；条件和预览的读取失败写在预览的位置。 */
   onError: (error: unknown) => void;
-}) {
+};
+type PreviewProps = Pick<OutcomeProps, "scope" | "safe" | "generation" | "onError">;
+export function SmartFolderOutcome(props: OutcomeProps) {
+  const { libraryId, scope, generation, range, whole, input, tree, saved, safe, open, onError } = props;
+  const previewProps = { scope, safe, generation, onError };
   const { t } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
   const tagging = useTaggingStatus();
   const searching = input.conditions.length > 0;
@@ -286,18 +248,7 @@ export function SmartFolderOutcome({
     useHeld(preview.value, searching && !preview.error && !tree.error, `${safe} ${generation}`)?.cards ?? [];
 
   if (!searching)
-    return (
-      <CommonTags
-        scope={scope}
-        range={range}
-        exact={input.exact}
-        safe={safe}
-        generation={generation}
-        enabled={open}
-        onTag={onTag}
-        onError={onError}
-      />
-    );
+    return <CommonTags {...previewProps} range={range} exact={input.exact} enabled={open} onTag={props.onTag} />;
 
   const count = preview.error || tree.error ? undefined : preview.value?.total;
   const changed = saved && !saved.unchanged && before.value !== null && count !== undefined;
@@ -344,25 +295,10 @@ export function SmartFolderOutcome({
       {count === 0 ? (
         <>
           {whole && tree.value !== null && (
-            <Rescue
-              scope={whole.scope}
-              tree={tree.value}
-              safe={safe}
-              generation={generation}
-              onUse={whole.use}
-              onError={onError}
-            />
+            <Rescue {...previewProps} scope={whole.scope} tree={tree.value} onUse={whole.use} />
           )}
           {input.conditions.length > 1 && tree.value !== null && (
-            <Removals
-              scope={scope}
-              tree={tree.value}
-              input={input}
-              safe={safe}
-              generation={generation}
-              onRemove={onRemove}
-              onError={onError}
-            />
+            <Removals {...previewProps} tree={tree.value} input={input} onRemove={props.onRemove} />
           )}
         </>
       ) : (
