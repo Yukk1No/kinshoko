@@ -1,12 +1,11 @@
 //! Tags common among the images of one place, for starting a smart folder (Q113).
-//! Tallies only rank the tags. Each count and its pictures come from the browse query the
-//! condition runs once chosen, so what the artist sees before the click is what they get.
+//! Rank with shared counts, then match all suggestions against the same unstacked wall.
 use super::*;
 use crate::search::{ConditionInput, TermInput};
 
 /// Pictures shown for one tag.
 const PICTURES: u32 = 3;
-/// Queries tried per tag asked for: some candidates repeat the images of an earlier one.
+/// Candidates tried per tag asked for: some candidates repeat the images of an earlier one.
 const TRIES: usize = 4;
 
 impl Workspace {
@@ -27,78 +26,6 @@ impl Workspace {
         builtin: &BuiltinApproxTable,
     ) -> Result<Vec<CommonTag>, CatalogError> {
         let snapshot = self.snapshot(device, catalog)?;
-        let inputs: Vec<_> = self
-            .ranked_tags(device, catalog, &snapshot, scope, safe)?
-            .into_iter()
-            .take(limit.saturating_mul(TRIES))
-            .map(|id| SearchInput {
-                conditions: vec![ConditionInput {
-                    any: vec![TermInput::Tag {
-                        id,
-                        dismissed: vec![],
-                    }],
-                    negate: false,
-                }],
-                exact,
-            })
-            .collect();
-        let resolver = self.resolver(&snapshot, catalog, &inputs, lang, safe, builtin)?;
-        let mut covered = BTreeSet::new();
-        let mut found = Vec::new();
-        for input in &inputs {
-            if found.len() == limit {
-                break;
-            }
-            let conditions = resolver.resolve(input, None);
-            // A tag this lens hides resolves to nothing.
-            let Some(Term::Tag { tag, similar }) =
-                conditions.conditions.first().and_then(|c| c.any.first())
-            else {
-                continue;
-            };
-            if covered.contains(&tag.id) {
-                continue;
-            }
-            let tag = tag.clone();
-            covered.insert(tag.id.clone());
-            covered.extend(similar.iter().map(|s| s.tag.id.clone()));
-            let page = self
-                .browse_rows(
-                    device,
-                    catalog,
-                    &WorkspaceQuery {
-                        scope: scope.clone(),
-                        conditions,
-                        cursor: None,
-                        limit: PICTURES,
-                        known_placeholders: vec![],
-                        stack_sets: false,
-                        ..Default::default()
-                    },
-                    safe,
-                )?
-                .uncached();
-            let page = self.confirm(device, catalog, page)?;
-            if page.total > 0 {
-                found.push(CommonTag {
-                    tag,
-                    count: page.total,
-                    cards: page.cards,
-                });
-            }
-        }
-        Ok(found)
-    }
-
-    /// Shared tags of the visible images in `scope`, best suggestion first.
-    fn ranked_tags(
-        &mut self,
-        device: &DeviceLibraries,
-        catalog: &mut TagCatalog,
-        snapshot: &std::sync::Arc<Snapshot>,
-        scope: &WorkspaceScope,
-        safe: bool,
-    ) -> Result<Vec<String>, CatalogError> {
         let Some(library_id) = scope.library_id() else {
             return Ok(Vec::new());
         };
@@ -114,9 +41,8 @@ impl Workspace {
             ..Default::default()
         };
         let revision = snapshot.status(safe).revision;
-        let shown = self
-            .matching_rows(device, catalog, snapshot, &revision, &query, safe)?
-            .rows;
+        let place = self.matching_rows(device, catalog, &snapshot, &revision, &query, safe)?;
+        let shown = &place.rows;
         let whole = matches!(
             scope,
             WorkspaceScope::Library {
@@ -126,7 +52,7 @@ impl Workspace {
         );
         let shared = if whole {
             // The snapshot already counts whole libraries; reading every membership is slow.
-            library_shared_counts(snapshot, library_id, safe)
+            library_shared_counts(&snapshot, library_id, safe)
         } else {
             let at = snapshot
                 .providers
@@ -143,7 +69,127 @@ impl Workspace {
             let broad = u64::from(count) * 5 > images * 4;
             (broad, std::cmp::Reverse(count), id)
         });
-        Ok(ranked.into_iter().map(|(id, _)| id.to_owned()).collect())
+        let inputs: Vec<_> = ranked
+            .into_iter()
+            .take(limit.saturating_mul(TRIES))
+            .map(|(id, _)| SearchInput {
+                conditions: vec![ConditionInput {
+                    any: vec![TermInput::Tag {
+                        id: id.to_owned(),
+                        dismissed: vec![],
+                    }],
+                    negate: false,
+                }],
+                exact,
+            })
+            .collect();
+        let resolver = self.resolver(&snapshot, catalog, &inputs, lang, safe, builtin)?;
+        #[cfg(test)]
+        let before = self.browse_builds();
+        let mut covered = BTreeSet::new();
+        let mut found = Vec::new();
+        let mut targets = std::collections::HashMap::<String, Vec<usize>>::new();
+        for input in &inputs {
+            let conditions = resolver.resolve(input, None);
+            // A tag this lens hides resolves to nothing.
+            let Some(Term::Tag { tag, similar }) =
+                conditions.conditions.first().and_then(|c| c.any.first())
+            else {
+                continue;
+            };
+            if covered.contains(&tag.id) {
+                continue;
+            }
+            let tag = tag.clone();
+            covered.insert(tag.id.clone());
+            covered.extend(similar.iter().map(|s| s.tag.id.clone()));
+            let local = snapshot.conditions_for(&conditions, library_id, safe);
+            for term in &local.conditions[0].any {
+                if let Term::Tag { tag, .. } = term {
+                    targets.entry(tag.id.clone()).or_default().push(found.len());
+                }
+            }
+            found.push(CommonTag {
+                tag,
+                count: 0,
+                cards: Vec::new(),
+            });
+        }
+        if !targets.is_empty() {
+            collect_suggestions(&library, provider, shown, &targets, &mut found)?;
+        }
+        found.retain(|item| item.count > 0);
+        found.truncate(limit);
+        fill_pictures(&library, &mut found);
+        self.confirm_page(device, catalog, PageProof::new(&snapshot, place.filters))?;
+        #[cfg(test)]
+        assert_eq!(
+            self.browse_builds() - before,
+            0,
+            "extra candidate walls for {} results",
+            found.len()
+        );
+        Ok(found)
+    }
+}
+
+fn collect_suggestions(
+    library: &crate::Library,
+    provider: &Provider,
+    shown: &BrowseResult,
+    targets: &std::collections::HashMap<String, Vec<usize>>,
+    found: &mut [CommonTag],
+) -> Result<(), CatalogError> {
+    const BATCH: usize = 2048;
+    // Bound the temporary memberships even for a whole library. Each row can
+    // reach a suggestion through several aliases or similar tags.
+    let mut last = vec![None; found.len()];
+    for start in (0..shown.len()).step_by(BATCH) {
+        let ids: Vec<_> = (start..(start + BATCH).min(shown.len()))
+            .map(|row| {
+                let (_, i) = shown.source(row);
+                provider.images[i].id.clone()
+            })
+            .collect();
+        let mut tags = library
+            .provider_tags(&ids, &[], (provider.list, provider.revision))?
+            .ok_or(Error::CursorExpired)?;
+        for (offset, id) in ids.iter().enumerate() {
+            let row = start + offset;
+            for local in tags.take(id).iter() {
+                let Some(indices) = targets.get(local.as_str()) else {
+                    continue;
+                };
+                for &i in indices {
+                    if last[i] == Some(row) {
+                        continue;
+                    }
+                    last[i] = Some(row);
+                    let suggestion = &mut found[i];
+                    suggestion.count += 1;
+                    if suggestion.cards.len() < PICTURES as usize {
+                        suggestion.cards.extend(shown.window(row, 1));
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn fill_pictures(library: &crate::Library, found: &mut [CommonTag]) {
+    let shas: Vec<_> = found
+        .iter()
+        .flat_map(|item| &item.cards)
+        .map(|card| byte_id(&card.id))
+        .collect();
+    if !shas.is_empty()
+        && let Ok(placeholders) = library.placeholders(&shas)
+    {
+        for card in found.iter_mut().flat_map(|item| &mut item.cards) {
+            card.placeholder = placeholders.get(byte_id(&card.id)).cloned();
+        }
     }
 }
 

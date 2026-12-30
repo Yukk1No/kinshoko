@@ -22,6 +22,7 @@ pub(crate) struct ColorPool {
     pending: Vec<u32>,
     version: u32,
     spread: OnceLock<PaletteSpread>,
+    bins: OnceLock<Vec<Vec<u64>>>,
 }
 
 impl ColorPool {
@@ -32,6 +33,7 @@ impl ColorPool {
             pending: Vec::new(),
             version,
             spread: OnceLock::new(),
+            bins: OnceLock::new(),
             base: base.clone(),
         };
         for (row, sha) in base.contents().enumerate() {
@@ -69,7 +71,9 @@ impl ColorPool {
 
     /// 用这组条件浏览会得到几张。没有颜色时就是这个位置的全部。
     pub(crate) fn count(&self, query: Option<&ColorQuery>) -> u32 {
-        query.map_or(self.base.len(), |query| query.scan(&self.cards).count()) as u32
+        query.map_or(self.base.len(), |query| {
+            query.indexed_count(&self.cards, &self.bins)
+        }) as u32
     }
 
     pub(crate) fn spread(&self) -> &PaletteSpread {

@@ -929,3 +929,25 @@ fn the_wire_form_stays_optional() {
         serde_json::json!({"ready": 1, "pending": 2, "version": 3})
     );
 }
+
+#[test]
+fn colors_batch_preserves_order_groups_and_repeated_slots() {
+    let f = Fixture::new();
+    let library = f.library("a");
+    f.import(&library, MIXED);
+    let place = everywhere();
+    f.fill(&place);
+    let mut filters = conditions();
+    filters.push(filter(&[RED, RED], &[], ColorTolerance::Medium));
+    filters.extend(filters.clone().into_iter().rev().map(|mut q| {
+        q.all.reverse();
+        q.any.reverse();
+        q
+    }));
+    filters.insert(1, ColorFilter::default());
+    let expected: Vec<_> = filters
+        .iter()
+        .map(|q| f.browse(&colored(&place, q.clone())).total)
+        .collect();
+    assert_eq!(f.count(&place, &filters), expected);
+}

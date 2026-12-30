@@ -125,15 +125,27 @@ impl WorkspaceSession {
         query: &WorkspaceQuery,
         filters: &[ColorFilter],
     ) -> Result<ColorCounts, WorkspaceLensError> {
-        let filters = filters
-            .iter()
-            .map(color_query)
-            .collect::<Result<Vec<_>, _>>()?;
+        // Every slot belongs to one read_colors attempt (one place and palette version).
+        // Preserve duplicates within a group: required colours need separate slots.
+        let mut slots = std::collections::HashMap::new();
+        let mut unique = Vec::new();
+        let mut order = Vec::with_capacity(filters.len());
+        for filter in filters {
+            let mut all = filter.all.clone();
+            let mut any = filter.any.clone();
+            all.sort_unstable();
+            any.sort_unstable();
+            let slot = slots
+                .entry((all, any, filter.tolerance))
+                .or_insert_with(|| unique.len());
+            if *slot == unique.len() {
+                unique.push(color_query(filter)?);
+            }
+            order.push(*slot);
+        }
         let (counts, palettes) = self.read_colors(safe, query, |pool| {
-            filters
-                .iter()
-                .map(|filter| pool.count(filter.as_ref()))
-                .collect()
+            let counts: Vec<_> = unique.iter().map(|q| pool.count(q.as_ref())).collect();
+            order.iter().map(|&i| counts[i]).collect()
         })?;
         Ok(ColorCounts { counts, palettes })
     }
