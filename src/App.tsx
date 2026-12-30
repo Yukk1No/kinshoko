@@ -1,3 +1,5 @@
+import * as smartFolders from "./state/smartFolders";
+import { NavigationContext, useNavigationHistory } from "./shell/useNavigationHistory";
 import { ArtistJump } from "./subscriptions/artistJump";
 import { useCaptureSources } from "./desktop/captureSources";
 import { EmptyWorkspace } from "./shell/EmptyWorkspace";
@@ -280,6 +282,17 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
   useEffect(() => {
     if (opened && empty) releaseStartup();
   }, [opened, empty]);
+  const navigation = useNavigationHistory(
+    section,
+    setSection,
+    lensSafe,
+    safeToggles,
+    safeModeScope,
+    subscriptions.status,
+    showSettings || showCreate || nameWizard || safe !== lensSafe,
+    smartFolders,
+    (error) => toast.error(errorText(error)),
+  );
   const shell = (
     <UiScaleContext value={uiScalePercent / 100}>
       <TagDisplayContext value={tagDisplay}>
@@ -491,7 +504,9 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
         onOpenSettings={() => openSettings("subscriptions")}
       >
         <LibraryMaintenance ready={splashGone && opened} onChanged={changed}>
-          <DeskViewGeneration value={deskGeneration}>{shell}</DeskViewGeneration>
+          <NavigationContext value={navigation}>
+            <DeskViewGeneration value={deskGeneration}>{shell}</DeskViewGeneration>
+          </NavigationContext>
         </LibraryMaintenance>
       </ArtistJump>
     </TaggingFeedbackProvider>

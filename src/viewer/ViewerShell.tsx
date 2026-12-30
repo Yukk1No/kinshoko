@@ -1,3 +1,4 @@
+import { useViewerBack } from "../shell/useNavigationHistory";
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -219,6 +220,13 @@ export function ViewerShell({
     );
     onBack();
   };
+  const escapeViewer = () => {
+    if (!onBackKey?.()) {
+      if (focus) toggleFocus();
+      else back();
+    }
+  };
+  useViewerBack(root, escapeViewer);
   const keyDown = (e: KeyboardEvent<HTMLElement>) => {
     // 右键菜单渲染在 portal 里，按键仍沿 React 树冒泡到这里：菜单里的按键归菜单处理。
     if (e.target instanceof Element && e.target.closest("[role='menu']")) return;
@@ -232,10 +240,7 @@ export function ViewerShell({
     if (action === "viewer.back") {
       e.preventDefault();
       e.stopPropagation();
-      if (!onBackKey?.()) {
-        if (focus) toggleFocus();
-        else back();
-      }
+      escapeViewer();
       return;
     }
     if (onKey?.(action, e, back)) return;

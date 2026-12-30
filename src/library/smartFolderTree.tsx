@@ -13,6 +13,7 @@ import {
   renameSmartFolder,
   restoreSmartFolder,
 } from "../ipc/smartFolders";
+import { useSmartFolderListError } from "./useSmartFolderListError";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { isLensChanged } from "../ipc";
 import { eagleSmartFolderReportsMirror, isIncomplete, reconvertEagleSmartFolders } from "../state/eagleSmartFolders";
@@ -126,7 +127,7 @@ export function useSmartFolderTree({
 
   // 从 Eagle 转换来、条件不全的智能文件夹（第 7 节）；读不出时主窗口的报告记日志，这里不另报。
   const eagle = useBackendMirror(eagleSmartFolderReportsMirror, libraryId, on);
-  useMirrorErrorReport(list.error, onError);
+  useSmartFolderListError(list, onError);
   useMirrorErrorReport(counts.error, onError, isLensChanged);
   const { forest, parents, containers, byId } = useMemo(
     () => mixedTree(ordinary, on ? (list.value ?? []) : []),
