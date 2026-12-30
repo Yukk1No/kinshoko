@@ -242,3 +242,14 @@ fn local_orientation_preserves_multi_word_tags() {
         assert_eq!(group.any[0].name, tag);
     }
 }
+
+#[test]
+fn local_tag_skips_words_consumed_by_orientation() {
+    let intent = local("wallpaper ratio and wallpaper art").unwrap();
+    assert!(matches!(intent.orientation, Some(Frame::Landscape)));
+    assert_eq!(intent.groups.len(), 1);
+    let group = &intent.groups[0];
+    assert_eq!(group.quote, "wallpaper art");
+    assert_eq!(group.any.len(), 1);
+    assert_eq!(group.any[0].name, "wallpaper art");
+}

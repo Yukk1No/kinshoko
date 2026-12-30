@@ -284,7 +284,20 @@ fn local(query: &str) -> Result<IntentV1, Error> {
                     let boundary = |left: &str, right: &str| {
                         !left.ends_with(ascii_word) || !right.starts_with(ascii_word)
                     };
-                    boundary(&rest[..*i], word) && boundary(word, &rest[*i + word.len()..])
+                    let after = &rest[*i + word.len()..];
+                    if !boundary(&rest[..*i], word) || !boundary(word, after) {
+                        return false;
+                    }
+                    // Only repeated words are ambiguous. Mask this occurrence
+                    // and reject it if it was part of a recognized condition.
+                    if !after.contains(word) {
+                        return true;
+                    }
+                    let mut masked = text.to_owned();
+                    let start = end + i;
+                    masked.replace_range(start..start + word.len(), ",");
+                    crate::library::Library::parse_filter_draft(&masked).conditions
+                        == draft.conditions
                 })
                 .map(|(i, _)| i)
                 .ok_or(Error::InvalidReply)?;
