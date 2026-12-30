@@ -152,6 +152,12 @@ function Stack() {
     const Icon = icons[(toast.type as ToastTone | undefined) ?? "info"] ?? Info;
     const error = toast.type === "error";
     const { action, undo } = toast.data ?? {};
+    const runAction =
+      (run: () => void, keepOpen = false) =>
+      () => {
+        run();
+        if (!keepOpen) close(toast.id);
+      };
     // Our own close: Base UI's Toast.Close hides itself from assistive tech while the stack is collapsed.
     const dismiss = (
       <Tip label={error ? t("toast.gotIt") : t("toast.dismiss")} side="top">
@@ -184,13 +190,7 @@ function Stack() {
             <Toast.Description className="k-toast-desc" />
           </div>
           {action && (
-            <Toast.Action
-              className="k-toast-action"
-              onClick={() => {
-                action.onClick();
-                if (!action.keepOpen) close(toast.id);
-              }}
-            >
+            <Toast.Action className="k-toast-action" onClick={runAction(action.onClick, action.keepOpen)}>
               {action.label}
             </Toast.Action>
           )}
@@ -201,10 +201,7 @@ function Stack() {
                 aria-label={t("toast.undo")}
                 data-kubai-trigger
                 onMouseDown={keepFocusOnUndo}
-                onClick={() => {
-                  undo();
-                  close(toast.id);
-                }}
+                onClick={runAction(undo)}
               >
                 <Undo size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
               </Toast.Action>

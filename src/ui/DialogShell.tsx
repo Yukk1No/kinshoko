@@ -41,21 +41,25 @@ export type DialogPurpose = "info" | "form" | "required";
 
 type DialogLabelProps = { title: ReactNode; "aria-label"?: string } | { title?: undefined; "aria-label": string };
 
-type DialogShellProps = {
+type DialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  purpose: DialogPurpose;
-  titleClassName?: string;
   description?: ReactNode;
-  children: ReactNode;
   footer?: ReactNode;
   className?: string;
-  closeLabel?: string;
-  showClose?: boolean;
-  autoHeight?: boolean;
   busy?: boolean;
-  initialFocus?: InitialFocus;
-} & DialogLabelProps;
+};
+
+type DialogShellProps = DialogProps &
+  DialogLabelProps & {
+    purpose: DialogPurpose;
+    titleClassName?: string;
+    children: ReactNode;
+    closeLabel?: string;
+    showClose?: boolean;
+    autoHeight?: boolean;
+    initialFocus?: InitialFocus;
+  };
 
 /**
  * 通用模态框外壳（#739/#743/#763）：`purpose` 决定关闭语义。
@@ -136,27 +140,14 @@ export function DialogShell({
  * 危险/不可撤销确认外壳（#739/#743/#763）：没有右上角关闭，Base UI 的 AlertDialog 禁止点遮罩；
  * Esc 仍可取消，`busy` 时拦截关闭。初始焦点必须由 `cancelRef` 落在“取消”按钮，不能落到危险主按钮。
  */
-export function AlertDialog({
-  open,
-  onOpenChange,
-  title,
-  description,
-  children,
-  footer,
-  className,
-  busy = false,
-  cancelRef,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  title: ReactNode;
-  description?: ReactNode;
-  children?: ReactNode;
-  footer?: ReactNode;
-  className?: string;
-  busy?: boolean;
-  cancelRef: RefObject<HTMLButtonElement | null>;
-}) {
+export function AlertDialog(
+  props: DialogProps & {
+    title: ReactNode;
+    children?: ReactNode;
+    cancelRef: RefObject<HTMLButtonElement | null>;
+  },
+) {
+  const { open, onOpenChange, title, description, children, footer, className, busy = false, cancelRef } = props;
   return (
     <BaseAlertDialog.Root open={open} onOpenChange={guardClose(onOpenChange, busy)}>
       <BaseAlertDialog.Portal>
