@@ -11,7 +11,7 @@ use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
 
 use super::*;
 
-/// 本机的更新入口：`latest.json` 指向同一入口的安装包，安装包每次都只发一部分就断开。
+/// Local manifest and package endpoint. By default the package stream is interrupted.
 struct Endpoint {
     url: String,
     downloads: Arc<AtomicUsize>,
@@ -20,6 +20,13 @@ struct Endpoint {
 impl Endpoint {
     /// `on_download` 在每次开始下载、断开之前调用。每个请求单独一个线程，下载途中也能再请求。
     fn start(on_download: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::with_download(move |stream| {
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\n\r\npartial");
+            on_download();
+        })
+    }
+
+    fn with_download(on_download: impl Fn(&mut TcpStream) + Send + Sync + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let downloads = Arc::new(AtomicUsize::new(0));
@@ -33,10 +40,7 @@ impl Endpoint {
                     "/latest.json" => respond(&mut stream, &latest(&base)),
                     _ => {
                         count.fetch_add(1, Ordering::SeqCst);
-                        let _ = stream.write_all(
-                            b"HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\n\r\npartial",
-                        );
-                        on_download();
+                        on_download(&mut stream);
                     }
                 });
             }
@@ -79,7 +83,7 @@ const OFFERED: &str = "9.9.9";
 fn latest(base: &str) -> String {
     serde_json::json!({
         "version": OFFERED,
-        "platforms": { "test": { "url": format!("{base}/kinshoko-setup.exe"), "signature": "unused" } },
+        "platforms": { "test": { "url": format!("{base}/kinshoko-setup.exe"), "signature": "!" } },
     })
     .to_string()
 }
@@ -160,8 +164,48 @@ fn install_version(app: &AppHandle<MockRuntime>, version: &str) -> ErrorKind {
     let state = app.state::<UpdaterState>();
     tauri::async_runtime::block_on(install_pending(app, &state, version))
         .map_err(crate::command_error::CommandError::from)
-        .expect_err("下载中途断开，安装不会成功")
+        .expect_err("fixture must never install an update")
         .into()
+}
+
+#[test]
+fn complete_download_with_invalid_base64_is_a_signature_failure() {
+    let app = app();
+    let endpoint = Endpoint::with_download(|stream| respond(stream, "complete"));
+    check(&app, &endpoint);
+    assert!(matches!(install(&app), ErrorKind::UpdateSignatureInvalid));
+    assert_eq!(endpoint.downloads(), 1);
+}
+
+#[cfg(windows)]
+#[test]
+fn failed_extraction_leaves_no_staging_directory_on_retry() {
+    let app = app();
+    let endpoint = Endpoint::start(|| {});
+    check(&app, &endpoint);
+    let state = app.state::<UpdaterState>();
+    let claim = state.flow.begin_install(OFFERED).unwrap();
+    let mut update = claim.update().clone();
+    update.version = uuid::Uuid::new_v4().to_string();
+    let marker = format!("-{}-updater-", update.version);
+    for _ in 0..2 {
+        // A truncated ZIP fails after the staging directory is created, before launch.
+        assert!(matches!(
+            update.install(b"PK\x03\x04truncated"),
+            Err(tauri_plugin_updater::Error::Extract(_))
+        ));
+        assert!(
+            !std::fs::read_dir(std::env::temp_dir())
+                .unwrap()
+                .any(|entry| {
+                    entry
+                        .unwrap()
+                        .file_name()
+                        .to_string_lossy()
+                        .contains(&marker)
+                })
+        );
+    }
 }
 
 #[test]
