@@ -15,11 +15,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::Serialize;
 use ts_rs::TS;
 
-use super::{DisplayFile, Error, Inner, SafeMode, SafeModeScope, rating, store, thumbnail};
+use super::{
+    DisplayFile, Error, Inner, SafeMode, SafeModeScope, display, rating, store, thumbnail,
+};
 
 impl Inner {
     pub(super) fn safe_mode(&self) -> bool {
@@ -89,13 +91,11 @@ pub(super) fn lens_filter(safe: SafeMode) -> String {
 
 /// 在给定的浏览视角过滤条件（[`Inner::lens_filter`]）下这张图存在。写线程上的事务用它。
 pub(super) fn require_visible(conn: &Connection, lens: &str, image_id: &str) -> Result<(), Error> {
-    conn.query_row(
+    store::image_row(
+        conn,
         &format!("SELECT 1 FROM image WHERE image.id = ?1 AND {lens}"),
         [image_id],
-        |_| Ok(()),
     )
-    .optional()?
-    .ok_or(Error::UnknownImage)
 }
 
 /// 参考视角下的一张参考图（参考组成员、桌面钉图用）。
@@ -204,28 +204,18 @@ impl ReferenceLens {
 
     fn image_in(&self, image_id: &str, safe_mode: SafeMode) -> Result<ReferenceImage, Error> {
         crate::capture_move::barrier::read(&self.inner.info.id, || {
-            self.image_now(image_id, safe_mode)
-        })
-    }
-
-    fn image_now(&self, image_id: &str, safe_mode: SafeMode) -> Result<ReferenceImage, Error> {
-        let conn = self.inner.readers.get();
-        let (width, height, in_scope) = conn
-            .query_row(
-                &format!(
-                    "SELECT width, height, {} FROM image WHERE image.id = ?1",
-                    rating::in_scope_sql("image.id", safe_mode.scope)
-                ),
+            let scope = rating::in_scope_sql("image.id", safe_mode.scope);
+            let (width, height, in_scope) = store::image_row(
+                &self.inner.readers.get(),
+                &format!("SELECT width, height, {scope} FROM image WHERE id = ?1"),
                 [image_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, bool>(2)?)),
-            )
-            .optional()?
-            .ok_or(Error::UnknownImage)?;
-        Ok(ReferenceImage {
-            id: image_id.to_owned(),
-            width,
-            height,
-            sealed: in_scope && safe_mode.on,
+            )?;
+            Ok(ReferenceImage {
+                id: image_id.to_owned(),
+                width,
+                height,
+                sealed: in_scope && safe_mode.on,
+            })
         })
     }
 
@@ -243,7 +233,7 @@ impl ReferenceLens {
     /// 按目标宽度显示的文件（同 [`Library::display_scaled`](super::Library::display_scaled)），
     /// 不论是否被封印。桌面钉图缩小时以它为源，不交给 Chromium 缩小。
     pub fn display_scaled(&self, image_id: &str, target_px: u32) -> Result<DisplayFile, Error> {
-        self.inner.display_scaled(image_id, target_px)
+        display::scaled(&self.inner, image_id, target_px, display::Lens::Reference)
     }
 
     /// 原图文件，不论是否被封印。

@@ -23,12 +23,7 @@ impl Library {
     /// 更小时（适应窗口等）是精确尺寸的 `sdr` 派生图，不交给 Chromium 缩小（#47）。
     /// 应用壳经 `thumb` 协议的 `<资料库 id>/<参考图 id>/fit-<像素>` 提供。
     pub fn display_scaled(&self, image_id: &str, target_px: u32) -> Result<DisplayFile, Error> {
-        if target_px == 0 {
-            return Err(Error::InvalidDisplaySize);
-        }
-        self.inner
-            .require_visible(&self.inner.readers.get(), image_id)?;
-        self.inner.display_scaled(image_id, target_px)
+        display::scaled(&self.inner, image_id, target_px, display::Lens::Browse)
     }
 
     /// Receipt capability only: a detached provider and an exact live byte identity.
@@ -39,22 +34,15 @@ impl Library {
         sha256: &str,
         target_px: u32,
     ) -> Result<Vec<u8>, Error> {
-        use rusqlite::OptionalExtension;
         use sha2::{Digest, Sha256};
         if !self.inner.detached {
             return Err(Error::UnknownImage);
         }
-        let width: Option<u32> = self
-            .inner
-            .readers
-            .get()
-            .query_row(
-                "SELECT width FROM image WHERE id=?1 AND sha256=?2 AND deleted_at IS NULL",
-                [image_id, sha256],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let width = width.ok_or(Error::UnknownImage)?;
+        let (width,): (u32,) = store::image_row(
+            &self.inner.readers.get(),
+            "SELECT width FROM image WHERE id=?1 AND sha256=?2 AND deleted_at IS NULL",
+            [image_id, sha256],
+        )?;
         let (description, _, original) = colour::get(&self.inner, image_id)?;
         let bytes = std::fs::read(original)?;
         if format!("{:x}", Sha256::digest(&bytes)) != sha256 {
@@ -154,8 +142,9 @@ impl Library {
     pub fn image(&self, image_id: &str) -> Result<ImageDetail, Error> {
         crate::capture_move::barrier::read(&self.inner.info.id, || {
             let conn = self.inner.readers.get();
-            self.inner.require_visible(&conn, image_id)?;
-            edit::detail(&conn, &self.inner.lens_filter(), image_id)
+            let lens = self.inner.lens_filter();
+            lens::require_visible(&conn, &lens, image_id)?;
+            edit::detail(&conn, &lens, image_id)
         })
     }
 
@@ -207,11 +196,11 @@ impl Library {
     /// 参考图的全部来源，按记录先后。之后并入查看器详情 `image(id)`。
     pub fn image_sources(&self, image_id: &str) -> Result<Vec<ImageSourceRecord>, Error> {
         let conn = self.inner.readers.get();
-        self.inner.require_visible(&conn, image_id)?;
-        let mut stmt = conn.prepare_cached(
-            "SELECT source, location FROM image_source WHERE image_id = ?1
-             ORDER BY recorded_at, rowid",
-        )?;
+        let lens = self.inner.lens_filter();
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT s.source, s.location FROM image_source s JOIN image ON image.id = s.image_id
+             WHERE image.id = ?1 AND {lens} ORDER BY s.recorded_at, s.rowid"
+        ))?;
         let sources = stmt
             .query_map([image_id], |row| {
                 Ok(ImageSourceRecord {
@@ -230,7 +219,7 @@ impl Library {
 impl Inner {
     /// [`Library::display`]，不经过浏览视角。
     pub(super) fn display(&self, image_id: &str) -> Result<DisplayFile, Error> {
-        let (description, ..) = colour::get(self, image_id)?;
+        let (description, _, original) = colour::get(self, image_id)?;
         if description.needs_sdr_derivative() {
             Ok(DisplayFile {
                 route: DisplayRoute::SdrDerivative,
@@ -239,37 +228,18 @@ impl Inner {
         } else {
             Ok(DisplayFile {
                 route: DisplayRoute::Original,
-                path: self.original_path(image_id)?,
+                path: original,
             })
-        }
-    }
-
-    /// [`Library::display_scaled`]，不经过浏览视角。
-    pub(super) fn display_scaled(
-        &self,
-        image_id: &str,
-        target_px: u32,
-    ) -> Result<DisplayFile, Error> {
-        if target_px == 0 {
-            return Err(Error::InvalidDisplaySize);
-        }
-        match display::scaled(self, image_id, target_px)? {
-            Some(file) => Ok(file),
-            None => self.display(image_id),
         }
     }
 
     /// 原文件位置，不经过浏览视角。
     pub(super) fn original_path(&self, image_id: &str) -> Result<PathBuf, Error> {
-        let conn = self.readers.get();
-        let rel: String = conn
-            .query_row(
-                "SELECT rel_path FROM image WHERE id = ?1",
-                [image_id],
-                |row| row.get(0),
-            )
-            .optional()?
-            .ok_or(Error::UnknownImage)?;
+        let (rel,): (String,) = store::image_row(
+            &self.readers.get(),
+            "SELECT rel_path FROM image WHERE id = ?1",
+            [image_id],
+        )?;
         Ok(self.root.join(rel))
     }
 }

@@ -4,32 +4,38 @@
 //! 生成精确尺寸的 `sdr` 派生图，与缩略图共用缓存目录与管线版本（见 `thumbnail.rs`）。
 //! 1:1 与放大仍走 [`super::Library::display`]。
 
-use rusqlite::OptionalExtension;
+use super::{DisplayFile, DisplayRoute, Error, Inner, store, thumbnail};
 
-use super::{DisplayFile, DisplayRoute, Error, Inner, thumbnail};
+pub(super) enum Lens {
+    Browse,
+    Reference,
+}
 
-/// 目标宽度不小于原图（转正后）宽度时返回 `None`，调用方改走 1:1 的显示路线。
 pub(super) fn scaled(
     inner: &Inner,
     image_id: &str,
     target_px: u32,
-) -> Result<Option<DisplayFile>, Error> {
+    lens: Lens,
+) -> Result<DisplayFile, Error> {
     if target_px == 0 {
         return Err(Error::InvalidDisplaySize);
     }
-    let width: u32 = inner
-        .readers
-        .get()
-        .query_row("SELECT width FROM image WHERE id = ?1", [image_id], |row| {
-            row.get(0)
-        })
-        .optional()?
-        .ok_or(Error::UnknownImage)?;
+    let (width,): (u32,) = {
+        let conn = inner.readers.get();
+        let sql = match lens {
+            Lens::Browse => format!(
+                "SELECT width FROM image WHERE id = ?1 AND {}",
+                inner.lens_filter()
+            ),
+            Lens::Reference => "SELECT width FROM image WHERE id = ?1".to_owned(),
+        };
+        store::image_row(&conn, &sql, [image_id])?
+    };
     if target_px >= width {
-        return Ok(None);
+        return inner.display(image_id);
     }
-    Ok(Some(DisplayFile {
+    Ok(DisplayFile {
         route: DisplayRoute::SdrDerivative,
         path: thumbnail::exact(inner, image_id, target_px)?,
-    }))
+    })
 }

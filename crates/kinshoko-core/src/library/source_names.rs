@@ -153,10 +153,10 @@ pub(super) fn insert(
     lang: &str,
     source: &str,
 ) -> Result<(), Error> {
-    tx.execute(
+    tx.prepare_cached(
         "INSERT OR IGNORE INTO tag_source_name (tag_id, name, lang, source) VALUES (?1, ?2, ?3, ?4)",
-        params![tag_id, name, lang, source],
-    )?;
+    )?
+    .execute(params![tag_id, name, lang, source])?;
     Ok(())
 }
 
