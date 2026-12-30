@@ -25,12 +25,12 @@ impl Workspace {
             .iter()
             .map(|target| {
                 let provider = snapshot
-                    .providers
-                    .iter()
-                    .find(|p| p.registration.library.id == target.library_id)
+                    .provider(&target.library_id)
                     .filter(|p| p.registration.unavailable.is_none())?;
-                let image = provider.images.by_id(&target.image_id)?;
-                (!safe || !snapshot.adult.contains(&image.sha256)).then(|| VisibleOriginal {
+                let image = snapshot
+                    .visible_image(provider, &target.image_id, safe)
+                    .ok()?;
+                Some(VisibleOriginal {
                     key: PaletteKey::from_sha256(&image.sha256),
                     as_requested: target.matches_image(image),
                 })
@@ -51,22 +51,13 @@ impl Workspace {
         safe: bool,
     ) -> Result<std::sync::Arc<crate::library::Library>, CatalogError> {
         let snapshot = self.snapshot(device, catalog)?;
-        let allowed = snapshot
-            .identity(library_id, image_id)
-            .is_some_and(|hash| !safe || !snapshot.adult.contains(hash));
-        if !allowed {
-            return Err(Error::UnknownImage.into());
-        }
-        let registration = device
-            .libraries()
-            .iter()
-            .find(|r| r.id == library_id)
-            .ok_or(Error::UnknownImage)?
-            .clone();
-        let library = self.provider(device, &registration)?;
-        if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
-            return Err(Error::CursorExpired.into());
-        }
+        let provider = snapshot
+            .provider(library_id)
+            .filter(|p| p.registration.unavailable.is_none())
+            .ok_or(Error::UnknownImage)?;
+        snapshot.visible_image(provider, image_id, safe)?;
+        let library = self.provider(device, &provider.registration.library)?;
+        snapshot.confirm_revision(self.snapshot(device, catalog)?.as_ref())?;
         Ok(library)
     }
     /// 登记的提供方的长期只读句柄（[`ImageGate`]）：不按安全模式过滤，调用方按快照判断封印。
@@ -89,10 +80,7 @@ impl Workspace {
         safe: bool,
     ) -> Result<bool, CatalogError> {
         let snapshot = self.snapshot(device, catalog)?;
-        let Some(hash) = snapshot.identity(library_id, image_id) else {
-            return Ok(false);
-        };
-        Ok(!safe || !snapshot.adult.contains(hash))
+        Ok(snapshot.visible_source(library_id, image_id, safe))
     }
     /// 截图收藏引用的资料库事实（读时对账，见 `desktop::reconcile`），按 `refs` 的顺序。
     /// 一次取工作区快照：每个资料库的清单只读一次（快照没变时复用），不逐图开库。
@@ -118,11 +106,7 @@ impl Workspace {
                 let Some(&order) = order.get(reference.library_id.as_str()) else {
                     return CollectionFact::Gone;
                 };
-                let Some(provider) = snapshot
-                    .providers
-                    .iter()
-                    .find(|p| p.registration.library.id == reference.library_id)
-                else {
+                let Some(provider) = snapshot.provider(&reference.library_id) else {
                     return CollectionFact::Unavailable;
                 };
                 if provider.registration.unavailable.is_some() {

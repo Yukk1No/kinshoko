@@ -665,3 +665,37 @@ fn global_trash_excludes_one_copy_without_retargeting_the_other() {
     assert!(chunk.targets.is_empty());
     assert_eq!(chunk.skipped, 1);
 }
+
+#[test]
+fn batches_keep_library_ids_and_drop_only_sealed_sources() {
+    let f = Fixture::new();
+    let a = f.library("a");
+    let b = f.library("b");
+    let left = f.import(&a, 1);
+    let right = f.import(&b, 2);
+    f.import(&a, 3);
+    let rated = f.import(&b, 3);
+    b.edit(
+        &[rated],
+        &[ImageEdit::SetRating {
+            rating: ContentRating::Explicit,
+        }],
+    )
+    .unwrap();
+    f.session
+        .visibility()
+        .replace_safe_mode(SafeMode::new(true, SafeModeScope::Explicit));
+    let handle = f.freeze();
+    let batches = f
+        .session
+        .with_frozen_selection(f.session.grant(), handle, |v| Ok(v.delete_batches()))
+        .unwrap();
+    assert_eq!(batches.len(), 2);
+    for (library, id) in [(a, left), (b, right)] {
+        let batch = batches
+            .iter()
+            .find(|x| x.library_id == library.info().id)
+            .unwrap();
+        assert_eq!(batch.image_ids, [id]);
+    }
+}
