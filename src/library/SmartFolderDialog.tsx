@@ -22,9 +22,8 @@ import { DialogShell } from "../ui/DialogShell";
 import { PickerPopover, type PickerItem } from "../ui/PickerPopover";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { WarnIcon } from "../ui/WarnIcon";
-import type { MixedNode } from "./folderMove";
 import { MaintenanceError } from "./MaintenanceError";
-import { mixFolders } from "./smartFolderTree";
+import { mixedTree } from "./smartFolderTree";
 import { conditionName, SmartFolderOutcome, useHeld } from "./SmartFolderOutcome";
 import { useWorkspaceDirectories } from "./workspaceDirectoriesMirror";
 
@@ -43,21 +42,6 @@ export type SmartFolderRequest = {
 const TOP = "/";
 const NO_FOLDERS: FolderNode[] = [];
 const NO_SMART: SmartFolder[] = [];
-
-/** 一棵混排的树按侧栏顺序摊平，带层级；`skip` 那一支不列（位置不能移进自己或下级）。 */
-function flatten(forest: MixedNode[], skip: string | null) {
-  const found: { node: MixedNode; depth: number; path: string }[] = [];
-  const walk = (nodes: MixedNode[], depth: number, prefix: string) => {
-    for (const node of nodes) {
-      if (node.id === skip) continue;
-      const path = prefix + node.name;
-      found.push({ node, depth, path });
-      walk(node.children, depth + 1, path + " / ");
-    }
-  };
-  walk(forest, 0, "");
-  return found;
-}
 
 const glyph = (smart: boolean, size = 16) =>
   smart ? (
@@ -91,37 +75,37 @@ export function SmartFolderDialog({
 }) {
   const { t } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
   const lang = useUiLang();
-  const [input, setInput] = useState(query);
-  const [location, setLocation] = useState(from);
   /** 画师写的名称；null 时用自动起的（新建时按条件起，编辑时是原来的名称）。 */
-  const [typed, setTyped] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState({ input: query, location: from, scope: initial, typed: null as string | null });
+  const { input, location, scope, typed } = draft;
+  const [receipt, setReceipt] = useState<"idle" | "saving" | { error: string }>("idle");
+  const busy = receipt === "saving";
+  const update = (patch: Partial<typeof draft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    if (!busy && ("input" in patch || "scope" in patch)) setReceipt("idle");
+  };
   const nameField = useRef<HTMLInputElement>(null);
   const conditionField = useRef<HTMLInputElement>(null);
 
-  const [scope, setScope] = useState(initial);
   const lens = useBackendMirror(safeModeMirror, SAFE_MODE_KEY).value?.generation;
   const dirs = useWorkspaceDirectories(safe, open && lens !== undefined, [lens]);
   const directories = dirs.error ? null : dirs.value;
   const smartFolders = useBackendMirror(smartFoldersMirror, libraryId, open).value;
   const library = directories?.providers.find((p) => p.registration.library.id === libraryId);
-  const { forest, byId } = useMemo(
-    () => mixFolders(library?.sidebar?.folders ?? NO_FOLDERS, smartFolders ?? NO_SMART),
-    [library, smartFolders],
-  );
+  const { forest, byId } = mixedTree(library?.sidebar?.folders ?? NO_FOLDERS, smartFolders ?? NO_SMART);
   const libraryName = library?.registration.library.name ?? "…";
   const at = location.parent ?? location.folderId ?? TOP;
-  const targets = useMemo(() => scopeTargets(forest), [forest]);
-  const selected = targets.get(scopeKey(scope));
+  const targets = scopeTargets(forest);
+  const selectedKey = scopeKey(scope);
+  const scopeChanged = selectedKey !== scopeKey(initial);
+  const savedUnavailable = !scopeChanged && folder?.scopeBase.kind === "unavailable";
+  const selected = targets.get(selectedKey);
   const disabled = (value: SmartFolderScope) =>
     value.kind === "smartFolder" && (value.id === folder?.id || byId.get(value.id)?.scopeBase.kind === "unavailable");
   const brokenTarget = (value: SmartFolderScope) =>
     value.kind !== "library" &&
     (disabled(value) || (!targets.has(scopeKey(value)) && !!library?.sidebar && !!smartFolders));
-  const unavailable =
-    brokenTarget(scope) ||
-    (scopeKey(scope) === scopeKey(initial) && folder?.scopeBase.kind === "unavailable" && !selected);
+  const unavailable = brokenTarget(scope) || (savedUnavailable && !selected);
   const suggested =
     scope.kind !== "library"
       ? scope
@@ -142,6 +126,7 @@ export function SmartFolderDialog({
     smartFolderCountsKey(libraryId, safe, lens ?? 0, lang),
     open && lens !== undefined && (segment?.kind === "smartFolder" || picking === "scope"),
   );
+  const totals = useMemo(() => new Map(counts.value?.map((row) => [row.id, row.count])), [counts.value]);
   const countOf = (value: SmartFolderScope) =>
     lens === undefined
       ? null
@@ -151,40 +136,42 @@ export function SmartFolderDialog({
           ? (library?.descendants[value.id] ?? null)
           : counts.error
             ? null
-            : (counts.value?.find((row) => row.id === value.id)?.count ?? null);
-  const pick = (next: SmartFolderScope) => {
-    setScope(next);
-    setError(null);
-  };
-  const branches = useMemo(() => flatten(forest, null), [forest]);
+            : (totals.get(value.id) ?? null);
+  const pick = (scope: SmartFolderScope) => update({ scope });
+  // 侧栏顺序与路径来自同一棵树。位置不能移进自己或下级，范围仍列出整棵树。
   const scopeItems: PickerItem[] = [
     { id: scopeKey(whole), label: t("whole"), icon: libraryGlyph, count: countOf(whole), divider: true },
-    ...branches.map(({ node, depth, path }) => {
-      const value: SmartFolderScope = { kind: node.smart ? "smartFolder" : "folder", id: node.id };
-      return {
-        id: scopeKey(value),
-        label: node.name,
-        depth,
-        path,
-        icon: glyph(node.smart),
-        count: countOf(value),
-        disabled: disabled(value),
-        reason: disabled(value) ? t("unavailable") : undefined,
-      };
-    }),
   ];
-  const places = useMemo(() => flatten(forest, folder?.id ?? null), [forest, folder?.id]);
-  const placeItems: PickerItem[] = [
-    { id: TOP, label: libraryName, icon: libraryGlyph, divider: places.length > 0 },
-    ...places.map(({ node, depth, path }) => ({ id: node.id, label: node.name, depth, path, icon: glyph(node.smart) })),
-  ];
-  const placeHere = places.find(({ node }) => node.id === at)?.node;
+  const placeItems: PickerItem[] = [{ id: TOP, label: libraryName, icon: libraryGlyph }];
+  let skipDepth = Infinity;
+  let placeHere;
+  for (const [id, { node, depth, path, scope: value }] of targets) {
+    const item = { label: node.name, depth, path, icon: glyph(node.smart) };
+    const blocked = disabled(value);
+    scopeItems.push({
+      ...item,
+      id,
+      count: countOf(value),
+      disabled: blocked,
+      reason: blocked ? t("unavailable") : undefined,
+    });
+    if (depth > skipDepth) continue;
+    if (node.id === folder?.id) {
+      skipDepth = depth;
+      continue;
+    }
+    skipDepth = Infinity;
+    placeItems.push({ ...item, id: node.id });
+    if (node.id === at) placeHere = node;
+  }
+  placeItems[0].divider = placeItems.length > 1;
   /** 下面的常用标签与自动收图那一句按范围说。 */
   const range = { kind: scope.kind, name: selected?.name ?? "…" } as const;
 
   const searching = input.conditions.length > 0;
   const tree = useBackendMirror(searchTreeMirror, searchTreeKey(input, lang, safe, [], libraryId), open && searching);
-  const shownTree = useHeld(tree.value, searching, JSON.stringify([libraryId, safe, lens, lang]));
+  const perspective = JSON.stringify([libraryId, safe, lens, lang]);
+  const shownTree = useHeld(tree.value, searching, perspective);
 
   // 只取要的条件的名称；都是“不要…”，或只有文件夹、日期这类项时起不出名称。
   const fromConditions =
@@ -194,13 +181,12 @@ export function SmartFolderDialog({
           .flatMap((c, i) => (c.negate ? [] : (conditionName(c, tree.value?.conditions[i]) ?? [])))
           .join(" ") || t("unnamed");
   const automatic = folder ? folder.name : searching ? fromConditions : "";
-  const shownAutomatic =
-    useHeld(automatic || null, searching || folder !== null, JSON.stringify([libraryId, safe, lens, lang])) ?? "";
+  const shownAutomatic = useHeld(automatic || null, searching || folder !== null, perspective) ?? "";
   const name = typed ?? shownAutomatic;
   // 过渡时显示的旧名称不属于当前条件，只有手写名可以跳过解析。
   const finalName = typed?.trim() || automatic;
   const ready =
-    (!unavailable || (folder?.scopeBase.kind === "unavailable" && scopeKey(scope) === scopeKey(initial))) &&
+    (!unavailable || savedUnavailable) &&
     (searching || folder?.query.conditions.length === 0) &&
     finalName !== "" &&
     !busy;
@@ -211,10 +197,7 @@ export function SmartFolderDialog({
     if (typed === null && document.activeElement === nameField.current) nameField.current?.select();
   }, [shownAutomatic, typed]);
 
-  const change = (next: SearchInput) => {
-    setInput(next);
-    setError(null);
-  };
+  const change = (input: SearchInput) => update({ input });
   const addTag = (id: string) => {
     change({
       ...input,
@@ -225,8 +208,7 @@ export function SmartFolderDialog({
 
   const submit = async () => {
     if (!ready) return;
-    setBusy(true);
-    setError(null);
+    setReceipt("saving");
     try {
       await onSubmit({
         scope,
@@ -236,13 +218,11 @@ export function SmartFolderDialog({
         query: input,
       });
     } catch (e) {
-      setError(t(folder ? "saveFailed" : "createFailed", { error: errorText(e) }));
-      setBusy(false);
+      setReceipt({ error: t(folder ? "saveFailed" : "createFailed", { error: errorText(e) }) });
     }
   };
 
   const conditionsChanged = JSON.stringify(input) !== JSON.stringify(query);
-  const scopeChanged = scopeKey(scope) !== scopeKey(initial);
   const naming = !folder && query.conditions.length > 0;
   const segmentOption = (value: SmartFolderScope) => {
     const count = countOf(value);
@@ -277,6 +257,7 @@ export function SmartFolderDialog({
     if (restore) setRefocus(picking);
     setPicking(null);
   };
+  const picker = { searchLabel: t("findFolder"), empty: t("folderNotFound"), onClose: closePicker };
   const wholeCount = countOf(whole);
   return (
     <DialogShell
@@ -322,8 +303,8 @@ export function SmartFolderDialog({
         placeholder={t("namePlaceholder")}
         value={name}
         onFocus={(e) => typed === null && e.currentTarget.select()}
-        onChange={(e) => setTyped(e.target.value)}
-        onBlur={() => name.trim() === "" && setTyped(null)}
+        onChange={(e) => update({ typed: e.target.value })}
+        onBlur={() => name.trim() === "" && update({ typed: null })}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !isComposingKey(e)) void submit();
         }}
@@ -350,7 +331,7 @@ export function SmartFolderDialog({
             <>
               <SegmentedControl
                 label={t("scope")}
-                value={scopeKey(scope)}
+                value={selectedKey}
                 options={[segmentOption(whole), segmentOption(segment)]}
                 onChange={(key) => pick(key === scopeKey(whole) ? whole : segment)}
               />
@@ -384,7 +365,7 @@ export function SmartFolderDialog({
           onChange={change}
           onError={onError}
         />
-        {error && <MaintenanceError message={error} />}
+        {typeof receipt === "object" && <MaintenanceError message={receipt.error} />}
         {unavailable ? (
           <p className="smart-folder-hint" role="status">
             {t("goneHint")}
@@ -392,7 +373,7 @@ export function SmartFolderDialog({
         ) : (
           lens !== undefined && (
             <SmartFolderOutcome
-              key={JSON.stringify([libraryId, scopeKey(scope), safe, lens, lang])}
+              key={JSON.stringify([perspective, selectedKey])}
               generation={lens}
               libraryId={libraryId}
               scope={browseScope(libraryId, scope)}
@@ -418,12 +399,10 @@ export function SmartFolderDialog({
         open={picking === "scope"}
         anchor={scopeAnchor.current}
         label={t("scope")}
-        searchLabel={t("findFolder")}
-        empty={t("folderNotFound")}
+        {...picker}
         items={scopeItems}
-        value={unavailable ? null : scopeKey(scope)}
+        value={unavailable ? null : selectedKey}
         note={t("scopeNote")}
-        onClose={closePicker}
         onChoose={(key) => {
           const next = key === scopeKey(whole) ? whole : targets.get(key)?.scope;
           closePicker(true);
@@ -435,16 +414,16 @@ export function SmartFolderDialog({
         anchor={placeAnchor.current}
         side="top"
         label={t("place")}
-        searchLabel={t("findFolder")}
-        empty={t("folderNotFound")}
+        {...picker}
         items={placeItems}
         value={at}
-        onClose={closePicker}
         onChoose={(next) => {
           closePicker(true);
-          setLocation({
-            parent: byId.has(next) ? next : null,
-            folderId: next === TOP || byId.has(next) ? null : next,
+          update({
+            location: {
+              parent: byId.has(next) ? next : null,
+              folderId: next === TOP || byId.has(next) ? null : next,
+            },
           });
         }}
       />

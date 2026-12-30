@@ -16,12 +16,12 @@ export function nameConflict(
 ) {
   const word = foldName(text);
   if (!word) return undefined;
+  const matches = (names: readonly { name: string }[]) => names.some((name) => foldName(name.name) === word);
   const retainedMatches = new Set(
     mappings
       .filter(
         (mapping) =>
-          mapping.nameProvenance === "pending" &&
-          [...mapping.legacy.names, ...mapping.legacy.aliases].some((name) => foldName(name.name) === word),
+          mapping.nameProvenance === "pending" && (matches(mapping.legacy.names) || matches(mapping.legacy.aliases)),
       )
       .map((mapping) => mapping.catalogId),
   );
@@ -30,15 +30,13 @@ export function nameConflict(
       tag.id !== self.id &&
       tag.namespace === self.namespace &&
       (retainedMatches.has(tag.id) ||
-        [
-          ...tag.names,
-          ...tag.defaultNames,
-          ...tag.namePreferences,
-          ...(tag.sourceNames ?? []),
-          ...tag.aliases,
-          ...(tag.names.length === 0 && tag.external.length > 0
-            ? [{ name: tag.external[0].name.replaceAll("_", " ") }]
-            : []),
-        ].some((name) => foldName(name.name) === word)),
+        matches(tag.names) ||
+        matches(tag.defaultNames) ||
+        matches(tag.namePreferences) ||
+        matches(tag.sourceNames ?? []) ||
+        matches(tag.aliases) ||
+        (tag.names.length === 0 &&
+          tag.external.length > 0 &&
+          foldName(tag.external[0].name.replaceAll("_", " ")) === word)),
   );
 }

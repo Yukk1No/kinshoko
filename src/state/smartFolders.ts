@@ -18,22 +18,30 @@ import { isLensChanged } from "../ipc/tagsAndSearch";
  */
 export const SMART_FOLDERS_VISIBLE = true;
 
-export const smartFolderCountsKey = (libraryId: string, safeMode: boolean, safeGeneration: number, lang: string) =>
-  JSON.stringify([libraryId, safeMode, safeGeneration, lang]);
+// Each mirror decodes exactly the tuple its key function accepts, including invalidation-only fields.
+function queryMirror<K extends unknown[], T>(
+  read: (...parts: K) => Promise<T>,
+  topics: (first: K[0]) => readonly StateTopic[],
+  topicThrottleMs = 1000,
+) {
+  const decode = (key: string): K => JSON.parse(key);
+  const mirror = createBackendMirror<string, T>({
+    read: (key) => read(...decode(key)),
+    topics: (key) => topics(decode(key)[0]),
+    topicThrottleMs,
+    stale: (error) => isCursorExpired(error) || isLensChanged(error),
+  });
+  return [(...parts: K) => JSON.stringify(parts), mirror] as const;
+}
 
 // Only expanded libraries subscribe. Keep fast import and tagging notifications in one read per interval.
-export const smartFolderCountsMirror = createBackendMirror<string, SmartFolderCount[]>({
-  read: (key) => {
-    const [libraryId, safeMode] = JSON.parse(key) as [string, boolean];
-    return smartFolderCounts(libraryId, safeMode);
-  },
-  topics: (key) => {
-    const [libraryId] = JSON.parse(key) as [string];
-    return ["workspace", "language", "library-safe-mode", `library:${libraryId}`];
-  },
-  topicThrottleMs: 1000,
-  stale: (error) => isCursorExpired(error) || isLensChanged(error),
-});
+export const [smartFolderCountsKey, smartFolderCountsMirror] = queryMirror<
+  [libraryId: string, safe: boolean, generation: number, lang: string],
+  SmartFolderCount[]
+>(
+  (id, safe) => smartFolderCounts(id, safe),
+  (id) => ["workspace", "language", "library-safe-mode", `library:${id}`],
+);
 
 /** 一个图库的智能文件夹（名称、上级、顺序与保存的条件）。只有展开着的图库订阅。 */
 export const smartFoldersMirror = createBackendMirror<string, SmartFolder[]>({
@@ -63,48 +71,35 @@ export type SmartFolderPreview = { total: number; cards: WorkspaceCard[] };
 export const smartFolderPreviewKey = (
   scope: WorkspaceScope,
   conditions: ConditionTree,
-  safeMode: boolean,
-  safeGeneration: number,
-) => JSON.stringify([scope, conditions, safeMode, safeGeneration, i18n.language]);
+  safe: boolean,
+  generation: number,
+) => previewKey(scope, conditions, safe, generation, i18n.language);
 
 /** 新建与编辑对话框的预览：这个范围里现在符合条件的张数和最新的几张，和图片墙同一个查询。 */
-export const smartFolderPreviewMirror = createBackendMirror<string, SmartFolderPreview>({
-  read: async (key) => {
-    const [scope, conditions, safeMode] = JSON.parse(key) as [WorkspaceScope, ConditionTree, boolean];
-    const { total, cards } = await workspaceBrowse(
-      { scope, conditions, cursor: null, limit: PREVIEW_CARDS, knownPlaceholders: [], stackSets: false },
-      safeMode,
-    );
-    return { total, cards };
-  },
-  topics: (key) => placeTopics((JSON.parse(key) as [WorkspaceScope])[0]),
-  topicThrottleMs: 1000,
-  stale: (error) => isCursorExpired(error) || isLensChanged(error),
-});
-
-export const commonTagsKey = (
-  scope: WorkspaceScope,
-  lang: string,
-  exact: boolean,
-  safeMode: boolean,
-  safeGeneration: number,
-) => JSON.stringify([scope, lang, exact, safeMode, safeGeneration]);
+const [previewKey, previewMirror] = queryMirror<
+  [WorkspaceScope, ConditionTree, boolean, number, string],
+  SmartFolderPreview
+>(async (scope, conditions, safeMode) => {
+  const { total, cards } = await workspaceBrowse(
+    { scope, conditions, cursor: null, limit: PREVIEW_CARDS, knownPlaceholders: [], stackSets: false },
+    safeMode,
+  );
+  return { total, cards };
+}, placeTopics);
+export { previewMirror as smartFolderPreviewMirror };
 
 /** 还没写条件时给画师挑的常见标签；张数和图按 `exact`（精确查找）算，和点了以后查到的一致。 */
-export const commonTagsMirror = createBackendMirror<string, CommonTag[]>({
-  read: (key) => {
-    const [scope, lang, exact, safeMode] = JSON.parse(key) as [WorkspaceScope, string, boolean, boolean];
-    return smartFolderCommonTags(scope, lang, COMMON_TAGS, exact, safeMode);
-  },
-  topics: (key) => ["language", ...placeTopics((JSON.parse(key) as [WorkspaceScope])[0])],
-  topicThrottleMs: 3000,
-  stale: (error) => isCursorExpired(error) || isLensChanged(error),
-});
+export const [commonTagsKey, commonTagsMirror] = queryMirror<
+  [scope: WorkspaceScope, lang: string, exact: boolean, safe: boolean, generation: number],
+  CommonTag[]
+>(
+  (scope, lang, exact, safe) => smartFolderCommonTags(scope, lang, COMMON_TAGS, exact, safe),
+  (scope) => ["language", ...placeTopics(scope)],
+  3000,
+);
 
 /** 写成功后重读这个图库的智能文件夹与张数：改名、移动等写入不一定发出变化事件。 */
 export function refreshSmartFolders(libraryId: string) {
   smartFoldersMirror.invalidate(libraryId);
-  smartFolderCountsMirror.invalidate();
-  smartFolderPreviewMirror.invalidate();
-  commonTagsMirror.invalidate();
+  for (const mirror of [smartFolderCountsMirror, previewMirror, commonTagsMirror]) mirror.invalidate();
 }

@@ -198,3 +198,21 @@ it("安全模式切换后，旧视角的树只留在旧视角标记下；新解�
   await waitFor(() => expect(view.result.current.tree).toBe(newTree));
   expect(view.result.current.treeSafe).toBe(true);
 });
+
+it("恢复快照时一起恢复树的安全视角和归属键", async () => {
+  const prior: ConditionTree = { conditions: [] };
+  const fresh: ConditionTree = { conditions: [] };
+  const app = fakeBackend.typed({ workspace_resolve: prior });
+  const view = renderHook((safe) => useSearchTree({ ...hookProps, safe }), { initialProps: false });
+  act(() => view.result.current.changeSearch(input));
+  await waitFor(() => expect(view.result.current.tree).toBe(prior));
+  const restore = view.result.current.keep.hold();
+  expect(restore).not.toBeNull();
+  app.on("workspace_resolve", () => fresh);
+  view.rerender(true);
+  await waitFor(() => expect(view.result.current.tree).toBe(fresh));
+  act(() => restore?.());
+  expect(view.result.current.tree).toBe(prior);
+  expect(view.result.current.keep.current).toBe(false);
+  expect(view.result.current.treeSafe).toBe(false);
+});

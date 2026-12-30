@@ -49,10 +49,9 @@ export function UntranslatedRename({ tag, catalogId, onSaved, onOpenChange }: Pr
     }
   };
   // 只为重名提示读目录；读不到时不提示，照样能保存。弹窗关闭就不订阅。
-  const others = open ? (catalog.value?.catalog.tags.filter((entry) => entry.id !== catalogId) ?? []) : [];
-  const mappings = open ? (catalog.value?.catalog.mappings ?? []) : [];
+  const data = open ? catalog.value?.catalog : null;
   const text = draft.trim();
-  const duplicate = nameConflict(others, { id: catalogId, namespace: tag.namespace }, text, mappings);
+  const duplicate = nameConflict(data?.tags ?? [], { id: catalogId, namespace: tag.namespace }, text, data?.mappings);
   const save = () => {
     if (!text || busy) return;
     setBusy(true);

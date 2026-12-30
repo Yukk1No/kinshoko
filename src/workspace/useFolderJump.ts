@@ -139,36 +139,79 @@ export function useFolderJump({
     if (stale) abandon();
   }, [stale, abandon]);
 
+  const locate = (
+    cardId: string,
+    scope: WorkspaceScope,
+    input: SearchInput,
+    painted: ColorSearch,
+    memory: PendingJump["memory"] = null,
+  ) => {
+    // 放在失效之后：它们会清掉选择。
+    setSelected(leafSelection(new Set([cardId])));
+    setTarget({
+      cardId,
+      scope: JSON.stringify(scope),
+      search: JSON.stringify(input),
+      colors: JSON.stringify(painted.list),
+      searched: input.conditions.length > 0,
+      lens,
+      memory,
+    });
+  };
+  const leaveViewer = () => {
+    openReference(null);
+    setSources(null);
+  };
+  const enter = (scope: WorkspaceScope) => {
+    setWorkspaceScope(scope);
+    invalidate({ kind: "scopeChanged" });
+  };
   /** 回到跳转前的范围和查找，尽量定位到原来那张图。 */
   const restore = ({ search: before, colors: painted, scope: from, cardId, adopt }: SearchSnapshot) => {
     abandon();
-    openReference(null);
-    setSources(null);
+    leaveViewer();
     changeSearch(before);
     changeColors(painted);
     adopt();
     // 墙的结果会换掉，先把焦点交给仍挂着的外框，免得提示退场时带走焦点。
     host?.focus({ preventScroll: true });
-    setWorkspaceScope(from);
-    invalidate({ kind: "scopeChanged" });
-    setSelected(leafSelection(new Set([cardId])));
-    setTarget({
-      cardId,
-      scope: JSON.stringify(from),
-      search: JSON.stringify(before),
-      colors: JSON.stringify(painted.list),
-      searched: before.conditions.length > 0,
-      lens,
-      memory: null,
-    });
+    enter(from);
+    locate(cardId, from, before, painted);
   };
-  const vocabularyKey = keep.vocabularyKey;
   /** 颜色留着的话，要找的那张图可能不在结果里。 */
   const noColors: ColorSearch = colors.list.length ? { ...NO_COLORS, tolerance: colors.tolerance } : colors;
-  const offerReturn = useSearchReturn(
-    { workspaceScope, search, colors, lens, vocabularyKey, section, hidden, status },
-    restore,
-  );
+  const cleared = search.conditions.length ? { conditions: [], exact: search.exact } : search;
+  const view = { workspaceScope, search, colors, lens, vocabularyKey: keep.vocabularyKey, section, hidden, status };
+  const offerReturn = useSearchReturn(view, restore);
+  const jump = (
+    cardId: string,
+    next: WorkspaceScope,
+    input: SearchInput,
+    painted: ColorSearch,
+    via: "folder" | "tag" | "color",
+    title?: string,
+  ) => {
+    // 原来没有条件时没有要放回的树；只按颜色找照样给返回。条件还没解析出来时不给返回。
+    const adopt = search.conditions.length ? keep.hold() : () => {};
+    if (input !== search) changeSearch(input);
+    changeColors(painted);
+    enter(next);
+    if (via !== "color") {
+      // 只从别的页面跳过来才切页：切页会打开侧栏，窄窗口浮出的侧栏可能挡住目标图。
+      if (section !== "browse") onOpenBrowse();
+      if (isNarrow(bodyWidth, inspector.inspectorOpen ? inspector.panelWidth : 0)) onPaneOpen(false);
+      // 从别的页面跳过来的不给返回：原来那一页回不去。
+      if (section !== "browse") return;
+    }
+    if (via === "folder" && !search.conditions.length && !colors.list.length) return;
+    if (adopt)
+      offerReturn(
+        { search, colors, scope: workspaceScope, cardId, adopt },
+        { ...view, workspaceScope: next, search: input, colors: painted },
+        via,
+        title,
+      );
+  };
 
   /** 详情面板里这张图在墙上的卡片（整理中的卡片或选中的某一页）。 */
   const cardOf = (libraryId: string, imageId: string) => {
@@ -179,7 +222,6 @@ export function useFolderJump({
   };
 
   const open: FolderJump["open"] = (libraryId, folderId, imageId) => {
-    const { inspectorOpen, panelWidth } = inspector;
     const card = cardOf(libraryId, imageId);
     // 点过的那一行随即不再列出，下面的行顶到指针下面：连点的第二下不算数。
     if (!card || performance.now() - openedAt.current < doubleClickSettings().intervalMs) return;
@@ -190,37 +232,9 @@ export function useFolderJump({
     const previous = loadStoredAnchor(key);
     const written = { id: card.id, delta: -TARGET_HEADROOM };
     saveStoredAnchor(key, written);
-    // 只按颜色找时没有要放回的树，照样给返回；什么都没在找就不给。
-    const adopt = search.conditions.length > 0 ? keep.hold() : colors.list.length > 0 ? () => {} : null;
-    openReference(null);
-    setSources(null);
-    const cleared = search.conditions.length ? { conditions: [], exact: search.exact } : search;
-    if (cleared !== search) changeSearch(cleared);
-    changeColors(noColors);
-    setWorkspaceScope(next);
-    invalidate({ kind: "scopeChanged" });
-    // 只有从别处（截图页）跳过来才切页：切页会顺带打开侧栏。窗口窄时浮出的侧栏可能挡住目标图。
-    if (section !== "browse") onOpenBrowse();
-    if (isNarrow(bodyWidth, inspectorOpen ? panelWidth : 0)) onPaneOpen(false);
-    // 放在上面的失效之后：它们会清掉选择。
-    setSelected(leafSelection(new Set([card.id])));
-    const memory = { key, previous, written };
-    setTarget({
-      cardId: card.id,
-      scope: JSON.stringify(next),
-      search: JSON.stringify(cleared),
-      colors: "[]",
-      searched: false,
-      lens,
-      memory,
-    });
-    // 从别的页面跳过来的不给返回：原来那一页回不去。
-    // 条件还没解析出来时不给返回：拿不出对得上的结果。
-    if (adopt && section === "browse")
-      offerReturn(
-        { search, colors, scope: workspaceScope, cardId: card.id, adopt },
-        { workspaceScope: next, search: cleared, colors: noColors, lens, vocabularyKey, section, hidden, status },
-      );
+    leaveViewer();
+    jump(card.id, next, cleared, noColors, "folder");
+    locate(card.id, next, cleared, noColors, { key, previous, written });
   };
 
   const searchTag: TagSearch = (libraryId, imageId, catalogIds) => {
@@ -231,8 +245,7 @@ export function useFolderJump({
       conditions: [{ any: catalogIds.map((id) => ({ kind: "tag", id, dismissed: [] })), negate: false }],
       exact: search.exact,
     };
-    openReference(null);
-    setSources(null);
+    leaveViewer();
     abandon();
     // 已经在全部图片里查这个标签：不重新查，但照样选中并定位这张图（查看器里看的可能是一摞里的某一页，
     // 也可能是从来源按钮打开的另一张）。
@@ -240,59 +253,19 @@ export function useFolderJump({
       section !== "browse" ||
       colors.list.length > 0 ||
       JSON.stringify([workspaceScope, search]) !== JSON.stringify([next, wanted]);
-    // 原来没有查找条件（比如在智能文件夹里）：返回时没有要放回的树。
-    const adopt = search.conditions.length > 0 ? keep.hold() : () => {};
-    if (moving) {
-      changeSearch(wanted);
-      changeColors(noColors);
-      setWorkspaceScope(next);
-      invalidate({ kind: "scopeChanged" });
-      if (section !== "browse") onOpenBrowse();
-      if (isNarrow(bodyWidth, inspector.inspectorOpen ? inspector.panelWidth : 0)) onPaneOpen(false);
-    }
-    // 放在上面的失效之后：它们会清掉选择。
-    setSelected(leafSelection(new Set([card.id])));
-    setTarget({
-      cardId: card.id,
-      scope: JSON.stringify(next),
-      search: JSON.stringify(wanted),
-      colors: "[]",
-      searched: true,
-      lens,
-      memory: null,
-    });
-    // 和点文件夹一样：从别的页面跳过来、原来的条件还没解析出来时不给返回。
-    if (moving && adopt && section === "browse")
-      offerReturn(
-        { search, colors, scope: workspaceScope, cardId: card.id, adopt },
-        { workspaceScope: next, search: wanted, colors: noColors, lens, vocabularyKey, section, hidden, status },
-        "tag",
-      );
+    if (moving) jump(card.id, next, wanted, noColors, "tag");
+    locate(card.id, next, wanted, noColors);
   };
 
   /** 看图取色点“找同色”：离开查看器，到整个图库里只找这一种颜色，给一条能退回来的提示。 */
   const searchColor = (hex: string, cardId: string, title: string) => {
     const next: WorkspaceScope = { kind: "all" };
-    const cleared = search.conditions.length ? { conditions: [], exact: search.exact } : search;
     const wanted: ColorSearch = { list: [{ hex, any: false }], cur: 0, tolerance: colors.tolerance };
-    openReference(null);
-    setSources(null);
+    leaveViewer();
     abandon();
     const moving =
       JSON.stringify([workspaceScope, search.conditions, colors.list]) !== JSON.stringify([next, [], wanted.list]);
-    if (!moving) return;
-    const adopt = search.conditions.length > 0 ? keep.hold() : () => {};
-    if (cleared !== search) changeSearch(cleared);
-    changeColors(wanted);
-    setWorkspaceScope(next);
-    invalidate({ kind: "scopeChanged" });
-    if (adopt)
-      offerReturn(
-        { search, colors, scope: workspaceScope, cardId, adopt },
-        { workspaceScope: next, search: cleared, colors: wanted, lens, vocabularyKey, section, hidden, status },
-        "color",
-        title,
-      );
+    if (moving) jump(cardId, next, cleared, wanted, "color", title);
   };
 
   const local = workspaceScope.kind === "library" ? workspaceScope.scope : null;
