@@ -13,8 +13,9 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
-import { Palette, PanelLeftOpen, PanelRight, Search as SearchIcon, XSmall } from "kubai-icons-react/line";
+import { PanelLeftOpen, PanelRight, Search as SearchIcon, XSmall } from "kubai-icons-react/line";
 import { ColorBadge, ColorChips } from "../colors/ColorChips";
+import { ColorEntry } from "../colors/ColorEntry";
 import { type ColorSearch, NO_COLORS } from "../colors/colorSearch";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { ImportMenu, type ImportControl } from "../library/ImportMenu";
@@ -61,6 +62,10 @@ type Props = {
   colors: ColorSearch;
   changeColors: (next: ColorSearch) => void;
   colorsOpen: boolean;
+  /** 不是 null 时先不能打开：还有这么多张图没算完颜色。 */
+  colorsHeld: number | null;
+  /** 没让打开过几次。 */
+  colorsRefused: number;
   onColorsOpen: (open: boolean) => void;
   /** 查找框收成钮时，颜色写到顶栏下面那一行。 */
   onFolded: (folded: boolean) => void;
@@ -92,6 +97,8 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
   colors,
   changeColors,
   colorsOpen,
+  colorsHeld,
+  colorsRefused,
   onColorsOpen,
   onFolded,
 }: Props) {
@@ -176,18 +183,13 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
             </ResultCountMenu>
           )
         )}
-        <Tip label={t("colors:title")}>
-          <button
-            type="button"
-            className="k-groups-btn color-btn"
-            aria-label={t("colors:title")}
-            aria-expanded={colorsOpen}
-            onClick={() => onColorsOpen(!colorsOpen)}
-            data-kubai-trigger
-          >
-            <Palette size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
-          </button>
-        </Tip>
+        <ColorEntry
+          className="k-groups-btn color-btn"
+          open={colorsOpen}
+          held={colorsHeld}
+          refused={colorsRefused}
+          onOpen={onColorsOpen}
+        />
         <TagGroupPicker
           workspace
           libraryId="workspace"
@@ -211,6 +213,8 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
       changeSearch,
       clearColors,
       colorsOpen,
+      colorsHeld,
+      colorsRefused,
       onColorsOpen,
       onError,
       t,
@@ -327,18 +331,13 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
           </Tip>
         )}
         {folded && (
-          <Tip label={t("colors:title")}>
-            <button
-              type="button"
-              className="search-find is-color"
-              aria-label={t("colors:title")}
-              aria-expanded={colorsOpen}
-              onClick={() => onColorsOpen(!colorsOpen)}
-              data-kubai-trigger
-            >
-              <Palette size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
-            </button>
-          </Tip>
+          <ColorEntry
+            className="search-find is-color"
+            open={colorsOpen}
+            held={colorsHeld}
+            refused={colorsRefused}
+            onOpen={onColorsOpen}
+          />
         )}
         <SearchBox
           workspace

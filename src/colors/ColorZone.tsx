@@ -1,9 +1,8 @@
+import { useLeaving } from "../ui/useLeaving";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import type { PaletteFillStatus } from "../bindings/PaletteFillStatus";
 import { ColorPanel } from "./ColorPanel";
 import { ColorStrip } from "./ColorStrip";
 import type { ColorSearch } from "./colorSearch";
-import { PaletteNotice } from "./PaletteNotice";
 import type { ColorSource } from "./useColorCounts";
 import type { ColorView } from "./useColorSearch";
 
@@ -11,12 +10,12 @@ import type { ColorView } from "./useColorSearch";
 const COMPACT = 600;
 
 /**
- * 顶栏与图片墙之间的一段：选色区、顶栏写不下时的那一行颜色、旧图没算完的提示。
+ * 顶栏与图片墙之间的一段：选色区、顶栏写不下时的那一行颜色。
  * 它占着自己的高度，墙整个往下让；什么都没有时高度是 0。
  */
 export function ColorZone({
   view,
-  colors: { change, clear, onFull, source, missing, fill },
+  colors: { change, clear, onFull, source, setOpen },
   folded,
   count,
   children,
@@ -27,8 +26,8 @@ export function ColorZone({
     clear: () => void;
     onFull: () => void;
     source: ColorSource;
-    missing: number;
-    fill: PaletteFillStatus | null;
+    /** 打开或收起选色区；没算完颜色的图太多时不会打开。 */
+    setOpen: (open: boolean) => void;
   };
   /** 顶栏里的查找框收成了钮，写不下颜色。 */
   folded: boolean;
@@ -36,7 +35,7 @@ export function ColorZone({
   count: string | null;
   children?: ReactNode;
 }) {
-  const { search, open, setOpen, picking, setPicking, refresh } = view;
+  const { search, open, picking, setPicking } = view;
   const root = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {
@@ -49,7 +48,7 @@ export function ColorZone({
   }, []);
   return (
     <div className="color-zone" ref={root}>
-      {open ? (
+      <Fold open={open}>
         <ColorPanel
           search={search}
           onChange={change}
@@ -60,23 +59,33 @@ export function ColorZone({
           compact={narrow || folded}
           tools={folded ? { count, onCollapse: () => setOpen(false) } : null}
         />
-      ) : (
-        folded &&
-        search.list.length > 0 && (
-          <ColorStrip
-            search={search}
-            count={count}
-            onChange={change}
-            onOpen={(cur) => {
-              if (cur !== undefined) change({ ...search, cur });
-              setOpen(true);
-            }}
-            onClear={clear}
-          />
-        )
-      )}
-      <PaletteNotice missing={missing} fill={fill} onRefresh={refresh} />
+      </Fold>
+      <Fold open={!open && folded && search.list.length > 0}>
+        <ColorStrip
+          search={search}
+          count={count}
+          onChange={change}
+          onOpen={(cur) => {
+            if (cur !== undefined) change({ ...search, cur });
+            setOpen(true);
+          }}
+          onClear={clear}
+        />
+      </Fold>
       {children}
+    </div>
+  );
+}
+
+/** 往下展开、往上收起的一段：高度连着走，下面的墙跟着让。收起途中留着最后的样子，不能再操作。 */
+function Fold({ open, children }: { open: boolean; children: ReactNode }) {
+  const { mounted, leaving } = useLeaving(open);
+  const last = useRef(children);
+  if (open) last.current = children;
+  if (!mounted) return null;
+  return (
+    <div className="color-fold" data-leaving={leaving || undefined} inert={leaving} aria-hidden={leaving || undefined}>
+      <div>{last.current}</div>
     </div>
   );
 }

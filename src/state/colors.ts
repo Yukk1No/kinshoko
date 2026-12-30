@@ -3,6 +3,7 @@ import type { ColorFilter } from "../bindings/ColorFilter";
 import type { ColorPreview } from "../bindings/ColorPreview";
 import type { ColorSpread } from "../bindings/ColorSpread";
 import type { ColorTolerance } from "../bindings/ColorTolerance";
+import type { PaletteCoverage } from "../bindings/PaletteCoverage";
 import type { PaletteFillStatus } from "../bindings/PaletteFillStatus";
 import type { WorkspaceQuery } from "../bindings/WorkspaceQuery";
 import { isLensChanged } from "../ipc";
@@ -52,10 +53,21 @@ export const colorPreviewMirror = createBackendMirror<string, ColorPreview>({
   },
 });
 
+export const paletteCoverageKey = (place: ColorPlace, safe: boolean) => JSON.stringify([place, safe]);
+
+/** 一个位置里有几张算好了颜色、几张还没有。总按最新的一批数。 */
+export const paletteCoverageMirror = createBackendMirror<string, PaletteCoverage>({
+  ...OPTIONS,
+  read: async (key) => {
+    const [place, safe] = JSON.parse(key) as [ColorPlace, boolean];
+    return (await colorCounts(place, [], safe)).palettes;
+  },
+});
+
 export type PaletteFillKey = "safe" | "all";
 export const paletteFillKey = (safe: boolean): PaletteFillKey => (safe ? "safe" : "all");
 
-/** 后台补色到哪一步了。只告诉画师有没有新算好的，不动墙上的结果。 */
+/** 后台补色到哪一步了。只告诉画师进度和有没有新算好的，不动墙上的结果。 */
 export const paletteFillMirror = createBackendMirror<PaletteFillKey, PaletteFillStatus>({
   topics: ["palette-fill"],
   stale: isLensChanged,

@@ -36,6 +36,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** 自动标签都打完了，右下角只剩颜色的进度。 */
+const tagged = {
+  state: "idle",
+  model: "x",
+  device: "cpu",
+  gpu: null,
+  tagged: 0,
+  unknown: 0,
+  failed: { unreadable: 0, crashed: 0 },
+};
 const browse = ({ query }: { query: WorkspaceQuery }) =>
   query.colors && {
     ...wallPage({ ...page, total: countOf(query.colors) }),
@@ -43,7 +53,7 @@ const browse = ({ query }: { query: WorkspaceQuery }) =>
   };
 
 async function start(overrides: Record<string, unknown> = {}) {
-  backend(library, undefined, { ...colorReplies, workspace_browse: browse, ...overrides });
+  backend(library, undefined, { ...colorReplies, tagging_status: tagged, workspace_browse: browse, ...overrides });
   render(<App />);
   await waitFor(() => expect(document.querySelectorAll("[data-wall-item]").length).toBe(2));
   await openPanel();
@@ -278,8 +288,7 @@ describe("旧图的颜色还没算完", () => {
     await start();
     await click("greyPurple");
     await found({ all: [rgb("greyPurple")], any: [] });
-    expect(await screen.findByText("还有 50 张图没算完颜色")).toBeTruthy();
-    await waitFor(() => expect(sent("palette_fill_start").length).toBe(1));
+    expect(await screen.findByText("剩 50 张")).toBeTruthy();
 
     // 又算完一些：墙不重查，之后问的仍是第 4 批。
     Object.assign(palettes, { ready: 180, pending: 20, version: 9 });
@@ -287,14 +296,22 @@ describe("旧图的颜色还没算完", () => {
     await act(() => pushStateChanged(["palette-fill"]));
     await rest();
     expect(queries()).toHaveLength(before);
-    expect(await screen.findByText("还有 20 张图没算完颜色")).toBeTruthy();
+    expect(await screen.findByText("剩 20 张")).toBeTruthy();
+    // 还在算：不催着更新。
+    expect(screen.queryByRole("button", { name: "更新结果" })).toBeNull();
     await click("sakura");
     await waitFor(() => expect(asked()!.all).toHaveLength(2));
     expect(queries().at(-1)!.paletteVersion).toBe(4);
     await hoverPreset("blue");
     expect((sent("color_counts").at(-1)!.query as WorkspaceQuery).paletteVersion).toBe(4);
 
-    fireEvent.click(screen.getByRole("button", { name: "更新结果" }));
+    // 全部算完：“更新结果”接在右下角同一个胶囊里。
+    Object.assign(palettes, { ready: 200, pending: 0, version: 9 });
+    await act(() => pushStateChanged(["palette-fill"]));
+    const update = await screen.findByRole("button", { name: "更新结果" });
+    expect(update.closest(".k-tagging-pill")?.textContent).toContain("颜色已整理好");
+    expect(queries().at(-1)!.paletteVersion).toBe(4);
+    fireEvent.click(update);
     await waitFor(() => expect(queries().at(-1)!.paletteVersion).toBeUndefined());
     await rest();
     // 换过去以后又都用新的第 9 批。
@@ -302,11 +319,11 @@ describe("旧图的颜色还没算完", () => {
     await waitFor(() => expect(queries().at(-1)!.paletteVersion).toBe(9));
   });
 
-  it("都算完了就没有这一行", async () => {
+  it("都算完了就没有进度", async () => {
     await start();
     await click("greyPurple");
     await rest();
-    expect(screen.queryByRole("button", { name: "更新结果" })).toBeNull();
+    expect(document.querySelector(".k-tagging-pill")).toBeNull();
     expect(sent("palette_fill_start")).toEqual([]);
   });
 });

@@ -200,6 +200,7 @@ export function LibraryWorkspace({
     workspaceScope,
     conditions: tree,
     pending: pendingSearch,
+    hidden,
     palettes: results.palettes,
     invalidate,
     dropSelection: () => {
@@ -435,7 +436,9 @@ export function LibraryWorkspace({
               colors={view.colors.search}
               changeColors={colors.change}
               colorsOpen={view.colors.open}
-              onColorsOpen={view.colors.setOpen}
+              colorsHeld={colors.held}
+              colorsRefused={colors.refused}
+              onColorsOpen={colors.setOpen}
               onFolded={setSearchFolded}
             />
             {isTrashScope(scope) && <TrashBarSlot />}
@@ -548,7 +551,10 @@ export function LibraryWorkspace({
               <div className="wall-exit-layer" ref={wallExit.layerRef} aria-hidden="true" inert />
               <WallFloats
                 inspectorElement={inspectorFloating ? inspector.inspectorElement : null}
-                tagging={(collapsed) => <TaggingActivity slot="wall" collapsed={collapsed} />}
+                update={colors.update !== null}
+                tagging={(collapsed, roomy) => (
+                  <TaggingActivity slot="wall" collapsed={collapsed} roomy={roomy} onUpdateColors={colors.update} />
+                )}
                 density={
                   viewerOpen
                     ? null

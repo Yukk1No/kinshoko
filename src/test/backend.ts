@@ -87,6 +87,13 @@ function installBackend(replies: Record<string, AnyReply>): FakeBackend {
   // 拖入或手选的文件默认都不是 Kinshoko 文件；要测备份恢复或分享导入的用例用 `on` 覆盖。
   on("open_package", () => Promise.reject({ code: "notAKinshokoFile", detail: null }));
   on("take_opened_files", () => []);
+  // 颜色默认都算完了：图片页一打开就会问一次，有没算完的才开始补。测颜色的用例用 `on` 覆盖。
+  on("palette_fill_status", { state: "idle", filled: 0, failed: 0, remaining: 0, version: 1 });
+  on("palette_fill_start", { state: "completed", filled: 0, failed: 0, remaining: 0, version: 1 });
+  on("color_counts", ({ filters }) => ({
+    counts: (filters as unknown[]).map(() => 0),
+    palettes: { ready: 0, pending: 0, version: 1 },
+  }));
   // 智能文件夹默认一个都没有，Eagle 也没有要转换的；测智能文件夹的用例用 `on` 覆盖。
   on("smart_folders", () => []);
   on("smart_folder_counts", () => []);

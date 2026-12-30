@@ -330,3 +330,32 @@ export function taggingButtonView(
     unfinished: settled && unfinished,
   };
 }
+
+/** 和整理颜色并排写时的一小句：前面已经写着“自动标签”，这里只写到哪了。 */
+export function taggingBrief({ status, ring }: TaggingButtonView): string {
+  const wave = status.feedback?.wave ?? null;
+  const gap = taggingGap(status);
+  if (gap) return i18n.t(`tagging:brief.${gap}`);
+  switch (status.state) {
+    case "running":
+      return wave && taggingTotalPending(wave, ring)
+        ? i18n.t("tagging:activity.tagged", { count: wave.tagged })
+        : i18n.t("tagging:brief.left", { count: status.remaining });
+    case "downloading":
+      return i18n.t("tagging:brief.downloading", { percent: percentOf(status.downloaded, status.total) });
+    case "starting":
+    case "preparing":
+      return i18n.t("tagging:brief.loading");
+    case "paused":
+    case "yieldedToFullScreen":
+      return i18n.t("tagging:activity.paused");
+    case "needsDownload":
+      return i18n.t("tagging:brief.needsDownload");
+    case "failed":
+      return i18n.t("tagging:brief.failed");
+    case "noDevice":
+      return i18n.t("tagging:brief.noDevice");
+    case "idle":
+      return i18n.t("tagging:activity.unfinished", { count: status.failed.unreadable + status.failed.crashed });
+  }
+}

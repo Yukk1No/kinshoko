@@ -1,0 +1,138 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { PaletteFillStatus } from "../bindings/PaletteFillStatus";
+import { isLensChanged } from "../ipc";
+import { startPaletteFill } from "../ipc/colors";
+import { useBackendMirror } from "../ipc/useBackendMirror";
+import { paletteCoverageKey, paletteCoverageMirror, paletteFillKey, paletteFillMirror } from "../state/colors";
+import { type ColorSource, EVERYWHERE } from "./useColorCounts";
+
+/** 少于这么多张时，不管占几成都算零星几张：一两分钟内就补完，不拦。 */
+const FEW = 60;
+/** 到了这么多张，不管占几成都算大批量。 */
+const MANY = 400;
+/** 介于两者之间时看占几成。 */
+const SHARE = 0.2;
+/** 进度这么久没有往前走就不再拦：读不动的原图（断开的网络盘）不能把入口一直关着。 */
+export const STALL_MS = 60_000;
+
+/** 还没算完颜色的图多到按颜色找出来的结果会残缺。 */
+export const isBulk = (left: number, total: number) => left >= FEW && (left >= MANY || left >= total * SHARE);
+
+const NOTHING_SPARED = { place: "", version: -1, count: 0 };
+
+/** 正在补、却停在同一个进度上太久。 */
+function useStalled(progress: string | null) {
+  const [stuck, setStuck] = useState<string | null>(null);
+  useEffect(() => {
+    if (progress === null) return setStuck(null);
+    const timer = window.setTimeout(() => setStuck(progress), STALL_MS);
+    return () => window.clearTimeout(timer);
+  }, [progress]);
+  return progress !== null && stuck === progress;
+}
+
+/**
+ * 图片页开着时在后台把颜色补齐：先补正在看的位置，再补整个图库。进度由右下角的通知写（TaggingFeedbackProvider）。
+ *
+ * `held` 不是 null 时，这个位置有一大批图还没算完，按颜色找先不能打开。它只在后台确实在补时成立：补完、停下、
+ * 出错、没启动成或一直没有进展都放行；读不出颜色的图后端算作处理过，不计在剩余里。
+ */
+export function usePaletteFill({
+  here,
+  safe,
+  enabled,
+  active,
+  turn,
+  onError,
+}: {
+  here: ColorSource["here"];
+  safe: boolean;
+  /** 图片页在前面。 */
+  enabled: boolean;
+  /** 正在按颜色找，或开着选色区：出错停下以后，只有这时才再试。 */
+  active: boolean;
+  /** 画师换过几次色卡。 */
+  turn: number;
+  onError: (error: unknown) => void;
+}) {
+  const fillKey = paletteFillKey(safe);
+  const fill: PaletteFillStatus | null = useBackendMirror(paletteFillMirror, fillKey, enabled).value;
+  const state = fill?.state ?? "idle";
+  const running = state === "running";
+  const place = paletteCoverageKey(here, safe);
+  // 补完、停下时重数一次；补的途中不跟着每一批重数，用后端报的剩余。
+  const refetch = useMemo(() => [state, turn], [state, turn]);
+  const coverage = useBackendMirror(paletteCoverageMirror, place, enabled, refetch).value;
+
+  const [asking, setAsking] = useState(false);
+  /** 这个位置补完以后仍算不出颜色的几张：不再为它们重启，也不计入未就绪。 */
+  const [spared, setSpared] = useState(NOTHING_SPARED);
+  const begun = useRef({ place: "", stamp: "" });
+  const swept = useRef("");
+  const known = spared.place === place ? spared.count : 0;
+  const missing = coverage ? Math.max(0, coverage.pending - known) : 0;
+  const total = coverage ? coverage.ready + coverage.pending : 0;
+
+  useEffect(() => {
+    if (!coverage || !fill || asking) return;
+    const mine = begun.current.place === place;
+    if (
+      mine &&
+      state === "completed" &&
+      fill.failed > 0 &&
+      coverage.version >= fill.version &&
+      (spared.place !== place || spared.version !== fill.version)
+    )
+      return setSpared({ place, version: fill.version, count: coverage.pending });
+    if (state === "failed" && !active) return;
+    // 后台正在补别处时，零星几张等它补完；一大批才让它先补眼前的。
+    if (running && (mine || !isBulk(missing, total))) return;
+
+    const everyplace = paletteCoverageKey(EVERYWHERE, safe);
+    let target = here;
+    if (missing === 0) {
+      if (running || state === "cancelled" || place === everyplace || swept.current === fillKey) return;
+      swept.current = fillKey;
+      target = EVERYWHERE;
+    }
+    const at = target === here ? place : everyplace;
+    const stamp = JSON.stringify([at, coverage.ready, coverage.pending, state === "cancelled", turn]);
+    if (begun.current.stamp === stamp) return;
+    begun.current = { place: at, stamp };
+    setAsking(true);
+    startPaletteFill(target, safe)
+      .then(
+        (status) => {
+          paletteFillMirror.accept(fillKey, status);
+          // 回话可能比完成的通知晚到：再读一次，不停在旧的“正在补”上。
+          paletteFillMirror.invalidate(fillKey);
+        },
+        (error) => {
+          if (!isLensChanged(error)) onError(error);
+        },
+      )
+      .finally(() => setAsking(false));
+  }, [
+    coverage,
+    fill,
+    asking,
+    place,
+    state,
+    spared,
+    active,
+    running,
+    missing,
+    total,
+    safe,
+    here,
+    fillKey,
+    turn,
+    onError,
+  ]);
+
+  const left = running ? Math.min(missing, fill?.remaining ?? 0) : missing;
+  const working = running || asking;
+  const stalled = useStalled(working ? `${place}/${fill?.filled}/${fill?.failed}/${fill?.remaining}/${asking}` : null);
+  const held = working && !stalled && isBulk(left, total) ? left : null;
+  return { fill, coverage, running, held };
+}

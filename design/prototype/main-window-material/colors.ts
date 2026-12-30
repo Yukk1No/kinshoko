@@ -2,7 +2,7 @@
 // 正式的评分在核心（crates/kinshoko-core/src/library/palette）；这里只求动得起来，数字和正式程序不一样。
 //
 // `catalog=<地址>` 换成一份带真图的样本：[{ id, w, h, found: [[L, C, h, 占比]…], name?, tags? }]，图由提供它的服务器回。
-// `times=20` 把所有张数放大，看“999+”；`pending=30` 当作还有这么多张旧图没算完颜色。
+// `times=20` 把所有张数放大，看“999+”；`pending=30` 当作还有这么多张旧图没算完颜色（和 `times` 相乘；右下角写进度，多了顶栏的入口打不开）。
 import { emit } from "@tauri-apps/api/event";
 import type { ColorCounts } from "../../../src/bindings/ColorCounts";
 import type { ColorFilter } from "../../../src/bindings/ColorFilter";

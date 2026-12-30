@@ -222,16 +222,20 @@
   stroke-linecap: round;
   transition: stroke-dasharray var(--t-progress) var(--ease);
 }
-[data-activity="paused"] .k-tagging-arc {
+[data-activity="paused"] .k-tagging-arc:not(.is-color) {
   stroke: var(--ink-3);
 }
+/* 整理颜色的一圈和色谱上选中的那道墨同色（--stroke-mark），套在打标的圈里面也分得清。 */
+.k-tagging-arc.is-color {
+  stroke: var(--stroke-mark);
+}
 /* 比例暂时未知：还没有弧时整圈明暗；有弧时底圈不变、弧自己明暗，底圈也用强调色就看不出弧了。 */
-[data-activity="busy"][data-pending] .k-tagging-track:only-child {
+[data-activity="busy"][data-pending] .k-tagging-track:is(:only-child, :has(+ .k-tagging-track)) {
   stroke: var(--accent);
   opacity: 0.55;
   animation: k-tagging-breathe 2.4s ease-in-out infinite;
 }
-[data-activity="busy"][data-pending] .k-tagging-arc {
+[data-activity="busy"][data-pending] .k-tagging-arc:not(.is-color) {
   animation: k-tagging-arc-breathe 2.4s ease-in-out infinite;
 }
 .k-tagging-now .kubai-icon-sparkles [data-l="small"] {
@@ -273,6 +277,112 @@
   .k-tagging-now .kubai-icon-sparkles [data-l="small"] {
     animation: none;
   }
+}
+/* 后台进度的胶囊：自动标签与整理颜色共用一处。只有自动标签时外层不画，就是原来的圆钮；要写颜色时外层铺玻璃底，
+   圆钮让出自己的底，字从圆的右边展开，高度始终 40，不多挡一行画。 */
+.k-tagging-pill {
+  display: contents;
+}
+.k-tagging-pill[data-wide] {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  border-radius: var(--r-pill);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  transition: opacity var(--motion-slide);
+}
+.k-tagging-pill[data-wide] > .k-tagging-activity {
+  background: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.k-color-mark {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-pill);
+  color: var(--ink-2);
+}
+.k-tagging-pill:not([data-wide]) > .k-color-mark {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-pop);
+}
+.k-pill-fold {
+  display: grid;
+  grid-template-columns: 1fr;
+  transition:
+    grid-template-columns var(--motion-slide),
+    opacity var(--motion-slide);
+}
+.k-pill-fold > div {
+  min-width: 0;
+  overflow-x: clip;
+}
+.k-pill-fold[data-leaving] {
+  grid-template-columns: 0fr;
+  opacity: 0;
+}
+.k-tagging-pill[data-leaving] {
+  opacity: 0;
+}
+@starting-style {
+  .k-pill-fold {
+    grid-template-columns: 0fr;
+    opacity: 0;
+  }
+  .k-tagging-pill[data-wide]:not(:has(> .k-tagging-activity)) {
+    opacity: 0;
+  }
+}
+.k-pill-text {
+  display: grid;
+  width: max-content;
+  padding: 0 16px 0 4px;
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.k-pill-text[data-both] {
+  grid-template-columns: auto auto;
+  column-gap: 8px;
+}
+.k-pill-text > span {
+  color: var(--ink-2);
+}
+.k-pill-text > b {
+  font-weight: 500;
+}
+.k-pill-update {
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--accent-strong);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+/* 字只有一行高，点按范围放大到 28。 */
+.k-pill-update::after {
+  content: "";
+  position: absolute;
+  inset: -6px -10px;
+}
+.k-pill-update:hover {
+  color: var(--ink);
+}
+.k-pill-update:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
 }
 /* 有图没有完成（#475）：提示图标用警示色，没有环，常驻到画师忽略。 */
 .k-tagging-activity[data-activity="unfinished"] {

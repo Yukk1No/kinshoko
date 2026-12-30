@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ConditionTree } from "../bindings/ConditionTree";
 import type { PaletteCoverage } from "../bindings/PaletteCoverage";
@@ -6,27 +6,27 @@ import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { ColorFind } from "../colors/colorFind";
 import { colorFilter, type ColorSearch, MOST, NO_COLORS, toggleColor } from "../colors/colorSearch";
 import type { ColorView } from "../colors/useColorSearch";
-import { type ColorSource, placeOf, useAdopt, useColorSpread } from "../colors/useColorCounts";
+import { type ColorSource, useAdopt } from "../colors/useColorCounts";
+import { usePaletteFill } from "../colors/usePaletteFill";
 import { useColorName } from "../colors/names";
 import { useWallPick } from "../colors/useWallPick";
 import { noOverlayOpen } from "../keymap/overlay";
 import { usePageKeymap } from "../keymap/usePageKeymap";
-import { startPaletteFill } from "../ipc/colors";
-import { useBackendMirror } from "../ipc/useBackendMirror";
-import { paletteFillKey, paletteFillMirror } from "../state/colors";
+import { useTaggingFeedback } from "../tagging/TaggingFeedbackProvider";
 import { useToast } from "../ui/Toast";
 import type { Invalidate } from "./useBrowseResults";
 
 const sameFilter = (a: ColorSearch, b: ColorSearch) =>
   JSON.stringify(colorFilter(a.list, a.tolerance)) === JSON.stringify(colorFilter(b.list, b.tolerance));
 
-/** 图片页按颜色找：改颜色时墙跟着重查，所有张数用墙那一批色卡，旧图没算完时在后台补。 */
+/** 图片页按颜色找：改颜色时墙跟着重查，所有张数用墙那一批色卡，没算完的在后台补。 */
 export function useWorkspaceColors({
   view,
   safe,
   workspaceScope,
   conditions,
   pending,
+  hidden,
   palettes,
   invalidate,
   dropSelection,
@@ -38,6 +38,8 @@ export function useWorkspaceColors({
   conditions: ConditionTree;
   /** 新的查找条件还没解析好：这时数出来的是旧条件的张数。 */
   pending: boolean;
+  /** 图片页不在前面：不去数颜色，也不起补色。 */
+  hidden: boolean;
   /** 墙上这一批色卡算到哪里了。没有按颜色找时是空的。 */
   palettes: PaletteCoverage | null;
   invalidate: Invalidate;
@@ -47,7 +49,7 @@ export function useWorkspaceColors({
 }) {
   const { t } = useTranslation("colors");
   const toast = useToast();
-  const { search, setSearch, filter, open, version, turn, active, adopt, release } = view;
+  const { search, setSearch, filter, open, setOpen, version, turn, active, adopt, release, refresh } = view;
 
   const now = useRef({ search, dropSelection });
   now.current = { search, dropSelection };
@@ -90,25 +92,40 @@ export function useWorkspaceColors({
     [workspaceScope, conditions, safe, version, pending, filter, adopt, onError],
   );
 
-  // 选色区开着、还没选颜色时，从色谱的答案里知道还差几张。
-  const spread = useColorSpread(source, open);
-  const coverage = (filter ? palettes : null) ?? spread.palettes;
-  const missing = active && coverage ? coverage.pending : 0;
-  const started = useRef("");
-  useEffect(() => {
-    if (missing === 0 || version === null) return;
-    const place = JSON.stringify([source.here, safe, turn]);
-    if (started.current === place) return;
-    started.current = place;
-    startPaletteFill(placeOf(source), safe).catch(onError);
-  }, [missing, version, source, safe, turn, onError]);
-
-  const fill = useBackendMirror(paletteFillMirror, paletteFillKey(safe), version !== null).value;
-  // 没在找颜色时没有什么要守住：有新算好的，张数就跟上。
+  const { fill, coverage, running, held } = usePaletteFill({
+    here: source.here,
+    safe,
+    enabled: !hidden,
+    active,
+    turn,
+    onError,
+  });
+  // 没在按颜色找时没有什么要守住：有新算好的，张数就跟上。选色区开着时等这一批补完，免得远山一直在变。
   const behind = version !== null && fill !== null && fill.version > version;
   useEffect(() => {
-    if (!active && behind) release();
-  }, [active, behind, release]);
+    if (behind && !filter && (!open || !running)) release();
+  }, [behind, filter, open, running, release]);
+  /** 补完以后，正看着的结果里还没算进去的张数。 */
+  const fresh = filter && palettes && coverage && !running ? coverage.ready - palettes.ready : 0;
+
+  const [refused, setRefused] = useState(0);
+  const nudge = useTaggingFeedback()?.nudge;
+  /** 打开或收起选色区。一大批图还没算完颜色时不打开，说明原因，并让右下角的进度动一下。 */
+  const openZone = useCallback(
+    (next: boolean) => {
+      if (!next || held === null) return setOpen(next);
+      setRefused((n) => n + 1);
+      nudge?.();
+    },
+    [held, setOpen, nudge],
+  );
+  // 开着选色区走到一个还没算完的地方时收起；在原处导入一大批图时不打断。
+  const place = JSON.stringify([source.here, safe]);
+  const settled = useRef(place);
+  useEffect(() => {
+    if (coverage && held === null) settled.current = place;
+    else if (held !== null && open && settled.current !== place) setOpen(false);
+  }, [coverage, held, open, place, setOpen]);
 
   const find: Omit<ColorFind, "findEverywhere"> = useMemo(
     () => ({
@@ -119,7 +136,21 @@ export function useWorkspaceColors({
     }),
     [search, toggle, source, workspaceScope, conditions],
   );
-  return { change, clear, toggle, onFull, source, missing, fill, find };
+  return {
+    change,
+    clear,
+    toggle,
+    onFull,
+    source,
+    find,
+    /** 不是 null 时按颜色找先不能打开：这里还有这么多张没算完。 */
+    held,
+    /** 没让打开过几次：每次都把原因再显示一遍。 */
+    refused,
+    setOpen: openZone,
+    /** 有新算好的图可以加进眼前的结果。 */
+    update: fresh > 0 ? refresh : null,
+  };
 }
 
 /** 选色区与图片墙之间的几样：墙上取色、Esc 退一层、看图取色后到整个图库里找。 */

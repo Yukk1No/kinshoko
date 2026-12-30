@@ -24,6 +24,8 @@ export function Tip({
   align = "center",
   focus = true,
   hoverable = true,
+  open,
+  onOpenChange,
   ...trigger
 }: {
   label: ReactNode;
@@ -33,6 +35,9 @@ export function Tip({
   align?: "start" | "center" | "end";
   focus?: boolean;
   hoverable?: boolean;
+  /** 由调用方决定何时显示，例如点了暂时不能用的按钮；不给时照常跟着悬停与聚焦。 */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 } & Omit<Tooltip.Trigger.Props, "render" | "children">) {
   // 别的触发器（菜单、小确认）把它当 render 时，传进来的属性与 ref 交给 Tooltip.Trigger，再落到 children 上。
   const empty = label === undefined || label === null || label === false || label === "";
@@ -40,8 +45,10 @@ export function Tip({
     <Tooltip.Root
       disabled={empty}
       disableHoverablePopup={!hoverable}
+      open={open}
       onOpenChange={(open, details) => {
-        if (open && !focus && details.reason === "trigger-focus") details.cancel();
+        if (open && !focus && details.reason === "trigger-focus") return details.cancel();
+        onOpenChange?.(open);
       }}
     >
       <Tooltip.Trigger {...trigger} render={children} />

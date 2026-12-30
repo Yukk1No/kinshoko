@@ -34,6 +34,19 @@ export default {
     /** 悬停标签的两段连成无障碍名称。 */
     parts: "{{first}}，{{second}}",
   },
+  /** 和“整理颜色”并排写在右下角时：左边一列是名称，右边一列只写到哪了。 */
+  brief: {
+    name: "自动标签",
+    left_other: "剩 {{count, number}} 张",
+    downloading: "下载中 {{percent}}%",
+    loading: "正在加载",
+    waiting: "等待新图",
+    checking: "正在核对",
+    needsDownload: "需要下载",
+    failed: "出错",
+    noDevice: "不可用",
+    done: "已完成",
+  },
   label: "自动标签：{{text}}",
   openSettings: "自动标签：{{text}}，打开自动标签设置",
   /** 点击图标的动作，写进无障碍名称（悬停时图标变形表示，不写成文字）。 */

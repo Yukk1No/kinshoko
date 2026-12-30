@@ -1,0 +1,161 @@
+// 右下角的后台进度：自动标签与整理颜色共用一处，只有一张。
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PaletteFillStatus } from "../bindings/PaletteFillStatus";
+import type { TaggingStatus } from "../bindings/TaggingStatus";
+import { fakeBackend } from "../test/backend";
+import { pushStateChanged } from "../test/stateChanged";
+import { tipText } from "../test/tip";
+import { TaggingActivity } from "./TaggingActivity";
+import { TaggingFeedbackProvider } from "./TaggingFeedbackProvider";
+import { DONE_MS } from "./useColorProgress";
+
+let fill: PaletteFillStatus;
+const busy: TaggingStatus = {
+  state: "running",
+  model: "PixAI",
+  device: "directMl",
+  gpu: "RX 6500 XT",
+  tagged: 40,
+  done: 1,
+  remaining: 3,
+};
+const quiet: TaggingStatus = {
+  state: "idle",
+  model: "PixAI",
+  device: "directMl",
+  gpu: "RX 6500 XT",
+  tagged: 40,
+  unknown: 0,
+  failed: { unreadable: 0, crashed: 0 },
+};
+const filling = (remaining: number, filled = 0, failed = 0): PaletteFillStatus => ({
+  state: remaining ? "running" : "completed",
+  filled,
+  failed,
+  remaining,
+  version: 2,
+});
+const settledFill: PaletteFillStatus = { state: "idle", filled: 0, failed: 0, remaining: 0, version: 1 };
+
+async function mount(tagging: TaggingStatus, colors: PaletteFillStatus, props: Record<string, unknown> = {}) {
+  fill = colors;
+  const fake = fakeBackend({ tagging_status: tagging, tagging_pause: null });
+  fake.on("palette_fill_status", () => fill);
+  render(
+    <TaggingFeedbackProvider safe={false} onOpenSettings={() => {}}>
+      <TaggingActivity roomy {...props} />
+    </TaggingFeedbackProvider>,
+  );
+  await waitFor(() => expect(fake.calls("palette_fill_status").length).toBeGreaterThan(0));
+  await act(async () => {});
+  return fake;
+}
+async function advance(next: PaletteFillStatus) {
+  fill = next;
+  await act(() => pushStateChanged(["palette-fill"]));
+}
+const pills = () => document.querySelectorAll<HTMLElement>(".k-tagging-pill");
+const text = () => document.querySelector(".k-pill-text")?.textContent ?? null;
+const arc = (selector: string) => document.querySelector(selector)?.getAttribute("stroke-dasharray") ?? null;
+const toasts = () => [...document.querySelectorAll(".k-toast-title")].map((t) => t.textContent);
+
+beforeEach(() => localStorage.clear());
+afterEach(() => vi.useRealTimers());
+
+describe("右下角的后台进度", () => {
+  it("只在打标时：仍是原来的圆钮，不写字、不多一圈", async () => {
+    await mount(busy, settledFill);
+    const button = await screen.findByRole("button", { name: "暂停自动标签：还剩 3 张" });
+    expect(pills()).toHaveLength(1);
+    expect(pills()[0].dataset.wide).toBeUndefined();
+    expect(text()).toBeNull();
+    expect(arc(".k-tagging-arc.is-color")).toBeNull();
+    expect(await tipText(button)).toBe("还剩 3 张");
+  });
+
+  it("只在整理颜色时：同一处写在做什么、剩几张，补一批走一截", async () => {
+    await mount(quiet, filling(435));
+    await waitFor(() => expect(text()).toBe("正在整理颜色剩 435 张"));
+    expect(pills()).toHaveLength(1);
+    expect(screen.queryByRole("button")).toBeNull();
+    // 读不出颜色的 5 张算处理过，照样往前走。
+    await advance(filling(300, 95, 5));
+    await waitFor(() => expect(text()).toBe("正在整理颜色剩 300 张"));
+    expect(arc(".k-tagging-arc.is-color")).toBe("25 100");
+  });
+
+  it("两样都在做时：合成一张，两圈两行，圆钮照样能暂停打标", async () => {
+    const fake = await mount(busy, filling(300, 100));
+    await waitFor(() => expect(text()).toBe("自动标签剩 3 张整理颜色剩 300 张"));
+    expect(pills()).toHaveLength(1);
+    expect(arc(".k-tagging-arc:not(.is-color)")).toBe("25 100");
+    expect(arc(".k-tagging-arc.is-color")).toBe("25 100");
+    const button = screen.getByRole("button", { name: "暂停自动标签：还剩 3 张" });
+    expect(await tipText(button)).toBe("还剩 3 张正在整理颜色，剩 300 张");
+    fireEvent.click(button);
+    await waitFor(() => expect(fake.calls("tagging_pause")).toHaveLength(1));
+  });
+
+  it("两样里打标先完：留下整理颜色，还是同一张", async () => {
+    await mount(busy, filling(300, 100));
+    await waitFor(() => expect(text()).toContain("自动标签"));
+    await act(() => emit("tagging-status", quiet));
+    await waitFor(() => expect(text()).toBe("正在整理颜色剩 300 张"));
+    expect(pills()).toHaveLength(1);
+  });
+
+  it("颜色补完写一下“颜色已整理好”，然后自己收起；打标还在时退回圆钮", async () => {
+    await mount(quiet, filling(16, 100));
+    await waitFor(() => expect(text()).toContain("剩 16 张"));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await advance(filling(0, 116));
+    await waitFor(() => expect(text()).toBe("颜色已整理好"));
+    await act(() => vi.advanceTimersByTimeAsync(DONE_MS + 50));
+    expect(pills()).toHaveLength(0);
+
+    await act(() => emit("tagging-status", busy));
+    await waitFor(() => expect(pills()).toHaveLength(1));
+    expect(text()).toBeNull();
+  });
+
+  it("正看着按颜色找的结果时，补完给“更新结果”，一直留到点它", async () => {
+    const onUpdateColors = vi.fn();
+    await mount(quiet, filling(0, 116), { onUpdateColors });
+    const update = await screen.findByRole("button", { name: "更新结果" });
+    fireEvent.click(update);
+    expect(onUpdateColors).toHaveBeenCalledOnce();
+  });
+
+  it("补不下去时弹一次通知，胶囊收起", async () => {
+    await mount(quiet, filling(300, 100));
+    await waitFor(() => expect(text()).toContain("剩 300 张"));
+    const failed: PaletteFillStatus = {
+      state: "failed",
+      filled: 100,
+      failed: 0,
+      remaining: 300,
+      version: 2,
+      error: { code: "system", detail: "磁盘已满" },
+    };
+    await advance(failed);
+    await waitFor(() => expect(toasts().filter((t) => t?.startsWith("无法整理其余图的颜色："))).toHaveLength(1));
+    await advance({ ...failed });
+    expect(toasts().filter((t) => t?.startsWith("无法整理其余图的颜色："))).toHaveLength(1);
+    expect(pills()).toHaveLength(0);
+  });
+
+  it("旁边写不下字时只画圈，读屏与悬停写全", async () => {
+    await mount(quiet, filling(435), { roomy: false });
+    const mark = await screen.findByRole("img", { name: "正在整理颜色，剩 435 张" });
+    expect(text()).toBeNull();
+    expect(await tipText(mark)).toBe("正在整理颜色，剩 435 张");
+  });
+
+  it("多选收起时是小圆点，两样都写进名称", async () => {
+    await mount(busy, filling(435), { collapsed: true });
+    await screen.findByRole("img", { name: /还剩 3 张.*正在整理颜色，剩 435 张/ });
+    expect(pills()).toHaveLength(0);
+  });
+});
