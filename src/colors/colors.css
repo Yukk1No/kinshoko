@@ -16,9 +16,139 @@
   pointer-events: none;
 }
 
+/* ---- 水彩盘（Pans.tsx）：每格底下一层清水，颜料（--wet 0–1）在水里化开、长满；到哪一格都一样大，不推动旁边的字 ---- */
+.pans {
+  --ground: var(--surface);
+  flex: none;
+  display: inline-flex;
+  gap: 4px;
+}
+.pan {
+  display: grid;
+}
+.pan > .dab {
+  grid-area: 1 / 1;
+}
+.pan > .dab:first-child {
+  opacity: 0.3;
+}
+.pan > .dab:last-child {
+  opacity: min(1, var(--wet) * 1.6);
+  scale: calc(0.5 + 0.5 * var(--wet));
+  transition:
+    opacity var(--t-progress) var(--ease),
+    scale var(--t-progress) var(--ease);
+}
+/* 出来时一格格落下；正在上色的那一格慢慢呼吸；刚长满时鼓一下再收住。 */
+.pan {
+  animation: pan-in var(--t-island) var(--spring-island) backwards;
+  animation-delay: calc((var(--i) + 5) * 2 * var(--t-stagger));
+}
+@keyframes pan-in {
+  from {
+    opacity: 0;
+    scale: 0.3;
+  }
+}
+.pan[data-now] > .dab:last-child {
+  animation: pan-breathe 2.4s ease-in-out infinite;
+}
+@keyframes pan-breathe {
+  50% {
+    translate: 0 -1px;
+    opacity: max(0.3, var(--wet) * 1.1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pan[data-now] > .dab:last-child {
+    animation: none;
+  }
+}
+.pan[data-full] > .dab:last-child {
+  animation: pan-full var(--t-island) var(--ease);
+}
+@keyframes pan-full {
+  35% {
+    scale: 1.22;
+  }
+  70% {
+    scale: 0.97;
+  }
+}
+/* 整理好了：从左到右各轻轻一抬，像一道水波，算是收笔。 */
+[data-done] > .pans > .pan {
+  animation: pan-lift var(--t-island) var(--ease);
+  animation-delay: calc(var(--i) * 3 * var(--t-stagger));
+}
+@keyframes pan-lift {
+  30% {
+    translate: 0 -4px;
+  }
+  65% {
+    translate: 0 1px;
+  }
+}
+/* 摆成一圈，放在 40 的圆钮里，中间留给图标。 */
+.pans.is-round {
+  position: absolute;
+  inset: 0;
+}
+.pans.is-round > .pan {
+  position: absolute;
+  top: calc(50% - 3px);
+  left: calc(50% - 3px);
+  transform: rotate(calc(var(--i) * 360deg / 7)) translateY(-14px);
+}
+
+/* ---- 展开与收起：高度连着走，墙贴着纸边往下让；纸一直是实的，从顶栏底下铺出来、卷回去，不淡入淡出，中间才不会透出底色。纸上的东西不缩放也不重排；中途再点，从停下的地方往回走。
+   直接过渡高度：换成 0fr 的网格时，这一块自己先缩一次、里面的行再缩一次，纸边会比墙慢一截，中间露出底色。 ---- */
+.color-fold {
+  position: relative;
+  z-index: 4;
+  flex: none;
+  height: auto;
+  interpolate-size: allow-keywords;
+  animation: fold-clip var(--t-fold);
+  transition: height var(--t-fold) var(--ease);
+}
+/* 只在走高度的这一会儿裁住：停稳以后，指针旁的纸条和拖着的颜色还能伸到外面。 */
+@keyframes fold-clip {
+  from,
+  to {
+    overflow-y: clip;
+  }
+}
+/* 展开慢一点、带着惯性停稳；收起利落。 */
+.color-fold[data-leaving] {
+  height: 0;
+  overflow-y: clip;
+  animation: none;
+  transition-duration: var(--t-slow);
+}
+/* 纸往下铺的同时，里面一行接一行从上面落到位：条件、色谱、试色。 */
+.color-fold .ruler-panel > * {
+  animation: row-settle var(--t-fold) var(--ease) backwards;
+}
+.color-fold .ruler-panel > :nth-child(2) {
+  animation-delay: calc(2 * var(--t-stagger));
+}
+.color-fold .ruler-panel > :nth-child(n + 3) {
+  animation-delay: calc(4 * var(--t-stagger));
+}
+@keyframes row-settle {
+  from {
+    opacity: 0;
+    translate: 0 -14px;
+  }
+}
+@starting-style {
+  .color-fold {
+    height: 0;
+  }
+}
+
 .ruler-panel,
-.color-strip,
-.palette-notice {
+.color-strip {
   position: relative;
   z-index: 4;
   flex: none;
@@ -31,9 +161,6 @@
   padding: 7px 16px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--sheet-main);
-}
-.ruler-panel:has(+ .palette-notice) {
-  border-color: transparent;
 }
 
 /* ---- 在找什么 ---- */
@@ -79,6 +206,9 @@
   padding: 0 6px 0 14px;
   background: var(--dish);
 }
+.tray {
+  transition: background-color var(--motion-quick);
+}
 .tray[data-over] {
   background: var(--hover);
 }
@@ -99,6 +229,34 @@
   flex: none;
   align-items: center;
   height: 28px;
+}
+/* 新选的一种像一笔颜料落在纸上，由小化开；换到另一只托盘时也是这样落下。 */
+.slip .dab {
+  animation: dab-bloom var(--motion-slide);
+}
+.slip-main > span {
+  animation: ink-in var(--motion-slide);
+}
+@keyframes dab-bloom {
+  from {
+    opacity: 0;
+    scale: 0.55;
+  }
+}
+@keyframes ink-in {
+  from {
+    opacity: 0;
+  }
+}
+/* 展开时色谱从左往右化开，像一笔湿颜料推过去。mask 只在动的时候有，停下来不多一层。 */
+@keyframes wash-run {
+  from,
+  to {
+    mask: linear-gradient(to right, #000 50%, transparent 62%) no-repeat 0 / 200% 100%;
+  }
+  from {
+    mask-position: 125% 0;
+  }
 }
 /* 拿着一种往另一只托盘里放：不挡指针，底下那只才认得出来。 */
 .slip[data-held] {
@@ -157,6 +315,9 @@
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color var(--motion-quick),
+    color var(--motion-quick);
 }
 /* 还没用上的那只碟：底更浅，整只就是一颗钮。 */
 .tray.is-offer > .tray-take {
@@ -215,6 +376,10 @@
   height: calc(100% + 8px);
   max-width: none;
   pointer-events: none;
+  animation: wash-run var(--t-wash) var(--ease) backwards;
+}
+.ruler > .grey .wash {
+  animation-delay: calc(var(--t-stagger) * 8);
 }
 .ruler .mark {
   position: absolute;
@@ -269,7 +434,7 @@
   --ground: light-dark(var(--surface), var(--paper-2));
   position: absolute;
   z-index: 3;
-  top: -3px;
+  top: 2px;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -283,6 +448,7 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+  animation: ink-in var(--motion-quick);
 }
 .ruler-tip > b {
   font-weight: 500;
@@ -323,10 +489,16 @@
   line-height: 16px;
   white-space: nowrap;
   cursor: pointer;
+  transition: color var(--motion-quick);
 }
+/* 展开时一笔接一笔落下，跟着上面色谱化开的方向。 */
 .preset > .dab {
   width: 100%;
-  transition: translate var(--t-fast) var(--ease);
+  animation: dab-bloom var(--motion-slide) backwards;
+  animation-delay: calc(var(--i) * var(--t-stagger));
+  transition:
+    translate var(--motion-quick),
+    opacity var(--motion-standard);
 }
 .preset:hover {
   color: var(--ink);
@@ -376,6 +548,7 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
+  transition: color var(--motion-quick);
 }
 .find-row > button:focus-visible {
   outline: none;
@@ -391,6 +564,10 @@
   position: absolute;
   top: -1px;
   pointer-events: none;
+}
+/* 指着时先点一串墨点。 */
+.find-ink:not(.is-on) {
+  animation: ink-in var(--motion-quick);
 }
 /* 点下去，墨从左写到右；取消时很快收回。 */
 .find-ink.is-on {
@@ -436,12 +613,7 @@ b.find-after {
   visibility: hidden;
 }
 .find-row > button[data-shown] > .find-line {
-  animation: find-in var(--t-fast) var(--ease);
-}
-@keyframes find-in {
-  from {
-    opacity: 0;
-  }
+  animation: ink-in var(--motion-quick);
 }
 .find-row > button:focus-visible .find-label {
   outline: var(--focus-ring);
@@ -520,6 +692,13 @@ b.find-after {
   border-radius: var(--r-l);
   pointer-events: auto;
   cursor: default;
+  animation: sheet-in var(--t-pop) var(--ease);
+}
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
 }
 .drop-paint {
   display: flex;
@@ -633,6 +812,88 @@ b.find-after {
 }
 
 /* ---- 顶栏 ---- */
+/* 一大批图还没算完颜色：按钮变淡，指着和点着都不像能打开；原因写在提示里。 */
+.color-btn[aria-disabled="true"],
+.search-find.is-color[aria-disabled="true"] {
+  cursor: default;
+}
+.color-btn[aria-disabled="true"],
+.color-btn[aria-disabled="true"]:hover {
+  background-color: transparent;
+  color: var(--ink-3);
+  transform: none;
+}
+.search-find.is-color[aria-disabled="true"]:hover {
+  box-shadow: var(--well-inset);
+  color: var(--ink-2);
+}
+:is(.color-btn, .search-find.is-color) > svg {
+  transition:
+    opacity var(--motion-standard),
+    --bite var(--t-island) var(--spring-island);
+}
+:is(.color-btn, .search-find.is-color)[aria-disabled="true"] > svg {
+  opacity: var(--disabled-opacity);
+}
+/* 图标右下角让出一个缺口，颜料落在缺口里，两样不叠在一起。能打开时缺口合拢，颜料缩走。 */
+@property --bite {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+:is(.color-btn, .search-find.is-color):has(> .color-btn-pan) {
+  position: relative;
+}
+:is(.color-btn, .search-find.is-color):has(> .color-btn-pan) > svg {
+  mask: radial-gradient(circle at 100% 100%, transparent var(--bite), #000 calc(var(--bite) + 0.5px));
+}
+:is(.color-btn, .search-find.is-color)[aria-disabled="true"] > svg {
+  --bite: 6px;
+}
+.color-btn-pan {
+  position: absolute;
+  top: calc(50% + 4px);
+  left: calc(50% + 4px);
+  display: grid;
+  transition: scale var(--t-island) var(--spring-island);
+}
+/* 角上正在上的那一格颜料：不跟着变淡，说的是“在准备”，不是坏了。 */
+.color-btn-pan[data-leaving] {
+  scale: 0;
+  transition: scale var(--t-slow) var(--ease);
+}
+@starting-style {
+  .color-btn-pan {
+    scale: 0;
+  }
+}
+/* 打不开时的说明，一张小纸条：什么时候能用，还剩几张。从按钮底下弹出来，字先到，颜料跟着一格格落下。 */
+.k-tip:has(> .held-note) {
+  transition:
+    transform var(--t-island) var(--spring-island),
+    opacity var(--t-fast);
+}
+.k-tip:has(> .held-note)[data-starting-style] {
+  transform: translateY(-10px) scale(0.7);
+}
+.k-tip:has(> .held-note)[data-ending-style] {
+  transform: translateY(-4px) scale(0.92);
+  transition-duration: var(--t);
+}
+.held-note {
+  display: grid;
+  gap: 6px;
+  padding: 4px 4px 5px;
+  font-weight: 500;
+}
+.held-note > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-2);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
 .color-btn[aria-expanded="true"],
 .search-find.is-color[aria-expanded="true"] {
   background-color: var(--accent-soft);
@@ -670,6 +931,17 @@ b.find-after {
   visibility: hidden;
   pointer-events: none;
 }
+/* 选色区一开一收，写全的几块与角标互换：换上来的一样轻轻浮现。只动透明度与位移，不影响量宽度。 */
+.search[data-colors="full"] > .search-chips > .color-chip,
+.search[data-colors="brief"] > .search-chips > .color-sum {
+  animation: chip-in var(--motion-slide);
+}
+@keyframes chip-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
 /* 选色区开着时的角标：没有底、没有叉，几笔小颜料叠在一起。 */
 .color-sum {
   display: flex;
@@ -687,6 +959,9 @@ b.find-after {
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color var(--motion-quick),
+    color var(--motion-quick);
 }
 .color-badge:hover {
   background: var(--hover);
@@ -762,18 +1037,6 @@ b.find-after {
 }
 .color-strip[data-many] .bit-main > span {
   display: none;
-}
-
-/* ---- 旧图还没算完颜色：安静的一行，不挡画也不抢眼 ---- */
-.palette-notice {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 28px;
-  padding: 0 6px 3px 16px;
-  border-bottom: 1px solid var(--line);
-  background: var(--sheet-main);
-  font-variant-numeric: tabular-nums;
 }
 
 /* ---- 一张也没有：几笔颜料摆在那句话上面 ---- */

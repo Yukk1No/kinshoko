@@ -40,6 +40,17 @@ const tagging: Translation<typeof zh> = {
     separator: ", ",
     parts: "{{first}}, {{second}}",
   },
+  brief: {
+    left_one: "{{count, number}} left",
+    left_other: "{{count, number}} left",
+    downloading: "Downloading {{percent}}%",
+    loading: "Loading",
+    waiting: "Waiting",
+    checking: "Checking",
+    needsDownload: "Needs download",
+    failed: "Failed",
+    noDevice: "Unavailable",
+  },
   label: "Auto-tagging: {{text}}",
   openSettings: "Auto-tagging: {{text}}, open auto-tagging settings",
   act: {

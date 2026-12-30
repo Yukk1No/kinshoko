@@ -489,6 +489,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
     <TaggingFeedbackProvider
       ready={splashGone}
       slot={subscriptions.page ? "subscriptions" : empty ? "empty" : "wall"}
+      safe={lensSafe}
       onOpenSettings={() => openSettings("tagging")}
       onShowUnfinished={empty ? null : () => setUnfinishedRequest((n) => n + 1)}
     >

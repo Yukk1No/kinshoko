@@ -143,8 +143,8 @@
   display: contents;
   pointer-events: auto;
 }
-/* 外层是 contents、没有层叠盒子：圆钮自己压在圆形按钮升起时的悬停区（::before）上面，点击与右键不被挡。 */
-.k-wall-badge[data-full] .k-tagging-activity {
+/* 外层是 contents、没有层叠盒子：胶囊自己压在圆形按钮升起时的悬停区（::before）上面，点击与右键不被挡。 */
+.k-wall-badge[data-full] .k-tagging-pill {
   z-index: 1;
 }
 .k-tagging-dot {
@@ -164,7 +164,7 @@
   background: var(--surface);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent);
 }
-/* 打标图标（#144、#372）：与浮岛同材质的小圆钮。外圈进度环随下载字节或这一轮的张数前进，加载时没有进度，
+/* 打标图标（#144、#372）：小圆钮，底是外层那块玻璃（.k-island-skin）。外圈进度环随下载字节或这一轮的张数前进，加载时没有进度，
    整圈强调色慢慢明暗，弧停着等比例时只有弧明暗；大星不动，右上角的小星慢慢明暗（只动不透明度：Kubai 自己的动作写在 transform 属性里，不去碰）。暂停时环停在原处变灰，图标换成暂停。
    减少动态效果时不闪不明暗，进度环本身表示“进行中”。 */
 .k-tagging-activity {
@@ -176,9 +176,7 @@
   padding: 0;
   border: 0;
   border-radius: var(--r-pill);
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--shadow-pop);
+  background: none;
   color: var(--accent-strong);
 }
 .k-tagging-activity:hover {
@@ -273,6 +271,152 @@
   .k-tagging-now .kubai-icon-sparkles [data-l="small"] {
     animation: none;
   }
+}
+/* 后台进度的胶囊：自动标签与整理颜色共用一处，照灵动岛的做法——玻璃底从圆钮到胶囊始终是同一块，里面有什么就长多宽，
+   高度始终 40，右边不动，只往左长。宽度与内容的交错由 src/ui/Island.tsx 给，水彩盘（.pans）的画法在 colors.css。 */
+.k-tagging-pill {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-width: 40px;
+  height: 40px;
+  border-radius: var(--r-pill);
+  color: var(--ink);
+  transform-origin: calc(100% - 20px) 50%;
+  transition:
+    opacity var(--t) var(--ease),
+    scale var(--t-island) var(--spring-island),
+    translate var(--t-island) var(--spring-island);
+}
+.k-island-skin {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-pill);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-pop);
+}
+/* 从一个小圆冒出来，再撑开；收场时先收回一个圆，再缩没，途中又有进度时从停下的地方往回长。
+   右端是图片大小那颗，朝它来、朝它去。 */
+@starting-style {
+  .k-tagging-pill {
+    opacity: 0;
+    scale: 0.4;
+    translate: var(--island-home, 0);
+  }
+}
+/* 图片大小那颗圆钮的中心在右边 48 px：半藏在它底下冒出来，也并回去。 */
+.k-wall-corner {
+  --island-home: 34px 0;
+}
+.k-tagging-pill[data-leaving] {
+  opacity: 0;
+  scale: 0.4;
+  translate: var(--island-home, 0);
+  transition-duration: calc(var(--t-island) * 0.45);
+  transition-timing-function: ease-in;
+}
+.k-tagging-pill[data-leaving="wide"] {
+  transition-delay: calc(var(--t-island) * 0.55);
+}
+.k-island-slot {
+  position: relative;
+  display: grid;
+  grid-template-columns: max-content;
+  align-items: center;
+  flex: none;
+  height: 40px;
+}
+/* 上下留出焦点环与收笔时抬起的颜料，只裁左右。 */
+.k-island-slot[data-clip] {
+  overflow-x: clip;
+}
+/* 换内容时新旧两份叠在同一处。 */
+.k-island-layer {
+  grid-area: 1 / 1;
+  width: max-content;
+  transform-origin: 0 50%;
+}
+/* 圆钮不裁：虚化着缩在原处。 */
+.k-island-slot:not([data-clip]) > .k-island-layer {
+  transform-origin: 50% 50%;
+}
+/* 右边紧挨着字，焦点环画在里面。 */
+.k-tagging-pill[data-wide] .k-tagging-activity:focus-visible {
+  outline-offset: var(--focus-inset);
+}
+/* 进了胶囊的进度环往里收，四周留出一圈白，不贴着胶囊的边。 */
+.k-tagging-ring {
+  transition: scale var(--t-island) var(--spring-island);
+}
+.k-tagging-pill[data-wide] .k-tagging-ring {
+  scale: 0.8;
+}
+.k-tagging-activity > .k-tagging-dot {
+  top: auto;
+  right: -2px;
+  bottom: -2px;
+  pointer-events: none;
+}
+/* 小圆点与角上那一格冒出来。 */
+.k-tagging-dot {
+  transition: scale var(--t-island) var(--spring-island);
+}
+@starting-style {
+  .k-tagging-dot {
+    scale: 0;
+  }
+}
+.k-color-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-pill);
+  color: var(--ink-2);
+}
+/* 每一格把自己两边的空当算在宽度里，格子收没了，空当也跟着没。 */
+.k-pill-text {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 40px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.k-pill-text .k-island-layer > span {
+  display: flex;
+  align-items: center;
+}
+.k-pill-pans {
+  padding-right: 10px;
+}
+.k-pill-pans[data-lead] {
+  padding-left: 14px;
+}
+.k-pill-name {
+  padding-right: 8px;
+  font-weight: 500;
+}
+.k-pill-left {
+  padding-right: 16px;
+}
+.k-pill-name.is-last {
+  padding-right: 16px;
+}
+.k-pill-tags {
+  gap: 14px;
+  padding-right: 14px;
+}
+/* 两样之间一道短细线。 */
+.k-pill-tags::after {
+  content: "";
+  width: 1px;
+  height: 14px;
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
 }
 /* 有图没有完成（#475）：提示图标用警示色，没有环，常驻到画师忽略。 */
 .k-tagging-activity[data-activity="unfinished"] {
@@ -426,6 +570,27 @@
 .topbar > .search .search-field {
   flex: 1 1 72px;
   min-width: 72px;
+}
+/* 主区变窄时胶囊一档一档地省字，始终不伸出主区：先是自动标签那一句（它的圆钮上还有环，悬停也写着），再收紧间距。 */
+@container main (max-width: 500px) {
+  .k-pill-text .k-island-layer > .k-pill-tags {
+    display: none;
+  }
+}
+@container main (max-width: 400px) {
+  .k-pill-pans {
+    padding-right: 8px;
+  }
+  .k-pill-pans[data-lead] {
+    padding-left: 12px;
+  }
+  .k-pill-left,
+  .k-pill-name.is-last {
+    padding-right: 14px;
+  }
+  .k-pill-pans > .pans {
+    gap: 2px;
+  }
 }
 @container main (max-width: 600px) {
   .wall-host:has(> .k-wall-corner) > .wall-area > .wall:has(> .wall-canvas) {

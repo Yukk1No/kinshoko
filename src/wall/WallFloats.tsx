@@ -34,8 +34,8 @@ export function WallFloats({
 }: {
   /** 多选悬浮栏；null 时不显示（单选、没有选择、查看器打开时）。 */
   bar: Omit<ComponentProps<typeof SelectionBar>, "left" | "onWidth"> | null;
-  /** 打标图标；collapsed 时换成圆形按钮上的小圆点。 */
-  tagging: (collapsed: boolean) => ReactNode;
+  /** 打标图标；collapsed 时换成圆形按钮上的小圆点；roomy 时写得下字，整理颜色的进度在旁边展开。 */
+  tagging: (collapsed: boolean, roomy: boolean) => ReactNode;
   /** 图片大小浮岛；null 时不显示（查看器打开时）。 */
   density: Omit<ComponentProps<typeof DensityIsland>, "rise" | "onRising"> | null;
   /** 浮在主区上面的详情面板；通知以它的左边为右边界。 */
@@ -107,13 +107,13 @@ export function WallFloats({
           animate={{ y: rising ? -RISE : 0 }}
           transition={morph}
         >
-          {!raised && tagging(collapsed && !action)}
+          {!raised && tagging(collapsed && !action, !collapsed)}
         </motion.div>
         {density && <DensityIsland {...density} rise={rise} onRising={setRising} />}
       </motion.div>
       {raised && (
         <motion.div className="k-wall-raised" initial={false} animate={{ y: -lift }} transition={morph}>
-          {tagging(false)}
+          {tagging(false, false)}
         </motion.div>
       )}
       <AnimatePresence>

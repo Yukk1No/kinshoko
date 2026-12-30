@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useEffect, useRef, type ReactNode } from "react";
+import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TaggingCompletion } from "../bindings/TaggingCompletion";
 import type { TaggingSnapshot } from "../bindings/TaggingSnapshot";
@@ -7,7 +7,9 @@ import { taggingDownload, taggingPause, taggingResume, taggingRetryFailed } from
 import { describeCommandError, describeCommandErrors, errorText } from "../ipc/commandError";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { TAGGING_STATUS_KEY, taggingStatusMirror } from "../state/tagging";
+import { useLeaving } from "../ui/useLeaving";
 import { useToast } from "../ui/Toast";
+import { type ColorProgress, useColorProgress } from "./useColorProgress";
 import {
   taggingButtonView,
   taggingSettled,
@@ -44,6 +46,11 @@ function writeShown(id: string) {
 
 type TaggingFeedback = {
   view: TaggingButtonView | null;
+  /** 后台整理颜色的进度，和打标写在同一处；没有在整理时为 null。 */
+  colors: ColorProgress | null;
+  /** 要画师看一眼右下角的进度：每叫一次加一。 */
+  nudged: number;
+  nudge: () => void;
   /** 现在看得见、可以操作的那一页；圆钮与通知定位只归它。 */
   slot: TaggingSlot | null;
   /** 点击圆钮：执行 `view.act`。 */
@@ -65,15 +72,16 @@ export function useTaggingFeedback(slot?: TaggingSlot): (TaggingFeedback & { act
 
 /**
  * 圆钮现在要不要显示；没有 Provider 时都为假（不放额外的浮件）。`solo`：没有图库或没登录的空页上
- * 单独放一个——只在真有活动或要画师处理时，单纯加载模型、没有待办时不放。
+ * 单独放一个——只在真有活动（打标或整理颜色）或要画师处理时，单纯加载模型、没有待办时不放。
  */
 export function useTaggingButtonShown(): { shown: boolean; needsAction: boolean; solo: boolean } {
-  const view = use(Context)?.view ?? null;
-  return {
-    shown: view !== null,
-    needsAction: view?.needsAction ?? false,
-    solo: view !== null && !view.loading,
-  };
+  const feedback = use(Context);
+  const view = feedback?.view ?? null;
+  const colors = feedback?.colors ?? null;
+  // 收起时先把位置留着，等它缩完（TaggingActivity 的退场）再让出来。
+  const shown = useLeaving(view !== null || colors !== null, "--t-island").mounted;
+  const solo = useLeaving((view !== null && !view.loading) || colors !== null, "--t-island").mounted;
+  return { shown, needsAction: view?.needsAction ?? false, solo };
 }
 
 const ACTIONS: Record<Exclude<TaggingAct, "settings">, () => Promise<void>> = {
@@ -84,7 +92,7 @@ const ACTIONS: Record<Exclude<TaggingAct, "settings">, () => Promise<void>> = {
 };
 
 /**
- * 主窗口唯一的自动标签反馈（#175）：读一份打标状态镜像，统一弹通知（一轮的结果按 `last.id` 只弹一次），
+ * 主窗口唯一的后台整理反馈（#175）：自动标签，和按颜色找图用的颜色。读一份打标状态镜像，统一弹通知（一轮的结果按 `last.id` 只弹一次），
  * 记着外圈、预计用时与没有完成的图的忽略张数；各页的圆钮只读这里的视图、执行这里的动作，换页不清零。
  * `ready` 为假时（开机遮罩还没退场）结果先留着，遮罩退场后才弹，完整显示 5 秒。
  */
@@ -92,12 +100,15 @@ export function TaggingFeedbackProvider({
   children,
   ready = true,
   slot = null,
+  safe,
   onOpenSettings,
   onShowUnfinished = null,
 }: {
   children: ReactNode;
   ready?: boolean;
   slot?: TaggingSlot | null;
+  /** 主窗口此刻的安全模式：整理颜色的进度按它读。不给时不读。 */
+  safe?: boolean;
   onOpenSettings: () => void;
   onShowUnfinished?: (() => void) | null;
 }) {
@@ -116,6 +127,9 @@ export function TaggingFeedbackProvider({
   const progress = useTaggingProgress(status);
   const unfinished = useUnfinishedTagging(status?.state === "idle" && taggingSettled(status) ? status.failed : null);
   const view = status && taggingButtonView(status, ring, progress, unfinished.shown);
+  const colors = useColorProgress(safe);
+  const [nudged, setNudged] = useState(0);
+  const nudge = useCallback(() => setNudged((n) => n + 1), []);
   const run = (act: TaggingAct) => {
     if (act === "settings") return onOpenSettings();
     void ACTIONS[act]().catch((e) =>
@@ -130,6 +144,9 @@ export function TaggingFeedbackProvider({
     <Context
       value={{
         view,
+        colors,
+        nudged,
+        nudge,
         slot,
         run,
         openSettings: onOpenSettings,

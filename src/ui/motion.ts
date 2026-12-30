@@ -16,11 +16,15 @@ export function motionTiming(style: CSSStyleDeclaration, time = "--t-slow", curv
   return { duration: tokenMs(time, style), easing: style.getPropertyValue(curve).trim() || "ease" };
 }
 
-/** Arc Library 的三档弹簧：按钮与 dock 的形变、浮岛、悬浮栏、查看器飞入。 */
+/**
+ * Arc Library 的三档弹簧：按钮与 dock 的形变、浮岛、悬浮栏、查看器飞入。`island` 只给右下角的进度胶囊（Island.tsx）：
+ * 比 morph 再软一点，拉开和收拢都带一点惯性；样式表里同一条曲线是 --spring-island。
+ */
 export const arcSpring = {
   snappy: { type: "spring" as const, visualDuration: 0.26, bounce: 0.12 },
   morph: { type: "spring" as const, visualDuration: 0.42, bounce: 0.16 },
   smooth: { type: "spring" as const, visualDuration: 0.4, bounce: 0 },
+  island: { type: "spring" as const, visualDuration: 0.46, bounce: 0.24 },
 };
 
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t;

@@ -17,6 +17,8 @@ import { SlidingMain } from "../shell/WindowSheets";
 import { useClearForCaptureRequest, useWallHost } from "./useWallHost";
 import { TaggingActivity } from "../tagging/TaggingActivity";
 import { useToast } from "../ui/Toast";
+import { useLeaving } from "../ui/useLeaving";
+import { tokenEasing, tokenMs } from "../wall/core";
 import { scopeKey, type WallHandle } from "../wall/Wall";
 import { useWallResults } from "../wall/wallResults";
 import { useWallExit } from "../wall/exit";
@@ -190,19 +192,30 @@ export function LibraryWorkspace({
   );
 
   /** 图片墙的视图键：范围、查找条件、颜色或叠放方式变了，图片墙重新挂载，结果从空开始。 */
-  const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}/${JSON.stringify(view.colors.filter)}/${view.colors.turn}`;
+  const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}/${JSON.stringify(view.colors.filter)}`;
   const results = useWallResults(wallViewKey);
   const [covered, setCovered] = useState(false);
   const { shown: loadedCards } = results;
   const resultCount = pendingSearch ? null : results.count;
+  // 关掉查看器后图还在飞回卡片，墙这时换新会把它截断：等它落好。
+  const { mounted: viewerAround } = useLeaving(viewerOpen, "--t-slow");
   const colors = useWorkspaceColors({
     view: view.colors,
     safe,
     workspaceScope,
     conditions: tree,
     pending: pendingSearch,
+    hidden,
+    busy: viewerAround || selected.size > 1 || choice.projection !== null,
     palettes: results.palettes,
     invalidate,
+    glide: () =>
+      wall.current?.scheduleReflow({
+        delay: 0,
+        duration: tokenMs("--t-island"),
+        easing: tokenEasing("--ease"),
+        expiresIn: 3000,
+      }),
     dropSelection: () => {
       if (choice.projection || selected.size > 1) setSelected(new Set());
     },
@@ -437,7 +450,9 @@ export function LibraryWorkspace({
               colors={view.colors.search}
               changeColors={colors.change}
               colorsOpen={view.colors.open}
-              onColorsOpen={view.colors.setOpen}
+              colorsHeld={colors.held}
+              colorsRefused={colors.refused}
+              onColorsOpen={colors.setOpen}
               onFolded={setSearchFolded}
             />
             {isTrashScope(scope) && <TrashBarSlot />}
@@ -550,7 +565,7 @@ export function LibraryWorkspace({
               <div className="wall-exit-layer" ref={wallExit.layerRef} aria-hidden="true" inert />
               <WallFloats
                 inspectorElement={inspectorFloating ? inspector.inspectorElement : null}
-                tagging={(collapsed) => <TaggingActivity slot="wall" collapsed={collapsed} />}
+                tagging={(collapsed, roomy) => <TaggingActivity slot="wall" collapsed={collapsed} roomy={roomy} />}
                 density={
                   viewerOpen
                     ? null

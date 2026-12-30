@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { backend, library, page, sent, wallPage } from "./App.fixtures";
+import { backend, doubleClick, library, page, sent, wallPage } from "./App.fixtures";
 import type { ColorFilter } from "./bindings/ColorFilter";
 import type { WorkspaceQuery } from "./bindings/WorkspaceQuery";
 import {
@@ -36,6 +36,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** 自动标签都打完了，右下角只剩颜色的进度。 */
+const tagged = {
+  state: "idle",
+  model: "x",
+  device: "cpu",
+  gpu: null,
+  tagged: 0,
+  unknown: 0,
+  failed: { unreadable: 0, crashed: 0 },
+};
 const browse = ({ query }: { query: WorkspaceQuery }) =>
   query.colors && {
     ...wallPage({ ...page, total: countOf(query.colors) }),
@@ -43,7 +53,7 @@ const browse = ({ query }: { query: WorkspaceQuery }) =>
   };
 
 async function start(overrides: Record<string, unknown> = {}) {
-  backend(library, undefined, { ...colorReplies, workspace_browse: browse, ...overrides });
+  backend(library, undefined, { ...colorReplies, tagging_status: tagged, workspace_browse: browse, ...overrides });
   render(<App />);
   await waitFor(() => expect(document.querySelectorAll("[data-wall-item]").length).toBe(2));
   await openPanel();
@@ -273,40 +283,102 @@ describe("只是临时筛一筛", () => {
 });
 
 describe("旧图的颜色还没算完", () => {
-  it("墙和所有张数停在同一批，后台算着不重排；点更新才换成新的一批", async () => {
+  const tiles = () => [...document.querySelectorAll<HTMLElement>("[data-wall-item]")];
+  const fillTo = async (next: Partial<typeof palettes>) => {
+    Object.assign(palettes, next);
+    await act(() => pushStateChanged(["palette-fill"]));
+  };
+  const batch = () => queries().at(-1)!.paletteVersion;
+  /** 正按灰紫找着，用的是第 4 批，后台还剩 50 张。 */
+  const searching = async () => {
     Object.assign(palettes, { ready: 150, pending: 50, version: 4 });
     await start();
     await click("greyPurple");
     await found({ all: [rgb("greyPurple")], any: [] });
-    expect(await screen.findByText("还有 50 张图没算完颜色")).toBeTruthy();
-    await waitFor(() => expect(sent("palette_fill_start").length).toBe(1));
+    expect(await screen.findByText("剩 50 张")).toBeTruthy();
+    await waitFor(() => expect(tiles()).toHaveLength(2));
+  };
+  const neverAsks = () => expect(screen.queryByRole("button", { name: /更新/ })).toBeNull();
 
+  it("后台算着时墙和张数停在同一批；补完自己换成新的一批，墙不重挂，不用点任何按钮", async () => {
+    await searching();
     // 又算完一些：墙不重查，之后问的仍是第 4 批。
-    Object.assign(palettes, { ready: 180, pending: 20, version: 9 });
     const before = queries().length;
-    await act(() => pushStateChanged(["palette-fill"]));
+    await fillTo({ ready: 180, pending: 20, version: 9 });
     await rest();
     expect(queries()).toHaveLength(before);
-    expect(await screen.findByText("还有 20 张图没算完颜色")).toBeTruthy();
+    expect(await screen.findByText("剩 20 张")).toBeTruthy();
     await click("sakura");
     await waitFor(() => expect(asked()!.all).toHaveLength(2));
-    expect(queries().at(-1)!.paletteVersion).toBe(4);
+    expect(batch()).toBe(4);
     await hoverPreset("blue");
     expect((sent("color_counts").at(-1)!.query as WorkspaceQuery).paletteVersion).toBe(4);
+    neverAsks();
 
-    fireEvent.click(screen.getByRole("button", { name: "更新结果" }));
-    await waitFor(() => expect(queries().at(-1)!.paletteVersion).toBeUndefined());
+    const [first] = tiles();
+    const settled = queries().length;
+    await fillTo({ ready: 200, pending: 0, version: 9 });
+    await waitFor(() => expect(batch()).toBe(9));
+    neverAsks();
+    // 原处重读：还是那面墙、那几张卡片，阅读位置不丢；一批只换一次。
     await rest();
-    // 换过去以后又都用新的第 9 批。
-    await click("sakura");
-    await waitFor(() => expect(queries().at(-1)!.paletteVersion).toBe(9));
+    expect(tiles()[0]).toBe(first);
+    expect(queries()).toHaveLength(settled + 1);
+    // 之后的张数也都用新的第 9 批。
+    await hoverPreset("grass");
+    expect((sent("color_counts").at(-1)!.query as WorkspaceQuery).paletteVersion).toBe(9);
   });
 
-  it("都算完了就没有这一行", async () => {
+  it("正选着几张时先不换，取消多选后马上换", async () => {
+    await searching();
+    fireEvent.click(tiles()[0]);
+    fireEvent.click(tiles()[1], { ctrlKey: true });
+    await waitFor(() => expect(document.querySelector(".selbar-float")).toBeTruthy());
+    const before = queries().length;
+    await fillTo({ ready: 200, pending: 0, version: 9 });
+    await rest();
+    await rest();
+    expect(queries()).toHaveLength(before);
+    expect(document.querySelectorAll('[data-wall-item][aria-selected="true"]')).toHaveLength(2);
+    neverAsks();
+
+    fireEvent.click(tiles()[1], { ctrlKey: true });
+    await waitFor(() => expect(batch()).toBe(9));
+    // 剩下选着的一张还选着。
+    expect(document.querySelectorAll('[data-wall-item][aria-selected="true"]')).toHaveLength(1);
+    neverAsks();
+  });
+
+  it("开着大图时先不换，也不关掉大图；回到图片墙后马上换", async () => {
+    await searching();
+    doubleClick(tiles()[0]);
+    await waitFor(() => expect(document.querySelector(".viewer")).toBeTruthy());
+    const before = queries().length;
+    await fillTo({ ready: 200, pending: 0, version: 9 });
+    await rest();
+    await rest();
+    expect(queries()).toHaveLength(before);
+    expect(document.querySelector(".viewer")).toBeTruthy();
+    neverAsks();
+
+    // 图还在飞回卡片时墙先不动，落好了才换。
+    document.documentElement.style.setProperty("--t-slow", "300ms");
+    try {
+      fireEvent.keyDown(document.querySelector(".viewer")!, { key: "Escape" });
+      await waitFor(() => expect(document.querySelector(".viewer")).toBeNull());
+      expect(queries()).toHaveLength(before);
+      await waitFor(() => expect(batch()).toBe(9));
+    } finally {
+      document.documentElement.style.removeProperty("--t-slow");
+    }
+    neverAsks();
+  });
+
+  it("都算完了就没有进度", async () => {
     await start();
     await click("greyPurple");
     await rest();
-    expect(screen.queryByRole("button", { name: "更新结果" })).toBeNull();
+    expect(document.querySelector(".k-tagging-pill")).toBeNull();
     expect(sent("palette_fill_start")).toEqual([]);
   });
 });

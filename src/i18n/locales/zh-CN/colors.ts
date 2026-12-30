@@ -124,12 +124,15 @@ export default {
   /** 查找框太窄时顶栏也只写几种；选色区收着，点它就展开。 */
   badgeOpenLabel_other: "在找 {{count, number}} 种颜色，展开选色",
   listSeparator: "，",
-  /** 旧图的颜色在后台慢慢算。 */
+  /** 后台整理颜色：右下角的进度，和一大批图没算完时顶栏按钮的说明。 */
   palettes: {
-    pending_other: "还有 {{count, number}} 张图没算完颜色",
-    ready_other: "{{count, number}} 张图刚算完颜色",
-    stopped: "无法算完其余图的颜色：{{error}}",
-    refresh: "更新结果",
+    working: "正在整理颜色",
+    name: "整理颜色",
+    left_other: "剩 {{count, number}} 张",
+    done: "颜色已整理好",
+    readFailed: "无法读取整理颜色的进度：{{error}}",
+    stopped: "无法整理其余图的颜色：{{error}}",
+    held: "颜色整理好后可用",
   },
   /** 找不到图时。 */
   nothing: {

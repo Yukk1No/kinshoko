@@ -210,6 +210,6 @@ describe("多选时要处理的打标圆钮（#175）", () => {
 
 it("留在那一组里的圆钮压在圆形按钮升起时的悬停区上面", () => {
   expect(cssRule(floatsCss, ".k-density-slot[data-rising]::before")).toMatchObject({ position: "absolute" });
-  expect(cssRule(floatsCss, ".k-wall-badge[data-full] .k-tagging-activity")).toMatchObject({ "z-index": "1" });
-  expect(cssRule(floatsCss, ".k-tagging-activity")).toMatchObject({ position: "relative" });
+  expect(cssRule(floatsCss, ".k-wall-badge[data-full] .k-tagging-pill")).toMatchObject({ "z-index": "1" });
+  expect(cssRule(floatsCss, ".k-tagging-pill")).toMatchObject({ position: "relative" });
 });

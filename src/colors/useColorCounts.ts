@@ -18,7 +18,7 @@ export type ColorSource = {
   onError: (error: unknown) => void;
 };
 
-const EVERYWHERE: ColorSource["here"] = {
+export const EVERYWHERE: ColorSource["here"] = {
   scope: { kind: "all" },
   conditions: NO_TREE,
   cursor: null,

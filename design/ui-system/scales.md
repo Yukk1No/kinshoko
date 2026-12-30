@@ -162,15 +162,19 @@
 | `--t-icon` | 420 ms | 图标轨图标的悬停动作 |
 | `--ease` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | 不带回弹的过渡 |
 | `--spring` | `cubic-bezier(0.2, 0.9, 0.25, 1.05)` | 带一点回弹的过渡 |
+| `--spring-island` | `linear(...)`（`arcSpring.island` 采样） | 右下角的后台进度胶囊、水彩盘与打不开时的说明，过头一点再落回 |
 | `--spring-exit-settle` | `linear(...)`（`1 - e^(-7t)·cos(6t)` 采样） | 图片墙删除离场（Peel）后的空位弹簧收拢 |
 
 **有名字的单项时长**（`tokens.css`，只用在登记的那一处）
 
 | 令牌 | 值 | 用在哪里 |
 | --- | --- | --- |
-| `--t-progress` | 600 ms | 打标进度环的弧长变化（`src/wall/wall-floats.css`） |
+| `--t-progress` | 600 ms | 打标进度环的弧长变化（`src/wall/wall-floats.css`）；水彩盘一格上色（`src/colors/colors.css`） |
+| `--t-wash` | 480 ms | 选色区展开时色谱从左往右化开（`src/colors/colors.css`） |
 | `--t-indicator` | 360 ms | 左栏选中短条滑动（`src/library/useIndicatorSlide.ts`） |
-| `--t-stagger` | 18 ms | 侧栏目录展开时各行依次落下，每行晚这么多（`src/shell/sidebar.css`） |
+| `--t-island` | 560 ms | 右下角的后台进度胶囊变形、进出（`src/ui/Island.tsx`、`src/wall/wall-floats.css`）；水彩盘各格落下、长满和收笔，顶栏打不开时的一格颜料与说明（`src/colors/colors.css`）；补完后图片墙自己换新时，其余的图让开（`src/workspace/LibraryWorkspace.tsx`） |
+| `--t-fold` | 400 ms | 选色区往下展开，收起仍用 `--t-slow`（`src/colors/colors.css`） |
+| `--t-stagger` | 18 ms | 侧栏目录展开时各行依次落下，每行晚这么多（`src/shell/sidebar.css`）；选色区展开时的试色、水彩盘的各格也按它错开（`src/colors/colors.css`） |
 | `--t-toast` | 400 ms | 轻提示叠放与展开时的位移（`src/ui/toast.css`） |
 | `--t-calm` | 150 ms | 减弱动效时留下的短淡入淡出，只有这一项不归零（图片页与订阅页互换，`src/shell/page-swap.css`） |
 | `--t-splash` | 360 ms | 启动画面退场时标志与文字淡出（`src/shell/startup-splash.css`） |
@@ -182,6 +186,7 @@
 | 名称 | 档位 | 用在哪里 |
 | --- | --- | --- |
 | `arcSpring` | snappy 260 ms、morph 420 ms、smooth 400 ms | dock、悬浮栏、图片大小浮岛、对话框高度、查看器飞入、订阅页画师岛随卷首名片展开收起 |
+| `arcSpring.island` | 460 ms，比 morph 软一点 | 只给右下角的后台进度胶囊的宽度（`src/ui/Island.tsx`） |
 | `spring` | fast 80、moderate 160、slow 240 ms，只用 moderate | `FluidList` 的悬停高亮 |
 
 **例外**

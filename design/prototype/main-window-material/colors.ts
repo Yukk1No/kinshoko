@@ -2,7 +2,7 @@
 // 正式的评分在核心（crates/kinshoko-core/src/library/palette）；这里只求动得起来，数字和正式程序不一样。
 //
 // `catalog=<地址>` 换成一份带真图的样本：[{ id, w, h, found: [[L, C, h, 占比]…], name?, tags? }]，图由提供它的服务器回。
-// `times=20` 把所有张数放大，看“999+”；`pending=30` 当作还有这么多张旧图没算完颜色。
+// `times=20` 把所有张数放大，看“999+”；`pending=30` 当作还有这么多张旧图没算完颜色（和 `times` 相乘；右下角写进度，多了顶栏的入口打不开）。
 import { emit } from "@tauri-apps/api/event";
 import type { ColorCounts } from "../../../src/bindings/ColorCounts";
 import type { ColorFilter } from "../../../src/bindings/ColorFilter";
@@ -23,7 +23,17 @@ export type Sample = { card: WorkspaceCard; found: Found[]; name?: string; tags?
 
 const params = new URLSearchParams(location.search);
 const times = Number(params.get("times") ?? 1);
-const waiting = Number(params.get("pending") ?? 0);
+let waiting = Number(params.get("pending") ?? 0);
+/** `later=30`：最后这么多张先不在图库里，`importImages()` 时才导入，颜色都还没算。 */
+const later = Number(params.get("later") ?? 0);
+let imported = later === 0;
+export const inLibrary = <T,>(all: T[]) => (imported ? all : all.slice(0, -later));
+/** 途中导入：图库多出 `later` 张，等着算颜色。 */
+export function importLater() {
+  if (imported) return;
+  imported = true;
+  waiting = later;
+}
 
 /** 色块样张的颜色，同 vite.config.ts。 */
 export function swatchColors(n: number): Found[] {

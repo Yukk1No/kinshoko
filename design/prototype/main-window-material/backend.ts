@@ -1,7 +1,8 @@
 // 原型用的假后端：正式程序的界面照常运行，Tauri 命令在这里按命令名回答固定的样本数据。不保存任何东西。
 import { emit } from "@tauri-apps/api/event";
+import { STATE_CHANGED_EVENT } from "../../../src/ipc/stateEvents";
 import type { WorkspaceQuery } from "../../../src/bindings/WorkspaceQuery";
-import { colorReplies, type Sample, swatchColors } from "./colors";
+import { colorReplies, importLater, inLibrary, type Sample, swatchColors } from "./colors";
 import { mockConvertFileSrc, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
 type Args = Record<string, unknown>;
@@ -19,6 +20,7 @@ const folder = (id: string, name: string, count: number, children: Folder[] = []
 /** 第八轮看层级要有第三层：C4f、C4g 里“发型”下面多两个文件夹。 */
 const params = new URLSearchParams(location.search);
 const notices = params.has("notices");
+let tagging = Number(params.get("tagging") ?? 0);
 const deep = ["c4f", "c4g", "c4h", "ra", "rb", "rc", "rd", "re"].includes(params.get("variant") ?? "") || params.has("deep");
 const sidebars: Record<string, { all: number; trash: number; folders: Folder[] }> = {
   L1: {
@@ -65,13 +67,13 @@ const sampleOf = (id: string) => samples.find(({ card }) => card.imageId === id)
 /** 有查找条件时结果变少：带真图时按标签找，色块样张只留前面几张。 */
 const inPlace = (query: WorkspaceQuery) => {
   const { conditions } = query.conditions;
-  if (conditions.length === 0) return samples;
+  if (conditions.length === 0) return inLibrary(samples);
   if (!samples[0].tags) return samples.slice(0, [96, 86, 23, 7][Math.min(conditions.length, 3)]);
   return samples.filter(({ tags = [] }) =>
     conditions.every(({ any, negate }) => any.some((term) => term.kind === "tag" && tags.includes(term.tag.name)) !== negate),
   );
 };
-const colors = colorReplies(() => samples, inPlace);
+const colors = colorReplies(() => inLibrary(samples), inPlace);
 
 const tag = (id: string, name: string, count: number) => ({ tag: { id, namespace: "general", name, untranslated: false, hasExternal: true }, count });
 export const groups = [
@@ -180,7 +182,8 @@ export const replies: Record<string, Reply> = {
   save_memory: () => ({ importDestination: null, newLibraryParent: null }),
   recovery: () => ({ interrupted: [], orphans: [], discardedStaging: 0 }),
   // ?notices：模型待下载、有新版本，看通知停在哪（#609）。
-  tagging_status: () => notices ? { state: "needsDownload", model: "PixAI Tagger v1.0", size: 992_916_002, downloaded: 0, fallback: null, cancelled: false } : ({ state: "idle", model: "PixAI Tagger v1.0", device: "gpu", gpu: null, tagged: 1640, unknown: 0, failed: { count: 0, sample: [] } }),
+  // ?tagging=300：正在自动加标签，还剩这么多张（整理颜色见 colors.ts 的 pending）。
+  tagging_status: () => tagging ? { state: "running", model: "PixAI Tagger v1.0", device: "directMl", gpu: "RX 6500 XT", tagged: 1640, done: 128, remaining: tagging } : notices ? { state: "needsDownload", model: "PixAI Tagger v1.0", size: 992_916_002, downloaded: 0, fallback: null, cancelled: false } : ({ state: "idle", model: "PixAI Tagger v1.0", device: "gpu", gpu: null, tagged: 1640, unknown: 0, failed: { count: 0, sample: [] } }),
   capture_history: () => [],
   take_collection_request: () => null,
   reference_groups: () => [],
@@ -208,6 +211,20 @@ export const replies: Record<string, Reply> = {
 
 /** 没登记的命令：记下名字，原型启动后在控制台里能看到还缺哪些。 */
 export const missing = new Set<string>();
+
+// 录动效用（见 colors.ts 的 `later`）：途中导入一批图，自动标签走到剩几张。
+Object.assign(window, {
+  importImages() {
+    importLater();
+    status.revision = `prototype-${++moves}`;
+    void emit("workspace-changed", { ...status });
+    void emit(STATE_CHANGED_EVENT, { topics: ["workspace"] });
+  },
+  setTagging(remaining: number) {
+    tagging = remaining;
+    void emit("tagging-status", replies.tagging_status({}));
+  },
+});
 
 export function installBackend() {
   mockWindows("main");
