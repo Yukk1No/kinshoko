@@ -47,10 +47,19 @@ fn startup_or_exit<T>(result: Result<T, String>) -> T {
 fn forward_launch<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     args: &[String],
+    cwd: &std::path::Path,
     open: impl FnOnce(&tauri::AppHandle<R>),
 ) {
-    backup::receive_opened_files(app, args);
+    backup::receive_opened_files(app, args, Some(cwd));
     open(app);
+}
+
+// A resize can signal restoration without focus. Ordinary drag frames must
+// not keep resetting the workspace monitor's polling backoff.
+fn resize_activated(active: &mut bool, now_active: bool) -> bool {
+    let was_active = *active;
+    *active = now_active;
+    now_active && !was_active
 }
 
 pub fn run() {
@@ -67,9 +76,14 @@ pub fn run() {
         // 双击的是 `.ksk` 文件时把它交给已有进程打开（#1143）。
         // 带 `--fidelity-gate` 时改为开始还原度门槛实验。
         .plugin(tauri_plugin_single_instance::init(
-            |app, args, _cwd| match fidelity_gate::options(&args) {
+            |app, args, cwd| match fidelity_gate::options(&args) {
                 Some(options) => fidelity_gate::start(app, options),
-                None => forward_launch(app, &args, shell::open_main_window),
+                None => forward_launch(
+                    app,
+                    &args,
+                    std::path::Path::new(&cwd),
+                    shell::open_main_window,
+                ),
             },
         ))
         // Resolve the primary's data before any plugin reads settings.
@@ -124,7 +138,7 @@ pub fn run() {
                 fidelity_gate::start(handle, options);
             } else if !args.iter().any(|arg| arg == shell::AUTOSTART_ARG) {
                 // 双击 `.ksk` 启动的：先排进队列，主窗口挂上后取走打开（#1143）。
-                backup::receive_opened_files(handle, &args);
+                backup::receive_opened_files(handle, &args, None);
                 library::begin_foreground_restore(handle);
                 shell::open_main_window(handle);
             }
@@ -158,7 +172,8 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("启动 Kinshoko 失败");
 
-    app.run(|app, event| match event {
+    let mut active_on_resize = false;
+    app.run(move |app, event| match event {
         // 最后一个窗口关闭时 code 为 None：留在托盘。`app.exit(code)` 带 code，照常退出。
         RunEvent::ExitRequested { code, api, .. } => {
             if code.is_none() {
@@ -184,15 +199,16 @@ pub fn run() {
         } => {
             if label == shell::MAIN_WINDOW {
                 shell::observe_main_window(app, false);
-                if matches!(event, tauri::WindowEvent::Resized(_))
-                    && app
+                if matches!(event, tauri::WindowEvent::Resized(_)) {
+                    let active = app
                         .get_webview_window(shell::MAIN_WINDOW)
                         .is_some_and(|window| {
                             window.is_visible().unwrap_or(false)
                                 && !window.is_minimized().unwrap_or(false)
-                        })
-                {
-                    publish(app, AppNotice::MainWindowActivated);
+                        });
+                    if resize_activated(&mut active_on_resize, active) {
+                        publish(app, AppNotice::MainWindowActivated);
+                    }
                 }
             }
             desktop::capture_geometry_changed(app, &label);
@@ -213,6 +229,7 @@ pub fn run() {
             event: tauri::WindowEvent::Destroyed,
             ..
         } if label == shell::MAIN_WINDOW => {
+            active_on_resize = false;
             run_log::record(kinshoko_core::diagnostics::LogEvent::WindowClosed {
                 window: kinshoko_core::diagnostics::WindowKind::Main,
             });
@@ -223,4 +240,15 @@ pub fn run() {
         }
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn resize_wakes_once_per_visible_run() {
+        let mut active = false;
+        let wakes = [false, true, true, true, false, false, true]
+            .map(|visible| super::resize_activated(&mut active, visible));
+        assert_eq!(wakes, [false, true, false, false, false, false, true]);
+    }
 }
