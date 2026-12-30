@@ -21,6 +21,7 @@ pub(super) fn write_record(
     translations: &tags::TranslationIndex,
     batch_created: &HashSet<String>,
     task: Option<&str>,
+    existing: Option<String>,
 ) -> Result<(ImportOutcome, Option<i64>), Error> {
     save::validate_folder(tx, &r.destination)?;
     let now = now_ms();
@@ -86,10 +87,6 @@ pub(super) fn write_record(
             eagle::Existing::New => {}
         }
     }
-    let existing: Option<String> = tx
-        .prepare_cached("SELECT id FROM image WHERE sha256 = ?1")?
-        .query_row([&r.sha], |row| row.get(0))
-        .optional()?;
     // 准备时判定为合并（没有暂存这份字节），到提交时那份原图却已被永久删除：不能插一条指向已删文件的
     // 记录，交回调用方用保留的字节重新暂存（#120）。
     if pending.is_none() && existing.is_none() {

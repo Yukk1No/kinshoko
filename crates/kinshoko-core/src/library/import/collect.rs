@@ -11,21 +11,46 @@ pub(in crate::library) fn contains_eagle(source: &ImportSource) -> bool {
 
 pub(super) fn collect(
     inner: &Inner,
-    path: &Path,
+    destination: &SaveDestination,
+    paths: &[PathBuf],
     files: &mut Vec<PathBuf>,
     report: &mut ImportReport,
 ) {
-    Scan::Collect(inner, files, report).walk(path, &mut Vec::new());
+    let mut scan = Scan::Collect(inner, destination, files, report);
+    let mut validated = false;
+    for path in paths {
+        // Ordinary inputs only stage private files. Check the on-disk identity once
+        // here, before every Eagle registration below, and again at publication.
+        let check = if validated {
+            save::validate_prepared
+        } else {
+            save::validate
+        };
+        if let Err(error) = check(inner, destination) {
+            scan.reject(
+                path,
+                ImportOutcome::read_failed(ImportItemError::TargetUnavailable(error)),
+            );
+            continue;
+        }
+        validated = true;
+        scan.walk(path, &mut Vec::new());
+    }
 }
 
 enum Scan<'a> {
     Probe,
-    Collect(&'a Inner, &'a mut Vec<PathBuf>, &'a mut ImportReport),
+    Collect(
+        &'a Inner,
+        &'a SaveDestination,
+        &'a mut Vec<PathBuf>,
+        &'a mut ImportReport,
+    ),
 }
 
 impl Scan<'_> {
     fn reject(&mut self, path: &Path, outcome: ImportOutcome) {
-        if let Self::Collect(_, _, report) = self {
+        if let Self::Collect(.., report) = self {
             report.items.push(ImportItem {
                 path: path.to_owned(),
                 outcome,
@@ -47,9 +72,16 @@ impl Scan<'_> {
                 ImportOutcome::read_failed(ImportItemError::BackupFolder),
             );
         } else if eagle::is_library(path) {
-            let Self::Collect(inner, files, report) = self else {
+            let Self::Collect(inner, destination, files, report) = self else {
                 return true;
             };
+            if let Err(error) = save::validate(inner, destination) {
+                self.reject(
+                    path,
+                    ImportOutcome::read_failed(ImportItemError::TargetUnavailable(error)),
+                );
+                return false;
+            }
             match eagle::collect(inner, path) {
                 Ok(collected) => {
                     report.from_eagle = true;
@@ -64,7 +96,7 @@ impl Scan<'_> {
                 }
             }
         } else if eagle::is_item(path) {
-            let Self::Collect(_, files, report) = self else {
+            let Self::Collect(.., files, report) = self else {
                 return true;
             };
             report.from_eagle = true;
@@ -74,7 +106,7 @@ impl Scan<'_> {
                 Err(e) => self.read_error(path, e),
                 Ok(meta) if meta.is_dir() => return self.directory(path, ancestry),
                 Ok(_) => {
-                    if let Self::Collect(_, files, _) = self {
+                    if let Self::Collect(.., files, _) = self {
                         files.push(path.to_owned());
                     }
                 }
@@ -135,7 +167,13 @@ fn probe_and_collection_skip_ancestor_links_but_revisit_siblings_after_changes()
     symlink(&images, root.join("alias")).unwrap();
     let mut files = Vec::new();
     let mut report = ImportReport::default();
-    collect(&library.inner, &root, &mut files, &mut report);
+    collect(
+        &library.inner,
+        &originals::untracked(&library.inner, None).destination,
+        &source.paths,
+        &mut files,
+        &mut report,
+    );
     assert_eq!(files, [root.join("alias/new.png"), images.join("new.png")]);
     assert!(!report.from_eagle);
     assert!(report.items.is_empty());
@@ -152,7 +190,13 @@ fn a_folder_removed_after_metadata_reports_its_missing_source() {
     std::fs::remove_dir(&path).unwrap();
 
     let mut report = ImportReport::default();
-    Scan::Collect(&library.inner, &mut Vec::new(), &mut report).directory(&path, &mut Vec::new());
+    Scan::Collect(
+        &library.inner,
+        &originals::untracked(&library.inner, None).destination,
+        &mut Vec::new(),
+        &mut report,
+    )
+    .directory(&path, &mut Vec::new());
     let [item] = report.items.as_slice() else {
         panic!("expected one rejected folder: {report:?}");
     };
@@ -232,9 +276,7 @@ pub(super) fn collect_batch(
         if let Some(item) = waiting.remove(&index) {
             let size = match &item {
                 Prepared::Done(..) => 0,
-                Prepared::Merge { record, .. } | Prepared::Staged { record, .. } => {
-                    record.size as u64
-                }
+                Prepared::Merge(record, ..) | Prepared::Staged(record, ..) => record.size as u64,
             };
             if !batch.is_empty() && bytes.saturating_add(size) > BATCH_BYTES {
                 waiting.insert(index, item);

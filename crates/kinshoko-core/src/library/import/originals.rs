@@ -10,21 +10,18 @@ pub(in crate::library) fn import_package_original(
     snapshot: package::ImageSnapshot,
     destination: Option<SaveDestination>,
 ) -> (ImportOutcome, bool) {
-    let (names, origin) = package_input(origin, snapshot, bytes.to_vec());
+    let (names, origin) = package_input(origin, snapshot);
     ingest_one(inner, bytes, names, origin, destination)
 }
 
 fn package_input(
     origin: package::PackageOrigin,
     snapshot: package::ImageSnapshot,
-    source: Vec<u8>,
-) -> ((String, String), Origin) {
+) -> ((String, String), Origin<'static>) {
     let names = (snapshot.original_name.clone(), origin.location.clone());
     let origin = Origin {
-        eagle: None,
         package: Some(package::PackageFacts { origin, snapshot }),
-        subscription: None,
-        source: MergeSource::Bytes(source),
+        ..Default::default()
     };
     (names, origin)
 }
@@ -38,15 +35,13 @@ pub(in crate::library) fn import_subscription_original(
 ) -> (ImportOutcome, bool) {
     let (original_name, location) = (page.original_name.clone(), page.location());
     let origin = Origin {
-        eagle: None,
-        package: None,
         subscription: Some(page),
-        source: MergeSource::Bytes(bytes.to_vec()),
+        ..Default::default()
     };
     ingest_one(inner, bytes, (original_name, location), origin, destination)
 }
 
-fn untracked(inner: &Inner, destination: Option<SaveDestination>) -> ImportContext {
+pub(super) fn untracked(inner: &Inner, destination: Option<SaveDestination>) -> ImportContext {
     ImportContext {
         destination: destination.unwrap_or_else(|| SaveDestination {
             library_id: inner.info.id.clone(),
@@ -63,18 +58,35 @@ fn untracked(inner: &Inner, destination: Option<SaveDestination>) -> ImportConte
 fn ingest_one(
     inner: &Inner,
     bytes: &[u8],
-    (original_name, location): (String, String),
-    origin: Origin,
+    names: (String, String),
+    origin: Origin<'_>,
     destination: Option<SaveDestination>,
 ) -> (ImportOutcome, bool) {
-    ingest(
+    let context = untracked(inner, destination);
+    complete(
+        inner,
+        prepare_memory(inner, bytes.into(), names, origin, &context),
+    )
+}
+
+fn prepare_memory(
+    inner: &Inner,
+    bytes: std::borrow::Cow<'_, [u8]>,
+    names: (String, String),
+    origin: Origin<'_>,
+    context: &ImportContext,
+) -> Prepared {
+    if let Err(error) = save::validate_prepared(inner, &context.destination) {
+        return Prepared::failed(ImportItemError::TargetUnavailable(error));
+    }
+    prepare(
         inner,
         bytes,
-        original_name,
-        location,
+        names,
+        false,
         origin,
         ImportOptions::default(),
-        untracked(inner, destination),
+        context,
     )
 }
 
@@ -89,25 +101,8 @@ impl crate::library::Library {
         let context = untracked(&self.inner, None);
         let mut prepared = Vec::with_capacity(batch.len());
         for (origin, bytes, snapshot) in batch {
-            if let Err(error) = save::validate_prepared(&self.inner, &context.destination) {
-                let outcome = ImportOutcome::read_failed(ImportItemError::TargetUnavailable(error));
-                prepared.push(Prepared::Done(outcome, false));
-                break;
-            }
-            // prepare borrows the bytes. Only a merge can need them after it returns.
-            let (names, origin) = package_input(origin, snapshot, Vec::new());
-            let mut item = prepare(
-                &self.inner,
-                &bytes,
-                names,
-                false,
-                origin,
-                ImportOptions::default(),
-                &context,
-            );
-            if let Prepared::Merge { source, .. } = &mut item {
-                *source = MergeSource::Bytes(bytes);
-            }
+            let (names, origin) = package_input(origin, snapshot);
+            let item = prepare_memory(&self.inner, bytes.into(), names, origin, &context);
             let failed = matches!(item, Prepared::Done(..));
             prepared.push(item);
             if failed {
@@ -171,11 +166,7 @@ pub(super) fn stage(
     let id = uuid::Uuid::new_v4().simple().to_string();
     let staging_path = format!("{STAGING_DIR}/{id}");
     let staging = inner.root.join(&staging_path);
-    let mut file = std::fs::File::options()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(&staging)?;
+    let mut file = std::fs::File::create_new(&staging)?;
     let result = (|| -> Result<(), ImportItemError> {
         file.lock()?;
         drop(gate);
@@ -267,6 +258,11 @@ pub(in crate::library) struct Pending {
 }
 
 impl Pending {
+    pub(super) fn discard(mut self, inner: &Inner) {
+        self.staging_file.take();
+        let _ = std::fs::remove_file(inner.root.join(self.staging_path));
+    }
+
     pub(super) fn insert(&self, conn: &rusqlite::Connection) -> rusqlite::Result<()> {
         conn.prepare_cached(
             "INSERT INTO import_pending (id, sha256, size, staging_path, rel_path,
@@ -326,6 +322,37 @@ mod batch_recovery_tests {
             "CREATE TRIGGER reject_middle BEFORE INSERT ON image WHEN NEW.original_name='batch-1.png'
              BEGIN SELECT RAISE(ABORT,'middle item rejected'); END;"
         )).unwrap();
+    }
+
+    #[test]
+    fn cancellation_before_publication_discards_every_stage() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("library");
+        let library = Library::create(&root, "batch").unwrap();
+        write_inputs(&root);
+        let mut batch = prepared(&library);
+        let cancel = Arc::new(AtomicBool::new(true));
+        for item in &mut batch {
+            let Prepared::Staged(record, ..) = item else {
+                panic!("missing stage")
+            };
+            record.cancel = Some(cancel.clone());
+        }
+        let results = complete_batch(&library.inner, batch);
+        assert!(
+            results
+                .iter()
+                .all(|(outcome, changed)| outcome.image_id().is_none() && !changed)
+        );
+        assert_eq!(
+            std::fs::read_dir(root.join(STAGING_DIR)).unwrap().count(),
+            0
+        );
+        assert!(
+            complete_batch(&library.inner, prepared(&library))
+                .iter()
+                .all(|(outcome, _)| matches!(outcome, ImportOutcome::Imported { .. }))
+        );
     }
 
     #[test]

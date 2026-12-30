@@ -1,7 +1,7 @@
 //! 导入的准备：读取、解码、哈希与暂存，按顺序提交前的每一项。
 use super::*;
 
-pub(super) fn ext(format: ImageFormat) -> &'static str {
+pub(in crate::library) fn ext(format: ImageFormat) -> &'static str {
     match format {
         ImageFormat::Jpeg => "jpg",
         ImageFormat::Png => "png",
@@ -33,74 +33,50 @@ pub(super) fn prepare_input(
     context: &ImportContext,
     capture: bool,
 ) -> Prepared {
-    let failed =
-        |reason: ImportItemError| Prepared::Done(ImportOutcome::read_failed(reason), false);
     if let Err(error) = save::validate_prepared(inner, &context.destination) {
-        return failed(ImportItemError::TargetUnavailable(error));
+        return Prepared::failed(ImportItemError::TargetUnavailable(error));
     }
     let eagle = if eagle::is_item(path) {
         match eagle::load(inner, path) {
             Ok(item) => Some(item),
-            Err(reason) => return Prepared::Done(ImportOutcome::read_failed(reason), false),
+            Err(reason) => return Prepared::Done(ImportOutcome::read_failed(reason)),
         }
     } else {
         None
     };
     let original = eagle.as_ref().map_or(path, |item| item.original.as_path());
-    let read_failed = |error: std::io::Error| {
-        let reason = if eagle.is_some() && error.kind() == std::io::ErrorKind::NotFound {
+    let (bytes, _read) = match read_source(original, context.cancel.as_deref(), |error| {
+        if eagle.is_some() && error.kind() == std::io::ErrorKind::NotFound {
             ImportItemError::EagleOriginalMissing
         } else {
             ImportItemError::source_read(error)
-        };
-        failed(reason)
-    };
-    let source = MergeSource::File {
-        path: original.to_path_buf(),
-        eagle: eagle.is_some(),
-    };
-    // 读进来的字节一直留到这一项准备完，先按文件大小占用读取预算。
-    let size = match std::fs::metadata(original) {
-        Ok(meta) => meta.len(),
-        Err(e) => return read_failed(e),
-    };
-    let Some(_read) = READ_BUDGET.acquire(size, context.cancel.as_deref()) else {
-        return failed(ImportItemError::Cancelled);
-    };
-    let bytes = match timed(|s| &mut s.read, || std::fs::read(original)) {
-        Ok(b) => b,
-        Err(e) => return read_failed(e),
+        }
+    }) {
+        Ok(input) => input,
+        Err(reason) => return Prepared::failed(reason),
     };
     if let Some(item) = &eagle
         && item.metadata.size != bytes.len() as u64
     {
-        return failed(ImportItemError::EagleSizeMismatch);
+        return Prepared::failed(ImportItemError::EagleSizeMismatch);
     }
-    let original_name = eagle
-        .as_ref()
-        .map(|item| item.metadata.name.clone())
-        .unwrap_or_else(|| {
-            path.file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        });
-    let location = match &eagle {
-        Some(item) => item.location.clone(),
-        None => std::path::absolute(path)
-            .unwrap_or_else(|_| path.to_path_buf())
-            .to_string_lossy()
-            .into_owned(),
+    let names = match &eagle {
+        Some(item) => (item.metadata.name.clone(), item.location.clone()),
+        None => {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let location = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+            (name.into_owned(), location.to_string_lossy().into_owned())
+        }
     };
     prepare(
         inner,
-        &bytes,
-        (original_name, location),
+        bytes.into(),
+        names,
         capture,
         Origin {
             eagle,
-            package: None,
-            subscription: None,
-            source,
+            path: Some(path),
+            ..Default::default()
         },
         options,
         context,
@@ -108,12 +84,13 @@ pub(super) fn prepare_input(
 }
 
 /// 原图从哪里来：普通文件（都为空）、Eagle 条目、参考组包或订阅。
-pub(super) struct Origin {
+#[derive(Default)]
+pub(super) struct Origin<'a> {
     pub(super) eagle: Option<eagle::Item>,
     pub(super) package: Option<package::PackageFacts>,
     pub(super) subscription: Option<SubscriptionPage>,
     /// 合并项若要重新暂存，从哪里再取这份字节。
-    pub(super) source: MergeSource,
+    pub(super) path: Option<&'a Path>,
 }
 
 /// Fixed destination and task-local journal are carried together through ingestion.
@@ -130,56 +107,68 @@ pub(super) struct ImportContext {
 /// 合并项提交时若要重新暂存，从哪里取字节。普通文件与 Eagle 条目重读原文件，不在等待提交时占着内存；
 /// 参考组包的原图在包里，逐张同步导入，直接保留这一份。
 pub(super) enum MergeSource {
-    File { path: PathBuf, eagle: bool },
+    File(PathBuf),
     Bytes(Vec<u8>),
 }
 
+// Budget and read the same open file, even if its name is replaced.
+fn read_source(
+    path: &Path,
+    cancel: Option<&AtomicBool>,
+    error: impl Fn(std::io::Error) -> ImportItemError,
+) -> Result<(Vec<u8>, BudgetPermit), ImportItemError> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(&error)?;
+    let size = file.metadata().map_err(&error)?.len();
+    let permit = READ_BUDGET
+        .acquire(size, cancel)
+        .ok_or(ImportItemError::Cancelled)?;
+    // Take uses the generic read loop without another file length probe. Read through EOF.
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(size as usize)
+        .map_err(|_| error(std::io::ErrorKind::OutOfMemory.into()))?;
+    timed(
+        |s| &mut s.read,
+        || file.take(u64::MAX).read_to_end(&mut bytes),
+    )
+    .map_err(error)?;
+    Ok((bytes, permit))
+}
+
 impl MergeSource {
-    /// 重新取字节，并核对仍是准备时那份内容。重读原文件时与准备线程一样先占用读取预算，
-    /// 调用方持有返回的占用直到暂存完。
-    pub(super) fn bytes(
+    pub(super) fn restage(
         self,
-        sha: &str,
-    ) -> Result<(Vec<u8>, Option<BudgetPermit>), ImportItemError> {
-        let (bytes, permit) = match self {
-            MergeSource::Bytes(bytes) => (bytes, None),
-            MergeSource::File { path, eagle } => {
-                let read_error = |error| {
-                    if eagle {
-                        ImportItemError::Io(error)
-                    } else {
-                        ImportItemError::source_read(error)
-                    }
-                };
-                let size = std::fs::metadata(&path).map_err(read_error)?.len();
-                let permit = READ_BUDGET.acquire(size, None);
-                (std::fs::read(path).map_err(read_error)?, permit)
-            }
+        inner: &Inner,
+        record: &Record,
+    ) -> Result<Pending, ImportItemError> {
+        // Owned package/subscription bytes cannot change while queued.
+        let path = match self {
+            Self::Bytes(bytes) => return stage(inner, &bytes, record),
+            Self::File(path) => path,
         };
-        if sha256_hex(&bytes) != sha {
+        let error = if record.eagle.is_some() {
+            ImportItemError::Io
+        } else {
+            ImportItemError::source_read
+        };
+        let (bytes, _permit) = read_source(&path, None, error)?;
+        if sha256_hex(&bytes) != record.sha {
             return Err(ImportItemError::OriginalChanged);
         }
-        Ok((bytes, permit))
+        stage(inner, &bytes, record)
     }
 }
 
 /// 准备好、等待按顺序提交的一项。
 pub(super) enum Prepared {
     /// 不用写资料库就有结果：读取失败、不支持的格式、跳过已删除的内容。
-    Done(ImportOutcome, bool),
+    Done(ImportOutcome),
     /// 同库已有字节相同的原图：不暂存，提交时只合并来源。轮到提交前那份原图若被永久删除，
     /// 提交时从 `source` 重新取字节暂存。
-    Merge {
-        record: Record,
-        source: MergeSource,
-        derivatives: Derivatives,
-    },
+    Merge(Record, MergeSource, Derivatives),
     /// 已暂存：提交时写 pending、发布原文件并提交。
-    Staged {
-        record: Record,
-        pending: Pending,
-        derivatives: Derivatives,
-    },
+    Staged(Record, Pending, Derivatives),
 }
 
 /// 导入时与校验像素同一次解码生成的派生图，进库后再保存进缓存。生成失败的那一份为空，
@@ -209,11 +198,14 @@ impl ImportedPalette {
 }
 
 impl Prepared {
+    pub(super) fn failed(reason: ImportItemError) -> Self {
+        Self::Done(ImportOutcome::read_failed(reason))
+    }
+
     /// 不再提交（任务取消）：撤回暂存文件。还没有 pending 记录，不需要别的善后。
     pub(super) fn discard(self, inner: &Inner) {
-        if let Prepared::Staged { mut pending, .. } = self {
-            pending.staging_file.take();
-            let _ = std::fs::remove_file(inner.root.join(&pending.staging_path));
+        if let Prepared::Staged(_, pending, _) = self {
+            pending.discard(inner);
         }
     }
 }
@@ -272,54 +264,24 @@ pub(super) fn prepare_workers(files: usize, cores: usize) -> (usize, usize) {
 /// the next is staged instead of waiting for it, and a commit can take a full batch at once.
 pub(super) const COMMIT_WINDOW: usize = 2 * BATCH_ITEMS;
 
-/// 让一份原图字节走完写入顺序（参考组包导入用），进库后保存占位图（#110）。
-/// 占位图是可重建缓存：生成失败不影响导入结果，打开资料库时的后台补齐会再试。
-pub(super) fn ingest(
-    inner: &Inner,
-    bytes: &[u8],
-    original_name: String,
-    location: String,
-    origin: Origin,
-    options: ImportOptions,
-    context: ImportContext,
-) -> (ImportOutcome, bool) {
-    if let Err(error) = save::validate_prepared(inner, &context.destination) {
-        return (
-            ImportOutcome::read_failed(ImportItemError::TargetUnavailable(error)),
-            false,
-        );
-    }
-    let prepared = prepare(
-        inner,
-        bytes,
-        (original_name, location),
-        false,
-        origin,
-        options,
-        &context,
-    );
-    complete(inner, prepared)
-}
-
 /// 完整解码（同时生成占位图）→ 哈希 → 同库暂存校验。pending、发布与提交留给 [`complete`]。
 pub(super) fn prepare(
     inner: &Inner,
-    bytes: &[u8],
+    input: std::borrow::Cow<'_, [u8]>,
     (original_name, location): (String, String),
     capture: bool,
-    origin: Origin,
+    origin: Origin<'_>,
     options: ImportOptions,
     context: &ImportContext,
 ) -> Prepared {
-    let failed =
-        |reason: ImportItemError| Prepared::Done(ImportOutcome::read_failed(reason), false);
+    let bytes = input.as_ref();
     if bytes.is_empty() {
-        return Prepared::Done(ImportOutcome::EmptyFile, false);
+        return Prepared::Done(ImportOutcome::EmptyFile);
     }
     let probed = match timed(|s| &mut s.decode, || inspect(bytes)) {
         Ok(Some(p)) => p,
-        Ok(None) => return Prepared::Done(ImportOutcome::Unsupported, false),
-        Err(reason) => return failed(ImportItemError::Undecodable(reason.to_string())),
+        Ok(None) => return Prepared::Done(ImportOutcome::Unsupported),
+        Err(reason) => return Prepared::failed(ImportItemError::Undecodable(reason.to_string())),
     };
     // 文件头有效不代表像素可读：发布前完整解码一遍，坏的作为可重试的读取失败。
     // 同一次解码顺带生成占位图（#120）与图片墙要用的网格缩略图（#123）：提交后不再重读原文件解码，
@@ -332,11 +294,11 @@ pub(super) fn prepare(
         .as_ref()
         .is_some_and(|c| c.load(Ordering::SeqCst))
     {
-        return failed(ImportItemError::Cancelled);
+        return Prepared::failed(ImportItemError::Cancelled);
     }
     let Some(decode) = budget::reserve_decode(&probed, context.cancel.as_deref()) else {
         // 任务已取消：这一项不会提交，不再解码。
-        return failed(ImportItemError::Cancelled);
+        return Prepared::failed(ImportItemError::Cancelled);
     };
     let mut sample = None;
     let mut derivatives = match timed(
@@ -362,11 +324,11 @@ pub(super) fn prepare(
                 palette: None,
             }
         }
-        Err(reason) => return failed(ImportItemError::Undecodable(reason.to_string())),
+        Err(reason) => return Prepared::failed(ImportItemError::Undecodable(reason.to_string())),
     };
     drop(decode);
-    let sha = timed(|s| &mut s.hash, || sha256_hex(bytes));
     drop(lane);
+    let sha = timed(|s| &mut s.hash, || sha256_hex(bytes));
     if let Some(sample) = sample
         && let Some(key) = crate::palette_cache::PaletteKey::from_sha256(&sha)
     {
@@ -378,14 +340,15 @@ pub(super) fn prepare(
     if let Some(facts) = &origin.package
         && facts.snapshot.sha256 != sha
     {
-        return failed(ImportItemError::PackageShaMismatch);
+        return Prepared::failed(ImportItemError::PackageShaMismatch);
     }
-    let rel_path = format!("{ORIGINALS_DIR}/{}/{sha}.{}", &sha[..2], ext(probed.format));
+    let format = ext(probed.format);
+    let rel_path = format!("{ORIGINALS_DIR}/{}/{sha}.{format}", &sha[..2]);
     let record = Record {
         id: uuid::Uuid::now_v7().simple().to_string(),
         sha,
         size: bytes.len() as i64,
-        format: ext(probed.format),
+        format,
         rel_path,
         width: probed.width,
         height: probed.height,
@@ -406,31 +369,30 @@ pub(super) fn prepare(
     // 在暂存前快速跳过；事务提交时再次核对，覆盖导入与永久删除并发的情况。
     if record.respects_deletion() {
         match skip_deleted(&inner.readers.get(), &record.sha) {
-            Ok(true) => return Prepared::Done(ImportOutcome::SkippedDeleted, false),
+            Ok(true) => return Prepared::Done(ImportOutcome::SkippedDeleted),
             Ok(false) => {}
-            Err(e) => return failed(ImportItemError::DeletionMemoryUnreadable(e)),
+            Err(e) => return Prepared::failed(ImportItemError::DeletionMemoryUnreadable(e)),
         }
     }
 
     // 同库已有相同散列的记录：先保留取源方式，提交前核对原文件，缺失时重新暂存。
-    if already_stored(inner, &record.sha)
-        && !(record.eagle.is_some()
-            && record.options.eagle_deleted_content == EagleDeletedContentChoice::AllowThisImport)
+    if !(record.eagle.is_some()
+        && record.options.eagle_deleted_content == EagleDeletedContentChoice::AllowThisImport)
+        && already_stored(inner, &record.sha)
     {
-        return Prepared::Merge {
-            record,
-            source: origin.source,
-            derivatives,
+        let source = match origin.path {
+            Some(path) => {
+                let original = record.eagle.as_ref().map_or(path, |item| &item.original);
+                MergeSource::File(original.to_owned())
+            }
+            None => MergeSource::Bytes(input.into_owned()),
         };
+        return Prepared::Merge(record, source, derivatives);
     }
 
     match timed(|s| &mut s.stage, || stage(inner, bytes, &record)) {
-        Ok(pending) => Prepared::Staged {
-            record,
-            pending,
-            derivatives,
-        },
-        Err(reason) => failed(reason),
+        Ok(pending) => Prepared::Staged(record, pending, derivatives),
+        Err(reason) => Prepared::failed(reason),
     }
 }
 
