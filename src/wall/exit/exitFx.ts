@@ -43,15 +43,27 @@ export function createExitFx(layer: HTMLElement, host = layer.parentElement ?? l
     fadeBatch(track, batch, fades, idle);
     idle();
   });
-  function cancelAll() {
-    peel.clear();
-    for (const cancel of fades.values()) cancel();
-    neighbors.clear();
+  let hint: exit.ExitTriggerHint | null = null;
+  function cancel(ids?: readonly string[]) {
+    if (!ids) hint = null;
+    peel.clear(ids);
+    for (const id of ids ?? fades.keys()) fades.get(id)?.();
+    neighbors.cancelPeels(ids && new Set(ids));
     idle();
   }
+  const cancelAll = () => cancel();
+  host.addEventListener(
+    "pointerdown",
+    (e) => {
+      const rect = host.getBoundingClientRect();
+      hint = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    },
+    { capture: true, passive: true, signal: peel.events.signal },
+  );
   document.addEventListener("visibilitychange", () => document.hidden && cancelAll(), peel.events);
   return {
-    play({ ids, intent, scroller, viewerOpen, trigger, scheduleReflow }: exit.ExitPlayOptions) {
+    play({ ids, intent, scroller, viewerOpen, trigger = hint, scheduleReflow }: exit.ExitPlayOptions) {
+      hint = null;
       if (peel.events.signal.aborted || !ids.length || !scroller || intent === "restore" || viewerOpen || reducedNow())
         return;
       const theme = resolveExitTheme(host);
@@ -75,17 +87,16 @@ export function createExitFx(layer: HTMLElement, host = layer.parentElement ?? l
       const started = [];
       const batch: Fade[] = [];
       for (const source of cards) {
-        if (!enabled || peel.size >= exit.MAX_PEEL_CONCURRENT) batch.push({ card: source, offset });
-        else {
-          // GPU ownership ends at the canvas. Never retain a detached source image or its React tree.
+        if (enabled && peel.size < exit.MAX_PEEL_CONCURRENT) {
           const { img, badges, ...card } = source;
+          // GPU ownership ends at the canvas. Never retain a detached source image or its React tree.
           const snapshot = { ...card, badges: [], canvas: renderCardSnapshotCanvas(source) };
           if (peel.addCard({ ...params, snapshot })) {
-            started.push({ ...snapshot, startedAt });
+            started.push({ ...card, startedAt });
             if (badges.length) batch.push({ card: source, offset, badgesOnly: true });
-            else fades.get(source.id)?.();
+            else fades.get(card.id)?.();
           } else batch.push({ card: { ...snapshot, badges }, offset });
-        }
+        } else batch.push({ card: source, offset });
       }
       fadeBatch(track, batch, fades, idle);
       if (!started.length) return;
@@ -100,18 +111,11 @@ export function createExitFx(layer: HTMLElement, host = layer.parentElement ?? l
       peel.render(startedAt, rect.width, rect.height, baseScrollTop);
       raf ||= requestAnimationFrame(tick);
     },
-    cancel(ids: readonly string[]) {
-      for (const id of ids) {
-        peel.removeCard(id);
-        fades.get(id)?.();
-      }
-      neighbors.cancelPeels(new Set(ids));
-      idle();
-    },
+    cancel,
     cancelAll,
     dispose() {
-      cancelAll();
       peel.dispose();
+      cancelAll();
     },
     stats() {
       const activeFades = track.querySelectorAll(".wall-exit-fade").length;

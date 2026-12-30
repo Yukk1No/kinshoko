@@ -225,8 +225,8 @@ export class PeelGlRenderer {
     entry.snapshot.canvas.width = entry.snapshot.canvas.height = 0;
     if (!this.size) this.canvas.remove();
   }
-  clear() {
-    for (const id of this.cards.keys()) this.removeCard(id);
+  clear(ids: Iterable<string> = this.cards.keys()) {
+    for (const id of ids) this.removeCard(id);
   }
   dispose() {
     this.clear();

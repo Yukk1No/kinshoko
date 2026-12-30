@@ -51,27 +51,18 @@ export function resolveExitTheme(host: HTMLElement): ExitTheme {
     "position:absolute;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none;" +
     "color:var(--surface);background-color:var(--card);border-color:var(--veil);";
   host.appendChild(probe);
-  let surfaceRaw = "";
-  let cardRaw = "";
-  let veilRaw = "";
   try {
-    const cs = getComputedStyle(probe);
-    surfaceRaw = cs.color;
-    cardRaw = cs.backgroundColor;
-    veilRaw = cs.borderTopColor || cs.borderColor;
+    const { color, backgroundColor, borderTopColor, borderColor } = getComputedStyle(probe);
+    const veil = borderTopColor || borderColor;
+    const surface = parseCssRgb(color);
+    const dark = surface ? relativeLuminance(surface) < 0.45 : fallbackDark();
+    return {
+      dark,
+      surfaceRgb: surface ?? (dark ? NIGHT_SURFACE : DAY_SURFACE),
+      cardCss: parseCssRgb(backgroundColor) ? backgroundColor : dark ? NIGHT_CARD : DAY_CARD,
+      veilCss: parseCssRgb(veil) ? veil : dark ? NIGHT_VEIL : DAY_VEIL,
+    };
   } finally {
     probe.remove();
   }
-
-  const parsedSurface = parseCssRgb(surfaceRaw);
-  const dark = parsedSurface ? relativeLuminance(parsedSurface) < 0.45 : fallbackDark();
-  const parsedCard = parseCssRgb(cardRaw);
-  const parsedVeil = parseCssRgb(veilRaw);
-
-  return {
-    dark,
-    surfaceRgb: parsedSurface ?? (dark ? NIGHT_SURFACE : DAY_SURFACE),
-    cardCss: parsedCard ? cardRaw : dark ? NIGHT_CARD : DAY_CARD,
-    veilCss: parsedVeil ? veilRaw : dark ? NIGHT_VEIL : DAY_VEIL,
-  };
 }
