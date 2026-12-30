@@ -145,3 +145,15 @@ fn browsing_populates_local_summaries_and_only_valid_detail_advances_the_ttl() {
     assert_eq!(fresh.followed, Some(true));
     assert_eq!(detail_calls.load(Ordering::Relaxed), 3);
 }
+
+#[test]
+fn incomplete_payload_never_becomes_json() {
+    let partial = ureq::Response::new(206, "Partial Content", "{}").unwrap();
+    assert!(json(partial).is_none());
+}
+
+#[test]
+fn incomplete_payload_at_json_limit_is_not_eof() {
+    let body = format!("{}{{}}x", " ".repeat(16 * 1024 * 1024 - 2));
+    assert!(json(ureq::Response::new(200, "OK", &body).unwrap()).is_none());
+}

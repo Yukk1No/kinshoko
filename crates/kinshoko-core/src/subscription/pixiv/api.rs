@@ -26,7 +26,13 @@ const ACCEPT_LANGUAGE: &str = "zh-cn";
 
 /// 读 JSON 回应；读不懂时为空。
 pub(super) fn json(response: ureq::Response) -> Option<Value> {
-    serde_json::from_reader(response.into_reader().take(16 * 1024 * 1024)).ok()
+    if response.status() == 206 {
+        return None;
+    }
+    // Probe one byte past the limit so Take cannot manufacture a valid EOF.
+    let mut reader = response.into_reader().take(16 * 1024 * 1024 + 1);
+    let value = serde_json::from_reader(std::io::BufReader::new(&mut reader)).ok()?;
+    (reader.limit() > 0).then_some(value)
 }
 
 pub(super) fn agent() -> ureq::Agent {
@@ -38,6 +44,7 @@ pub(super) fn agent_builder() -> ureq::AgentBuilder {
         .redirects(0)
         .timeout_connect(Duration::from_secs(20))
         .timeout_read(Duration::from_secs(60))
+        .timeout_write(Duration::from_secs(60))
 }
 
 impl From<AuthError> for SourceError {
@@ -269,7 +276,7 @@ impl PixivSource {
             if matches!(result, Err(SourceError::LoginExpired)) {
                 self.requests
                     .account
-                    .reject_session(self.epoch, &session.access_token, retry)?;
+                    .reject_session(self.epoch, &session, retry)?;
                 if !retry {
                     continue;
                 }
