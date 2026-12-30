@@ -849,6 +849,7 @@ fn browse_reads_only_the_scope_chain_and_fails_closed_on_nested_cycles() {
                 limit: 10,
                 known_placeholders: vec![],
                 stack_sets: false,
+                ..Default::default()
             },
             false,
         )

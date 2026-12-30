@@ -7,10 +7,12 @@ use crate::backup::{BackupError, RestoreProblem, RoundTripProblem, SourceProblem
 use crate::desktop::{CaptureError, PinError};
 use crate::interface_lang::InterfaceLanguageError;
 use crate::library::{
-    Error as LibraryError, OriginalCheckProblem, SharePackageError, TableCheckProblem,
+    ColorQueryError, Error as LibraryError, OriginalCheckProblem, SharePackageError,
+    TableCheckProblem,
 };
+use crate::palette_cache::CacheError;
 use crate::reference_groups::GroupError;
-use crate::session::WorkspaceLensError;
+use crate::session::{PaletteAccessError, WorkspaceLensError};
 use crate::shortcuts::ShortcutProblem;
 use crate::subscription::StoreError;
 use crate::subscription::pixiv::ProfileError;
@@ -45,10 +47,29 @@ fn check_library(name: String, cause: impl Into<ErrorKind>) -> ErrorKind {
 }
 
 project_error!(WorkspaceLensError as E {
-    forward { Device, Catalog }
+    forward { Device, Catalog, Palettes }
     map {
         E::LensStale(stale) => LibraryError::from(stale).into(),
         E::CursorExpired => LibraryError::CursorExpired.into(),
+    }
+});
+
+project_error!(PaletteAccessError as E { forward { Workspace, Cache } });
+
+/// 色卡缓存可以重建：不论打不开、读不出还是写不进，界面都只说暂时用不了。
+impl From<CacheError> for ErrorKind {
+    fn from(error: CacheError) -> Self {
+        Self::PalettesUnavailable {
+            detail: error.to_string(),
+        }
+    }
+}
+
+project_error!(ColorQueryError as E {
+    map {
+        E::TooMany { limit, .. } => Self::TooManyColors { limit },
+        // 没有颜色时调用方跳过筛选，不会走到这里。
+        e @ E::Empty => Self::Message { message: e.to_string() },
     }
 });
 

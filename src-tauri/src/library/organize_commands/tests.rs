@@ -1,5 +1,5 @@
 //! 整理与永久删除失败时送到界面的错误代码、运行日志的原文与写入通知（#869）。
-//! 测试里没有装配桌面插件，参考组一律“还没准备好”；只写活动资料库 A，不切换可写句柄。
+//! 仅在需要核对参考组时装配桌面状态；命令只向活动资料库 A 取可写句柄。
 
 use serde_json::{Value, json};
 
@@ -64,18 +64,20 @@ fn edit_checks_visibility_and_announces_only_a_write() {
 }
 
 /// 参考组还没准备好：单张预览报“无法核对参考组”并附原因，清空回收站的预览与执行直接报没准备好；
-/// 都不发通知。
+/// 都不发通知。参考组就绪后重试，只有确认删除才发写入通知。
 #[test]
 fn deletion_waits_for_reference_groups() {
     let fixture = fixture();
     let library_id = || fixture.library_id.clone();
     let trashed = || vec![fixture.ids[0].clone()];
-    let error = run(preview_permanent_delete(
-        fixture.handle(),
-        library_id(),
-        trashed(),
-    ))
-    .unwrap_err();
+    let preview = || {
+        run(preview_permanent_delete(
+            fixture.handle(),
+            library_id(),
+            trashed(),
+        ))
+    };
+    let error = preview().unwrap_err();
     assert_eq!(
         rejected(&error),
         (
@@ -98,25 +100,44 @@ fn deletion_waits_for_reference_groups() {
     .unwrap_err();
     assert_eq!(rejected(&error), not_ready());
     assert_eq!(fixture.writes(), 0);
+
+    attach_group_using_trashed_image(&fixture);
+    let preview = preview().unwrap();
+    assert_eq!(preview.image_ids, trashed());
+    assert_eq!(preview.groups[0].image_ids, trashed());
+    let batch = run(preview_permanent_delete_batch(
+        fixture.handle(),
+        vec![target(&fixture, &fixture.library_id)],
+    ))
+    .unwrap();
+    assert_eq!(batch[0].preview.as_ref(), Some(&preview));
+    assert_eq!(fixture.writes(), 0);
+    run(permanent_delete(
+        fixture.handle(),
+        library_id(),
+        preview.image_ids,
+        preview.token,
+    ))
+    .unwrap();
+    assert_eq!(fixture.writes(), 1);
+    assert!(matches!(
+        fixture.writer().image(&fixture.ids[0]),
+        Err(kinshoko_core::library::Error::UnknownImage)
+    ));
 }
 
-#[test]
-fn empty_trash_preview_only_names_currently_visible_images_and_groups() {
+fn attach_group_using_trashed_image(fixture: &CommandFixture) {
     use kinshoko_core::desktop::{CaptureHistory, SavedPin};
     use kinshoko_core::library::ReferenceImage;
     use kinshoko_core::reference_groups::Desk;
 
-    let fixture = fixture();
     let dir = fixture._dir.path();
-    let state = fixture.app.state::<LibraryState>();
     let a = &fixture.library_id;
     let groups = ReferenceGroups::open(&dir.join("groups")).unwrap();
     let mut history = CaptureHistory::open(&dir.join("captures")).unwrap();
     let mut desk = Desk::open(dir, groups.clone(), &mut history).unwrap();
-    let hidden = &fixture.ids[0];
-    let visible = &fixture.ids[1];
     let image = ReferenceImage {
-        id: hidden.clone(),
+        id: fixture.ids[0].clone(),
         width: 4,
         height: 4,
         sealed: false,
@@ -127,9 +148,20 @@ fn empty_trash_preview_only_names_currently_visible_images_and_groups() {
     fixture.app.manage(crate::desktop::DesktopState::new(
         history,
         desk,
-        groups.clone(),
+        groups,
         dir.join("captures"),
     ));
+}
+
+#[test]
+fn empty_trash_preview_only_names_currently_visible_images_and_groups() {
+    let fixture = fixture();
+    attach_group_using_trashed_image(&fixture);
+    let dir = fixture._dir.path();
+    let state = fixture.app.state::<LibraryState>();
+    let a = &fixture.library_id;
+    let hidden = &fixture.ids[0];
+    let visible = &fixture.ids[1];
     let writer = state
         .session
         .with_libraries(|device| device.switch(a))
@@ -178,6 +210,7 @@ fn empty_trash_preview_only_names_currently_visible_images_and_groups() {
     let after = preview();
     assert_eq!(after.image_ids, std::slice::from_ref(visible));
     assert!(after.groups.is_empty());
+    let writes = fixture.writes();
     let expected = run(preview_permanent_delete(
         fixture.handle(),
         a.clone(),
@@ -185,6 +218,7 @@ fn empty_trash_preview_only_names_currently_visible_images_and_groups() {
     ))
     .unwrap();
     assert_eq!(after, expected);
+    assert_eq!(fixture.writes(), writes);
     let batch = run(preview_empty_trash_batch(
         fixture.handle(),
         vec![a.clone(), other.info().id, "missing".into()],
@@ -205,6 +239,7 @@ fn empty_trash_preview_only_names_currently_visible_images_and_groups() {
     let subset = run(preview_empty_trash_batch(fixture.handle(), vec![a.clone()])).unwrap();
     assert_eq!(subset.len(), 1);
     assert_eq!(subset[0].library_id, *a);
+    assert_eq!(fixture.writes(), writes);
 }
 
 /// 跨资料库：每个资料库各报各的原因，整条命令照常返回；全部失败时不发通知。

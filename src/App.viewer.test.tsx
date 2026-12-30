@@ -456,6 +456,6 @@ describe("主窗口", () => {
     await waitFor(() => expect(sent("unregister_library")).toEqual([{ libraryId: "L2" }]));
     fireEvent.click(screen.getByRole("button", { name: "完成" }));
     expect(await screen.findByRole("button", { name: "新建图库" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "打开图库" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "打开 Kinshoko 图库" })).toBeTruthy();
   });
 });

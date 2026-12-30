@@ -104,6 +104,8 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let update = match save {
             SaveField::Opacity => super::PinSave::opacity(&live.key, live.pin.opacity),
             SaveField::Placement | SaveField::Turn(_) => {
+                // A drag back to the same target is still a new placement.
+                live.layout_offer = None;
                 let mut update = super::PinSave::placement(&live.key, live.pin.placement);
                 if let SaveField::Turn(trace) = save {
                     update.trace = trace;
@@ -591,7 +593,9 @@ mod tests {
             assert_eq!(o.shell.slot_rect(ID, 1), None);
             assert_eq!(o.shell.pointer_target(500, 220), None);
             o.tick(now + SWAP_TIMEOUT);
-            assert!(!o.views(now + SWAP_TIMEOUT)[0].still);
+            let view = &o.views(now + SWAP_TIMEOUT)[0];
+            assert!(view.presented.is_none());
+            assert!(!view.layout_ready);
             o.shell.fail_commit = false;
             o.frame(Frame::at_home(pin, Look::default()), now + SWAP_TIMEOUT);
             o.drawn(ID, Ok(None));
@@ -627,6 +631,34 @@ mod tests {
     }
 
     #[test]
+    fn queued_layout_rejects_a_failed_redraw_until_the_next_success() {
+        let (mut o, pin, now) = shown();
+        let mut target = pin.clone();
+        target.placement.x += 100;
+        let token = uuid::Uuid::from_u128(1);
+        let before = std::slice::from_ref(&pin);
+        let next = std::slice::from_ref(&target);
+        let mut refresh = Frame::at_home(pin.clone(), Look::default());
+        refresh.geometry = false;
+        refresh.look.dark = true;
+
+        // 已有排版预览，执行前收到只改外观的帧。
+        assert!(o.views(now)[0].layout_ready);
+        let window = o.shell.window(ID);
+        o.frame(refresh.clone(), now);
+        o.drawn(ID, Err("draw".into()));
+        assert_eq!(o.shell.window(ID), window);
+        assert!(o.views(now)[0].presented.is_none());
+        assert!(!o.place_layout(token, before, next, now));
+        assert_eq!(o.shown(ID, now), pin.rect());
+
+        o.frame(refresh, now);
+        o.drawn(ID, Ok(None));
+        assert!(o.place_layout(token, before, next, now));
+        assert_eq!(o.shown(ID, now), target.rect());
+    }
+
+    #[test]
     fn left_half_uses_the_presented_flip_while_writeback_is_blocked() {
         let (mut o, saved, now) = shown();
         let shown = saved.rect();
@@ -637,14 +669,17 @@ mod tests {
         let mut flipped = saved.clone();
         flipped.turn(Turn::FlipHorizontal);
         o.frame(Frame::at_home(flipped, Look::default()), now);
-        assert!(!o.views(now)[0].still);
+        assert!(o.views(now)[0].presented.is_none());
         o.drawn(ID, Ok(None));
-        let (_, presented) = o.presented_pin(ID).unwrap();
+        let view = &o.views(now)[0];
+        let (_, presented) = view.presented.as_ref().unwrap();
         assert_eq!(saved.reference_region(shown, left).unwrap().x, 0);
-        assert_eq!(presented.reference_region(shown, left).unwrap().x, 200);
+        assert_eq!(
+            presented.reference_region(view.content, left).unwrap().x,
+            200
+        );
         o.frame(Frame::at_home(saved, Look::default()), now);
         o.drawn(ID, Err("draw".into()));
-        assert!(!o.views(now)[0].still);
-        assert!(o.presented_pin(ID).is_none());
+        assert!(o.views(now)[0].presented.is_none());
     }
 }

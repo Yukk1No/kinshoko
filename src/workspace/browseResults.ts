@@ -43,7 +43,8 @@ export type BrowseInvalidationEvent =
   | { kind: "lensChanged"; keepSelection: boolean }
   | { kind: "safeConfirmed"; on: boolean; keepSelection: boolean }
   | { kind: "scopeChanged" }
-  | { kind: "conditionsChanged" };
+  | { kind: "conditionsChanged" }
+  | { kind: "colorsChanged" };
 
 /** 模块内部接受的全部事实：调用方报的失效，加上状态读取与状态快照。 */
 export type BrowseResultsEvent =

@@ -135,6 +135,12 @@ mod library_maintenance;
 mod model_package;
 #[path = "organize.rs"]
 mod organize;
+#[path = "palette_fill.rs"]
+mod palette_fill;
+#[path = "palette_query.rs"]
+mod palette_query;
+#[path = "palette_task.rs"]
+mod palette_task;
 #[path = "pin_geometry.rs"]
 mod pin_geometry;
 #[path = "pin_menu.rs"]

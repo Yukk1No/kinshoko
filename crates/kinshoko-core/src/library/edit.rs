@@ -239,18 +239,18 @@ pub(super) fn move_to_folder(
         .collect();
     let folder_id = folder_id.to_owned();
     let from = from.map(str::to_owned);
-    let changed = ids.clone();
     let mode = inner.safe();
     // 加入文件夹不接收回收站里的图，移出原归属前要在同一事务里核对整批。
     let lens = format!("image.deleted_at IS NULL AND ({})", lens::lens_filter(mode));
     inner.commit(move |tx, effects| {
-        effects.list_stale();
-        effects.images(changed);
         for id in &ids {
             lens::require_visible(tx, &lens, id)?;
         }
         super::capture_move::require_unreserved(tx, &ids)?;
-        folders::ensure_folder(tx, &folder_id)?;
+        // Nonempty batches check the target in place() before changing any membership.
+        if ids.is_empty() {
+            folders::ensure_folder(tx, &folder_id)?;
+        }
         // 整批只展开一次，目标在这一支里时保留它。
         let mut branch = HashSet::new();
         if let Some(from) = &from {
@@ -288,6 +288,10 @@ pub(super) fn move_to_folder(
                 });
             }
         }
+        if !moves.is_empty() {
+            effects.list_stale();
+            effects.images(moves.iter().map(|moved| moved.image_id.clone()));
+        }
         Ok(moves)
     })
 }
@@ -296,15 +300,18 @@ pub(super) fn move_to_folder(
 fn place(conn: &Connection, folder_id: &str, image_id: &str) -> Result<FolderPlace, Error> {
     let mut stmt = conn.prepare_cached(
         "SELECT (SELECT added_at FROM folder_member WHERE folder_id = ?1 AND image_id = ?2),
-                (SELECT member FROM folder_decision WHERE folder_id = ?1 AND image_id = ?2)",
+                (SELECT member FROM folder_decision WHERE folder_id = ?1 AND image_id = ?2)
+         FROM folder WHERE id = ?1",
     )?;
-    Ok(stmt.query_row(params![folder_id, image_id], |row| {
+    stmt.query_row(params![folder_id, image_id], |row| {
         Ok(FolderPlace {
             folder_id: folder_id.to_owned(),
             added_at: row.get(0)?,
             decided: row.get(1)?,
         })
-    })?)
+    })
+    .optional()?
+    .ok_or(Error::UnknownFolder)
 }
 
 /// 只看这张图已有的归属，连同原来的人工决定一起读出。
@@ -339,44 +346,80 @@ fn leaving(
 /// 撤销 [`move_to_folder`]：动过的归属连同放入时刻和“画师决定过”的记录都回到之前的样子，
 /// 之后 Eagle 重导与没移过时一样。原来所在的文件夹已经删除时整批不做；目标文件夹已删除时不用再移出。
 pub(super) fn undo_folder_move(inner: &Inner, moves: &[FolderMove]) -> Result<(), Error> {
-    let moves = moves.to_vec();
+    restore_folder_moves(inner, moves.to_vec()).map(|_| ())
+}
+
+impl super::Library {
+    /// Like [`Self::undo_folder_move`], returning whether any membership or decision changed.
+    pub fn undo_folder_move_with_changes(&self, moves: Vec<FolderMove>) -> Result<bool, Error> {
+        restore_folder_moves(&self.inner, moves)
+    }
+}
+
+fn restore_folder_moves(inner: &Inner, moves: Vec<FolderMove>) -> Result<bool, Error> {
     let ids: Vec<String> = moves.iter().map(|moved| moved.image_id.clone()).collect();
     let lens = lens::lens_filter(inner.safe());
     inner.commit(move |tx, effects| {
-        effects.list_stale();
-        effects.images(ids.clone());
         for id in &ids {
             lens::require_visible(tx, &lens, id)?;
         }
         super::capture_move::require_unreserved(tx, &ids)?;
-        for FolderMove { image_id, before } in &moves {
+        let mut changed = Vec::new();
+        for FolderMove { image_id, before } in moves {
+            let mut restored = false;
             for was in before {
-                let folder = params![was.folder_id, image_id];
-                tx.prepare_cached("DELETE FROM folder_member WHERE folder_id = ?1 AND image_id = ?2")?
-                    .execute(folder)?;
-                tx.prepare_cached("DELETE FROM folder_decision WHERE folder_id = ?1 AND image_id = ?2")?
-                    .execute(folder)?;
-                match folders::ensure_folder(tx, &was.folder_id) {
-                    Err(Error::UnknownFolder) if was.added_at.is_none() => continue,
-                    exists => exists?,
-                }
-                if let Some(added_at) = was.added_at {
-                    tx.prepare_cached(
-                        "INSERT INTO folder_member (folder_id, image_id, added_at) VALUES (?1, ?2, ?3)",
-                    )?
-                    .execute(params![was.folder_id, image_id, added_at])?;
-                }
-                if let Some(member) = was.decided {
-                    // 撤销恢复已有决定。图进了回收站也要保留，不能套用新加入时的过滤条件。
-                    tx.prepare_cached(
-                        "INSERT INTO folder_decision (folder_id, image_id, member) VALUES (?1, ?2, ?3)",
-                    )?
-                    .execute(params![was.folder_id, image_id, member])?;
-                }
+                restored |= restore_place(tx, &image_id, &was)?;
+            }
+            if restored {
+                changed.push(image_id);
             }
         }
-        Ok(())
+        let wrote = !changed.is_empty();
+        if wrote {
+            effects.list_stale();
+            effects.images(changed);
+        }
+        Ok(wrote)
     })
+}
+
+fn restore_place(conn: &Connection, image_id: &str, was: &FolderPlace) -> Result<bool, Error> {
+    let current = match place(conn, &was.folder_id, image_id) {
+        Err(Error::UnknownFolder) if was.added_at.is_none() => return Ok(false),
+        result => result?,
+    };
+    let folder = params![was.folder_id, image_id];
+    // Only a membership change should fire the list revision triggers.
+    if current.added_at != was.added_at {
+        if current.added_at.is_some() {
+            conn.prepare_cached(
+                "DELETE FROM folder_member WHERE folder_id = ?1 AND image_id = ?2",
+            )?
+            .execute(folder)?;
+        }
+        if let Some(added_at) = was.added_at {
+            conn.prepare_cached(
+                "INSERT INTO folder_member (folder_id, image_id, added_at) VALUES (?1, ?2, ?3)",
+            )?
+            .execute(params![was.folder_id, image_id, added_at])?;
+        }
+    }
+    if current.decided != was.decided {
+        if current.decided.is_some() {
+            conn.prepare_cached(
+                "DELETE FROM folder_decision WHERE folder_id = ?1 AND image_id = ?2",
+            )?
+            .execute(folder)?;
+        }
+        if let Some(member) = was.decided {
+            // 撤销恢复已有决定。图进了回收站也要保留，不能套用新加入时的过滤条件。
+            conn.prepare_cached(
+                "INSERT INTO folder_decision (folder_id, image_id, member) VALUES (?1, ?2, ?3)",
+            )?
+            .execute(params![was.folder_id, image_id, member])?;
+        }
+    }
+    Ok(current != *was)
 }
 
 /// 返回是否有图因分级改变跨过安全模式范围 `scope`（被安全模式封印或放出）。
@@ -539,10 +582,158 @@ pub(super) fn detail(conn: &Connection, lens: &str, id: &str) -> Result<ImageDet
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::{Library, LibraryEvent};
+
+    fn folder_library() -> (tempfile::TempDir, Library, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::create(&dir.path().join("lib"), "test").unwrap();
+        library.inner.commit(|tx, _| {
+            tx.execute_batch("INSERT INTO image
+                (id, sha256, size, format, rel_path, width, height, orientation, original_name, imported_at)
+                VALUES ('a', 'hash-a', 1, 'png', 'a.png', 1, 1, 1, 'a.png', 0),
+                       ('b', 'hash-b', 1, 'png', 'b.png', 1, 1, 1, 'b.png', 0)")?;
+            Ok(())
+        }).unwrap();
+        let folder = library.create_folder("target", None).unwrap();
+        (dir, library, folder)
+    }
+
+    #[test]
+    fn folder_move_already_at_target_is_silent() {
+        let (_dir, library, folder) = folder_library();
+        let ids = ["a".to_owned()];
+        library.move_to_folder(&ids, &folder, None).unwrap();
+        let revision = library.provider_revision().unwrap();
+        let events = library.events();
+
+        assert_eq!(library.move_to_folder(&ids, &folder, None).unwrap(), []);
+        assert_eq!(library.move_to_folder(&[], &folder, None).unwrap(), []);
+        library.undo_folder_move(&[]).unwrap();
+        assert!(matches!(
+            library.move_to_folder(&[], "missing", None),
+            Err(Error::UnknownFolder)
+        ));
+        assert_eq!(library.provider_revision().unwrap(), revision);
+        assert_eq!(events.try_iter().collect::<Vec<_>>(), []);
+    }
+
+    #[test]
+    fn folder_move_undo_replay_keeps_the_restored_revision() {
+        let (_dir, library, folder) = folder_library();
+        let source = library.create_folder("source", None).unwrap();
+        let ids = ["a".to_owned()];
+        library.move_to_folder(&ids, &source, None).unwrap();
+        let moves = library
+            .move_to_folder(&ids, &folder, Some(&source))
+            .unwrap();
+        library.undo_folder_move(&moves).unwrap();
+        assert_eq!(library.image("a").unwrap().folders[0].id, source);
+        let revision = library.provider_revision().unwrap();
+        let events = library.events();
+
+        library.undo_folder_move(&moves).unwrap();
+        assert_eq!(library.provider_revision().unwrap(), revision);
+        assert_eq!(events.try_iter().collect::<Vec<_>>(), []);
+    }
+
+    #[test]
+    fn folder_move_notifies_only_changed_images_once() {
+        let (_dir, library, folder) = folder_library();
+        let ids = ["a".to_owned(), "b".to_owned(), "b".to_owned()];
+        let first = library.move_to_folder(&ids[..1], &folder, None).unwrap();
+        let events = library.events();
+        let library_id = library.info().id.clone();
+        let expected = [
+            LibraryEvent::ListStale {
+                library_id: library_id.clone(),
+            },
+            LibraryEvent::ImagesChanged {
+                library_id,
+                image_ids: vec!["b".into()],
+            },
+        ];
+
+        let mut moves = library.move_to_folder(&ids, &folder, None).unwrap();
+        assert_eq!(moves.len(), 1);
+        assert_eq!(moves[0].image_id, "b");
+        assert_eq!(events.try_iter().collect::<Vec<_>>(), expected);
+
+        library.undo_folder_move(&first).unwrap();
+        let events = library.events();
+        moves.extend(first);
+        library.undo_folder_move(&moves).unwrap();
+        assert_eq!(events.try_iter().collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn folder_move_undo_restores_only_the_decision_without_rewriting_membership() {
+        let (_dir, library, folder) = folder_library();
+        let ids = ["a".to_owned()];
+        // A restored Eagle membership follows reimport until the artist explicitly drops it here.
+        let original = [FolderMove {
+            image_id: ids[0].clone(),
+            before: vec![FolderPlace {
+                folder_id: folder.clone(),
+                added_at: Some(7),
+                decided: None,
+            }],
+        }];
+        library.undo_folder_move(&original).unwrap();
+        let revision = library.provider_revision().unwrap();
+        library
+            .edit(
+                &ids,
+                &[ImageEdit::AddToFolder {
+                    folder_id: folder.clone(),
+                }],
+            )
+            .unwrap();
+
+        let events = library.events();
+        library.undo_folder_move(&original).unwrap();
+        assert_eq!(library.provider_revision().unwrap(), revision);
+        assert!(matches!(
+            events.try_recv(),
+            Ok(LibraryEvent::ListStale { .. })
+        ));
+        assert!(
+            matches!(events.try_recv(), Ok(LibraryEvent::ImagesChanged { image_ids, .. }) if image_ids == ids)
+        );
+        assert!(events.try_recv().is_err());
+        let other = library.create_folder("other", None).unwrap();
+        let moved = library.move_to_folder(&ids, &other, Some(&folder)).unwrap();
+        assert_eq!(moved[0].before[0], original[0].before[0]);
+    }
+
+    #[test]
+    fn folder_move_undo_rolls_back_before_retrying_a_missing_source_folder() {
+        let (_dir, library, folder) = folder_library();
+        let source = library.create_folder("source", None).unwrap();
+        let ids = ["a".to_owned(), "b".to_owned()];
+        library.move_to_folder(&ids[1..], &source, None).unwrap();
+        let moves = library
+            .move_to_folder(&ids, &folder, Some(&source))
+            .unwrap();
+        let deleted = library.delete_folder(&source).unwrap();
+        let revision = library.provider_revision().unwrap();
+        let events = library.events();
+
+        assert!(matches!(
+            library.undo_folder_move(&moves),
+            Err(Error::UnknownFolder)
+        ));
+        assert_eq!(library.provider_revision().unwrap(), revision);
+        assert_eq!(events.try_iter().collect::<Vec<_>>(), []);
+        assert_eq!(library.image("a").unwrap().folders[0].id, folder);
+
+        library.restore_folder(deleted).unwrap();
+        library.undo_folder_move(&moves).unwrap();
+        assert!(library.image("a").unwrap().folders.is_empty());
+        assert_eq!(library.image("b").unwrap().folders[0].id, source);
+    }
 
     #[test]
     fn batch_edit_skips_detail_but_commits_the_same_effects() {
-        use crate::library::{Library, LibraryEvent};
         let dir = tempfile::tempdir().unwrap();
         let library = Library::create(&dir.path().join("lib"), "test").unwrap();
         // Shadow the detail-only source table on the writer connection.

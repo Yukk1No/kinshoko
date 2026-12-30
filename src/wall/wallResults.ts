@@ -1,6 +1,7 @@
 // 图片墙这次浏览读到的结果：卡片、游标、张数、错误与打开着的那一摞，只有这一份。
 // 工作区持有它并交给图片墙；侧栏、查看器与详情面板读同一份，不再由图片墙另外上报。
 import { useMemo, useRef, useState } from "react";
+import type { PaletteCoverage } from "../bindings/PaletteCoverage";
 import { expandTray, pagesOf } from "./imageSets";
 import type { BrowserCard } from "./wallShared";
 
@@ -12,6 +13,8 @@ export type WallPage = {
   readonly total: number | null;
   /** 叠着、不占格子的张数（#418）。 */
   readonly stacked: number;
+  /** 按颜色找时，这个位置的色卡算完了多少、用的是哪一批；没有颜色条件时为 null。 */
+  readonly palettes: PaletteCoverage | null;
   readonly error: string | null;
   /** 打开着托盘的那一摞（同一时刻只开一个）。 */
   readonly openSet: string | null;
@@ -33,7 +36,15 @@ export type WallResults = WallPage & {
   store: WallStore;
 };
 
-const EMPTY: WallPage = { cards: [], cursor: null, total: null, stacked: 0, error: null, openSet: null };
+const EMPTY: WallPage = {
+  cards: [],
+  cursor: null,
+  total: null,
+  stacked: 0,
+  palettes: null,
+  error: null,
+  openSet: null,
+};
 const FIELDS = Object.keys(EMPTY) as (keyof WallPage)[];
 
 const stackedIn = (cards: readonly BrowserCard[]) => pagesOf(cards).length - cards.length;

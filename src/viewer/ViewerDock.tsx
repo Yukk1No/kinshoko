@@ -18,8 +18,8 @@ const isLook = (item: DockEntry) => item.id === "flip" || item.id === "grayscale
 export const isMark = (item: DockItem): item is DockEntry => isEntry(item) && isLook(item) && !!item.pressed;
 
 /** 放不下时谁先留在顶行，数小的先留。 */
-const RANK: Record<string, number> = { flip: 2, grayscale: 2, pin: 3, copy: 4, crop: 5, openOnPixiv: 6 };
-const rank = (item: DockEntry) => (item.tone === "primary" ? 0 : item.tone === "danger" ? 7 : (RANK[item.id] ?? 1));
+const RANK: Record<string, number> = { flip: 2, grayscale: 2, pin: 3, eyedropper: 4, copy: 5, crop: 6, openOnPixiv: 7 };
+const rank = (item: DockEntry) => (item.tone === "primary" ? 0 : item.tone === "danger" ? 8 : (RANK[item.id] ?? 1));
 
 /** `width` 是留给工具的宽度，不含“更多”和开着的标记（它们总在）。翻转与黑白是一对，放不下两颗就都收起。 */
 function fitTools(entries: DockEntry[], width: number): Set<DockEntry> {

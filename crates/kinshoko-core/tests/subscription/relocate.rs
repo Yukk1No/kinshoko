@@ -30,7 +30,7 @@ impl relocate::Libraries for Libraries {
 
 /// 参考组用到的图：（资料库，参考图）。
 #[derive(Default)]
-struct Groups(RefCell<Vec<(String, String)>>);
+pub(super) struct Groups(RefCell<Vec<(String, String)>>);
 
 impl ReferenceGroupUsage for Groups {
     fn groups_using(

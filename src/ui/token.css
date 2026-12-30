@@ -160,6 +160,12 @@
 .k-token.is-condition.is-topbar[data-negate] {
   text-decoration: line-through;
 }
+/* 顶栏里正在找的颜色：颜色随时能去掉，叉一直露着。 */
+.k-token.is-color {
+  gap: 2px;
+  padding: 0 4px 0 8px;
+  background: var(--surface-2);
+}
 .k-token.is-inspector {
   position: relative;
   flex-wrap: nowrap;

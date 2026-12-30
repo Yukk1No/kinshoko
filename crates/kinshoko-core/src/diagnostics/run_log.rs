@@ -197,17 +197,19 @@ impl RunLog {
             return;
         }
         let now = self.inner.clock.now();
-        // Emit the first failure immediately. The next line includes suppressed
-        // occurrences of this kind only. Reset on clock rollback, clear or disable.
-        if let LogEvent::PximgFailed { kind, count } = &mut event {
-            let (last, pending) = state.pximg.entry(*kind).or_insert((i64::MIN, 0));
-            *pending = pending.saturating_add(*count);
-            if (0..60_000).contains(&now.unix_ms.saturating_sub(*last)) {
-                return;
+        // Only a successful append starts a window and consumes suppressed failures.
+        let pximg_kind = if let LogEvent::PximgFailed { kind, count } = &mut event {
+            if let Some((last, pending)) = state.pximg.get_mut(kind) {
+                if (0..60_000).contains(&now.unix_ms.saturating_sub(*last)) {
+                    *pending = pending.saturating_add(*count);
+                    return;
+                }
+                *count = count.saturating_add(*pending);
             }
-            *last = now.unix_ms;
-            *count = std::mem::take(pending);
-        }
+            Some(*kind)
+        } else {
+            None
+        };
         let line = Line {
             at: timestamp(now),
             level: event.level(),
@@ -223,6 +225,8 @@ impl RunLog {
         if let Err(e) = self.append(&mut state, &date(now), &bytes) {
             state.current = None;
             eprintln!("写运行日志失败：{}", e.kind());
+        } else if let Some(kind) = pximg_kind {
+            state.pximg.insert(kind, (now.unix_ms, 0));
         }
     }
 

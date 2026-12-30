@@ -390,6 +390,8 @@ impl Store {
         Ok(())
     }
 
+    /// Automatic collection consumes the retry only with the work receipt.
+    /// Page receipts survive either write failing, so a retry can skip those pages.
     pub(in crate::subscription) fn record_work(
         &self,
         key: &WorkKey<'_>,
@@ -398,7 +400,9 @@ impl Store {
         explicit: bool,
         now: i64,
     ) -> Result<(), StoreError> {
-        self.conn().execute(
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute(
             "INSERT OR IGNORE INTO received_work (library_id, source, work_id, subscription_id,
                                                   outcome, explicit, received_at, seen)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -414,6 +418,10 @@ impl Store {
                 outcome != Outcome::Collected || subscription_id == BY_HAND
             ],
         )?;
+        if outcome == Outcome::Collected && subscription_id != BY_HAND {
+            Self::clear_failure_in(&tx, subscription_id, key.source, key.work_id)?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

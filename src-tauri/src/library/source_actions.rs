@@ -78,8 +78,7 @@ pub(super) async fn workspace_move_to_folder<R: Runtime>(
                 })
             },
         )?;
-        app.state::<LibraryState>().search().invalidate();
-        publish(&app, AppNotice::LibraryWriteCommitted);
+        publish_folder_change(&app, !moves.is_empty());
         Ok(moves)
     })
     .await
@@ -96,7 +95,7 @@ pub(super) async fn workspace_undo_move_to_folder<R: Runtime>(
 ) -> Result<(), CommandError> {
     blocking::command(move || {
         let writer = writable(&app, &library_id)?;
-        app.state::<LibraryState>().session.with_lens_at(
+        let changed = app.state::<LibraryState>().session.with_lens_at(
             safe_mode,
             Hold::Commit,
             Location::caller(),
@@ -106,15 +105,21 @@ pub(super) async fn workspace_undo_move_to_folder<R: Runtime>(
                     if !ids.iter().eq(moves.iter().map(|moved| &moved.image_id)) {
                         return Err(kinshoko_core::library::Error::SourceChanged);
                     }
-                    library.undo_folder_move(&moves)
+                    library.undo_folder_move_with_changes(moves)
                 })
             },
         )?;
-        app.state::<LibraryState>().search().invalidate();
-        publish(&app, AppNotice::LibraryWriteCommitted);
+        publish_folder_change(&app, changed);
         Ok(())
     })
     .await
+}
+
+fn publish_folder_change<R: Runtime>(app: &AppHandle<R>, changed: bool) {
+    if changed {
+        app.state::<LibraryState>().search().invalidate();
+        publish(app, AppNotice::LibraryWriteCommitted);
+    }
 }
 
 /// 图库墙“加入参考组”：把这张图加进参考组 `group_id`。那个参考组正摆在桌面上时钉到桌面上。
@@ -312,6 +317,7 @@ mod tests {
                         limit: 10,
                         known_placeholders: Vec::new(),
                         stack_sets: false,
+                        ..Default::default()
                     },
                     true,
                 )
@@ -449,12 +455,17 @@ mod tests {
     #[test]
     fn moving_to_a_folder_reports_the_change_or_nothing_at_all() {
         let fixture = fixture();
-        let [a, _] = fixture.sources.clone();
+        let [a, b] = fixture.sources.clone();
         let handle = fixture.handle();
-        let folder = writable(&handle, &a.library_id)
-            .unwrap()
-            .create_folder("folder", None)
-            .unwrap();
+        let library = writable(&handle, &a.library_id).unwrap();
+        let folder = library.create_folder("folder", None).unwrap();
+        let search = || {
+            handle
+                .state::<LibraryState>()
+                .search()
+                .search(&library, true)
+                .unwrap()
+        };
         let run = |target: WorkspaceSourceTarget| {
             tauri::async_runtime::block_on(workspace_move_to_folder(
                 fixture.handle(),
@@ -466,13 +477,25 @@ mod tests {
             ))
         };
         let before = fixture.writes();
-        let error = run(changed(&a)).unwrap_err();
-        assert_eq!(rejected(&error).0, json!({ "code": "sourceChanged" }));
-        assert_eq!(fixture.writes(), before);
+        let initial = search();
+        for target in [changed(&a), b] {
+            let error = run(target).unwrap_err();
+            assert_eq!(rejected(&error).0, json!({ "code": "sourceChanged" }));
+            assert_eq!(fixture.writes(), before);
+            assert!(Arc::ptr_eq(&initial, &search()));
+        }
         let moves = run(a.clone()).unwrap();
         assert_eq!(moves.len(), 1);
         assert_eq!(moves[0].image_id, a.image_id);
         assert_eq!(fixture.writes(), before + 1);
+
+        let cached = search();
+        assert!(!Arc::ptr_eq(&initial, &cached));
+        assert_eq!(run(a.clone()).unwrap(), []);
+        assert_eq!(
+            (fixture.writes(), Arc::ptr_eq(&cached, &search())),
+            (before + 1, true)
+        );
 
         let mismatch = tauri::async_runtime::block_on(workspace_undo_move_to_folder(
             fixture.handle(),
@@ -497,8 +520,17 @@ mod tests {
         let error = undo(changed(&a)).unwrap_err();
         assert_eq!(rejected(&error).0, json!({ "code": "sourceChanged" }));
         assert_eq!(fixture.writes(), before + 1);
+        assert!(Arc::ptr_eq(&cached, &search()));
         undo(a.clone()).unwrap();
         assert_eq!(fixture.writes(), before + 2);
+        let restored = search();
+        assert!(!Arc::ptr_eq(&cached, &restored));
+
+        undo(a.clone()).unwrap();
+        assert_eq!(
+            (fixture.writes(), Arc::ptr_eq(&restored, &search())),
+            (before + 2, true)
+        );
     }
 
     /// 全部失败时不发写入通知；来源变了、视角失效和取不到可写句柄都按资料库列出，整条命令照常返回。

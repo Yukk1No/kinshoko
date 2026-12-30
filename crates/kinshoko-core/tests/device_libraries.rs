@@ -5,6 +5,9 @@ use kinshoko_core::library::{
 };
 use kinshoko_core::{DeviceLibraries, Library};
 
+#[path = "support/library.rs"]
+mod support_library;
+
 fn query() -> BrowseQuery {
     BrowseQuery {
         scope: Default::default(),
@@ -352,6 +355,819 @@ fn relocating_a_library_and_registering_it_again_preserves_identity_originals_an
         reopened.restore_last_opened().unwrap().unwrap().info().id,
         id
     );
+}
+
+mod reregistration {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use super::{DeviceLibraries, ImageEdit, Library, support_library};
+    use kinshoko_core::error_projection::ErrorKind;
+    use kinshoko_core::library::SafeModeScope;
+    use kinshoko_core::safe_mode::SafeModeState;
+    use kinshoko_core::tag_catalog::{CatalogError, TagCatalog};
+    use kinshoko_core::workspace::{Workspace, WorkspaceSourceTarget};
+    use kinshoko_core::{DeviceLibraryError, WriterAccess};
+
+    fn organize(device: &mut DeviceLibraries, id: &str) -> Arc<Library> {
+        match device.organize(id).unwrap() {
+            WriterAccess::Ready { library, .. } => library,
+            WriterAccess::Waiting(_) => panic!("no import is finishing"),
+        }
+    }
+
+    fn note(library: &Library, image: &str) -> String {
+        library.image(image).unwrap().note.manual.unwrap()
+    }
+
+    fn set_note(
+        library: &Library,
+        image: &str,
+        text: &str,
+    ) -> Result<(), kinshoko_core::library::Error> {
+        library
+            .edit(
+                &[image.to_owned()],
+                &[ImageEdit::SetNote { text: text.into() }],
+            )
+            .map(drop)
+    }
+
+    fn moved_copy(dir: &Path) -> (DeviceLibraries, Arc<Library>, String) {
+        let mut device = DeviceLibraries::open(&dir.join("app")).unwrap();
+        let library = device.create(&dir.join("original"), "same").unwrap();
+        let image = support_library::import_seeded(&library, dir, [1])
+            .pop()
+            .unwrap();
+        let original = device.libraries()[0].clone();
+        drop(library);
+        let staged = device
+            .plan_move(&original, dir, "moved")
+            .unwrap()
+            .stage(None, |_, _| true)
+            .unwrap();
+        let moved = device.commit_move(staged).unwrap();
+        assert_eq!(moved.id, original.id);
+        assert_ne!(moved.root, original.root);
+
+        let previous = organize(&mut device, &moved.id);
+        set_note(&previous, &image, "moved").unwrap();
+        (device, previous, image)
+    }
+
+    // ADR-0023 leaves both locations intact. Reopen the original while an
+    // operation on the moved copy still has its writer. Both IDs match.
+    fn reopen_original(dir: &Path) -> (DeviceLibraries, Arc<Library>, String) {
+        let (mut device, previous, image) = moved_copy(dir);
+        let reopened = device.register(&dir.join("original")).unwrap();
+        set_note(&reopened, &image, "original").unwrap();
+        assert_eq!(note(&previous, &image), "moved");
+        assert_eq!(
+            note(&device.read(&previous.info().id).unwrap(), &image),
+            "original"
+        );
+        (device, previous, image)
+    }
+
+    mod live_writers {
+        use super::*;
+        use kinshoko_core::desktop::{CaptureHistory, CollectedItem, Screenshot};
+        use kinshoko_core::library::{
+            Error, ImageNotImported, ImportOptions, ImportSource, LibraryEvent, SaveDestination,
+            SubscriptionPage,
+        };
+        use kinshoko_core::reference_groups::ReferenceGroups;
+
+        // Keep the same owner as the publication worker. Pause the import
+        // after it has leased the folder, before it can publish the file.
+        fn import_file(
+            device: &mut DeviceLibraries,
+            dir: &Path,
+            during: impl FnOnce(&mut DeviceLibraries, &SaveDestination),
+        ) -> (String, String) {
+            let owner = device.current().unwrap();
+            let id = owner.info().id;
+            let folder = owner.create_folder("target", None).unwrap();
+            let destination = SaveDestination {
+                library_id: id.clone(),
+                folder_id: Some(folder.clone()),
+            };
+            let events = owner.events();
+            let gate = kinshoko_core::PublicationGate::default();
+            owner.use_package_publication_gate(gate.clone());
+            let closed = gate.lock();
+            let task = device
+                .start_import_to_with_publication(
+                    destination.clone(),
+                    ImportSource {
+                        paths: vec![support_library::write_png(&dir.join("file.png"), 6, 6, 7)],
+                    },
+                    ImportOptions::default(),
+                )
+                .unwrap();
+            let progress = events
+                .iter()
+                .find_map(|event| match event {
+                    LibraryEvent::TaskProgress {
+                        task_id, progress, ..
+                    } if task_id == task => Some(progress),
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!((progress.done, progress.total), (0, 1));
+            during(device, &destination);
+            drop(closed);
+            assert!(events.iter().any(|event| {
+                matches!(event, LibraryEvent::TaskFinished { task_id, .. } if task_id == task)
+            }));
+            assert!(
+                device
+                    .complete_import_publication(&id, &task, None)
+                    .unwrap()
+            );
+            // TaskFinished is sent just before the worker returns.
+            let report = loop {
+                let receipt = device.import_task(&task).unwrap();
+                assert_eq!(receipt.destination, destination);
+                assert!(!receipt.finishing);
+                if let Some(report) = receipt.report {
+                    break report;
+                }
+                std::thread::yield_now();
+            };
+            assert!(!report.cancelled);
+            assert_eq!(report.items.len(), 1);
+            let image = report.items[0].outcome.image_id().unwrap();
+            assert_eq!(owner.image(image).unwrap().folders[0].id, folder);
+            (id, task)
+        }
+
+        fn check_folder_lease(same_id: bool) {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let (mut device, moved, _) = moved_copy(root);
+            import_file(&mut device, root, |device, target| {
+                if same_id {
+                    device.register(&root.join("original")).unwrap();
+                } else {
+                    device.create(&root.join("other"), "other").unwrap();
+                }
+                device.register(&moved.info().root).unwrap();
+                let writer = organize(device, &target.library_id);
+                let folder = target.folder_id.as_deref().unwrap();
+                let result = writer.delete_folder(folder);
+                let present = writer
+                    .sidebar()
+                    .unwrap()
+                    .folders
+                    .iter()
+                    .any(|f| f.id == folder);
+                assert!(
+                    present && matches!(result, Err(Error::FolderReceivingImport)),
+                    "folder present = {present}, delete = {result:?}"
+                );
+                assert!(Arc::ptr_eq(&moved, &writer));
+            });
+        }
+
+        #[test]
+        fn returning_from_another_library_keeps_the_import_folder_leased() {
+            check_folder_lease(false);
+        }
+
+        #[test]
+        fn returning_from_the_other_copy_keeps_the_import_folder_leased() {
+            check_folder_lease(true);
+        }
+
+        fn check_undo(switch_during_import: bool) {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let app = root.join("app");
+            let mut device = DeviceLibraries::open(&app).unwrap();
+            device.create(&root.join("a"), "A").unwrap();
+            let switch = |device: &mut DeviceLibraries| {
+                device.create(&root.join("c"), "C").unwrap();
+            };
+            let (id, task) = import_file(&mut device, root, |device, _| {
+                if switch_during_import {
+                    switch(device);
+                }
+            });
+            if !switch_during_import {
+                switch(&mut device);
+            }
+            assert_eq!(device.read(&id).unwrap().sidebar().unwrap().all, 1);
+            let result = Workspace::open(&app).unwrap().undo_import_batch(
+                &mut device,
+                &mut TagCatalog::open(&app).unwrap(),
+                true,
+                &id,
+                &task,
+                &ReferenceGroups::open(&root.join("groups")).unwrap(),
+            );
+            let a = device.read(&id).unwrap().sidebar().unwrap();
+            let c = device.current().unwrap().sidebar().unwrap();
+            assert_eq!(
+                (a.all, a.trash, c.all, c.trash),
+                (0, 1, 0, 0),
+                "undo = {result:?}"
+            );
+            let result = result.unwrap();
+            assert_eq!((result.undone_count, result.skipped_count), (1, 0));
+        }
+
+        #[test]
+        fn switching_during_import_preserves_undo() {
+            check_undo(true);
+        }
+
+        #[test]
+        fn switching_after_import_preserves_undo() {
+            check_undo(false);
+        }
+
+        #[test]
+        fn unregister_revokes_a_fixed_direct_capture_on_the_previous_copy() {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let (mut device, moved, _) = moved_copy(root);
+            let mut history = CaptureHistory::open(&root.join("captures")).unwrap();
+            let capture = history
+                .add(&Screenshot {
+                    image: image::RgbaImage::from_pixel(8, 9, image::Rgba([7, 8, 9, 255])),
+                    icc: None,
+                })
+                .unwrap();
+            let fixed = device.capture_destination(None).unwrap();
+            let original = device.register(&root.join("original")).unwrap();
+            device.unregister(&fixed.destination.library_id).unwrap();
+            let collect =
+                |history: &mut CaptureHistory, fixed: &kinshoko_core::FixedCaptureDestination| {
+                    let (batch, early) =
+                        history.prepare_collect_batch(std::slice::from_ref(&capture.id));
+                    assert!(early.is_empty());
+                    batch
+                        .import(&fixed.library, &fixed.destination, "capture")
+                        .map(|batch| history.finish_collect_batch(batch))
+                };
+            let reject = |history: &mut CaptureHistory| {
+                let result = collect(history, &fixed);
+                assert_eq!(
+                    (
+                        moved.sidebar().unwrap().all,
+                        original.sidebar().unwrap().all,
+                        history.entry(&capture.id).unwrap().collected.len()
+                    ),
+                    (1, 1, 0),
+                    "capture = {result:?}"
+                );
+                assert!(matches!(result, Err(Error::DestinationRevoked)));
+            };
+            reject(&mut history);
+            device.register(&moved.info().root).unwrap();
+            reject(&mut history);
+            let retry = device.capture_destination(None).unwrap();
+            let (items, failure) = collect(&mut history, &retry).unwrap();
+            assert!(failure.is_none());
+            let [
+                CollectedItem::Collected {
+                    collected,
+                    created: true,
+                    ..
+                },
+            ] = items.as_slice()
+            else {
+                panic!("expected one successful capture, got {items:?}");
+            };
+            assert!(moved.image(&collected.image_id).is_ok());
+            assert!(original.image(&collected.image_id).is_err());
+            assert_eq!(
+                history.entry(&capture.id).unwrap().collected,
+                std::slice::from_ref(collected)
+            );
+            assert_eq!(
+                (
+                    moved.sidebar().unwrap().all,
+                    original.sidebar().unwrap().all
+                ),
+                (2, 1)
+            );
+        }
+
+        #[test]
+        fn unregister_revokes_both_subscription_targets_after_a_round_trip() {
+            check_subscription(false);
+        }
+
+        #[test]
+        fn reopening_each_copy_does_not_restore_revoked_subscription_targets() {
+            check_subscription(true);
+        }
+
+        fn check_subscription(reopen: bool) {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let (mut device, moved, _) = moved_copy(root);
+            let destination = SaveDestination {
+                library_id: moved.info().id,
+                folder_id: None,
+            };
+            let save = |library: &Library, seed: u8| {
+                let bytes = std::fs::read(support_library::write_png(
+                    &root.join("page.png"),
+                    8,
+                    8,
+                    seed,
+                ))
+                .unwrap();
+                library.import_from_subscription(
+                    SubscriptionPage {
+                        source: "pixiv".into(),
+                        work_id: seed.to_string(),
+                        page: 0,
+                        original_name: "page.png".into(),
+                        page_url: format!("https://example.invalid/{seed}"),
+                        author: None,
+                        tags: vec![],
+                        explicit: false,
+                        collected_at: 1,
+                    },
+                    &bytes,
+                )
+            };
+            let first = device.write(&destination.library_id).unwrap();
+            let a = first.for_destination(&destination).unwrap();
+            let original = device.register(&root.join("original")).unwrap();
+            let second = device.write(&destination.library_id).unwrap();
+            let b = second.for_destination(&destination).unwrap();
+            let counts = || {
+                (
+                    moved.sidebar().unwrap().all,
+                    original.sidebar().unwrap().all,
+                )
+            };
+            let image = save(&b, 2).unwrap();
+            assert!(original.image(&image).is_ok());
+            assert_eq!(counts(), (1, 2));
+            device.register(&moved.info().root).unwrap();
+            let image = save(&a, 3).unwrap();
+            assert!(moved.image(&image).is_ok());
+            assert_eq!(counts(), (2, 2));
+            device.unregister(&destination.library_id).unwrap();
+            let reject = || {
+                let results = [save(&a, 4), save(&b, 5)];
+                assert_eq!(counts(), (2, 2), "subscription = {results:?}");
+                for result in results {
+                    let Err(Error::SubscriptionImage(error)) = result else {
+                        panic!("expected revoked subscription target, got {result:?}");
+                    };
+                    let ImageNotImported::ReadFailed(failure) = *error else {
+                        panic!("expected a destination failure");
+                    };
+                    assert_eq!(
+                        failure.kind,
+                        ErrorKind::ImportTargetUnavailable {
+                            cause: Box::new(ErrorKind::DestinationRevoked)
+                        }
+                    );
+                }
+            };
+            if !reopen {
+                reject();
+                return;
+            }
+            device.register(&moved.info().root).unwrap();
+            reject();
+            device.register(&original.info().root).unwrap();
+            reject();
+            let fresh = device.write(&destination.library_id).unwrap();
+            let image = save(&fresh.for_destination(&destination).unwrap(), 6).unwrap();
+            assert!(original.image(&image).is_ok());
+            assert!(moved.image(&image).is_err());
+            assert_eq!(counts(), (2, 3));
+        }
+    }
+
+    #[test]
+    fn dropping_the_last_caller_after_switching_allows_the_library_to_disconnect() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut device = DeviceLibraries::open(&dir.path().join("app")).unwrap();
+        let root = dir.path().join("a");
+        let a = device.create(&root, "A").unwrap();
+        let id = a.info().id;
+        let b = device.create(&dir.path().join("b"), "B").unwrap();
+        drop(a);
+
+        // Windows won't move a directory with an open database. On Unix,
+        // resolving after the move also catches a writer kept alive by the cache.
+        let away = dir.path().join("away");
+        std::fs::rename(&root, &away).unwrap();
+        assert!(matches!(
+            device.resolve(&id, true),
+            Err(DeviceLibraryError::Unavailable { .. })
+        ));
+        std::fs::rename(&away, &root).unwrap();
+        assert_eq!(device.resolve(&id, true).unwrap().info().id, id);
+        assert!(Arc::ptr_eq(&device.current().unwrap(), &b));
+    }
+
+    #[test]
+    fn inactive_reads_follow_the_reopened_location() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, previous, image) = reopen_original(dir.path());
+        let id = previous.info().id;
+        device.create(&dir.path().join("other"), "other").unwrap();
+        drop(previous);
+
+        let resolved = device.resolve(&id, true).unwrap();
+        assert_eq!(note(&resolved, &image), "original");
+        assert_eq!(resolved.info().root, dir.path().join("original"));
+    }
+
+    #[test]
+    fn a_writer_at_the_previous_location_does_not_keep_a_temporary_rename_writer_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, previous, _) = reopen_original(dir.path());
+        let id = previous.info().id;
+        device.create(&dir.path().join("other"), "other").unwrap();
+
+        device.rename(&id, "renamed").unwrap();
+        let reader = device.resolve(&id, false).unwrap();
+        assert_eq!(reader.info().name, "renamed");
+        assert!(!reader.safe_mode());
+        assert_eq!(previous.info().name, "same");
+    }
+
+    #[test]
+    fn renaming_the_reopened_library_keeps_its_live_writer_in_sync_with_safe_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, previous, _) = reopen_original(dir.path());
+        let id = previous.info().id;
+        let writer = organize(&mut device, &id);
+        device.set_safe_mode(false);
+        assert!(!writer.safe_mode());
+
+        device.rename(&id, "renamed").unwrap();
+        device.create(&dir.path().join("other"), "other").unwrap();
+        device.set_safe_mode(true);
+
+        assert!(writer.safe_mode());
+    }
+
+    #[test]
+    fn a_new_organize_request_writes_only_to_the_reopened_location() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, previous, image) = reopen_original(dir.path());
+        let id = previous.info().id;
+        device.create(&dir.path().join("other"), "other").unwrap();
+        let writer = organize(&mut device, &id);
+        set_note(&writer, &image, "new").unwrap();
+        assert_eq!(note(&device.read(&id).unwrap(), &image), "new");
+        assert_eq!(note(&previous, &image), "moved");
+    }
+
+    #[test]
+    fn updating_only_the_registration_switches_the_next_organize_request_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, moved, image) = reopen_original(dir.path());
+        let original = device.current().unwrap();
+        let id = moved.info().id;
+        device.add_registration(&moved.info().root).unwrap();
+
+        let WriterAccess::Ready { library, switched } = device.organize(&id).unwrap() else {
+            panic!("no import is finishing");
+        };
+        set_note(&library, &image, "back").unwrap();
+        assert_eq!(note(&moved, &image), "back");
+        assert_eq!(note(&original, &image), "original");
+        assert!(switched);
+        assert_eq!(note(&device.resolve(&id, true).unwrap(), &image), "back");
+    }
+
+    #[test]
+    fn an_inactive_writer_remains_valid_through_a_path_alias() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, moved, image) = reopen_original(dir.path());
+        let id = moved.info().id;
+        let writer = device.write(&id).unwrap();
+        device.create(&dir.path().join("other"), "other").unwrap();
+        device
+            .add_registration(&dir.path().join("moved/../original"))
+            .unwrap();
+        assert!(Arc::ptr_eq(&writer, &device.resolve(&id, true).unwrap()));
+
+        let app = dir.path().join("app");
+        Workspace::open(&app)
+            .unwrap()
+            .write_visible_images(
+                &device,
+                &mut TagCatalog::open(&app).unwrap(),
+                &SafeModeState::default(),
+                &writer,
+                std::slice::from_ref(&image),
+                |library| set_note(library, &image, "valid"),
+            )
+            .unwrap();
+        assert_eq!(note(&device.read(&id).unwrap(), &image), "valid");
+        assert_eq!(note(&moved, &image), "moved");
+    }
+
+    #[test]
+    fn scope_after_rename_only_advances_the_registered_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, previous, image) = reopen_original(dir.path());
+        let id = previous.info().id;
+        let moved = previous.info().root;
+        drop(previous);
+        let original = device.current().unwrap();
+        let old = Library::open_read_only(&moved, &id).unwrap();
+        let before = old.vocabulary_revision().unwrap();
+        device.rename(&id, "renamed").unwrap();
+        let active = original.vocabulary_revision().unwrap();
+        device
+            .set_safe_mode_scope(SafeModeScope::Sensitive)
+            .unwrap();
+        let after = original.vocabulary_revision().unwrap();
+        assert!(after > active);
+        assert_eq!(original.safe_mode_scope(), SafeModeScope::Sensitive);
+        assert_eq!(note(&original, &image), "original");
+        assert_eq!(note(&old, &image), "moved");
+        assert_eq!(
+            old.vocabulary_revision().unwrap(),
+            before,
+            "registered {active} -> {after}"
+        );
+    }
+
+    #[test]
+    fn renaming_after_switch_keeps_the_live_organize_writer() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, previous, _) = reopen_original(dir.path());
+        let id = previous.info().id;
+        let held = organize(&mut device, &id);
+        device.rename(&id, "N1").unwrap();
+        assert_eq!(held.info().name, "N1");
+        device.create(&dir.path().join("other"), "other").unwrap();
+        device.rename(&id, "N2").unwrap();
+        let again = organize(&mut device, &id);
+        let reused = Arc::ptr_eq(&held, &again);
+        assert_eq!(device.read(&id).unwrap().info().name, "N2");
+        assert_eq!(again.info().name, "N2");
+        assert_eq!(held.info().name, "N2", "same handle: {reused}");
+        assert!(reused);
+        assert_eq!(previous.info().name, "same");
+    }
+
+    #[test]
+    fn reopening_alone_stops_scope_writes_to_the_previous_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, previous, _) = reopen_original(dir.path());
+        let before = previous.vocabulary_revision().unwrap();
+        device
+            .set_safe_mode_scope(SafeModeScope::Sensitive)
+            .unwrap();
+        assert_eq!(previous.vocabulary_revision().unwrap(), before);
+    }
+
+    #[test]
+    fn empty_trash_preview_rejects_an_old_writer_and_retries_at_the_registered_copy() {
+        use kinshoko_core::reference_groups::ReferenceGroups;
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, previous, old_id) = moved_copy(dir.path());
+        let id = previous.info().id;
+        previous
+            .edit(std::slice::from_ref(&old_id), &[ImageEdit::Delete])
+            .unwrap();
+        let current = device.register(&dir.path().join("original")).unwrap();
+        let new_id = support_library::import_seeded(&current, dir.path(), [2])
+            .pop()
+            .unwrap();
+        current
+            .edit(std::slice::from_ref(&new_id), &[ImageEdit::Delete])
+            .unwrap();
+        let app = dir.path().join("app");
+        let groups = ReferenceGroups::open(&dir.path().join("groups")).unwrap();
+        let safe = SafeModeState::default();
+        let mut catalog = TagCatalog::open(&app).unwrap();
+        let mut workspace = Workspace::open(&app).unwrap();
+        let batch = workspace
+            .preview_all_trash(&device, &mut catalog, &safe, &groups)
+            .unwrap();
+        assert_eq!(batch[&id].image_ids, [new_id]);
+        assert_eq!(
+            previous.preview_empty_trash(&groups).unwrap().image_ids,
+            std::slice::from_ref(&old_id)
+        );
+        let stale = workspace.preview_empty_trash(&device, &mut catalog, &safe, &previous, &groups);
+        assert_eq!(ErrorKind::from(stale.unwrap_err()), ErrorKind::StaleLibrary);
+        let fresh = organize(&mut device, &id);
+        let preview = workspace
+            .preview_empty_trash(&device, &mut catalog, &safe, &fresh, &groups)
+            .unwrap();
+        assert_eq!(preview, batch[&id]);
+        assert_eq!(
+            previous.preview_empty_trash(&groups).unwrap().image_ids,
+            [old_id]
+        );
+    }
+
+    #[test]
+    fn switching_away_keeps_an_unrenamed_organize_writer() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, previous, _) = reopen_original(dir.path());
+        let id = previous.info().id;
+        let held = organize(&mut device, &id);
+        device.create(&dir.path().join("other"), "other").unwrap();
+        device.rename(&id, "N2").unwrap();
+        assert_eq!(held.info().name, "N2");
+        assert!(Arc::ptr_eq(&held, &organize(&mut device, &id)));
+    }
+
+    #[test]
+    fn a_registration_only_change_also_protects_the_previous_active_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, moved, _) = reopen_original(dir.path());
+        let original = device.current().unwrap();
+        let before = original.vocabulary_revision().unwrap();
+        device.add_registration(&moved.info().root).unwrap();
+        device
+            .set_safe_mode_scope(SafeModeScope::Sensitive)
+            .unwrap();
+        assert_eq!(original.vocabulary_revision().unwrap(), before);
+        assert_eq!(original.safe_mode_scope(), SafeModeScope::Sensitive);
+    }
+
+    #[test]
+    fn rename_registry_failure_keeps_the_writer_and_reports_the_incomplete_rename() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, previous, _) = reopen_original(dir.path());
+        let id = previous.info().id;
+        let held = organize(&mut device, &id);
+        let entry = device.libraries()[0].clone();
+        let blocked = dir.path().join("app/device.json.tmp");
+        std::fs::create_dir(&blocked).unwrap();
+
+        assert!(matches!(
+            device.rename(&id, "N1"),
+            Err(DeviceLibraryError::Registry(_))
+        ));
+        assert_eq!(device.libraries()[0], entry);
+        assert_eq!(device.read(&id).unwrap().info().name, "N1");
+        assert_eq!(held.info().name, "N1");
+        assert_eq!(previous.info().name, "same");
+        assert!(Arc::ptr_eq(&held, &device.require(&id).unwrap()));
+
+        std::fs::rename(blocked, dir.path().join("unblocked")).unwrap();
+        device.rename(&id, "N1").unwrap();
+        assert_eq!(device.libraries()[0].name, "N1");
+        assert_eq!(device.libraries()[0].root, entry.root);
+    }
+
+    // Unix can temporarily detach both directories with SQLite handles open.
+    #[cfg(unix)]
+    #[test]
+    fn missing_roots_are_not_aliases_and_resolving_recovers_when_they_return() {
+        use std::fs::rename;
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, previous, image) = moved_copy(dir.path());
+        let id = previous.info().id;
+        let moved = previous.info().root;
+        let original = dir.path().join("original");
+        device.add_registration(&original).unwrap();
+        let away = dir.path().join("away");
+        let offline = dir.path().join("offline");
+        rename(&moved, &away).unwrap();
+        assert!(matches!(
+            device.require(&id),
+            Err(DeviceLibraryError::StaleLibrary)
+        ));
+        rename(&original, &offline).unwrap();
+        assert!(matches!(
+            device.require(&id),
+            Err(DeviceLibraryError::StaleLibrary)
+        ));
+        assert!(matches!(
+            device.resolve(&id, true),
+            Err(DeviceLibraryError::Unavailable { .. })
+        ));
+        assert!(matches!(
+            device.write(&id),
+            Err(DeviceLibraryError::Unavailable { .. })
+        ));
+
+        rename(offline, &original).unwrap();
+        rename(away, &moved).unwrap();
+        assert_eq!(device.resolve(&id, true).unwrap().info().root, original);
+        let fresh = organize(&mut device, &id);
+        set_note(&fresh, &image, "back").unwrap();
+        assert_eq!(note(&device.read(&id).unwrap(), &image), "back");
+        assert_eq!(note(&previous, &image), "moved");
+    }
+
+    fn assert_rejected(
+        device: &DeviceLibraries,
+        previous: &Library,
+        image: &str,
+        result: Result<(), CatalogError>,
+    ) {
+        let registered = device.read(&previous.info().id).unwrap();
+        assert_eq!(
+            note(&registered, image),
+            "original",
+            "delayed edit: {result:?}"
+        );
+        assert_eq!(note(previous, image), "moved", "delayed edit: {result:?}");
+        assert_eq!(
+            ErrorKind::from(result.unwrap_err()),
+            ErrorKind::StaleLibrary
+        );
+    }
+
+    #[test]
+    fn a_delayed_edit_cannot_write_through_the_previous_location() {
+        let dir = tempfile::tempdir().unwrap();
+        let (device, previous, image) = reopen_original(dir.path());
+        let app = dir.path().join("app");
+        let mut workspace = Workspace::open(&app).unwrap();
+        let mut catalog = TagCatalog::open(&app).unwrap();
+        assert!(
+            workspace
+                .contains(&device, &mut catalog, &previous.info().id, &image, true)
+                .unwrap()
+        );
+        let result = workspace.write_visible_images(
+            &device,
+            &mut catalog,
+            &SafeModeState::default(),
+            &previous,
+            std::slice::from_ref(&image),
+            |library| set_note(library, &image, "late"),
+        );
+        assert_rejected(&device, &previous, &image, result);
+    }
+
+    #[test]
+    fn matching_content_does_not_authorize_a_delayed_source_edit_at_the_previous_location() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, previous, image) = reopen_original(dir.path());
+        let other = device.create(&dir.path().join("other"), "other").unwrap();
+        let other_image = support_library::import_seeded(&other, dir.path(), [1])
+            .pop()
+            .unwrap();
+        let app = dir.path().join("app");
+        let mut catalog = TagCatalog::open(&app).unwrap();
+        let mut workspace = Workspace::open(&app).unwrap();
+        let card = crate::source_actions::wall_card(&device, &mut catalog, &mut workspace);
+        let targets = [
+            WorkspaceSourceTarget {
+                library_id: previous.info().id,
+                image_id: image.clone(),
+                content_id: card.id.clone(),
+            },
+            WorkspaceSourceTarget {
+                library_id: other.info().id,
+                image_id: other_image.clone(),
+                content_id: card.id,
+            },
+        ];
+        let edits = [ImageEdit::SetNote {
+            text: "late".into(),
+        }];
+        let batches = kinshoko_core::workspace::group_sources(&targets);
+        let mut edit =
+            |device: &DeviceLibraries, writer: &Library, targets: &[WorkspaceSourceTarget]| {
+                workspace.write_sources_with(
+                    device,
+                    &mut catalog,
+                    targets,
+                    true,
+                    writer,
+                    |library, ids| library.edit_batch(ids, &edits),
+                )
+            };
+        let results = kinshoko_core::library_batch::each_library(batches, |batch| {
+            let writer = if batch.library_id == previous.info().id {
+                &previous
+            } else {
+                &other
+            };
+            edit(&device, writer, &batch.targets)
+        });
+        let mut results = results.into_iter();
+        let (failed, result) = results.next().unwrap();
+        assert_rejected(&device, &previous, &image, result);
+        results.next().unwrap().1.unwrap();
+        assert_eq!(note(&other, &other_image), "late");
+
+        let fresh = organize(&mut device, &failed.library_id);
+        edit(&device, &fresh, &failed.targets).unwrap();
+        assert_eq!(
+            note(&device.read(&previous.info().id).unwrap(), &image),
+            "late"
+        );
+        assert_eq!(note(&previous, &image), "moved");
+    }
 }
 
 #[test]

@@ -168,6 +168,7 @@ fn workspace_cards_carry_the_placeholder_of_their_display_source() {
                 limit: 100,
                 known_placeholders: Vec::new(),
                 stack_sets: false,
+                ..Default::default()
             },
             true,
         )

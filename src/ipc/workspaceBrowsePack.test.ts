@@ -11,6 +11,7 @@ function frame(stacked = false) {
       stacked ? 2 : null,
       ["sha", "庫", "row", "p", "名"],
       [[1, 4]],
+      stacked ? null : { ready: 7, pending: 2, version: 3 },
     ]),
   );
   const bytes = [75, 66, 80, 1];
@@ -48,6 +49,7 @@ it("decodes little-endian indices, Unicode, repeated sources and omitted fields"
     status: { revision: "r", libraries: [] },
     nextCursor: null,
     total: 1,
+    palettes: { ready: 7, pending: 2, version: 3 },
     cards: [
       {
         id: "sha",
@@ -73,6 +75,7 @@ it("rejects incomplete or unrecognized packets", () => {
 it("preserves stack order, offline failures, independent source flags and the cursor", () => {
   const page = decodeWorkspaceBrowsePack(frame(true).buffer);
   expect([page.total, page.images, page.nextCursor]).toEqual([1, 2, "next"]);
+  expect(page).not.toHaveProperty("palettes");
   const set = page.cards[0].set!;
   expect(set.key).toBe("row");
   expect(set.pages.map((card) => card.id)).toEqual(["sha", "名"]);
