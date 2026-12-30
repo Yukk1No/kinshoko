@@ -489,3 +489,27 @@ fn logging_in_again_clears_a_pending_removal_marker() {
     assert!(reopened.pending_removal_error.is_none());
     assert!(path.exists());
 }
+
+#[test]
+fn cached_session_is_shared_only_while_the_epoch_is_active() {
+    let dir = tempfile::tempdir().unwrap();
+    let account = PixivAccount::for_image_test(dir.path());
+    let epoch = account.request_epoch().unwrap();
+    let session = account
+        .session_for(epoch, |_| {
+            Ok(Session {
+                access_token: String::new(),
+                refresh_token: String::new(),
+                expires_at: std::time::SystemTime::now() + std::time::Duration::from_secs(600),
+                account: account.lock().saved.as_ref().unwrap().account.clone(),
+            })
+        })
+        .unwrap();
+    let cached = account.session_for(epoch, |_| unreachable!()).unwrap();
+    assert!(Arc::ptr_eq(&session, &cached));
+    account.log_out().unwrap();
+    assert!(matches!(
+        account.session_for(epoch, |_| unreachable!()),
+        Err(SourceError::Cancelled)
+    ));
+}

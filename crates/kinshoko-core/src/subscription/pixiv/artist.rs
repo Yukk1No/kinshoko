@@ -25,11 +25,11 @@ pub struct Artist {
 /// 认不出时为空。
 pub fn artist_id(input: &str) -> Option<String> {
     let input = input.trim();
-    let digits = |s: &str| -> Option<String> {
-        let id: String = s.chars().take_while(char::is_ascii_digit).collect();
-        (!id.is_empty() && id.len() <= 20).then_some(id)
+    let digits = |id: &str| {
+        ((1..=20).contains(&id.len()) && id.bytes().all(|c| c.is_ascii_digit()))
+            .then(|| id.to_owned())
     };
-    if input.chars().all(|c| c.is_ascii_digit()) {
+    if !input.contains('/') {
         return digits(input);
     }
     let rest = input
@@ -41,19 +41,36 @@ pub fn artist_id(input: &str) -> Option<String> {
         return None;
     }
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
-    let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-    if let Some(at) = segments.iter().position(|s| *s == "users") {
-        let id = segments.get(at + 1)?;
-        return digits(id).filter(|d| d == id);
+    let mut segments = path.split('/').filter(|s| !s.is_empty());
+    let mut last = "";
+    while let Some(segment) = segments.next() {
+        if segment == "users" {
+            return digits(segments.next()?);
+        }
+        last = segment;
     }
-    if matches!(
-        segments.last(),
-        Some(&"member.php") | Some(&"member_illust.php")
-    ) {
-        let id = query.split('&').find_map(|pair| pair.strip_prefix("id="))?;
-        return digits(id).filter(|d| d == id);
+    if !matches!(last, "member.php" | "member_illust.php") {
+        return None;
     }
-    None
+    digits(query.split('&').find_map(|pair| pair.strip_prefix("id="))?)
+}
+
+// Keep unreadable slots until the caller has counted ranking positions.
+pub(super) fn work_pages(
+    get: &mut Get<'_>,
+    mut path: String,
+    mut stop: impl FnMut(&mut dyn Iterator<Item = Option<Work>>) -> bool,
+) -> Result<(), SourceError> {
+    loop {
+        let page = get(&path)?;
+        let items = page["illusts"].as_array().ok_or(SourceError::Unreadable)?;
+        if stop(&mut items.iter().map(work_from_illust)) {
+            break;
+        }
+        let Some(next) = next_url(&page) else { break };
+        path = next;
+    }
+    Ok(())
 }
 
 /// 画师的作品，从新到旧：插画（含动图）一条流，打开漫画时再翻漫画一条流，合起来按发布时间排。
@@ -65,30 +82,18 @@ pub(super) fn works(
     enough: &mut dyn FnMut(&Work) -> bool,
 ) -> Result<Vec<Work>, SourceError> {
     let mut out = Vec::new();
-    let feeds: &[&str] = if include_manga {
-        &["illust", "manga"]
-    } else {
-        &["illust"]
-    };
-    for feed in feeds {
-        let mut next = Some(format!(
-            "/v1/user/illusts?user_id={user_id}&type={feed}&filter=for_ios"
-        ));
-        'pages: while let Some(path) = next.take() {
-            let page = get(&path)?;
-            let illusts = page["illusts"].as_array().ok_or(SourceError::Unreadable)?;
-            for illust in illusts {
-                let Some(work) = work_from_illust(illust) else {
-                    continue;
-                };
+    for feed in ["illust"]
+        .into_iter()
+        .chain(include_manga.then_some("manga"))
+    {
+        let path = format!("/v1/user/illusts?user_id={user_id}&type={feed}&filter=for_ios");
+        work_pages(get, path, |items| {
+            items.flatten().any(|work| {
                 let stop = enough(&work);
                 out.push(work);
-                if stop {
-                    break 'pages;
-                }
-            }
-            next = next_url(&page);
-        }
+                stop
+            })
+        })?;
     }
     // 稳定排序：发布时间相同的保持接口给的先后。
     out.sort_by_key(|w| std::cmp::Reverse(w.posted_at));

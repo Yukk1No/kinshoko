@@ -1,8 +1,7 @@
 //! 登录账号的 pixiv 收藏夹（#371）：公开与非公开收藏各一条流，按收藏先后从近到远翻页。
 //! 接口请求由调用方给（`get`），这里只管翻页与读回应，测试用假回应。
 
-use super::artist::{Get, next_url};
-use super::parse::work_from_illust;
+use super::artist::{Get, work_pages};
 use crate::subscription::{SourceError, Work};
 
 /// 两条收藏流，[`crate::subscription::Source::bookmarks`] 按这个顺序给。
@@ -18,19 +17,14 @@ pub(super) fn works(
     let mut feeds = Vec::new();
     for (feed, restrict) in RESTRICTS.iter().enumerate() {
         let mut out = Vec::new();
-        let mut next = Some(format!(
+        let path = format!(
             "/v1/user/bookmarks/illust?user_id={self_id}&restrict={restrict}&filter=for_ios"
-        ));
-        while let Some(path) = next.take() {
-            let page = get(&path)?;
-            let illusts = page["illusts"].as_array().ok_or(SourceError::Unreadable)?;
-            let works: Vec<Work> = illusts.iter().filter_map(work_from_illust).collect();
-            let stop = enough(feed, &works);
-            out.extend(works);
-            if !stop {
-                next = next_url(&page);
-            }
-        }
+        );
+        work_pages(get, path, |items| {
+            let start = out.len();
+            out.extend(items.flatten());
+            enough(feed, &out[start..])
+        })?;
         feeds.push(out);
     }
     Ok(feeds)
@@ -52,6 +46,21 @@ mod tests {
 
     fn page(ids: std::ops::RangeInclusive<u64>, next: Option<&str>) -> Value {
         json!({ "illusts": ids.map(illust).collect::<Vec<_>>(), "next_url": next })
+    }
+
+    #[test]
+    fn empty_page_and_foreign_cursor_do_not_skip_private_feed() {
+        let mut seen = Vec::new();
+        let mut get = |path: &str| {
+            assert!(path.starts_with("/v1/user/bookmarks/"));
+            Ok(json!({"illusts": [], "next_url": "https://app-api.pixiv.net.example/"}))
+        };
+        works(&mut get, "11", &mut |feed, page| {
+            seen.push((feed, page.len()));
+            false
+        })
+        .unwrap();
+        assert_eq!(seen, [(0, 0), (1, 0)]);
     }
 
     #[test]

@@ -19,6 +19,7 @@ use rusqlite::{OptionalExtension, Transaction, params};
 use serde::Serialize;
 use ts_rs::TS;
 
+use super::eagle::execute_cached;
 use super::source_names;
 use super::tags::{self, TagLabel, TagNamespace, TagTranslation, TagTranslations};
 use super::{Error, Inner};
@@ -108,8 +109,7 @@ pub struct MappedExternal {
 enum Outcome {
     Matched(MatchBasis),
     Merged { into: String, basis: MatchBasis },
-    Ambiguous(Vec<String>),
-    None,
+    Unmatched(Vec<String>),
 }
 
 fn eagle_tag_ids(conn: &rusqlite::Connection) -> Result<Vec<String>, Error> {
@@ -121,40 +121,38 @@ fn eagle_tag_ids(conn: &rusqlite::Connection) -> Result<Vec<String>, Error> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-fn tag_names(tx: &Transaction, tag_id: &str) -> Result<Vec<String>, Error> {
+fn tag_names<'a>(
+    tx: &Transaction,
+    ids: &'a [String],
+) -> Result<impl Iterator<Item = (&'a String, Vec<String>)> + use<'a>, Error> {
+    let wanted = serde_json::to_string(ids).map_err(std::io::Error::other)?;
     let mut stmt = tx.prepare_cached(
-        "SELECT name FROM tag_source_name WHERE tag_id = ?1
-         UNION SELECT name FROM tag_name WHERE tag_id = ?1
-         UNION SELECT name FROM tag_alias WHERE tag_id = ?1",
+        "WITH wanted AS (SELECT value FROM json_each(?1))
+         SELECT tag_id, name FROM tag_source_name WHERE tag_id IN wanted
+         UNION SELECT tag_id, name FROM tag_name WHERE tag_id IN wanted
+         UNION SELECT tag_id, name FROM tag_alias WHERE tag_id IN wanted",
     )?;
-    let rows = stmt.query_map([tag_id], |r| r.get(0))?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    let mut names = HashMap::<String, Vec<String>>::new();
+    let mut rows = stmt.query([wanted])?;
+    while let Some(row) = rows.next()? {
+        names.entry(row.get(0)?).or_default().push(row.get(1)?);
+    }
+    Ok(ids
+        .iter()
+        .map(move |id| (id, names.remove(id).unwrap_or_default())))
 }
 
 fn owner(tx: &Transaction, external: &str) -> Result<Option<String>, Error> {
     Ok(tx
-        .query_row(
-            "SELECT tag_id FROM tag_external WHERE name = ?1",
-            [external],
-            |r| r.get(0),
-        )
+        .prepare_cached("SELECT tag_id FROM tag_external WHERE name = ?1")?
+        .query_row([external], |r| r.get(0))
         .optional()?)
 }
 
 fn namespace(tx: &Transaction, tag_id: &str) -> Result<String, Error> {
-    Ok(
-        tx.query_row("SELECT namespace FROM tag WHERE id = ?1", [tag_id], |r| {
-            r.get(0)
-        })?,
-    )
-}
-
-fn has_external(tx: &Transaction, tag_id: &str) -> Result<bool, Error> {
-    Ok(tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM tag_external WHERE tag_id = ?1)",
-        [tag_id],
-        |r| r.get(0),
-    )?)
+    Ok(tx
+        .prepare_cached("SELECT namespace FROM tag WHERE id = ?1")?
+        .query_row([tag_id], |r| r.get(0))?)
 }
 
 /// 标签对上 `external` 之后：按 ADR-0012 安置它的来源名称；还没有默认名称时按翻译表初始化。
@@ -164,37 +162,12 @@ fn settle(
     tag_id: &str,
     external: &str,
 ) -> Result<(), Error> {
-    for name in source_names::load(tx, tag_id)? {
-        match vocabulary.place(&name.name, external) {
-            Placement::Alias => {
-                tx.execute(
-                    "DELETE FROM tag_source_name WHERE tag_id = ?1 AND name = ?2",
-                    params![tag_id, name.name],
-                )?;
-                tx.execute(
-                    "INSERT OR IGNORE INTO tag_alias (tag_id, name, lang) VALUES (?1, ?2, NULL)",
-                    params![tag_id, name.name],
-                )?;
-            }
-            Placement::Lang(lang) => {
-                tx.execute(
-                    "UPDATE tag_source_name SET lang = ?3 WHERE tag_id = ?1 AND name = ?2",
-                    params![tag_id, name.name, lang],
-                )?;
-            }
-            Placement::Keep => {}
-        }
-    }
-    let has_names: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM tag_name WHERE tag_id = ?1)",
-        [tag_id],
-        |r| r.get(0),
-    )?;
+    place_names(tx, vocabulary, tag_id, external, false)?;
+    let has_names: bool = tx
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM tag_name WHERE tag_id = ?1)")?
+        .query_row([tag_id], |r| r.get(0))?;
     if !has_names && let Some(translation) = vocabulary.translation(external) {
-        let namespace: String =
-            tx.query_row("SELECT namespace FROM tag WHERE id = ?1", [tag_id], |r| {
-                r.get(0)
-            })?;
+        let namespace = namespace(tx, tag_id)?;
         tags::initialise_names(tx, TagNamespace::parse(&namespace)?, tag_id, translation)?;
     }
     Ok(())
@@ -202,23 +175,35 @@ fn settle(
 
 /// 两个标签并成一个之前：各自的来源名称只降为别名（按 ADR-0012 定语言，不分语言的不注明），
 /// 仍可查找，显示跟随默认名称（维护者在 #217 选定）。
-fn demote(
+fn place_names(
     tx: &Transaction,
     vocabulary: &ExternalVocabulary,
     tag_id: &str,
     external: &str,
+    merging: bool,
 ) -> Result<(), Error> {
     for name in source_names::load(tx, tag_id)? {
         let lang = match vocabulary.place(&name.name, external) {
             Placement::Alias => None,
+            Placement::Lang(lang) if !merging => {
+                execute_cached(
+                    tx,
+                    "UPDATE tag_source_name SET lang = ?3 WHERE tag_id = ?1 AND name = ?2",
+                    params![tag_id, name.name, lang],
+                )?;
+                continue;
+            }
+            Placement::Keep if !merging => continue,
             Placement::Lang(lang) => Some(lang),
             Placement::Keep => (name.lang != source_names::UND).then_some(name.lang),
         };
-        tx.execute(
+        execute_cached(
+            tx,
             "DELETE FROM tag_source_name WHERE tag_id = ?1 AND name = ?2",
             params![tag_id, name.name],
         )?;
-        tx.execute(
+        execute_cached(
+            tx,
             "INSERT OR IGNORE INTO tag_alias (tag_id, name, lang) VALUES (?1, ?2, ?3)",
             params![tag_id, name.name, lang],
         )?;
@@ -234,31 +219,29 @@ fn attach(
     external: &str,
 ) -> Result<(Option<String>, Vec<String>), Error> {
     match owner(tx, external)? {
-        Some(other) if other == tag_id => {
-            settle(tx, vocabulary, tag_id, external)?;
-            Ok((None, Vec::new()))
-        }
-        Some(other) => {
+        Some(other) if other != tag_id => {
             // 命名空间是标签身份的一部分：不同命名空间的不并，留给画师处理。
             if namespace(tx, tag_id)? != namespace(tx, &other)? {
                 return Err(Error::ExternalTaken(external.to_owned()));
             }
             // 两边都降：谁先对上外部名称不影响结果。
-            demote(tx, vocabulary, tag_id, external)?;
-            demote(tx, vocabulary, &other, external)?;
+            place_names(tx, vocabulary, tag_id, external, true)?;
+            place_names(tx, vocabulary, &other, external, true)?;
             let images = tags::merge(tx, tag_id, &other)?;
             settle(tx, vocabulary, &other, external)?;
-            Ok((Some(other), images))
+            return Ok((Some(other), images));
         }
         None => {
-            tx.execute(
+            execute_cached(
+                tx,
                 "INSERT INTO tag_external (name, tag_id) VALUES (?1, ?2)",
                 params![external, tag_id],
             )?;
-            settle(tx, vocabulary, tag_id, external)?;
-            Ok((None, Vec::new()))
         }
+        Some(_) => {}
     }
+    settle(tx, vocabulary, tag_id, external)?;
+    Ok((None, Vec::new()))
 }
 
 /// 匹配一个还没有外部对应的标签并写入。
@@ -266,14 +249,14 @@ fn match_tag(
     tx: &Transaction,
     vocabulary: &ExternalVocabulary,
     tag_id: &str,
+    names: &[String],
     changed: &mut Vec<String>,
 ) -> Result<Outcome, Error> {
-    let (found, basis) = vocabulary.matches(&tag_names(tx, tag_id)?);
+    let (found, basis) = vocabulary.matches(names);
     Ok(match found.as_slice() {
-        [] => Outcome::None,
         [external] => match attach(tx, vocabulary, tag_id, external) {
             // 外部名称属于别的命名空间的标签：不自动处理，作为候选留在没对上的里。
-            Err(Error::ExternalTaken(_)) => Outcome::Ambiguous(found),
+            Err(Error::ExternalTaken(_)) => Outcome::Unmatched(found),
             result => {
                 let (merged, images) = result?;
                 changed.extend(images);
@@ -283,7 +266,7 @@ fn match_tag(
                 }
             }
         },
-        _ => Outcome::Ambiguous(found),
+        _ => Outcome::Unmatched(found),
     })
 }
 
@@ -293,7 +276,7 @@ pub(super) fn map_eagle_tags(
     vocabulary: &ExternalVocabulary,
     lang: &str,
 ) -> Result<EagleTagMapping, Error> {
-    let size = vocabulary_size(vocabulary);
+    let size = u32::try_from(vocabulary.len()).unwrap_or(u32::MAX);
     let hidden_before = {
         let conn = inner.readers.get();
         inner.sealed_only_tags(&conn)?
@@ -306,13 +289,13 @@ pub(super) fn map_eagle_tags(
         // 并入只会改动已有外部对应的目标；待匹配标签可整批记下原名，写入仍按原顺序逐个决定归属。
         for ids in eagle_tag_ids(tx)?.chunks(tags::TAG_BATCH) {
             let before = tags::load_tags(tx, ids.iter().cloned())?;
-            for tag_id in ids {
+            for (tag_id, names) in tag_names(tx, ids)? {
                 let row = &before[tag_id];
                 if !row.external.is_empty() {
                     continue;
                 }
                 let label = tags::label(tag_id, row, &shown_lang);
-                let outcome = match_tag(tx, &vocabulary, tag_id, &mut changed)?;
+                let outcome = match_tag(tx, &vocabulary, tag_id, &names, &mut changed)?;
                 outcomes.insert(tag_id.clone(), (outcome, label));
             }
         }
@@ -353,19 +336,11 @@ pub(super) fn map_eagle_tags(
         let basis = match outcomes.get(&id) {
             Some((Outcome::Matched(basis), _)) => *basis,
             None => MatchBasis::Earlier,
-            Some((Outcome::Ambiguous(candidates), _)) => {
+            Some((Outcome::Unmatched(candidates), _)) => {
                 mapping.unmatched.push(UnmatchedEagleTag {
                     tag,
                     count,
                     candidates: candidates.clone(),
-                });
-                continue;
-            }
-            Some((Outcome::None, _)) => {
-                mapping.unmatched.push(UnmatchedEagleTag {
-                    tag,
-                    count,
-                    candidates: Vec::new(),
                 });
                 continue;
             }
@@ -405,10 +380,6 @@ pub(super) fn map_eagle_tags(
     Ok(mapping)
 }
 
-fn vocabulary_size(vocabulary: &ExternalVocabulary) -> u32 {
-    u32::try_from(vocabulary.len()).unwrap_or(u32::MAX)
-}
-
 /// 画师给一个标签补上外部对应；输入规范化后在词表中只对上一个名称时用词表的写法。
 /// 外部名称已属于另一个标签时，这个标签并入它（与迁入向导的自动匹配相同，ADR-0012）。
 pub(super) fn map_tag_external(
@@ -429,7 +400,8 @@ pub(super) fn map_tag_external(
     let vocabulary = vocabulary.clone();
     let (tag_id, written) = (tag_id.to_owned(), external.clone());
     let merged_into = inner.commit(move |tx, effects| {
-        tx.query_row("SELECT 1 FROM tag WHERE id = ?1", [&tag_id], |_| Ok(()))
+        tx.prepare_cached("SELECT 1 FROM tag WHERE id = ?1")?
+            .query_row([&tag_id], |_| Ok(()))
             .optional()?
             .ok_or(Error::UnknownTag)?;
         let (merged_into, changed) = attach(tx, &vocabulary, &tag_id, &written)?;

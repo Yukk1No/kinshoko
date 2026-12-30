@@ -1,8 +1,7 @@
 //! pixiv 榜单（#370）：日榜、周榜、月榜，以及 R-18 日榜与周榜的前若干名。
 //! 接口请求由调用方给（`get`），这里只管翻页与读回应，测试用假回应。
 
-use super::artist::{Get, next_url};
-use super::parse::work_from_illust;
+use super::artist::{Get, work_pages};
 use crate::subscription::{RankingPeriod, SourceError, Work};
 
 /// 客户端接口的榜单 mode。pixiv 没有 R-18 月榜，这时为空。
@@ -27,23 +26,15 @@ pub(super) fn works(
 ) -> Result<Vec<Work>, SourceError> {
     let mode = mode(period, explicit).ok_or(SourceError::Unsupported)?;
     let mut out = Vec::new();
-    let mut ranked = 0;
-    let mut next = Some(format!("/v1/illust/ranking?mode={mode}&filter=for_ios"));
-    while let Some(path) = next.take() {
-        let page = get(&path)?;
-        let illusts = page["illusts"].as_array().ok_or(SourceError::Unreadable)?;
-        for illust in illusts {
-            if ranked == top {
-                return Ok(out);
-            }
-            ranked += 1;
-            out.extend(work_from_illust(illust));
+    let mut remaining = top as usize;
+    let path = format!("/v1/illust/ranking?mode={mode}&filter=for_ios");
+    work_pages(get, path, |items| {
+        for work in items.take(remaining) {
+            remaining -= 1;
+            out.extend(work);
         }
-        if ranked == top {
-            break;
-        }
-        next = next_url(&page);
-    }
+        remaining == 0
+    })?;
     Ok(out)
 }
 

@@ -186,8 +186,24 @@ impl From<rusqlite::Error> for EagleError {
     }
 }
 
-fn parse<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, EagleError> {
+pub(super) fn execute_cached(
+    tx: &Transaction,
+    sql: &str,
+    params: impl rusqlite::Params,
+) -> rusqlite::Result<usize> {
+    tx.prepare_cached(sql)?.execute(params)
+}
+
+pub(super) fn parse<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, EagleError> {
     serde_json::from_str(raw.trim_start_matches('\u{feff}')).map_err(EagleError::MetadataInvalid)
+}
+
+pub(super) fn read_metadata<T: serde::de::DeserializeOwned>(
+    path: &Path,
+) -> Result<(String, T), EagleError> {
+    let raw = std::fs::read_to_string(path.join("metadata.json"))?;
+    let metadata = parse(&raw)?;
+    Ok((raw, metadata))
 }
 
 /// 一个 Eagle 资料库里要导入的条目。
@@ -215,39 +231,42 @@ fn item_dirs(root: &Path) -> Result<Vec<PathBuf>, EagleError> {
     let mut items = Vec::new();
     for entry in std::fs::read_dir(root.join("images"))? {
         let entry = entry?;
-        if entry.file_type()?.is_dir() && is_item(&entry.path()) {
-            items.push(entry.path());
+        let path = entry.path();
+        if entry.file_type()?.is_dir() && is_item(&path) {
+            items.push(path);
         }
     }
     items.sort();
     Ok(items)
 }
 
-fn external_ids(items: &[PathBuf]) -> Vec<String> {
-    items
+fn external_ids(items: &[PathBuf]) -> Result<String, EagleError> {
+    let ids: Vec<_> = items
         .iter()
-        .filter_map(|p| p.file_stem().and_then(|s| s.to_str()).map(str::to_owned))
-        .collect()
+        .filter_map(|p| p.file_stem()?.to_str())
+        .collect();
+    serde_json::to_string(&ids).map_err(EagleError::Encode)
 }
 
 pub(super) fn collect(inner: &Inner, path: &Path) -> Result<Collected, CollectError> {
     let items = item_dirs(path)?;
-    let present = external_ids(&items);
-    let source_id = match registered(inner, path)? {
+    let present = external_ids(&items)?;
+    let location = canonical(path)?;
+    let existing = registered(&inner.readers.get(), &location).map_err(EagleError::Db)?;
+    let source_id = match existing {
         // 已登记的来源：Eagle 这次的文件夹改动先进来，条目才能引用新文件夹。
         Some(id) => {
             refresh(inner, &id, path)?;
             id
         }
         None => {
-            if let Some(proposal) = relocation(inner, path, &present)? {
+            if let Some(proposal) = relocation(inner, &location, &present)? {
                 return Err(CollectError::Relocation(proposal));
             }
-            register_new(inner, path)?
+            register_new(inner, path, location)?
         }
     };
     // Eagle 中删除的条目只把绑定记为 missing，不删本库副本；重新出现时由刷新改回。
-    let present = serde_json::to_string(&present).map_err(EagleError::Encode)?;
     let missing = inner
         .writer
         .run(move |conn| {
@@ -274,57 +293,41 @@ fn canonical(root: &Path) -> Result<String, EagleError> {
 }
 
 /// 这个位置已登记的来源。
-fn registered(inner: &Inner, root: &Path) -> Result<Option<String>, EagleError> {
-    let location = canonical(root)?;
-    Ok(inner
-        .readers
-        .get()
-        .query_row(
-            "SELECT id FROM import_source WHERE location = ?1",
-            [&location],
-            |r| r.get::<_, String>(0),
-        )
-        .optional()?)
+fn registered(conn: &rusqlite::Connection, location: &str) -> rusqlite::Result<Option<String>> {
+    conn.prepare_cached("SELECT id FROM import_source WHERE location = ?1")?
+        .query_row([location], |r| r.get(0))
+        .optional()
 }
 
 /// 按位置找到来源；没登记过就登记。疑似搬家的位置不登记，要画师先确认。
-fn register(inner: &Inner, root: &Path) -> Result<String, EagleError> {
-    if let Some(id) = registered(inner, root)? {
+fn register(inner: &Inner, root: &Path, location: &str) -> Result<String, EagleError> {
+    if let Some(id) = registered(&inner.readers.get(), location)? {
         return Ok(id);
     }
-    if relocation(inner, root, &external_ids(&item_dirs(root)?))?.is_some() {
+    if relocation(inner, location, &external_ids(&item_dirs(root)?)?)?.is_some() {
         return Err(EagleError::RelocationUnconfirmed);
     }
-    register_new(inner, root)
+    register_new(inner, root, location.to_owned())
 }
 
 /// 读出并验证 Eagle 资料库的 metadata.json；先验证整棵文件夹树，避免坏的层级留下半次写入。
 fn library_metadata(root: &Path) -> Result<(String, LibraryMetadata), EagleError> {
-    let raw = std::fs::read_to_string(root.join("metadata.json"))?;
-    let metadata: LibraryMetadata = parse(&raw)?;
-    fn validate(folders: &[Folder], seen: &mut HashSet<String>) -> Result<(), EagleError> {
-        for folder in folders {
-            if folder.id.is_empty()
-                || folder.name.trim().is_empty()
-                || !seen.insert(folder.id.clone())
-            {
-                return Err(EagleError::FoldersInvalid);
-            }
-            validate(&folder.children, seen)?;
+    let (raw, metadata) = read_metadata::<LibraryMetadata>(root)?;
+    let mut seen = HashSet::new();
+    for (folder, _) in metadata.hierarchy() {
+        if folder.id.is_empty() || folder.name.trim().is_empty() || !seen.insert(&folder.id) {
+            return Err(EagleError::FoldersInvalid);
         }
-        Ok(())
     }
-    validate(&metadata.folders, &mut HashSet::new())?;
     Ok((raw, metadata))
 }
 
 /// 把这个位置登记为新的 Eagle 来源（不检查是否搬家）。
-fn register_new(inner: &Inner, root: &Path) -> Result<String, EagleError> {
-    let location = canonical(root)?;
+fn register_new(inner: &Inner, root: &Path, location: String) -> Result<String, EagleError> {
     let (raw, metadata) = library_metadata(root)?;
     inner.write(move |tx| {
         // 同一来源可能同时由两个任务登记。
-        if let Some(id) = tx.query_row("SELECT id FROM import_source WHERE location = ?1", [&location], |r| r.get::<_, String>(0)).optional()? {
+        if let Some(id) = registered(tx, &location)? {
             return Ok(id);
         }
         let id = uuid::Uuid::new_v4().simple().to_string();
@@ -345,11 +348,7 @@ fn refresh(inner: &Inner, source_id: &str, root: &Path) -> Result<(), EagleError
         .writer
         .run(move |conn| {
             let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            let old: String = tx.query_row(
-                "SELECT raw_library_json FROM import_source WHERE id = ?1",
-                [&source_id],
-                |r| r.get(0),
-            )?;
+            let old = stored_metadata(&tx, &source_id)?;
             if old == raw {
                 return Ok(false);
             }
@@ -385,13 +384,13 @@ pub(super) fn load(inner: &Inner, path: &Path) -> Result<Item, EagleError> {
         .parent()
         .and_then(Path::parent)
         .ok_or(EagleError::ItemPathInvalid)?;
-    let source_id = register(inner, root)?;
+    let canonical_root = canonical(root)?;
+    let source_id = register(inner, root, &canonical_root)?;
     let location = item_location(
-        &plain(&canonical(root)?),
+        &plain(&canonical_root),
         path.file_name().ok_or(EagleError::ItemPathInvalid)?,
     );
-    let raw = std::fs::read_to_string(path.join("metadata.json"))?;
-    let metadata: ItemMetadata = parse(&raw)?;
+    let (raw, metadata) = read_metadata::<ItemMetadata>(path)?;
     for (field, value) in [
         ("id", &metadata.id),
         ("name", &metadata.name),
@@ -415,28 +414,23 @@ pub(super) fn load(inner: &Inner, path: &Path) -> Result<Item, EagleError> {
         return Err(EagleError::ItemSizeOrTags);
     }
     let conn = inner.readers.get();
-    let mut stmt = conn
-        .prepare_cached("SELECT external_id, folder_id FROM eagle_folder WHERE source_id = ?1")?;
-    let folders: HashMap<String, String> = stmt
-        .query_map([&source_id], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<_, _>>()?;
+    let mapped = mapped_folders(&conn, &source_id, &metadata.folders)?;
     // Eagle 资料库里有、本库却没有对应的文件夹是画师在本库删掉的（#114）：归属略过，不算错。
     // 只在遇到没有对应的文件夹时才读这个来源的文件夹层级。
-    let mut known: Option<HashSet<String>> = None;
-    let mut mapped = Vec::with_capacity(metadata.folders.len());
-    for id in &metadata.folders {
-        if let Some(folder) = folders.get(id) {
-            mapped.push(folder.clone());
-            continue;
-        }
-        if known.is_none() {
-            known = Some(source_folder_ids(&conn, &source_id)?);
-        }
-        if !known.as_ref().is_some_and(|known| known.contains(id)) {
-            return Err(EagleError::ItemUnknownFolder(id.clone()));
+    if mapped.iter().any(Option::is_none) {
+        let library: LibraryMetadata = parse(&stored_metadata(&conn, &source_id)?)?;
+        let known: HashSet<_> = library
+            .hierarchy()
+            .into_iter()
+            .map(|(f, _)| &f.id)
+            .collect();
+        for (id, folder) in metadata.folders.iter().zip(&mapped) {
+            if folder.is_none() && !known.contains(id) {
+                return Err(EagleError::ItemUnknownFolder(id.clone()));
+            }
         }
     }
-    let folders = mapped;
+    let folders = mapped.into_iter().flatten().collect();
     Ok(Item {
         source_id,
         original: path.join(format!("{}.{}", metadata.name, metadata.ext)),
