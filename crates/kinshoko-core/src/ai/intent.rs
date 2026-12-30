@@ -9,6 +9,8 @@ pub struct IntentV1 {
     pub groups: Vec<Group>,
     pub colors: Option<Colors>,
     pub frame: Option<Aspect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orientation: Option<Frame>,
     pub unresolved: Vec<String>,
 }
 #[derive(Serialize, Deserialize)]
@@ -61,7 +63,7 @@ pub struct Aspect {
     pub quote: String,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Frame {
     Portrait,
@@ -91,11 +93,10 @@ pub(super) fn schema() -> Value {
     let colors = object(
         json!({"all":rgb,"any":rgb,"tolerance":{"type":"string","enum":["tight","medium","broad"]},"quote":quote}),
     );
-    let frame = object(
-        json!({"value":{"type":"string","enum":["portrait","landscape","square"]},"quote":quote}),
-    );
+    let orientation = json!({"type":"string","enum":["portrait","landscape","square"]});
+    let frame = object(json!({"value":orientation,"quote":quote}));
     object(
-        json!({"version":{"type":"integer","enum":[1]},"groups":array(group,0,12),"colors":{"anyOf":[colors,{"type":"null"}]},"frame":{"anyOf":[frame,{"type":"null"}]},"unresolved":array(quote,0,8)}),
+        json!({"version":{"type":"integer","enum":[1]},"groups":array(group,0,12),"colors":{"anyOf":[colors,{"type":"null"}]},"frame":{"anyOf":[frame,{"type":"null"}]},"orientation":{"anyOf":[orientation,{"type":"null"}]},"unresolved":array(quote,0,8)}),
     )
 }
 
@@ -145,7 +146,7 @@ impl IntentV1 {
             ensure(cited(&c.quote) && (1..=6).contains(&(c.all.len() + c.any.len())))?;
         }
         if let Some(f) = &self.frame {
-            ensure(cited(&f.quote))?;
+            ensure(cited(&f.quote) && self.orientation.is_none_or(|shape| shape == f.value))?;
         }
         Ok(())
     }
