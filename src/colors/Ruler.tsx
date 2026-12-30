@@ -12,8 +12,8 @@ import { useTranslation } from "react-i18next";
 import { useDevicePixelRatio } from "../ui/devicePixelRatio";
 import { useNight } from "../ui/nightTheme";
 import { reducedNow } from "../ui/reducedMotion";
-import type { ColorSearch } from "./colorSearch";
-import { addColor, dropColor, paintColor } from "./colorSearch";
+import { dragOffset, dragStart, type DragStart, offset } from "./colorPointer";
+import { addColor, type ColorSearch, dropColor, paintColor } from "./colorSearch";
 import { above, below } from "./mark";
 import { useColorName } from "./names";
 import { clamp } from "./oklab";
@@ -38,8 +38,6 @@ const SETTLE = 150;
 /** 颜料冲淡或回来、墨横从左写到右各要多久。 */
 const WET = 180;
 const WRITE = 260;
-/** 按住一块挪开这么多才算改颜色，不然只是选中它。 */
-const SLIP = 4;
 
 type Parts = { hue: RefObject<HTMLDivElement | null>; grey: RefObject<HTMLDivElement | null> };
 
@@ -151,7 +149,9 @@ export type PeekTip = {
   left?: { text: string; none: boolean } | null;
 };
 
-type Drag = { kind: "tolerance"; role: Role; index: number; mid: number } | { kind: "color"; index: number };
+type Drag =
+  | { kind: "tolerance"; role: Role; index: number; mid: number }
+  | ({ kind: "color"; index: number } & DragStart);
 
 /**
  * 找颜色的尺：远山是每种颜色有多少图，山下鲜艳一笔、灰调一笔，右边墨分十色。点空处加一种，拖一块改颜色，
@@ -193,7 +193,7 @@ export function Ruler({
     writing: search.list.length ? `${search.cur}/${search.list.length}` : "",
   });
 
-  const drag = useRef<(Drag & { from: [number, number]; moved: boolean }) | null>(null);
+  const drag = useRef<Drag | null>(null);
   const live = useRef(search);
   live.current = search;
   const change = (next: ColorSearch, settled: boolean) => {
@@ -203,18 +203,12 @@ export function Ruler({
 
   /** 指针在哪条尺上、离它的左上角多远。离开了两条尺时按抓住的那一条算。 */
   const spot = (event: PointerEvent, fallback?: Role) => {
-    const inside = (el: HTMLElement) => {
-      const box = el.getBoundingClientRect();
-      const hit =
-        event.clientX >= box.left &&
-        event.clientX <= box.right &&
-        event.clientY >= box.top &&
-        event.clientY <= box.bottom;
-      return { hit, x: event.clientX - box.left, y: event.clientY - box.top };
-    };
-    const at = { hue: inside(hue.current!), grey: inside(grey.current!) };
-    const role: Role | undefined = at.hue.hit ? "hue" : at.grey.hit ? "grey" : fallback;
-    return role && { role, x: at[role].x, y: at[role].y };
+    const h = hue.current!.getBoundingClientRect();
+    const g = grey.current!.getBoundingClientRect();
+    const { clientX: x, clientY: y } = event;
+    const hit = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    const role: Role | undefined = hit(h) ? "hue" : hit(g) ? "grey" : fallback;
+    return role && { role, ...offset(event, role === "hue" ? h : g) };
   };
   const frameOf = (event: PointerEvent) => {
     const target = event.target as HTMLElement;
@@ -236,11 +230,11 @@ export function Ruler({
     }
     if (held.kind === "tolerance") {
       const box = (held.role === "hue" ? hue : grey).current!.getBoundingClientRect();
-      const tolerance = toleranceAt(layout, now.list[held.index].hex, event.clientX - box.left, held.mid);
+      const tolerance = toleranceAt(layout, now.list[held.index].hex, offset(event, box).x, held.mid);
       if (tolerance !== now.tolerance) change({ ...now, tolerance }, false);
       return;
     }
-    if (!held.moved && Math.hypot(event.clientX - held.from[0], event.clientY - held.from[1]) < SLIP) return;
+    if (!dragOffset(event, held)) return;
     held.moved = true;
     const at = spot(event, place(layout, now.list[held.index].hex, now.tolerance).role)!;
     const next = paintColor(now, held.index, colorAt(layout, at.role, at.x, at.y));
@@ -251,27 +245,20 @@ export function Ruler({
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || !layout) return;
-    const from: [number, number] = [event.clientX, event.clientY];
     const over = frameOf(event);
     const now = live.current;
     if (over?.side) {
-      const { hex } = now.list[over.index];
-      drag.current = {
-        kind: "tolerance",
-        role: place(layout, hex, now.tolerance).role,
-        index: over.index,
-        mid: over.mid,
-        from,
-        moved: true,
-      };
-      if (over.index !== now.cur) change({ ...now, cur: over.index }, false);
+      const { index, mid, side } = over;
+      const { hex } = now.list[index];
+      drag.current = { kind: "tolerance", role: place(layout, hex, now.tolerance).role, index, mid };
+      if (index !== now.cur) change({ ...now, cur: index }, false);
       setPulling(true);
       onPulling(true);
-      onPeek({ hex, own: over.index, side: over.side });
+      onPeek({ hex, own: index, side });
     } else if (over) {
       // 按住一块只是选中它，挪开几像素才算改颜色
       if (over.index !== now.cur) change({ ...now, cur: over.index }, true);
-      drag.current = { kind: "color", index: over.index, from, moved: false };
+      drag.current = { kind: "color", index: over.index, ...dragStart(event) };
       onPeek({ hex: now.list[over.index].hex, own: over.index, side: 0 });
     } else {
       const at = spot(event);
@@ -279,7 +266,7 @@ export function Ruler({
       const next = addColor(now, colorAt(layout, at.role, at.x, at.y));
       if (!next) return onChange(null, true);
       change(next, true);
-      drag.current = { kind: "color", index: next.cur, from, moved: false };
+      drag.current = { kind: "color", index: next.cur, ...dragStart(event) };
       onPeek({ hex: next.list[next.cur].hex, own: next.cur, side: 0 });
     }
     root.current!.setPointerCapture(event.pointerId);
@@ -295,17 +282,13 @@ export function Ruler({
   };
 
   const onKeyDown = (event: KeyboardEvent, index: number) => {
-    if (event.key === "Delete") {
-      // 去掉的是这种颜色，不是墙上选着的图。
-      event.preventDefault();
-      event.stopPropagation();
-      return change(dropColor(live.current, index), true);
-    }
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
-    if (!step) return;
+    if (!step && event.key !== "Delete") return;
+    // 去掉的是这种颜色，不是墙上选着的图。
     event.preventDefault();
     event.stopPropagation();
     const now = live.current;
+    if (!step) return change(dropColor(now, index), true);
     change(paintColor({ ...now, cur: index }, index, nudged(now.list[index].hex, step[0], step[1])), true);
   };
 
