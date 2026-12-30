@@ -192,7 +192,15 @@ impl WinShell {
 
 impl Drop for WinShell {
     fn drop(&mut self) {
-        let pins: Vec<PinId> = self.state.borrow().pins.keys().copied().collect();
+        let pins: Vec<PinId> = {
+            let state = self.state.borrow();
+            state
+                .pins
+                .keys()
+                .chain(state.partial.keys())
+                .copied()
+                .collect()
+        };
         for pin in pins {
             self.close(pin);
         }
@@ -735,6 +743,23 @@ impl PinShell for WinShell {
 #[cfg(test)]
 mod close_tests {
     use super::*;
+
+    #[test]
+    fn dropping_shell_destroys_slots_left_by_partial_creation() {
+        let pin = PinId(1);
+        let mut shell = WinShell::new(|| {}).unwrap();
+        shell.create(pin).unwrap();
+        let tickets = {
+            let mut state = shell.state.borrow_mut();
+            let full = state.pins.remove(&pin).unwrap();
+            state.order.remove(pin);
+            let tickets = full.windows.map(|slot| slot.ticket);
+            state.partial.insert(pin, tickets.clone().map(Some));
+            tickets
+        };
+        drop(shell);
+        assert!(tickets.iter().all(|t| t.destroyed.load(Ordering::Acquire)));
+    }
 
     #[test]
     fn recycled_handle_and_pin_number_cannot_acknowledge_a_new_slot() {

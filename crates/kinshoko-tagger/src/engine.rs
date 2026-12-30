@@ -1,7 +1,7 @@
 //! ONNX Runtime 推理（移植自 `tools/tagger-probe` 的 bench.rs）。
 
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 use kinshoko_core::tagging::{Device, EngineError, RawTag};
@@ -30,17 +30,51 @@ fn vram_exceeded() -> Option<String> {
 
 /// 推理期间在另一个线程盯着显存：超额就报告显卡不可用并立即结束子进程，不等这张图推理完。
 fn watch_vram() -> impl Drop {
-    // Only the inference owns a strong reference, including on early return.
-    let guard = Arc::new(());
-    let active = Arc::downgrade(&guard);
+    watch_with(vram_exceeded, |reason| {
+        kinshoko_core::tagging::abort_device_lost(reason)
+    })
+}
+
+fn watch_with(
+    probe: impl Fn() -> Option<String> + Send + 'static,
+    report: impl Fn(&str) + Send + 'static,
+) -> impl Drop {
+    #[derive(Default)]
+    struct State {
+        stopped: Mutex<bool>,
+        wake: Condvar,
+    }
+
+    struct Watch(Arc<State>);
+
+    impl Drop for Watch {
+        fn drop(&mut self) {
+            *self.0.stopped.lock().unwrap_or_else(|e| e.into_inner()) = true;
+            self.0.wake.notify_one();
+        }
+    }
+
+    let guard = Watch(Arc::default());
+    let state = guard.0.clone();
     let _ = std::thread::Builder::new()
         .name("kinshoko-vram-watch".into())
         .spawn(move || {
-            while active.strong_count() != 0 {
-                if let Some(reason) = vram_exceeded() {
-                    kinshoko_core::tagging::abort_device_lost(&reason);
+            let stopped = || state.stopped.lock().unwrap_or_else(|e| e.into_inner());
+            while !*stopped() {
+                // DXGI can finish after this inference. Serialize only the final
+                // report with teardown, never wait for the driver on the caller.
+                let sample = probe();
+                let cancelled = stopped();
+                if *cancelled {
+                    break;
                 }
-                std::thread::sleep(VRAM_POLL);
+                if let Some(reason) = sample {
+                    report(&reason);
+                    break;
+                }
+                let _ = state
+                    .wake
+                    .wait_timeout_while(cancelled, VRAM_POLL, |done| !*done);
             }
         });
     guard
@@ -65,9 +99,17 @@ pub struct OrtEngine {
 /// DXGI 的设备被移除、挂起、重置、驱动内部错误，以及内存不足（显存溢出时 DirectML 报告）。
 fn is_device_lost(msg: &str) -> bool {
     let m = msg.to_ascii_uppercase();
-    ["887A0005", "887A0006", "887A0007", "887A0020", "8007000E"]
-        .iter()
-        .any(|c| m.contains(c))
+    [
+        "887A0005",
+        "887A0006",
+        "887A0007",
+        "887A0020",
+        "8007000E",
+        "E_OUTOFMEMORY",
+        "-2147024882",
+    ]
+    .iter()
+    .any(|c| m.contains(c))
 }
 
 fn load_vocab(path: &Path) -> Result<Vec<VocabEntry>, String> {
@@ -132,7 +174,7 @@ fn build(onnx: &Path, device: Device) -> ort::Result<Session> {
 impl OrtEngine {
     pub fn load(onnx: &Path, tags_csv: &Path, device: Device) -> Result<OrtEngine, EngineError> {
         let vocab = load_vocab(tags_csv).map_err(EngineError::Fatal)?;
-        let session = build(onnx, device).map_err(|e| classify(&e, "加载模型失败"))?;
+        let session = build(onnx, device).map_err(|e| classify(device, &e, "加载模型失败"))?;
         // 只取分数输出；PixAI 的 ONNX 还有别的输出。
         let outlets = session.outputs();
         let output = outlets
@@ -154,9 +196,9 @@ impl OrtEngine {
     }
 }
 
-fn classify(e: &ort::Error, what: &str) -> EngineError {
+fn classify(device: Device, e: &ort::Error, what: &str) -> EngineError {
     let msg = format!("{what}：{e}");
-    if is_device_lost(&msg) {
+    if device == Device::DirectMl && is_device_lost(&msg) {
         EngineError::DeviceLost(msg)
     } else {
         EngineError::Fatal(msg)
@@ -168,7 +210,7 @@ impl kinshoko_core::tagging::Engine for OrtEngine {
         let img =
             image::open(image).map_err(|e| EngineError::BadImage(format!("无法解码：{e}")))?;
         self.input.prepare(img);
-        let failed = |e| classify(&e, "推理失败");
+        let failed = |e| classify(self.device, &e, "推理失败");
         let watch = (self.device == Device::DirectMl).then(watch_vram);
         let input = TensorRef::from_array_view((self.input.shape, self.input.data.as_slice()))
             .map_err(failed)?;
@@ -198,6 +240,10 @@ fn pair(vocab: &[VocabEntry], scores: &[f32]) -> Result<Vec<RawTag>, EngineError
             vocab.len()
         )));
     }
+    // NaN would silently drop tags and positive infinity serializes as JSON null.
+    if scores.iter().any(|s| !s.is_finite()) {
+        return Err(EngineError::Fatal("Non-finite model score".into()));
+    }
     Ok(vocab
         .iter()
         .zip(scores.iter().copied())
@@ -222,6 +268,53 @@ mod tests {
                 category: 0,
             })
             .collect()
+    }
+
+    #[test]
+    fn late_vram_sample_cannot_abort_the_next_request() {
+        use std::sync::mpsc::{self, RecvTimeoutError};
+
+        let (entered, started) = mpsc::channel();
+        let (resume, paused) = mpsc::channel();
+        let (abort, reports) = mpsc::channel();
+        let guard = watch_with(
+            move || {
+                entered.send(()).unwrap();
+                paused.recv().unwrap();
+                Some("stale".into())
+            },
+            move |_| abort.send(()).unwrap(),
+        );
+        let timeout = Duration::from_secs(5);
+        started.recv_timeout(timeout).unwrap();
+        drop(guard);
+        resume.send(()).unwrap();
+        assert_eq!(
+            reports.recv_timeout(timeout),
+            Err(RecvTimeoutError::Disconnected)
+        );
+    }
+
+    #[test]
+    fn invalid_scores_cannot_be_sent_as_null_or_partial_tags() {
+        for score in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(pair(&vocab(&["a", "b"]), &[0.9, score]).is_err());
+        }
+    }
+
+    #[test]
+    fn directml_allocation_failures_are_device_errors() {
+        let oom = ort::Error::new("E_OUTOFMEMORY");
+        assert!(matches!(
+            classify(Device::Cpu, &oom, "CPU"),
+            EngineError::Fatal(_)
+        ));
+        assert!(matches!(
+            classify(Device::DirectMl, &oom, "DML"),
+            EngineError::DeviceLost(_)
+        ));
+        assert!(is_device_lost("HRESULT: -2147024882"));
+        assert!(!is_device_lost("Invalid model"));
     }
 
     #[test]

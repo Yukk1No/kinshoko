@@ -56,8 +56,19 @@ impl Prepared {
         drop(img);
         let (left, top) = ((SIDE - nw) / 2, (SIDE - nh) / 2);
         let n = (SIDE * SIDE) as usize;
-        if (nw, nh) != (SIDE, SIDE) {
-            self.data.fill(-1.0);
+        // Only the padding survives the pixel loop. Clear both sides independently
+        // because an odd gap leaves an extra pixel on the right or bottom.
+        let start = (top * SIDE) as usize;
+        let end = ((top + nh) * SIDE) as usize;
+        for plane in self.data.chunks_exact_mut(n) {
+            plane[..start].fill(-1.0);
+            plane[end..].fill(-1.0);
+            if nw < SIDE {
+                for row in plane[start..end].as_chunks_mut::<{ SIDE as usize }>().0 {
+                    row[..left as usize].fill(-1.0);
+                    row[(left + nw) as usize..].fill(-1.0);
+                }
+            }
         }
         for (x, y, p) in resized.enumerate_pixels() {
             let i = ((y + top) * SIDE + x + left) as usize;
@@ -121,11 +132,21 @@ mod tests {
         let gray = image::ImageBuffer::from_fn(9, 23, |x, y| {
             image::LumaA([(x * 3089 + y) as u16, (y * 2903 + x) as u16])
         });
+        // One red pixel encoded as a four-component JPEG (ImageMagick -colorspace CMYK).
+        let jpeg = include_bytes!("../tests/fixtures/cmyk-red.jpg");
+        assert!(image::load_from_memory(&jpeg[..16]).is_err());
+        let cmyk = image::load_from_memory(jpeg).unwrap();
+        let Rgba([r, g, b, a]) = cmyk.get_pixel(0, 0);
+        assert!(r > 245 && g < 10 && b < 10 && a == 255);
         let mut actual = Prepared::default();
         let buffer = actual.data.as_ptr();
         for img in [
+            cmyk,
+            DynamicImage::new_rgba8(SIDE, SIDE),
             DynamicImage::ImageRgba8(rgba),
             DynamicImage::ImageLumaA16(gray),
+            DynamicImage::new_luma8(1, 8192),
+            DynamicImage::new_rgba8(8192, 1),
             DynamicImage::ImageRgb8(RgbImage::from_pixel(SIDE, 7, Rgb([13, 67, 201]))),
         ] {
             let expected = reference(&img);

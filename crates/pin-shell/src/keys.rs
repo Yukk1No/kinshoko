@@ -1003,6 +1003,28 @@ mod tests {
     }
 
     #[test]
+    fn failed_escape_post_leaves_repeats_and_release_with_the_foreground() {
+        let mut gate = KeyGate::default();
+        let table = table();
+        let esc = Key::Escape;
+        let hit = table.hit(esc, Some((10, 10)));
+        assert_eq!(
+            gate.dispatch_down(hit, esc, Mods::default(), |_| Err(42)),
+            Err((false, 42))
+        );
+        assert_eq!(
+            gate.down(&table, Some(esc), (60, 10), Mods::default()),
+            Verdict::Pass
+        );
+        assert_eq!(gate.up(Some(esc)), Verdict::Pass);
+        assert!(gate.idle());
+        assert!(matches!(
+            gate.down(&table, Some(esc), (60, 10), Mods::default()),
+            Verdict::Swallow(Some(Captured { pin: PinId(1), .. }))
+        ));
+    }
+
+    #[test]
     fn delayed_escape_cannot_close_another_pin_even_after_a_refresh() {
         let t = table();
         let esc = Some(Key::Escape);

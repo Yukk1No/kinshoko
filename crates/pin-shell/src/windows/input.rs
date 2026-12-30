@@ -17,7 +17,10 @@ pub(super) fn lparam_point(lp: isize) -> (i32, i32) {
 
 /// 客户区坐标换成屏幕坐标：钉图窗口没有边框，客户区原点就是窗口左上角。
 pub(super) fn client_to_screen(origin: (i32, i32), client: (i32, i32)) -> (i32, i32) {
-    (origin.0 + client.0, origin.1 + client.1)
+    (
+        origin.0.saturating_add(client.0),
+        origin.1.saturating_add(client.1),
+    )
 }
 
 /// `WM_MOUSEWHEEL` 的 `wParam`：高 16 位是有符号的滚动量（一格 120，向上为正）。
@@ -170,6 +173,10 @@ mod tests {
 
     #[test]
     fn client_points_are_offset_by_the_window_origin() {
+        assert_eq!(
+            client_to_screen((i32::MIN, i32::MAX), (-1, 1)),
+            (i32::MIN, i32::MAX)
+        );
         assert_eq!(client_to_screen((-1920, 300), (10, 20)), (-1910, 320));
     }
 
