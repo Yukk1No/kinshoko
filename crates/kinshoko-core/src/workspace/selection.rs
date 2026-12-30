@@ -220,7 +220,8 @@ impl WorkspaceSession {
             || {
                 let (mut frozen, generation, version) =
                     self.with_workspace_resources(|ws, device, catalog| {
-                        ws.freeze_rows(device, catalog, query, grant.on())
+                        let snapshot = ws.snapshot(device, catalog)?;
+                        ws.freeze_rows(device, catalog, query, grant.on(), &snapshot)
                     })?;
                 frozen.seed(seed).map_err(CatalogError::from)?;
                 Ok((frozen, generation, version))
@@ -355,13 +356,14 @@ impl WorkspaceSession {
                 return Err(Error::LensChanged.into());
             }
             let mut entry = ws.selections.take(handle)?;
-            let (matched, ..) = match ws.freeze_rows(device, catalog, &entry.query, grant.on()) {
-                Ok(rows) => rows,
-                Err(e) => {
-                    ws.selections.put(entry);
-                    return Err(e);
-                }
-            };
+            let (matched, ..) =
+                match ws.freeze_rows(device, catalog, &entry.query, grant.on(), &snapshot) {
+                    Ok(rows) => rows,
+                    Err(e) => {
+                        ws.selections.put(entry);
+                        return Err(e);
+                    }
+                };
             entry.frozen.refresh(&snapshot, grant.on());
             for i in 0..entry.frozen.leaves.len() {
                 if entry.frozen.selected[i] && !matched.contains(&entry.frozen.leaves[i].id) {

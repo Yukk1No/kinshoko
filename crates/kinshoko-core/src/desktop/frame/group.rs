@@ -93,8 +93,8 @@ impl GroupGrab {
         let (ax, ay) = self.anchor;
         let next = Placement {
             scale: m.scale * factor,
-            x: (ax + (m.x - ax) * factor).round() as i32 + offset.0,
-            y: (ay + (m.y - ay) * factor).round() as i32 + offset.1,
+            x: ((ax + (m.x - ax) * factor).round() as i32).saturating_add(offset.0),
+            y: ((ay + (m.y - ay) * factor).round() as i32).saturating_add(offset.1),
             ..pin.placement
         };
         if next == pin.placement {
@@ -129,6 +129,14 @@ mod tests {
             locked: false,
             member: None,
         }
+    }
+
+    #[test]
+    fn moving_at_coordinate_limits_saturates() {
+        let mut p = pin("a", i32::MAX - 1, i32::MIN + 1, 1.0);
+        let grab = GroupGrab::new([&p], (0.0, 0.0));
+        assert!(grab.place(&mut p, (10, -10), 1.0));
+        assert_eq!((p.placement.x, p.placement.y), (i32::MAX, i32::MIN));
     }
 
     #[test]
