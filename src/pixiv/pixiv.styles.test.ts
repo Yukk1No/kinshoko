@@ -68,6 +68,11 @@ describe("卡片头像压住作品左下角", () => {
     expect(column - size).toBe(Number.parseFloat(cssRule(flatCss(artist), ".pw-identity").gap));
   });
 
+  it("宽卡订阅键与纸面小按钮同高，悬停与键盘聚焦用强调色", () => {
+    expect(cssRule(sheet, ".k-btn.is-sm.pw-dir-tray")).toMatchObject({ width: "28px", padding: "0" });
+    expect(cssRule(sheet, ".pw-dir-tray:is(:hover, :focus-visible):not(:disabled)").color).toBe("var(--accent-strong)");
+  });
+
   it("虚拟列表算的卡高与样式里的行高、行距、内边距对得上", () => {
     const px = (value: string) => (value.match(/\d+(?=px)/g) ?? []).map(Number);
     const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);

@@ -167,7 +167,11 @@ it("改密度后仍看原画师，主动滚动才换锚点", async () => {
 
 it("卡片窄到名字旁边放不下操作时，操作另起一行，卡高跟着加", async () => {
   const { index, mode, density } = await listAt16();
+  const subscribe = () => index.querySelector<HTMLButtonElement>(".pw-dir-subscribe")!;
+  expect(subscribe().textContent).toBe("订阅");
   fireEvent.click(mode.getByRole("button", { name: "卡片" }));
+  expect(subscribe().getAttribute("aria-label")).toMatch(/^订阅 画师 /);
+  expect(subscribe().querySelector("svg")?.getAttribute("width")).toBe("16");
   const chrome = () => {
     const width = (index.clientWidth - 32 - 8 * (columns() - 1)) / columns();
     return Number.parseFloat(index.style.getPropertyValue("--pw-dir-card-h")) - ((width - 22) / 3) * (4 / 3);
@@ -177,6 +181,8 @@ it("卡片窄到名字旁边放不下操作时，操作另起一行，卡高跟�
   const wide = chrome();
   density(180);
   expect(index.dataset.narrow).toBe("true");
+  expect(subscribe().textContent).toBe("订阅");
+  expect(subscribe().querySelector("svg")).toBeNull();
   expect(chrome() - wide).toBeGreaterThan(28);
 });
 

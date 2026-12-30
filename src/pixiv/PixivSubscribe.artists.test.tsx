@@ -100,7 +100,7 @@ describe("统一画师目录", () => {
     const cards = await artistCards();
     const card = cardOf(cards, "白塔");
     expect(card.closest(".is-quiet[data-muted]")).toBeTruthy();
-    fireEvent.click(within(card).getByRole("button", { name: "订阅" }));
+    fireEvent.click(within(card).getByRole("button", { name: "订阅 白塔" }));
     await waitFor(() => expect(fake.calls("artist_subscriptions_set")).toHaveLength(1));
     const { desired } = fake.calls("artist_subscriptions_set")[0].args as {
       desired: { userId: string; expected: unknown; subscription: { name: string; libraryId: string } | null }[];
@@ -365,16 +365,16 @@ describe("统一画师目录", () => {
     );
     renderHome();
     const cards = await artistCards();
-    const button = within(cardOf(cards, "白塔")).getByRole("button", { name: "订阅" }) as HTMLButtonElement;
+    const button = within(cardOf(cards, "白塔")).getByRole("button", { name: "订阅 白塔" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     fireEvent.click(button);
     expect(fake.calls("artist_subscriptions_set")).toHaveLength(0);
     await waitFor(() => expect(fake.calls("subscriptions")).toHaveLength(1));
     await act(async () => release());
     await waitFor(() =>
-      expect((within(cardOf(cards, "白塔")).getByRole("button", { name: "订阅" }) as HTMLButtonElement).disabled).toBe(
-        false,
-      ),
+      expect(
+        (within(cardOf(cards, "白塔")).getByRole("button", { name: "订阅 白塔" }) as HTMLButtonElement).disabled,
+      ).toBe(false),
     );
   });
 

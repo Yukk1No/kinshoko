@@ -431,6 +431,7 @@ export function ArtistIndex({
                     key={row.userId}
                     row={row}
                     mode={view.mode}
+                    narrow={virtual.narrow}
                     selecting={view.selecting}
                     selected={selection.selected.has(row.userId)}
                     busy={control.pending(pixivArtistKey(row.userId)) || !control.ready}

@@ -323,6 +323,14 @@
   margin: 0;
 }
 
+.k-btn.is-sm.pw-dir-tray {
+  width: 28px;
+  padding: 0;
+}
+.pw-dir-tray:is(:hover, :focus-visible):not(:disabled) {
+  color: var(--accent-strong);
+}
+
 .pw-dir-foot {
   display: flex;
   min-width: 0;
