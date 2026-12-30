@@ -28,6 +28,8 @@ pub(super) const COLLECTED_AT: &str = "coalesce(image.collected_at, image.import
 mod compact;
 #[cfg(test)]
 mod compact_tests;
+mod nl_draft;
+mod orientation;
 mod rating_index;
 
 pub(super) use rating_index::CachedRatings;
@@ -468,4 +470,10 @@ mod tests {
             assert_eq!(found, fold(text).contains(needle));
         }
     }
+}
+
+#[cfg(test)]
+mod v14_orientation_and_nl_draft {
+    use crate as kinshoko_core;
+    include!("../../tests/v14_orientation_and_nl_draft.rs");
 }
