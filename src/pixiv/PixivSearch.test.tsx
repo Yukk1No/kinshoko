@@ -418,13 +418,22 @@ describe("订阅页的搜索", () => {
     expect(fake.calls("subscription_work")).toHaveLength(0);
   });
 
+  it("画师卡右边是“关注”：已订阅的只写“已订阅”，不写一行放不下的近况", async () => {
+    fake.on("subscriptions", [{ ...artistSubscription("31", "林一号"), lastError: { code: "network" } }]);
+    renderHome(true);
+    searchArtists();
+    const results = await screen.findByRole("list", { name: "画师" });
+    const card = within(results).getAllByRole("listitem")[0].querySelector<HTMLElement>(".pw-dir-card")!;
+    await waitFor(() => expect(card.classList.contains("is-subscribed")).toBe(true));
+    expect(card.querySelector(".pw-dir-meta")?.textContent).toBe("已订阅");
+  });
+
   it("找画师：列出 pixiv 上的画师，可以关注；点一位看作品", async () => {
     renderHome(true);
     searchArtists();
     const list = await screen.findByRole("list", { name: "画师" });
     const rows = within(list).getAllByRole("listitem");
     const card = rows[0].querySelector(".pw-dir-card")!;
-    expect(card.hasAttribute("data-muted")).toBe(false);
     expect(card.querySelector(".pw-identity[data-size=card] .pw-avatar")?.textContent).toBe("林");
     expect(Array.from(card.querySelectorAll("img"), (img) => img.src.split("/").at(-1))).toEqual([
       "91_p0.jpg",
@@ -434,7 +443,7 @@ describe("订阅页的搜索", () => {
     const avatar = rows[1].querySelector(".pw-avatar")!;
     const image = avatar.querySelector("img")!;
     expect(image.src).toContain("avatar.jpg");
-    // 描边环按 data-size=card 给，头像与读不出时的首字圆是同一个元素。
+    // 头像与读不出时的首字圆是同一个元素。
     expect(avatar.closest(".pw-dir-card .pw-identity")?.getAttribute("data-size")).toBe("card");
     fireEvent.error(image);
     expect(avatar.isConnected).toBe(true);

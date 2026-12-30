@@ -285,10 +285,13 @@
   transition-property: background-color, color, opacity;
 }
 
-/* 很窄的卡：头像让位给名字。 */
+/* 很窄的卡：头像让位给名字；⋯ 出现时近况可能写不下，末尾淡出，不切掉半个字。 */
 @container pw-dir-card (width < 200px) {
   .pw-dir-card[data-mode="grid"] .pw-avatar {
     display: none;
+  }
+  .pw-dir-card[data-mode="grid"]:has(.pw-dir-more):is(:hover, :focus-within) .pw-dir-meta {
+    mask-image: linear-gradient(to left, transparent, var(--ink) 12px);
   }
 }
 
