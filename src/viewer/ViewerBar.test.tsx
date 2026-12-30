@@ -190,6 +190,14 @@ function drags(from: Element): boolean {
   return false;
 }
 
+it.each(["a.png", "cat_p3.jpg"])("短文件名 %s 在窄窗中完整显示", async (name) => {
+  originalName = name;
+  const bar = show(653, { inspectorOpen: true });
+  const head = await within(bar).findByText(name);
+  expect(head.matches(".viewer-title:not(.sr-only) > .viewer-title-head")).toBe(true);
+  expect(bar.querySelector(".viewer-title-tail")).toBeNull();
+});
+
 it("长文件名保留完整页码，不把第一个数字和前缀一起省掉", async () => {
   originalName = "ref_color_study_0147_p1002.png";
   const bar = show(653, { inspectorOpen: true });
