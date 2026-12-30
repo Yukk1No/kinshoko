@@ -13,7 +13,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::core::{BOOL, PCWSTR};
 
 use crate::ScreenRect;
-use crate::displays::{Display, Layout, ProfileStamp, scale_from_dpi};
+use crate::displays::{Display, Layout, ProfileStamp, monitor_rect, scale_from_dpi};
 
 /// 现在的显示器布局（配置文件取路径和修改标识）。
 pub(super) fn layouts() -> Vec<Layout> {
@@ -94,7 +94,9 @@ fn describe(m: HMONITOR) -> Option<Monitor> {
         .ok()?;
     let (mut dx, mut dy) = (96, 96);
     // SAFETY：出参由本函数持有。失败时按 100%。
-    let _ = unsafe { GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) };
+    if unsafe { GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) }.is_err() {
+        dx = 96;
+    }
     let r = info.monitorInfo.rcMonitor;
     let end = info
         .szDevice
@@ -103,12 +105,7 @@ fn describe(m: HMONITOR) -> Option<Monitor> {
         .unwrap_or(info.szDevice.len());
     Some(Monitor {
         id: String::from_utf16_lossy(&info.szDevice[..end]),
-        rect: ScreenRect {
-            x: r.left,
-            y: r.top,
-            width: (r.right - r.left).max(0) as u32,
-            height: (r.bottom - r.top).max(0) as u32,
-        },
+        rect: monitor_rect(r.left, r.top, r.right, r.bottom)?,
         scale: scale_from_dpi(dx),
     })
 }
