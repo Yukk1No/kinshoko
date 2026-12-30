@@ -1,4 +1,8 @@
 //! Hidden BYOK client. No background calls, persistence of queries, or UI commands.
+mod bridge;
+mod rerank;
+pub use bridge::*;
+pub use rerank::*;
 mod budget;
 mod decisions;
 mod intent;
@@ -35,6 +39,42 @@ pub enum Error {
     InvalidReply,
     TooLarge,
 }
+
+// Failure retains Display for logs. Only allow fixed diagnostics and retry seconds.
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Storage => "AI storage unavailable",
+            Self::Locked => "AI storage locked",
+            Self::Conflict => "AI configuration changed",
+            Self::Configuration => "Invalid AI configuration",
+            Self::Endpoint => "Invalid AI endpoint",
+            Self::Unsupported => "Unsupported AI operation",
+            Self::NotConfigured => "AI route not configured",
+            Self::Privacy => "AI privacy check failed",
+            Self::Expired => "AI request expired",
+            Self::Cancelled => "AI request cancelled",
+            Self::Timeout => "AI request timed out",
+            Self::Auth => "AI authentication failed",
+            Self::Denied => "AI access denied",
+            Self::Limited(seconds) => return write!(f, "AI rate limit reached ({seconds}s)"),
+            Self::Offline => "AI service offline",
+            Self::Server => "AI service error",
+            Self::Refused => "AI request refused",
+            Self::InvalidReply => "Invalid AI response",
+            Self::TooLarge => "AI size limit exceeded",
+        })
+    }
+}
+
+impl From<Error> for crate::error_projection::ErrorKind {
+    fn from(error: Error) -> Self {
+        Self::System {
+            detail: error.to_string(),
+        }
+    }
+}
+
 fn ensure(ok: bool) -> Result<(), Error> {
     ok.then_some(()).ok_or(Error::InvalidReply)
 }

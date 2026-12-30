@@ -115,6 +115,11 @@ impl IntentV1 {
             ensure(v.get(field).is_some_and(|x| x.is_null() || x.is_object()))?;
         }
         let intent: Self = serde_json::from_value(v).map_err(|_| Error::InvalidReply)?;
+        intent.validate(query)?;
+        Ok(intent)
+    }
+
+    pub(super) fn validate(&self, query: &str) -> Result<(), Error> {
         let cited = |s: &str| {
             !s.trim().is_empty()
                 && s.chars().count() <= 512
@@ -122,13 +127,13 @@ impl IntentV1 {
                 && query.contains(s)
         };
         ensure(
-            intent.version == 1
-                && intent.groups.len() <= 12
-                && intent.groups.iter().map(|g| g.any.len()).sum::<usize>() <= 24
-                && intent.unresolved.len() <= 8
-                && intent.unresolved.iter().all(|s| cited(s)),
+            self.version == 1
+                && self.groups.len() <= 12
+                && self.groups.iter().map(|g| g.any.len()).sum::<usize>() <= 24
+                && self.unresolved.len() <= 8
+                && self.unresolved.iter().all(|s| cited(s)),
         )?;
-        for g in &intent.groups {
+        for g in &self.groups {
             ensure(cited(&g.quote) && (1..=4).contains(&g.any.len()))?;
             for t in &g.any {
                 ensure(
@@ -136,12 +141,12 @@ impl IntentV1 {
                 )?;
             }
         }
-        if let Some(c) = &intent.colors {
+        if let Some(c) = &self.colors {
             ensure(cited(&c.quote) && (1..=6).contains(&(c.all.len() + c.any.len())))?;
         }
-        if let Some(f) = &intent.frame {
+        if let Some(f) = &self.frame {
             ensure(cited(&f.quote))?;
         }
-        Ok(intent)
+        Ok(())
     }
 }
