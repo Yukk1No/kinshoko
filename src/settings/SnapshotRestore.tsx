@@ -10,12 +10,7 @@ import type { UnreadableSnapshot } from "../bindings/UnreadableSnapshot";
 import { backupSnapshots, backupSourceSnapshots, pickFolder, restoreBackup, restoreBackupSource } from "../ipc";
 import { BACKUP_STATUS_KEY, backupStatusMirror } from "../state/settings";
 import { CommandFailure, describeCommandError, errorText, isErrorCode } from "../ipc/commandError";
-import { beginExternalRestore } from "../backup/kinshokoFile";
-import { RestoreOutcome } from "../backup/RestoreOutcome";
-import { RestoreProgress } from "../backup/RestoreProgress";
-import { useMirrorErrorReport } from "../ipc/useBackendMirror";
-import { useRegisteredLibraries } from "../library/workspaceDirectoriesMirror";
-import { useAddToList } from "../backup/addToList";
+import { RestoreWriting, useRestoreExecution, useRestoreReceipt } from "../backup/RestoreSession";
 import { formatMoment } from "../i18n/format";
 import { i18n } from "../i18n/instance";
 import { restorePoints } from "./restorePoints";
@@ -103,47 +98,27 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
     optionsRef.current = options;
   });
 
-  const [result, setResult] = useState<RestoreView<K> | null>(null);
-  const [activity, setActivity] = useState<SessionActivity<K> | null>(null);
-  const [sourceKey, setSourceKey] = useState<K | null>(null);
-  const [restoringKey, setRestoringKey] = useState<K | null>(null);
-
+  const execution = useRestoreExecution<K>("external");
+  type Session = { result: RestoreView<K> | null; activity: SessionActivity<K> | null; sourceKey: K | null };
+  // 连点和异步回调也必须读到同一份最新会话，不等 React 下一次渲染。
+  const [session, setSession] = useState<Session>({ result: null, activity: null, sourceKey: null });
+  const latest = useRef(session);
   const request = useRef(0);
-  const resultRef = useRef<RestoreView<K> | null>(null);
-  const activityRef = useRef<SessionActivity<K> | null>(null);
-  const sourceKeyRef = useRef<K | null>(null);
-  const restoringKeyRef = useRef<K | null>(null);
-
-  const setResultSync = useCallback((next: RestoreView<K> | null) => {
-    resultRef.current = next;
-    setResult(next);
+  const update = useCallback((change: Partial<Session>) => {
+    latest.current = { ...latest.current, ...change };
+    setSession(latest.current);
   }, []);
-
-  const setActivitySync = useCallback((next: SessionActivity<K> | null) => {
-    activityRef.current = next;
-    setActivity(next);
-  }, []);
-
-  const setSourceKeySync = useCallback((next: K | null) => {
-    sourceKeyRef.current = next;
-    setSourceKey(next);
-  }, []);
-
-  const setRestoringKeySync = useCallback((next: K | null) => {
-    restoringKeyRef.current = next;
-    setRestoringKey(next);
-  }, []);
+  const finish = (result = latest.current.result) =>
+    update({ result, activity: null, sourceKey: result ? result.source.key : null });
 
   /** 作废当前会话（传 `key` 时仅当当前绑定的是该来源才作废），不影响已在后端执行的恢复锁。 */
   const close = useCallback(
     (key?: K) => {
-      if (key !== undefined && sourceKeyRef.current !== key) return;
+      if (key !== undefined && latest.current.sourceKey !== key) return;
       request.current++;
-      setActivitySync(null);
-      setResultSync(null);
-      setSourceKeySync(null);
+      update({ result: null, activity: null, sourceKey: null });
     },
-    [setActivitySync, setResultSync, setSourceKeySync],
+    [update],
   );
 
   useLayoutEffect(
@@ -154,119 +129,79 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
   );
 
   // 从点击算起，包含选来源、列日期和选存放位置；外部镜像或列表变化会立刻让旧代次失效。
-  const begin = (initialSource: SnapshotSource<K> | null) => {
+  const begin = (source: SnapshotSource<K> | null) => {
     const id = ++request.current;
-    let bound = initialSource;
-    const bind = (source: SnapshotSource<K>) => {
-      bound = source;
-      if (id === request.current) setSourceKeySync(source.key);
-    };
-    const current = () => id === request.current && (optionsRef.current.isValid?.(bound) ?? true);
-    return { bind, current };
+    return () => id === request.current && (optionsRef.current.isValid?.(source) ?? true);
   };
 
-  const runRestore = async (
-    source: SnapshotSource<K>,
-    list: SnapshotList,
-    snapshotId: string,
-    token?: ReturnType<typeof begin>,
-  ) => {
-    if (restoringKeyRef.current !== null) return;
-    const active = token ?? begin(source);
-    active.bind(source);
-    setActivitySync({ kind: "picking", key: source.key });
+  const runRestore = async (source: SnapshotSource<K>, list: SnapshotList, snapshotId: string) => {
+    const current = begin(source);
+    update({ activity: { kind: "picking", key: source.key }, sourceKey: source.key });
+    const fail = (error: unknown) => {
+      if (current() && !isErrorCode(error, "restoreCancelled")) optionsRef.current.onError(error);
+    };
     try {
       const into = await pickFolder();
-      if (!active.current()) return;
-      if (!into) {
-        setActivitySync(null);
-        if (resultRef.current === null) setSourceKeySync(null);
-        return;
-      }
+      if (!current()) return;
+      if (!into) return finish();
       // 已交给后端的恢复仍可取消。换位置或关闭只丢弃它的回执，结束前不允许再发起恢复。
-      setActivitySync(null);
-      setRestoringKeySync(source.key);
-      const release = beginExternalRestore();
-      let report: RestoreReport;
-      try {
-        report = await source.restore(snapshotId, into);
-      } finally {
-        setRestoringKeySync(null);
-        release();
-      }
-      if (!active.current()) return;
+      update({ activity: null });
+      const report = await execution.run(source.key, () => source.restore(snapshotId, into), fail);
+      if (!current()) return;
+      if (!report) return finish();
       if (optionsRef.current.onRestored) {
-        setResultSync(null);
-        setSourceKeySync(null);
+        finish(null);
         optionsRef.current.onRestored(report, source);
       } else {
-        setResultSync({ kind: "done", source, report, selectedBackupAt: selectedBackupAt(list, snapshotId, report) });
+        finish({ kind: "done", source, report, selectedBackupAt: selectedBackupAt(list, snapshotId, report) });
       }
     } catch (error) {
-      if (!active.current()) return;
-      setActivitySync(null);
-      if (resultRef.current === null) setSourceKeySync(null);
-      // 画师自己取消的：写下的已撤回，不当失败报。
-      if (!isErrorCode(error, "restoreCancelled")) optionsRef.current.onError(error);
+      if (!current()) return;
+      finish();
+      fail(error);
     }
   };
 
   const open = async (input: SnapshotSource<K> | (() => Promise<SnapshotSource<K> | null>)) => {
-    if (restoringKeyRef.current !== null) return;
+    if (execution.locked()) return;
     // 同一确定来源正在读日期或选位置时忽略连点；换另一个来源或动态选文件夹则作废旧请求。
-    if (typeof input !== "function" && activityRef.current !== null && activityRef.current.key === input.key) return;
-    const initial = typeof input === "function" ? null : input;
-    const active = begin(initial);
-    if (initial !== null) {
-      setSourceKeySync(initial.key);
-      setResultSync(null);
-    }
-    setActivitySync({ kind: "opening", key: initial ? initial.key : null });
+    const { activity } = latest.current;
+    if (typeof input !== "function" && activity && activity.key === input.key) return;
+    let current = begin(typeof input === "function" ? null : input);
     try {
+      if (typeof input === "function") update({ activity: { kind: "opening", key: null } });
       const source = typeof input === "function" ? await input() : input;
-      if (!active.current()) return;
-      if (!source) {
-        setActivitySync(null);
-        setSourceKeySync(resultRef.current ? resultRef.current.source.key : null);
-        return;
-      }
-      active.bind(source);
-      setResultSync(null);
-      setActivitySync({ kind: "opening", key: source.key });
+      if (!current()) return;
+      if (!source) return finish();
+      if (typeof input === "function") current = begin(source);
+      update({ result: null, sourceKey: source.key, activity: { kind: "opening", key: source.key } });
       const list = await source.list();
-      if (!active.current()) return;
+      if (!current()) return;
       const only = onlySnapshot(list);
-      if (only !== null) {
-        await runRestore(source, list, only.id, active);
-        return;
-      }
-      setActivitySync(null);
+      if (only) return runRestore(source, list, only.id);
       if (list.snapshots.length + list.unreadable.length === 0 && optionsRef.current.onEmpty) {
-        setSourceKeySync(null);
+        finish(null);
         optionsRef.current.onEmpty(source);
-        return;
-      }
-      setResultSync({ kind: "dates", source, list });
+      } else finish({ kind: "dates", source, list });
     } catch (error) {
-      if (!active.current()) return;
-      setActivitySync(null);
-      setSourceKeySync(resultRef.current ? resultRef.current.source.key : null);
+      if (!current()) return;
+      finish();
       optionsRef.current.onError(error);
     }
   };
 
   const restore = async (snapshotId: string) => {
-    if (restoringKeyRef.current !== null) return;
-    const current = resultRef.current;
-    if (current?.kind !== "dates") return;
-    if (activityRef.current?.kind === "picking" && activityRef.current.key === current.source.key) return;
-    await runRestore(current.source, current.list, snapshotId);
+    const { result, activity } = latest.current;
+    if (execution.locked() || result?.kind !== "dates") return;
+    if (activity?.kind === "picking" && activity.key === result.source.key) return;
+    await runRestore(result.source, result.list, snapshotId);
   };
 
-  const updateRegistration = (report: RestoreReport, unregistered: RestoreReport["unregistered"]) => {
-    const current = resultRef.current;
-    if (current?.kind === "done" && current.report === report) {
-      setResultSync({ ...current, report: { ...report, unregistered } });
+  const { result, activity, sourceKey } = session;
+  const updateRegistration = (unregistered: RestoreReport["unregistered"]) => {
+    const current = latest.current.result;
+    if (current?.kind === "done" && current === result) {
+      update({ result: { ...current, report: { ...current.report, unregistered } } });
     }
   };
 
@@ -279,8 +214,8 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
     listed: result?.kind === "dates" ? result : null,
     sourceKey,
     pendingKey: activity?.key ?? null,
-    restoringKey,
-    busy: restoringKey !== null,
+    restoringKey: execution.restoringKey,
+    busy: execution.busy,
   };
 }
 
@@ -298,21 +233,6 @@ function restoreReason(error: CommandError): CommandError {
 
 function restoreErrorText(error: unknown): string {
   return errorText(error instanceof CommandFailure ? restoreReason(error.error) : error);
-}
-
-// 取消请求可能比恢复本身更晚结束。进度收起时一起丢弃它的错误，不能写回设置页。
-function SettingsRestoreProgress({ busyText }: { busyText: string }) {
-  const [failure, setFailure] = useState<string | null>(null);
-  return (
-    <p>
-      <RestoreProgress busyText={busyText} onError={(error) => setFailure(restoreErrorText(error))} />
-      {failure !== null && (
-        <span className="k-error-text" role="alert">
-          {failure}
-        </span>
-      )}
-    </p>
-  );
 }
 
 /**
@@ -358,6 +278,8 @@ export function useSnapshotRestore(
   };
 
   const { result, listed, busy } = session;
+  const done = result?.kind === "done" ? result : null;
+  const receipt = useRestoreReceipt(done, session.updateRegistration, onError, () => session.close());
   const { snapshots, unreadable } = listed?.list ?? { snapshots: [], unreadable: [] };
   const dates = snapshots.length + unreadable.length;
   const shown = result !== null || busy || failure !== null;
@@ -410,23 +332,15 @@ export function useSnapshotRestore(
           {failure}
         </p>
       )}
-      {busy && <SettingsRestoreProgress busyText={t("busy")} />}
-      {result?.kind === "done" && result.selectedBackupAt && (
-        <p className="k-description">{t("restoredFrom", { at: stampText(result.selectedBackupAt) })}</p>
+      {busy && <RestoreWriting busyText={t("busy")} describe={restoreErrorText} />}
+      {done?.selectedBackupAt && (
+        <p className="k-description">{t("restoredFrom", { at: stampText(done.selectedBackupAt) })}</p>
       )}
-      {result?.kind === "done" && (
-        <RestoreResult
-          report={result.report}
-          onChange={(left) => session.updateRegistration(result.report, left)}
-          onLater={() => session.close()}
-          onError={onError}
-        />
-      )}
+      {receipt.outcome}
     </>
   );
   // 结果还等着加入列表时，别让“历史”或“选文件夹”丢掉这批回执，直接再恢复一次。
-  const waiting = result?.kind === "done" && result.report.unregistered !== null;
-  return { open, busy: busy || waiting, view };
+  return { open, busy: busy || receipt.waiting, view };
 }
 
 /** 有图库没跟上最近一份备份时，按图库列出各自能恢复到哪天。 */
@@ -447,63 +361,5 @@ function RestorePoints({ snapshots }: { snapshots: SnapshotSummary[] }) {
         ))}
       </ul>
     </div>
-  );
-}
-
-/** 另一窗口打开备份或从侧栏补登记也会改变这批回执。只认登记表里的身份，
- * 不能把从待办移除当作加入成功。自己的重试先等回执，避免同一批结算两次。 */
-export function useRestoreRegistration(
-  waiting: RestoreReport["unregistered"],
-  onChange: (left: RestoreReport["unregistered"]) => void,
-  onError: (error: unknown) => void,
-) {
-  const joining = useAddToList(waiting, onChange);
-  const { value, error } = useRegisteredLibraries(waiting !== null);
-  useMirrorErrorReport(error, onError);
-  useLayoutEffect(() => {
-    if (!waiting || !value || joining.busy) return;
-    const libraries = waiting.libraries.filter((l) => !value.some(({ library }) => library.id === l.id));
-    if (libraries.length !== waiting.libraries.length) {
-      onChange(libraries.length ? { ...waiting, libraries } : null);
-    }
-  }, [waiting, value, joining.busy, onChange]);
-  return joining;
-}
-
-/** 设置行里没有底栏：图库没加入列表时，按钮跟在原因后面。 */
-function RestoreResult({
-  report,
-  onChange,
-  onLater,
-  onError,
-}: {
-  report: RestoreReport;
-  onChange: (left: RestoreReport["unregistered"]) => void;
-  onLater: () => void;
-  onError: (error: unknown) => void;
-}) {
-  const { t } = useTranslation("backup", { keyPrefix: "file" });
-  const joining = useRestoreRegistration(report.unregistered, onChange, onError);
-  return (
-    <RestoreOutcome
-      report={report}
-      reason={joining.reason}
-      again={joining.again}
-      action={
-        <>
-          <button type="button" className="k-btn is-sm" disabled={joining.busy} onClick={onLater}>
-            <span className="k-label">{t("later")}</span>
-          </button>
-          <button
-            type="button"
-            className="k-btn is-sm is-primary"
-            disabled={joining.busy}
-            onClick={() => void joining.run()}
-          >
-            <span className="k-label">{t(joining.busy ? "adding" : "addToList")}</span>
-          </button>
-        </>
-      }
-    />
   );
 }

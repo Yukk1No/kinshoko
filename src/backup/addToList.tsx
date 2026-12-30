@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { UnregisteredRestore } from "../bindings/UnregisteredRestore";
 import { i18n } from "../i18n/instance";
 import { retryRestoreRegistration } from "../ipc";
@@ -63,17 +63,21 @@ export function useAddToList(
 ) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const [again, setAgain] = useState<string | null>(null);
+  const submitting = useRef(false);
+  const [failure, setFailure] = useState<{ id: string; reason: string } | null>(null);
+  const again = failure && failure.id === restore?.restoreId ? failure.reason : null;
   const run = async () => {
-    if (restore === null) return;
+    if (!restore || submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     try {
       const { left } = await add(restore, toast);
-      setAgain(left && waitingReason(left.libraries));
+      setFailure(left && { id: left.restoreId, reason: waitingReason(left.libraries) });
       onChange(left);
     } catch (error) {
-      setAgain(errorText(error));
+      setFailure({ id: restore.restoreId, reason: errorText(error) });
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };

@@ -23,6 +23,7 @@ export type ImportReceipts = {
   readonly listed: readonly ImportTaskSnapshot[];
   /** 启动命令返回、轮询还没列出的任务回执（乐观记录）。 */
   readonly pending: ReadonlyMap<string, ImportTaskSnapshot>;
+  readonly dismissProblems: ReadonlyMap<string, string>;
   /** 已请求关闭的任务；关闭失败时移出。 */
   readonly dismissed: ReadonlySet<string>;
   /** 由结束事件记下终态的任务。 */
@@ -48,13 +49,14 @@ export type ReceiptEvent =
   | { kind: "selected"; taskId: string }
   /** 关闭卡片上的回执；`taskId` 为 null 表示卡片上只有事件带来的报告。 */
   | { kind: "dismissRequested"; taskId: string | null }
-  | { kind: "dismissFailed"; taskId: string };
+  | { kind: "dismissFailed"; taskId: string; problem?: string };
 
 export const emptyReceipts: ImportReceipts = {
   context: 0,
   completions: [],
   listed: [],
   pending: new Map(),
+  dismissProblems: new Map(),
   dismissed: new Set(),
   ended: new Set(),
   live: null,
@@ -198,6 +200,7 @@ function reduceReceipt(state: ImportReceipts, event: ReceiptEvent): ImportReceip
       return {
         ...state,
         context: state.context + 1,
+        dismissProblems: new Map(),
         listed: state.listed.map((task) => ({
           ...task,
           progress: task.report ? { done: 0, total: 0 } : task.progress,
@@ -213,8 +216,11 @@ function reduceReceipt(state: ImportReceipts, event: ReceiptEvent): ImportReceip
       if (!entry || !reportOf(state, entry)) return next;
       const pending = new Map(state.pending);
       pending.delete(entry.taskId);
+      const dismissProblems = new Map(state.dismissProblems);
+      dismissProblems.delete(entry.taskId);
       return {
         ...next,
+        dismissProblems,
         pending,
         dismissed: withItem(state.dismissed, entry.taskId),
         listed: state.listed.filter((t) => t.taskId !== entry.taskId),
@@ -222,9 +228,15 @@ function reduceReceipt(state: ImportReceipts, event: ReceiptEvent): ImportReceip
     }
     case "dismissFailed":
       // 只撤销关闭；回执由下一次轮询重新列出。
-      return state.dismissed.has(event.taskId)
-        ? { ...state, dismissed: withoutItem(state.dismissed, event.taskId) }
-        : state;
+      if (!state.dismissed.has(event.taskId)) return state;
+      return {
+        ...state,
+        dismissed: withoutItem(state.dismissed, event.taskId),
+        dismissProblems:
+          event.problem === undefined
+            ? state.dismissProblems
+            : new Map(state.dismissProblems).set(event.taskId, event.problem),
+      };
   }
 }
 
@@ -235,6 +247,7 @@ export type ImportCompletion = FinishedImport &
   };
 
 export type ReceiptProjection = {
+  problem: string | null;
   /** 任务切换里列出的回执。 */
   tasks: readonly ImportTaskSnapshot[];
   /** 卡片上显示的回执（已叠上事件的进度与报告）。 */
@@ -336,11 +349,48 @@ export function projectReceipts(state: ImportReceipts): ReceiptProjection {
       : null
     : state.report;
   return {
+    problem: task ? (state.dismissProblems.get(task.taskId) ?? null) : null,
     tasks: listed,
     task,
     running,
     finished,
     completions: state.completions,
     busy: receiptsBusy(listed),
+  };
+}
+
+/** 回执模型的容器：事件按到达顺序交给纯模型，状态没变时不通知。 */
+export function createReceiptStore() {
+  let state: ImportReceipts = emptyReceipts;
+  let view = projectReceipts(state);
+  const listeners = new Set<() => void>();
+  return {
+    get: () => view,
+    context: () => state.context,
+    dispatch(event: ReceiptEvent) {
+      const next = receiveReceipt(state, event);
+      if (next === state) return;
+      // 只在接收新的完成报告时固定分类所读的字段，不重复遍历进度未涉及的明细。
+      if (next.completions !== state.completions) {
+        for (const { report } of next.completions) {
+          if (Object.isFrozen(report)) continue;
+          for (const item of report.items) {
+            Object.freeze(item.outcome);
+            Object.freeze(item);
+          }
+          Object.freeze(report.items);
+          Object.freeze(report);
+        }
+      }
+      state = next;
+      view = projectReceipts(next);
+      for (const listener of [...listeners]) listener();
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
   };
 }
