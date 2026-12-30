@@ -72,7 +72,7 @@ const queue = new Set<Probe>();
 const urgent = new Set<Probe>();
 let running = 0;
 
-// 已交给 Image 的请求占槽到结束。查看器当前页优先于排队的托盘页。
+// 槽位跟随探测结果释放，超时后迟到的 Image 回调不能再次释放。查看器当前页优先于排队的托盘页。
 function pump() {
   while (running < PARALLEL && queue.size) {
     const probe = (urgent.size ? urgent : queue).values().next().value!;
@@ -84,14 +84,16 @@ function pump() {
       continue;
     }
     running++;
+    const timer = window.setTimeout(() => probe.resolve(null), MEASURE_MS);
+    void probe.promise.then(() => {
+      window.clearTimeout(timer);
+      running--;
+      pump();
+    });
     void loadImageSize(src)
       // 忽略失败：这次按封面比例排，重开时只补测缺页。
       .catch(() => null)
-      .then((size) => {
-        probe.resolve(size && size.width > 0 && size.height > 0 ? size : null);
-        running--;
-        pump();
-      });
+      .then((size) => probe.resolve(size && size.width > 0 && size.height > 0 ? size : null));
   }
 }
 
@@ -110,10 +112,11 @@ export async function measurePreview(id: string, preview: string, wanted: () => 
     if (probe.wanted.size || pending.get(key) !== probe) return;
     pending.delete(key);
     urgent.delete(probe);
-    if (queue.delete(probe)) probe.resolve(null);
+    queue.delete(probe);
+    probe.resolve(null);
   };
   batch?.addEventListener("abort", release, { once: true });
-  pump();
+  if (!batch) pump();
   const size = await probe.promise;
   batch?.removeEventListener("abort", release);
   release();
@@ -160,6 +163,8 @@ export function measurePageSizes(work: PixivWork, signal?: AbortSignal): Promise
     if (previews.every((preview) => byPreview.has(preview))) entry.complete = sizes;
     return sizes;
   });
+  // 先挂批次截止时间，再发首轮，避免同一时刻单页超时又派发下一轮。
+  pump();
   return entry.pending;
 }
 

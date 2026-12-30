@@ -176,3 +176,33 @@ it("坏页不影响查看器直接使用另一页的托盘测量结果", async (
   expect(result.current.natural.height).toBe(2000);
   expect(measure).toHaveBeenCalledTimes(2);
 });
+
+it("托盘六个探测一直挂起，批次过期后另一件作品立即量出查看器尺寸", async () => {
+  mockConvertFileSrc("windows");
+  vi.useFakeTimers();
+  const { measurePageSizes } = await import("./pageSizes");
+  const pages = Array.from({ length: 10 }, (_, i) => work("stuck-" + i).pages[0]);
+  for (let i = 0; i < 6; i++) measure.mockReturnValueOnce(new Promise(() => {}));
+  measure.mockResolvedValue({ width: 400, height: 200 });
+  const tray = measurePageSizes(work("stuck", { pages }));
+  expect(measure).toHaveBeenCalledTimes(6);
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(await tray).toHaveLength(10);
+  expect(measure).toHaveBeenCalledTimes(6);
+  const { result } = renderHook(() => usePixivViewerSource(stack("after-stall"), 1));
+  await act(async () => {});
+  expect(measure).toHaveBeenCalledTimes(7);
+  expect(result.current.sized).toBe(true);
+  expect(result.current.natural.height).toBe(500);
+});
+
+it("查看器自己的预览一直挂起也能按封面尺寸继续", async () => {
+  mockConvertFileSrc("windows");
+  vi.useFakeTimers();
+  measure.mockReturnValue(new Promise(() => {}));
+  const { result } = renderHook(() => usePixivViewerSource(stack("viewer-stall"), 1));
+  expect(result.current.sized).toBe(false);
+  await act(async () => vi.advanceTimersByTimeAsync(4000));
+  expect(result.current.sized).toBe(true);
+  expect(result.current.natural.height).toBe(1400);
+});
