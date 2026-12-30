@@ -8,7 +8,7 @@ mod engine;
 mod preprocess;
 mod sysinfo;
 
-use std::io::BufReader;
+use std::io::BufWriter;
 use std::path::Path;
 
 use kinshoko_core::tagging::{Backend, Device, DeviceInfo, Engine, EngineError, GpuInfo};
@@ -41,10 +41,10 @@ impl Backend for OrtBackend {
 
 /// 子进程入口；返回进程退出码。
 pub fn run_worker() -> i32 {
-    let stdin = std::io::stdin();
+    // serve flushes every reply. Leave stdout unlocked for the VRAM watchdog.
     kinshoko_core::tagging::serve(
         &mut OrtBackend,
-        BufReader::new(stdin.lock()),
-        std::io::stdout(),
+        std::io::stdin().lock(),
+        BufWriter::new(std::io::stdout()),
     )
 }

@@ -1,16 +1,15 @@
 //! ONNX Runtime 推理（移植自 `tools/tagger-probe` 的 bench.rs）。
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use kinshoko_core::tagging::{Device, EngineError, RawTag};
 use ort::environment::Environment;
 use ort::session::{HasSelectedOutputs, OutputSelector, RunOptions, Session};
-use ort::value::Tensor;
+use ort::value::TensorRef;
 
-use crate::preprocess;
+use crate::preprocess::Prepared;
 use crate::sysinfo;
 
 /// 推理进行中多久查一次显存占用。
@@ -31,25 +30,20 @@ fn vram_exceeded() -> Option<String> {
 
 /// 推理期间在另一个线程盯着显存：超额就报告显卡不可用并立即结束子进程，不等这张图推理完。
 fn watch_vram() -> impl Drop {
-    struct Watch(Arc<AtomicBool>);
-    impl Drop for Watch {
-        fn drop(&mut self) {
-            self.0.store(true, Ordering::Relaxed);
-        }
-    }
-    let done = Arc::new(AtomicBool::new(false));
-    let seen = done.clone();
+    // Only the inference owns a strong reference, including on early return.
+    let guard = Arc::new(());
+    let active = Arc::downgrade(&guard);
     let _ = std::thread::Builder::new()
         .name("kinshoko-vram-watch".into())
         .spawn(move || {
-            while !seen.load(Ordering::Relaxed) {
+            while active.strong_count() != 0 {
                 if let Some(reason) = vram_exceeded() {
                     kinshoko_core::tagging::abort_device_lost(&reason);
                 }
                 std::thread::sleep(VRAM_POLL);
             }
         });
-    Watch(done)
+    guard
 }
 
 /// 低于这个分数的结果不回传；最低的类别阈值是 0.15。
@@ -62,7 +56,7 @@ struct VocabEntry {
 
 pub struct OrtEngine {
     session: Session,
-    output: String,
+    input: Prepared,
     options: RunOptions<HasSelectedOutputs>,
     vocab: Vec<VocabEntry>,
     device: Device,
@@ -78,7 +72,7 @@ fn is_device_lost(msg: &str) -> bool {
 
 fn load_vocab(path: &Path) -> Result<Vec<VocabEntry>, String> {
     let mut rdr = csv::Reader::from_path(path).map_err(|e| e.to_string())?;
-    let headers = rdr.headers().map_err(|e| e.to_string())?.clone();
+    let headers = rdr.headers().map_err(|e| e.to_string())?;
     let col = |name: &str| {
         headers
             .iter()
@@ -116,6 +110,11 @@ fn environment() -> ort::Result<&'static Environment> {
 
 fn build(onnx: &Path, device: Device) -> ort::Result<Session> {
     let mut b = Session::builder(environment()?)?;
+    #[cfg(not(windows))]
+    if device == Device::DirectMl {
+        return Err(ort::Error::new("DirectML requires Windows"));
+    }
+    #[cfg(windows)]
     if device == Device::DirectMl {
         let mut ep = ort::ep::DirectML::default();
         if let Some(gpu) = sysinfo::discrete_gpu() {
@@ -140,27 +139,18 @@ impl OrtEngine {
             .iter()
             .find(|o| o.name() == "prediction")
             .or(outlets.first())
-            .map(|o| o.name().to_owned())
+            .map(|o| o.name())
             .ok_or_else(|| EngineError::Fatal("模型没有输出".into()))?;
         let options = RunOptions::new()
-            .map(|o| o.with_outputs(OutputSelector::no_default().with(output.clone())))
+            .map(|o| o.with_outputs(OutputSelector::no_default().with(output)))
             .map_err(|e| EngineError::Fatal(e.to_string()))?;
         Ok(OrtEngine {
             session,
-            output,
+            input: Prepared::default(),
             options,
             vocab,
             device,
         })
-    }
-
-    fn infer(&mut self, prepared: preprocess::Prepared) -> ort::Result<Vec<f32>> {
-        let input = Tensor::from_array((prepared.shape, prepared.data))?;
-        let outputs = self
-            .session
-            .run_with_options(ort::inputs![input], &self.options)?;
-        let (_, data) = outputs[self.output.as_str()].try_extract_tensor::<f32>()?;
-        Ok(data.to_vec())
     }
 }
 
@@ -177,9 +167,16 @@ impl kinshoko_core::tagging::Engine for OrtEngine {
     fn tag(&mut self, image: &Path) -> Result<Vec<RawTag>, EngineError> {
         let img =
             image::open(image).map_err(|e| EngineError::BadImage(format!("无法解码：{e}")))?;
-        let prepared = preprocess::prepare(img);
+        self.input.prepare(img);
+        let failed = |e| classify(&e, "推理失败");
         let watch = (self.device == Device::DirectMl).then(watch_vram);
-        let scores = self.infer(prepared).map_err(|e| classify(&e, "推理失败"))?;
+        let input = TensorRef::from_array_view((self.input.shape, self.input.data.as_slice()))
+            .map_err(failed)?;
+        let outputs = self
+            .session
+            .run_with_options(ort::inputs![input], &self.options)
+            .map_err(failed)?;
+        let (_, scores) = outputs[0].try_extract_tensor::<f32>().map_err(failed)?;
         drop(watch);
         // 推理刚结束时再查一次：看守线程两次检查之间超额的也不漏掉。
         if self.device == Device::DirectMl
@@ -193,7 +190,7 @@ impl kinshoko_core::tagging::Engine for OrtEngine {
 
 /// 把模型输出的分数按词表的行对上名称与类别，只留不低于 [`REPORT_FLOOR`] 的。
 /// 分数个数与词表行数不同时报错：模型与词表不配套，对上的标签都不可信。
-fn pair(vocab: &[VocabEntry], scores: Vec<f32>) -> Result<Vec<RawTag>, EngineError> {
+fn pair(vocab: &[VocabEntry], scores: &[f32]) -> Result<Vec<RawTag>, EngineError> {
     if scores.len() != vocab.len() {
         return Err(EngineError::Fatal(format!(
             "模型输出 {} 个分数，词表有 {} 行，二者不配套",
@@ -203,7 +200,7 @@ fn pair(vocab: &[VocabEntry], scores: Vec<f32>) -> Result<Vec<RawTag>, EngineErr
     }
     Ok(vocab
         .iter()
-        .zip(scores)
+        .zip(scores.iter().copied())
         .filter(|(_, s)| *s >= REPORT_FLOOR)
         .map(|(v, score)| RawTag {
             name: v.name.clone(),
@@ -229,11 +226,7 @@ mod tests {
 
     #[test]
     fn scores_are_paired_with_the_tag_list_row_by_row() {
-        let tags = pair(
-            &vocab(&["blue_eyes", "smile", "solo"]),
-            vec![0.9, 0.01, 0.5],
-        )
-        .unwrap();
+        let tags = pair(&vocab(&["blue_eyes", "smile", "solo"]), &[0.9, 0.01, 0.5]).unwrap();
         let names: Vec<_> = tags.iter().map(|t| (t.name.as_str(), t.score)).collect();
         assert_eq!(names, [("blue_eyes", 0.9), ("solo", 0.5)]);
     }
@@ -245,7 +238,7 @@ mod tests {
         for scores in [vec![0.9], vec![0.9, 0.8, 0.7]] {
             let n = scores.len();
             assert!(
-                matches!(pair(&names, scores), Err(EngineError::Fatal(_))),
+                matches!(pair(&names, &scores), Err(EngineError::Fatal(_))),
                 "{n} 个分数"
             );
         }

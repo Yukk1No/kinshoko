@@ -11,11 +11,12 @@ license.workspace = true
 kinshoko-core.workspace = true
 # 与 tools/tagger-probe 相同的固定版本（rc 版本 API 常变，精确锁定）。copy-dylibs 把 onnxruntime 与
 # DirectML.dll 放到 exe 旁边，发布时要随 exe 一起分发。
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "directml", "download-binaries", "copy-dylibs", "tls-rustls"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "copy-dylibs", "tls-rustls"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 csv = "1"
 
 [target.'cfg(windows)'.dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["directml"] }
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dxgi",

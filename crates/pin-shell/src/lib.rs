@@ -14,11 +14,15 @@
 //! 与平台无关的规则（槽的状态、键盘钩子拦不拦、显示器变没变）放在 `slots`、`keys`、`displays`，
 //! 两个适配器共用，单元测试覆盖。
 
+// The Windows adapter and unit tests use the layout, hook and trace helpers.
+#[cfg_attr(not(any(windows, test)), expect(dead_code))]
 mod displays;
 pub mod fake;
+#[cfg_attr(not(any(windows, test)), expect(dead_code))]
 mod keys;
 mod order;
 mod slots;
+#[cfg_attr(not(any(windows, test)), expect(dead_code))]
 pub mod trace;
 mod types;
 #[cfg(windows)]
