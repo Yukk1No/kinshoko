@@ -46,6 +46,8 @@ export function usePixivFeed(
   const next = useRef<string | null>(null);
   const pages = useRef(0);
   const busy = useRef(false);
+  const seenIds = useRef(new Set<string>());
+  const finishRead = useRef<(() => void) | undefined>(undefined);
   /** 换了作品流时加一，之前发出的请求回来也不再用。 */
   const generation = useRef(0);
   /** 已经开始读的作品流；子组件的副作用先于这里的重置运行，换流之前的 `more` 不算数。 */
@@ -100,6 +102,7 @@ export function usePixivFeed(
         ? subscription.subscriptionBrowse({ feed, next: cursor, ownerUserId, safeMode: safeNow.current })
         : subscriptionBrowse(feed, cursor);
     const applyBookmarks = beginBookmarkRead?.();
+    finishRead.current = applyBookmarks?.finish;
     const request = read().catch((error: unknown) => {
       // A stricter view can mount just before its setting commits and revokes the first grant.
       if (ownerUserId && gen === generation.current && isLensChanged(error)) return read();
@@ -109,6 +112,7 @@ export function usePixivFeed(
       (page) => {
         if (gen !== generation.current) return;
         // 只有本次网络页能说明收藏的可见性，不能再拿本地快照或已累积的旧页更新。
+        finishRead.current = undefined;
         applyBookmarks?.(page.works, bookmarkedAs);
         busy.current = false;
         const first = pages.current === 0;
@@ -123,25 +127,25 @@ export function usePixivFeed(
         pages.current += 1;
         next.current = page.next;
         const done = page.next === null || (limit !== null && pages.current >= limit);
+        // Update once per accepted network page, outside React's replayable updater.
+        const seen = seenIds.current;
+        if (prepend) for (const work of cached) seen.add(work.id);
+        const fresh = page.works.filter(({ id }) => !seen.has(id) && seen.add(id));
         setState((s) => {
           if (prepend) {
             const updated = new Map(page.works.map((w) => [w.id, w]));
-            const previous = new Set(cached.map((w) => w.id));
-            const added = dedupe(page.works.filter((w) => !previous.has(w.id)));
             const kept = cached.map((w) => updated.get(w.id) ?? w);
             return {
-              works: [...added, ...kept],
-              batches: added.length ? [added, kept] : [kept],
+              works: [...fresh, ...kept],
+              batches: fresh.length ? [fresh, kept] : [kept],
               loading: false,
               error: null,
               done,
               pages: 1,
             };
           }
-          const seen = new Set(s.works.map((w) => w.id));
-          const fresh = page.works.filter((w) => !seen.has(w.id) && seen.add(w.id));
           return {
-            works: [...s.works, ...fresh],
+            works: fresh.length ? [...s.works, ...fresh] : s.works,
             batches: fresh.length ? [...s.batches, fresh] : s.batches,
             loading: false,
             error: null,
@@ -152,6 +156,8 @@ export function usePixivFeed(
       },
       (error: unknown) => {
         if (gen !== generation.current) return;
+        finishRead.current = undefined;
+        applyBookmarks?.finish();
         busy.current = false;
         setState((s) => ({ ...s, loading: false, error }));
       },
@@ -164,6 +170,7 @@ export function usePixivFeed(
     started.current = ready && stream !== null ? { stream, cached: cachedNow.current } : null;
     next.current = null;
     pages.current = 0;
+    seenIds.current = new Set();
     busy.current = false;
     touched.current = false;
     setState(EMPTY);
@@ -171,6 +178,8 @@ export function usePixivFeed(
     return () => {
       generation.current += 1;
       active.current = null;
+      finishRead.current?.();
+      finishRead.current = undefined;
     };
   }, [stream, load, ready]);
 

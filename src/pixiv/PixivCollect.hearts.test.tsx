@@ -447,3 +447,22 @@ describe("取消收藏", () => {
     expect(within(band).getByRole("button", { name: "在 pixiv 收藏", busy: true })).toHaveProperty("disabled", true);
   });
 });
+
+it("consumes each bookmark read once, including abandoned reads", async () => {
+  setup(null);
+  const { result } = renderHook(() => useFeedback());
+  const item = work("1");
+  await act(async () => {
+    await result.current.setBookmark(item, true);
+  });
+  const read = result.current.beginBookmarkRead();
+  act(() => {
+    read([]);
+    read([item]);
+  });
+  expect(result.current.bookmarked(item)).toBe(true);
+  const abandoned = result.current.beginBookmarkRead();
+  abandoned.finish();
+  act(() => abandoned([item]));
+  expect(result.current.bookmarked(item)).toBe(true);
+});
