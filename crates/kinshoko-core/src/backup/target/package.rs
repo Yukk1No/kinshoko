@@ -107,54 +107,30 @@ pub fn export_backup_package(
     ));
     fs::create_dir(&work).map_err(BackupError::TargetWrite)?;
     let work = WorkDir(work);
-    let id = snapshot_id(export.at);
-    let mut manifest = Manifest {
-        format: FORMAT.into(),
-        format_version: FORMAT_VERSION,
-        id: id.clone(),
-        created_at: export.at,
-        scope: export.scope.clone(),
-        libraries: Vec::new(),
-        groups: Vec::new(),
-        skipped: Vec::new(),
-    };
-    let mut problems = Vec::new();
-    let mut skipped = Vec::new();
-    // 快照持有各库的原文件租约，写完原图才放。
-    let snaps = Library::with_snapshot_cancel(cancel, || {
+    let mut prepared = Library::with_snapshot_cancel(cancel, || {
         prepare_snapshot(
             &work.0,
             export.scope,
             export.sources,
             export.catalog,
-            &mut manifest,
-            &mut problems,
-            &mut skipped,
-            true,
+            export.at,
+            Destination::Package,
         )
     })?
     .ok_or(PackageError::Cancelled)??;
-    if !problems.is_empty() {
-        return Err(BackupError::Problems(problems));
-    }
-    for snap in &snaps {
-        manifest.libraries.push(manifest_library(snap, &work.0)?);
-    }
-    let manifest_bytes = snapshot::manifest_bytes(&manifest, MANIFEST_LIMIT, serde_json::to_vec)?;
+    let mut originals = Vec::new();
+    let (manifest, _) = prepared.finish(&work.0, |dep, name, duplicate| {
+        if !duplicate {
+            originals.push((dep, name));
+        }
+        Ok(())
+    })?;
+    let manifest_bytes = snapshot::manifest_bytes(manifest, MANIFEST_LIMIT, serde_json::to_vec)?;
     check_readable("manifest.json", manifest_bytes.len() as u64, MANIFEST_LIMIT)?;
     write_synced(&work.0.join(MANIFEST), &manifest_bytes).map_err(BackupError::TargetWrite)?;
 
     let mut snapshot_files = Vec::new();
     list_files(&work.0, &work.0, &mut snapshot_files)?;
-    let mut originals: Vec<(&library::Dependency, &str)> = Vec::new();
-    let mut seen = BTreeSet::new();
-    for snap in &snaps {
-        for dep in &snap.originals {
-            if seen.insert(dep.file.sha256.clone()) {
-                originals.push((dep, &snap.library.name));
-            }
-        }
-    }
     let total_bytes = snapshot_files.iter().map(|(_, size)| size).sum::<u64>()
         + originals.iter().map(|(d, _)| d.file.size).sum::<u64>()
         + export.settings.map_or(0, |s| s.len() as u64);
@@ -199,16 +175,8 @@ pub fn export_backup_package(
         }
     }
     for (dep, library_name) in &originals {
-        let original_problem = |cause: StoreProblem| {
-            BackupError::Problems(vec![BackupProblem::caused_by(
-                cause,
-                |cause| ErrorKind::BackupOriginalProblem {
-                    name: library_name.to_string(),
-                    file: dep.file.key.clone(),
-                    cause,
-                },
-                |why| format!("资料库“{library_name}”的原图 {}：{why}", dep.file.key),
-            )])
+        let original_problem = |cause| {
+            BackupError::Problems(vec![snapshot::original_problem(dep, library_name, cause)])
         };
         let mut source = fs::File::open(&dep.source)
             .map_err(|e| original_problem(StoreProblem::Unreadable(e)))?;
@@ -252,29 +220,16 @@ pub fn export_backup_package(
     );
     let path = writer.publish_with_final_check(&root, check_cancel)?;
     let bytes = fs::metadata(&path)?.len();
+    let summary = summary(manifest);
     Ok(PackageExportReport {
         path,
         package_id: root.package_id,
-        snapshot_id: id,
+        snapshot_id: summary.id,
         bytes,
         uncovered: export.scope.uncovered.clone(),
         originals: originals.len() as u32,
-        libraries: manifest
-            .libraries
-            .iter()
-            .map(|l| ScopeItem {
-                id: l.id.clone(),
-                name: l.name.clone(),
-            })
-            .collect(),
-        groups: manifest
-            .groups
-            .iter()
-            .map(|g| ScopeItem {
-                id: g.id.clone(),
-                name: g.name.clone(),
-            })
-            .collect(),
+        libraries: summary.libraries,
+        groups: summary.groups,
         settings: export.settings.is_some(),
     })
 }
@@ -295,13 +250,13 @@ fn estimate(export: &PackageExport) -> Result<(u64, u64), BackupError> {
         let deps = match deps {
             Ok(deps) => deps,
             Err(reason) => {
-                let text = format!("无法读取资料库“{}”：{reason}", item.name);
-                problems.push(BackupProblem::new(
-                    ErrorKind::BackupLibraryUnreadable {
+                problems.push(BackupProblem::caused_by(
+                    reason,
+                    |cause| ErrorKind::BackupLibraryUnreadable {
                         name: item.name.clone(),
-                        cause: Box::new(reason.into()),
+                        cause,
                     },
-                    text,
+                    |reason| format!("无法读取资料库“{}”：{reason}", item.name),
                 ));
                 continue;
             }

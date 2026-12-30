@@ -39,7 +39,7 @@ mod snapshot;
 mod source;
 mod zipped;
 
-use snapshot::{manifest_library, prepare_snapshot};
+use snapshot::{Destination, prepare_snapshot};
 
 pub use names::{NameRequest, PlannedName, plan_restore_names};
 pub use package::{
@@ -294,107 +294,56 @@ impl BackupTarget {
         let id = snapshot_id(at);
         let work = snapshots.join(format!("{id}{INCOMPLETE}"));
         fs::create_dir(&work).map_err(BackupError::TargetWrite)?;
-        let mut report = BackupReport {
-            snapshot_id: id.clone(),
-            complete: false,
-            copied: 0,
-            copied_bytes: 0,
-            reused: 0,
-            skipped: Vec::new(),
-            problems: Vec::new(),
-            removed_snapshots: Vec::new(),
-        };
-        let mut manifest = Manifest {
-            format: FORMAT.into(),
-            format_version: FORMAT_VERSION,
-            id: id.clone(),
-            created_at: at,
-            scope: scope.clone(),
-            libraries: Vec::new(),
-            groups: Vec::new(),
-            skipped: Vec::new(),
-        };
-
-        let snaps = prepare_snapshot(
+        let mut prepared = prepare_snapshot(
             &work,
             scope,
             sources,
             catalog,
-            &mut manifest,
-            &mut report.problems,
-            &mut report.skipped,
-            false,
+            at,
+            Destination::Directory(id),
         )?;
-        let total = snaps.iter().map(|s| s.originals.len() as u32).sum();
+        let total = prepared.reference_count();
         let mut done = 0;
+        let (mut copied, mut copied_bytes, mut reused) = (0, 0, 0);
         progress(BackupProgress { done, total });
-        // 这次备份里已核对过、可以直接引用的原文件。
-        let mut verified = BTreeSet::new();
-        // 整次备份都持有各资料库的原文件租约（`snaps` 活到函数结束）。
-        for snap in &snaps {
-            for dep in &snap.originals {
-                let Some(target) = self.stored(&root, &dep.file.sha256) else {
-                    report.problems.push(BackupProblem::caused_by(
-                        StoreProblem::Changed,
-                        |cause| ErrorKind::BackupOriginalProblem {
-                            name: snap.library.name.clone(),
-                            file: dep.file.key.clone(),
-                            cause,
-                        },
-                        |why| {
-                            format!(
-                                "资料库“{}”的原图 {}：{why}",
-                                snap.library.name, dep.file.key
-                            )
-                        },
-                    ));
-                    done += 1;
-                    progress(BackupProgress { done, total });
-                    continue;
-                };
-                if verified.contains(&dep.file.sha256) || holds(&target, &dep.file) {
-                    report.reused += 1;
-                    verified.insert(dep.file.sha256.clone());
-                } else {
-                    match store(&dep.source, &target, &dep.file.sha256) {
-                        Ok(()) => {
-                            verified.insert(dep.file.sha256.clone());
-                            report.copied += 1;
-                            report.copied_bytes += dep.file.size;
-                            library::fault::hit(library::fault::BACKUP_AFTER_COPY);
-                        }
-                        Err(why) => report.problems.push(BackupProblem::caused_by(
-                            why,
-                            |cause| ErrorKind::BackupOriginalProblem {
-                                name: snap.library.name.clone(),
-                                file: dep.file.key.clone(),
-                                cause,
-                            },
-                            |why| {
-                                format!(
-                                    "资料库“{}”的原图 {}：{why}",
-                                    snap.library.name, dep.file.key
-                                )
-                            },
-                        )),
+        let (manifest, problems) = prepared.finish(&work, |dep, _, verified| {
+            let sha = &dep.file.sha256;
+            let result = self
+                .stored(&root, sha)
+                .ok_or(StoreProblem::Changed)
+                .and_then(|target| {
+                    if verified || holds(&target, &dep.file) {
+                        reused += 1;
+                    } else {
+                        store(&dep.source, &target, sha)?;
+                        copied += 1;
+                        copied_bytes += dep.file.size;
+                        library::fault::hit(library::fault::BACKUP_AFTER_COPY);
                     }
-                }
-                done += 1;
-                progress(BackupProgress { done, total });
-            }
-            manifest.libraries.push(manifest_library(snap, &work)?);
-        }
-
-        if !report.problems.is_empty() {
+                    Ok(())
+                });
+            done += 1;
+            progress(BackupProgress { done, total });
+            result
+        })?;
+        let mut report = BackupReport {
+            snapshot_id: manifest.id.clone(),
+            complete: problems.is_empty(),
+            copied,
+            copied_bytes,
+            reused,
+            skipped: manifest.skipped.clone(),
+            problems,
+            removed_snapshots: Vec::new(),
+        };
+        if !report.complete {
             return Ok(report);
         }
-        manifest.skipped = report.skipped.clone();
         let bytes =
-            snapshot::manifest_bytes(&manifest, zipped::MANIFEST_LIMIT, serde_json::to_vec_pretty)?;
+            snapshot::manifest_bytes(manifest, zipped::MANIFEST_LIMIT, serde_json::to_vec_pretty)?;
         write_synced(&work.join(MANIFEST), &bytes).map_err(BackupError::TargetWrite)?;
-        fs::rename(&work, snapshots.join(&id)).map_err(BackupError::TargetWrite)?;
-        report.complete = true;
-        report.removed_snapshots = self.prune(&root, &manifest)?;
+        fs::rename(&work, snapshots.join(&manifest.id)).map_err(BackupError::TargetWrite)?;
+        report.removed_snapshots = self.prune(&root, manifest)?;
         Ok(report)
     }
 }

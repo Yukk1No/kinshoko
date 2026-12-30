@@ -548,3 +548,48 @@ fn a_damaged_original_inside_the_file_is_not_restored() {
     assert!(names(&into).is_empty());
     assert!(groups.list().unwrap().is_empty());
 }
+
+#[test]
+fn backup_counts_shared_originals_per_reference_but_packages_them_once() {
+    let device = Device::new();
+    device.curate();
+    import(&device.old, &device.dir.path().join("shared"), &[1]);
+    let folder = target(device.dir.path());
+    let first = device.backup(&folder, at(0, 1));
+    assert!(first.complete);
+    assert_eq!((first.copied, first.reused), (5, 1));
+    let second = device.backup(&folder, at(0, 2));
+    assert_eq!((second.copied, second.reused), (0, 6));
+    let out = device.dir.path().join("shared.kinshoko-backup");
+    let report = export(&device, &out, VolumeLimits::default()).unwrap();
+    assert_eq!(report.originals, 5);
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(out).unwrap()).unwrap();
+    let manifest: serde_json::Value =
+        serde_json::from_reader(archive.by_name("snapshot/manifest.json").unwrap()).unwrap();
+    let libraries = manifest["libraries"].as_array().unwrap();
+    assert_eq!(libraries.len(), 2);
+    assert!(
+        libraries
+            .iter()
+            .all(|lib| lib["originals"].as_array().unwrap().len() == 3)
+    );
+}
+
+#[test]
+fn backup_retries_a_shared_original_after_the_first_library_copy_fails() {
+    let device = Device::new();
+    import(&device.old, &device.dir.path().join("shared"), &[1]);
+    let path = device.main.original_path(&device.main_images[0]).unwrap();
+    std::fs::write(path, b"damaged").unwrap();
+
+    let folder = target(device.dir.path());
+    let report = device.backup(&folder, at(0, 1));
+    assert!(!report.complete);
+    assert_eq!((report.copied, report.reused), (5, 0));
+    assert_eq!(report.problems.len(), 1);
+    assert!(matches!(
+        &report.problems[0].kind,
+        ErrorKind::BackupOriginalProblem { name, .. } if name == &device.main.info().name
+    ));
+    assert!(folder.snapshots().unwrap().is_empty());
+}
