@@ -35,6 +35,7 @@ pub mod subscription;
 pub mod tag_catalog;
 pub mod tagging;
 mod ui_scale;
+pub mod visual_search;
 pub mod workspace;
 mod written_names;
 
