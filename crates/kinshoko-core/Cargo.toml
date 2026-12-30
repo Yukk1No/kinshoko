@@ -121,6 +121,10 @@ semver = "1"
 md-5 = "0.10"
 tempfile = "3.27.0"
 
+[target.'cfg(windows)'.dependencies]
+# Stable volume and file identifiers from an open Windows handle.
+winapi-util = "0.1"
+
 [lints]
 workspace = true
 

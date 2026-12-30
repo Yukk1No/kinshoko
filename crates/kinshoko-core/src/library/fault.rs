@@ -59,6 +59,25 @@ fn armed() -> Option<&'static Armed> {
         .as_ref()
 }
 
+#[cfg(test)]
+type Interleaving = (&'static str, Box<dyn FnOnce()>);
+#[cfg(test)]
+thread_local! {
+    static NEXT: std::cell::RefCell<Option<Interleaving>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(super) fn once(point: &'static str, f: impl FnOnce() + 'static) {
+    NEXT.set(Some((point, Box::new(f))));
+}
+
+#[cfg(test)]
+pub(super) fn interleave(point: &str) {
+    if let Some((_, action)) = NEXT.with_borrow_mut(|slot| slot.take_if(|(at, _)| *at == point)) {
+        action();
+    }
+}
+
 /// 经过注入点 `point`。
 pub(crate) fn hit(point: &str) {
     if let Some(armed) = armed()

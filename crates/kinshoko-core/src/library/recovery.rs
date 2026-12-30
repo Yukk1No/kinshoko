@@ -15,6 +15,8 @@ use super::import::Pending;
 use super::types::RecoveryReport;
 use super::{Error, ORIGINALS_DIR, STAGING_DIR};
 
+pub(super) mod ownership;
+
 #[derive(Default)]
 pub(super) struct Reconciled {
     report: RecoveryReport,
@@ -128,7 +130,9 @@ fn protected_staging(root: &Path) -> Result<HashSet<PathBuf>, Error> {
     let mut protected = HashSet::new();
     let mut rows = query.query([])?;
     while let Some(row) = rows.next()? {
-        protected.insert(retired(root, &row.get::<_, String>(0)?));
+        let rel = row.get::<_, String>(0)?;
+        protected.insert(retired(root, &rel));
+        protected.insert(ownership::proof(root, &rel));
         if let Some(stage) = row.get::<_, Option<String>>(1)? {
             protected.insert(root.join(stage));
         }
@@ -149,7 +153,7 @@ fn retired(root: &Path, rel: &str) -> PathBuf {
 /// block cleanup of the next original. If either step fails, do not publish.
 pub(super) fn prepare_publication(inner: &super::Inner, rel: &str) -> Result<(), Error> {
     let private = retired(&inner.root, rel);
-    if !private.try_exists()? {
+    if !private.try_exists()? && !ownership::resume_detached(inner, rel)? {
         return Ok(());
     }
     let rel = rel.to_owned();
@@ -173,25 +177,15 @@ pub(super) fn retire(
     rel: &str,
     sha: &str,
     size: Option<i64>,
+    stamp: Option<&str>,
 ) -> std::io::Result<PathBuf> {
     let private = retired(root, rel);
     if private.try_exists()? {
         return Ok(private);
     }
-    let target = root.join(rel);
-    match target.symlink_metadata() {
-        Ok(meta) if meta.is_dir() => return Err(std::io::ErrorKind::IsADirectory.into()),
-        Ok(meta)
-            if meta.is_file()
-                && size.is_none_or(|expected| meta.len() == expected as u64)
-                && super::hash_file(&target)? == sha =>
-        {
-            std::fs::rename(&target, &private)?;
-            super::fault::hit("recovery_after_withdrawal");
-            return Ok(private);
-        }
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-        _ => {}
+    if ownership::withdraw(&root.join(rel), &private, sha, size, stamp)? {
+        super::fault::hit("recovery_after_withdrawal");
+        return Ok(private);
     }
     // Missing or foreign: record the decision too, before processing another row.
     std::fs::File::create_new(&private)?;
@@ -214,6 +208,7 @@ fn withdraw(
         return Ok(());
     }
     let library: String = conn.query_row("SELECT id FROM library", [], |r| r.get(0))?;
+    let cleanup = super::backup::try_cleanup(root, &library)?;
     let mut retired_files = HashSet::new();
     let mut deferred = Vec::new();
     for p in &active {
@@ -251,12 +246,20 @@ fn withdraw(
                 [&p.rel_path, &p.id],
                 |r| r.get::<_, bool>(0),
             )?;
-        if shared || super::backup::leased(&library) {
-            if root.join(&p.rel_path).try_exists()? {
+        if shared || cleanup.is_none() {
+            let target = root.join(&p.rel_path);
+            if target.try_exists()? || ownership::detached(&target).try_exists()? {
+                ownership::remember(root, &p.rel_path, ownership::owner(&p.id))?;
                 deferred.push(*p);
             }
         } else {
-            retired_files.insert(retire(root, &p.rel_path, &p.sha, Some(p.size))?);
+            retired_files.insert(retire(
+                root,
+                &p.rel_path,
+                &p.sha,
+                Some(p.size),
+                ownership::owner(&p.id),
+            )?);
         }
     }
 

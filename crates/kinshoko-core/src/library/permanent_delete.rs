@@ -17,7 +17,9 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use ts_rs::TS;
 
-use super::{Error, Inner, LibraryEvent, SafeMode, fault, lens, tags, thumbnail};
+use super::{
+    Error, Inner, LibraryEvent, SafeMode, fault, lens, recovery::ownership, tags, thumbnail,
+};
 use crate::reference_groups::{GroupUsage, ReferenceGroupUsage};
 
 /// 永久删除预览：将删除的图、受影响的参考组和执行时要交回的令牌。
@@ -159,6 +161,14 @@ pub(super) fn execute(
     let lens = lens::lens_filter(safe_mode);
     let library_id = inner.info.id.clone();
     let token = token.to_owned();
+    let guard = super::import::lock_file(&inner.root, ".import.lock")?;
+    guard.lock()?;
+    {
+        let conn = inner.readers.get();
+        for id in &ids {
+            ownership::remember_image(&conn, &inner.root, id)?;
+        }
+    }
     let deleted = ids.clone();
     let revision = inner.write(move |tx| {
         let expected = Bound {
@@ -181,6 +191,7 @@ pub(super) fn execute(
         }
         tags::bump_revision(tx)
     })?;
+    drop(guard);
     fault::hit(fault::PERMANENT_DELETE_AFTER_COMMIT);
     let removed = clear_after_commit(inner)?;
     thumbnail::remove_many(&inner.root, &removed);
@@ -261,55 +272,65 @@ pub(super) fn clear_removals(conn: &Connection, root: &Path) -> Result<Vec<Strin
     if super::backup::leased(&library_id) {
         return Ok(Vec::new());
     }
-    let pending: Vec<(String, String)> = {
-        let mut stmt = conn.prepare("SELECT rel_path, sha256 FROM original_removal")?;
-        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<Result<_, _>>()?
-    };
-    if pending.is_empty() {
+    #[cfg(test)]
+    fault::interleave("after_lease_check");
+    if !conn.query_row("SELECT EXISTS(SELECT 1 FROM original_removal)", [], |r| {
+        r.get::<_, bool>(0)
+    })? {
         return Ok(Vec::new());
     }
-    // 固定连接顺序：各扫一遍无路径索引的来源表，用待清表的主键查交集。
-    // 复核和删文件都在同一个写线程任务内，导入不能在两者之间登记新引用。
-    let matching = |sql: &str| -> rusqlite::Result<std::collections::HashSet<String>> {
-        conn.prepare(sql)?
-            .query_map([], |row| row.get(0))?
-            .collect()
+    let Some(_cleanup) = super::backup::try_cleanup(root, &library_id)? else {
+        return Ok(Vec::new());
     };
-    let live = matching(
-        "SELECT r.rel_path FROM image i CROSS JOIN original_removal r ON r.rel_path=i.rel_path",
+    // Cancel only debts whose image is live in the very same SQLite statement.
+    // Publication is locked; a later delete can only add a fresh debt.
+    conn.execute(
+        "DELETE FROM original_removal WHERE rel_path IN (
+            SELECT r.rel_path FROM image i CROSS JOIN original_removal r ON r.rel_path=i.rel_path
+         )",
+        [],
     )?;
-    let importing = matching(
-        "SELECT r.rel_path FROM import_pending p CROSS JOIN original_removal r ON r.rel_path=p.rel_path",
-    )?;
+    let pending = {
+        let mut stmt = conn.prepare(
+            "SELECT rowid, rel_path, sha256 FROM original_removal
+             WHERE rel_path NOT IN (
+                SELECT r.rel_path FROM import_pending p CROSS JOIN original_removal r ON r.rel_path=p.rel_path
+             )",
+        )?;
+        stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?
+    };
+    #[cfg(test)]
+    fault::interleave("after_owner_scan");
     let mut removed = Vec::new();
-    for (rel_path, sha) in pending {
-        let image_uses = live.contains(&rel_path);
-        // pending 只暂时保护文件，不能取消永久删除：导入撤回后还要继续清除。
-        if !image_uses && importing.contains(&rel_path) {
+    for (rowid, rel_path, sha) in pending {
+        let stamp = ownership::removal(root, &rel_path)?;
+        let Ok(path) = super::recovery::retire(root, &rel_path, &sha, None, stamp.as_deref())
+        else {
+            continue;
+        };
+        // 占位图跟着原图走（#313）；缩略图等派生图文件由调用方按返回的 SHA-256 删除。
+        conn.execute(
+            "DELETE FROM placeholder WHERE sha256 = ?1
+             AND NOT EXISTS (SELECT 1 FROM image WHERE sha256 = ?1)",
+            [&sha],
+        )?;
+        if conn.execute(
+            "DELETE FROM original_removal WHERE rowid=?1 AND rel_path=?2 AND sha256=?3",
+            params![rowid, rel_path, sha],
+        )? == 0
+        {
             continue;
         }
-        let mut retired = None;
-        if !image_uses {
-            let Ok(path) = super::recovery::retire(root, &rel_path, &sha, None) else {
-                continue;
-            };
-            retired = Some(path);
-            // 占位图跟着原图走（#313）；缩略图等派生图文件由调用方按返回的 SHA-256 删除。
-            conn.execute(
-                "DELETE FROM placeholder WHERE sha256 = ?1
-                 AND NOT EXISTS (SELECT 1 FROM image WHERE sha256 = ?1)",
-                [&sha],
-            )?;
-            removed.push(sha);
-        }
-        conn.execute(
-            "DELETE FROM original_removal WHERE rel_path = ?1",
-            [&rel_path],
-        )?;
-        if let Some(path) = retired
-            && !fault::fail(fault::PERMANENT_DELETE_BEFORE_UNLINK)
-        {
+        let _ = std::fs::remove_file(ownership::proof(root, &rel_path));
+        removed.push(sha);
+        if !fault::fail(fault::PERMANENT_DELETE_BEFORE_UNLINK) {
             // If unlink fails, the staging sweep or the next publication removes the witness.
             let _ = std::fs::remove_file(path);
         }
@@ -363,6 +384,7 @@ mod tests {
         for path in ["shared", "pending"] {
             std::fs::write(tmp.path().join(path), b"original").unwrap();
         }
+        ownership::remember_path(tmp.path(), "pending").unwrap();
         let sha = super::super::hash_file(&tmp.path().join("pending")).unwrap();
         db.execute(
             "UPDATE original_removal SET sha256=?1 WHERE rel_path='pending'",

@@ -71,6 +71,20 @@ impl Library {
         operation: &str,
         still_referenced: bool,
     ) -> Result<SourceReleased, Error> {
+        let guard = crate::library::import::lock_file(&self.inner.root, ".import.lock")?;
+        guard.lock()?;
+        if !still_referenced {
+            let conn = self.inner.readers.get();
+            if let Some(row) = move_row(&conn, operation, "source")?
+                && !row.applied
+            {
+                crate::library::recovery::ownership::remember_image(
+                    &conn,
+                    &self.inner.root,
+                    &row.image_id,
+                )?;
+            }
+        }
         let operation = operation.to_owned();
         let released = self.inner.commit(move |tx, effects| {
             let row = move_row(tx, &operation, "source")?.ok_or(Error::CaptureMoveConflict)?;
@@ -109,6 +123,7 @@ impl Library {
             effects.vocabulary();
             Ok((done, Some(row.image_id)))
         })?;
+        drop(guard);
         if released.0.removed {
             let cleared = crate::library::permanent_delete::clear_after_commit(&self.inner)?;
             for sha in cleared {

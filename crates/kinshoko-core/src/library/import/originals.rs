@@ -171,14 +171,14 @@ pub(super) fn publish(inner: &Inner, pending: &Pending) -> Result<(), ImportItem
 }
 
 /// 把 `staging` 放到 `target`，目标已存在时返回 `AlreadyExists`。
-/// 优先用硬链接（原子地拒绝覆盖）；文件系统不支持硬链接（如 exFAT）时退回先查后改名。
+/// 不支持硬链接的卷也必须在改名时拒绝覆盖。
 pub(super) fn publish_no_replace(staging: &Path, target: &Path) -> std::io::Result<()> {
     match std::fs::hard_link(staging, target) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists || target.exists() => {
             Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, e))
         }
-        Err(_) => std::fs::rename(staging, target),
+        Err(_) => crate::library::recovery::ownership::move_without_overwrite(staging, target),
     }
 }
 

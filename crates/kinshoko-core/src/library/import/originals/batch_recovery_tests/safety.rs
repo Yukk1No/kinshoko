@@ -426,3 +426,226 @@ fn a_blocked_second_original_does_not_rearm_the_first() {
     assert!(first.exists());
     assert!(!second.exists());
 }
+
+#[test]
+fn ownership_crash_before_verifying_detached_file_never_replays_the_public_name() {
+    check_replacement(|root| crash_batch(root, "recovery_after_detach", 1));
+}
+
+#[test]
+fn ownership_republication_after_detach_settles_both_generations() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = std::path::absolute(temp.path().join("library")).unwrap();
+    let writer = Library::create(&root, "batch").unwrap();
+    let paths = write_inputs(&root);
+    import_one(&writer, &paths[0]);
+    crash_batch(&root, fault::IMPORT_AFTER_PUBLISH, 1);
+    let target = first_pending_original(&root);
+    crash_batch(&root, "recovery_after_detach", 1);
+    let id = import_one(&writer, &paths[1]);
+    assert!(target.is_file());
+    delete(&writer, id);
+    assert!(!target.exists());
+    let opened = Library::open(&root).unwrap();
+    assert!(opened.recovery().orphans.is_empty());
+    assert_eq!(opened.recovery().interrupted, paths[2..]);
+}
+
+#[test]
+fn ownership_legacy_intent_without_a_file_id_keeps_the_original_for_review() {
+    let (_temp, root, paths, target) = interrupted();
+    let db = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
+    db.execute(
+        "UPDATE import_pending SET id='legacy' WHERE rowid=(SELECT min(rowid) FROM import_pending)",
+        [],
+    )
+    .unwrap();
+    std::fs::remove_file(&paths[1]).unwrap();
+    let reopened = Library::open(&root).unwrap();
+    assert_eq!(reopened.recovery().interrupted, paths[1..]);
+    assert!(target.is_file());
+    assert_eq!(
+        reopened.recovery().orphans,
+        [target.strip_prefix(&root).unwrap()]
+    );
+}
+
+#[test]
+fn ownership_failed_first_withdrawal_preserves_identical_replacement() {
+    let (_temp, root, paths, target) = interrupted();
+    let bytes = std::fs::read(&target).unwrap();
+    std::fs::remove_file(&target).unwrap();
+    std::fs::create_dir(&target).unwrap();
+    assert!(matches!(Library::open(&root), Err(Error::Io(_))));
+    std::fs::remove_dir(&target).unwrap();
+    std::fs::rename(&paths[1], &target).unwrap();
+    let reopened = Library::open(&root).unwrap();
+    assert_eq!(reopened.recovery().interrupted, paths[1..]);
+    assert_eq!(std::fs::read(&target).unwrap(), bytes);
+    assert_eq!(
+        reopened.recovery().orphans,
+        [target.strip_prefix(&root).unwrap()]
+    );
+}
+
+#[test]
+fn ownership_replacement_after_hash_is_never_unlinked() {
+    let (_temp, root, paths, target) = interrupted();
+    let source = paths[1].clone();
+    let public = target.clone();
+    let bytes = std::fs::read(&source).unwrap();
+    fault::once("before_withdrawal", move || {
+        std::fs::remove_file(&public).unwrap();
+        std::fs::rename(source, public).unwrap();
+    });
+    let reopened = Library::open(&root).unwrap();
+    assert!(!paths[1].exists());
+    assert_eq!(std::fs::read(&target).unwrap(), bytes);
+    assert_eq!(
+        reopened.recovery().orphans,
+        [target.strip_prefix(&root).unwrap()]
+    );
+}
+
+fn commit_removal(root: &Path, id: &str) {
+    let mut other = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
+    crate::library::recovery::ownership::remember_image(&other, root, id).unwrap();
+    let tx = other.transaction().unwrap();
+    crate::library::permanent_delete::remove_image(&tx, id, true).unwrap();
+    tx.commit().unwrap();
+}
+
+#[test]
+fn ownership_snapshot_taken_after_the_early_check_keeps_its_original() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("library");
+    let writer = Library::create(&root, "lease").unwrap();
+    let paths = write_inputs(&root);
+    let id = import_one(&writer, &paths[0]);
+    let target = writer.original_path(&id).unwrap();
+    let db = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
+    let snapshot = std::rc::Rc::new(std::cell::OnceCell::new());
+    let held = snapshot.clone();
+    let other = root.clone();
+    fault::once("after_lease_check", move || {
+        let copy =
+            Library::snapshot_at(&other, &writer.info().id, &other.with_file_name("copy")).unwrap();
+        assert_eq!(copy.originals.len(), 1);
+        assert!(held.set(copy).is_ok());
+        commit_removal(&other, &id);
+    });
+    crate::library::permanent_delete::clear_removals(&db, &root).unwrap();
+    let file = &snapshot.get().unwrap().originals[0].source;
+    assert_eq!(
+        std::fs::read(file).unwrap(),
+        std::fs::read(&paths[0]).unwrap()
+    );
+    drop(snapshot);
+    crate::library::permanent_delete::clear_removals(&db, &root).unwrap();
+    assert!(!target.exists());
+}
+
+#[test]
+fn ownership_stale_live_scan_cannot_cancel_a_later_removal() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("library");
+    let writer = Library::create(&root, "generation").unwrap();
+    let paths = write_inputs(&root);
+    let id = import_one(&writer, &paths[0]);
+    let target = writer.original_path(&id).unwrap();
+    let db = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
+    // A live image reused a deferred original in an older version.
+    db.execute(
+        "INSERT INTO original_removal SELECT rel_path,sha256 FROM image",
+        [],
+    )
+    .unwrap();
+    let other = root.clone();
+    fault::once("after_owner_scan", move || commit_removal(&other, &id));
+    crate::library::permanent_delete::clear_removals(&db, &root).unwrap();
+    assert_eq!(writer.sidebar().unwrap().all, 0);
+    crate::library::permanent_delete::clear_removals(&db, &root).unwrap();
+    assert!(!target.exists());
+}
+
+#[test]
+fn ownership_reimport_cancels_unwitnessed_debt_at_commit() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("library");
+    let writer = Library::create(&root, "generation").unwrap();
+    let paths = write_inputs(&root);
+    let id = import_one(&writer, &paths[0]);
+    let lease =
+        Library::snapshot_at(&root, &writer.info().id, &temp.path().join("snapshot")).unwrap();
+    delete(&writer, id);
+    let db = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
+    let debts = || {
+        db.query_row("SELECT count(*) FROM original_removal", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(debts(), 1);
+    let new = import_one(&writer, &paths[0]);
+    assert_eq!(debts(), 0);
+    drop(lease);
+    let original = writer.original_path(&new).unwrap();
+    delete(&writer, new);
+    assert!(!original.exists());
+}
+
+#[test]
+fn ownership_deferred_cleanup_cannot_delete_a_replacement() {
+    for committed in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = std::path::absolute(temp.path().join("library")).unwrap();
+        let writer = Library::create(&root, "deferred").unwrap();
+        let paths = write_inputs(&root);
+        let id = import_one(&writer, &paths[0]);
+        let lease =
+            Library::snapshot_at(&root, &writer.info().id, &temp.path().join("snapshot")).unwrap();
+        let (target, source) = if committed {
+            let target = writer.original_path(&id).unwrap();
+            delete(&writer, id);
+            (target, &paths[0])
+        } else {
+            crash_batch(&root, fault::IMPORT_AFTER_PUBLISH, 1);
+            let target = first_pending_original(&root);
+            let opened = Library::open(&root).unwrap();
+            assert_eq!(opened.recovery().interrupted, paths[1..]);
+            (target, &paths[1])
+        };
+        drop(lease);
+        let bytes = std::fs::read(source).unwrap();
+        std::fs::remove_file(&target).unwrap();
+        std::fs::rename(source, &target).unwrap();
+        let reopened = Library::open(&root).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), bytes);
+        assert_eq!(
+            reopened.recovery().orphans,
+            [target.strip_prefix(&root).unwrap()]
+        );
+    }
+}
+
+#[test]
+fn ownership_another_process_cannot_clean_through_a_snapshot_lease() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("library");
+    let writer = Library::create(&root, "deferred").unwrap();
+    let paths = write_inputs(&root);
+    let id = import_one(&writer, &paths[0]);
+    let lease =
+        Library::snapshot_at(&root, &writer.info().id, &temp.path().join("snapshot")).unwrap();
+    let target = writer.original_path(&id).unwrap();
+    delete(&writer, id);
+    crash_batch(&root, fault::IMPORT_AFTER_STAGING, 1);
+    assert_eq!(
+        std::fs::read(&target).unwrap(),
+        std::fs::read(&paths[0]).unwrap()
+    );
+    drop(lease);
+    let opened = Library::open(&root).unwrap();
+    assert!(opened.recovery().orphans.is_empty());
+    assert!(!target.exists());
+}

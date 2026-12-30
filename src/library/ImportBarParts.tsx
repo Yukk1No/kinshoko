@@ -481,7 +481,9 @@ export function ImportPlanDialog({
                   { value: "skipDeleted", title: t("skipDeleted"), description: t("skipDeletedHint") },
                   { value: "allowThisImport", title: t("allowThisImport"), description: t("allowThisImportHint") },
                 ]}
-                onChange={(eagleDeletedContent) => setPlan({ ...plan, options: { eagleDeletedContent } })}
+                onChange={(eagleDeletedContent) =>
+                  setPlan({ ...plan, options: { ...plan.options, eagleDeletedContent } })
+                }
               />
             </fieldset>
           )}

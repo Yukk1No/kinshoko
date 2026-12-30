@@ -37,6 +37,28 @@ describe("上次导入中断", () => {
     );
   });
 
+  it("混合 Eagle 恢复重试切换删图选项再切回仍保留重试标记", async () => {
+    const paths = ["D:/main.library", "D:/ordinary.png"];
+    backend(
+      library,
+      { ...clean, interrupted: paths, receiptId: "mixed" },
+      {
+        import_contains_eagle: () => true,
+        acknowledge_recovery: null,
+      },
+    );
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "重新导入" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /这次也导入/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /继续跳过/ }));
+    fireEvent.click(screen.getByRole("button", { name: "开始导入" }));
+    await waitFor(() => expect(sent("start_import")).toHaveLength(1));
+    expect(sent("start_import")[0]).toMatchObject({
+      source: { paths },
+      options: { eagleDeletedContent: "skipDeleted", recoveryRetry: true },
+    });
+  });
+
   it("保留中断通知时手选同一路径，仍是一次主动导入", async () => {
     const paths = ["D:\\参考\\b.png"];
     backend(library, { ...clean, interrupted: paths, receiptId: "unread" }, { pick_files: paths });
