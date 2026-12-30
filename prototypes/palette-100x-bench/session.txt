@@ -1,0 +1,16 @@
+running 1 test
+IMPORT wall1 279.6854
+TASK wall1 setup=954.5136 ms=16.5874 input=0.0204 hash1=0.0023 hash2=0.0006 codec=0.0178 linear=7.2057 sample=0.0163 kernel=0.6395 write=7.9103 original=0.2155 publish=8.1868 cache_lock=0.0003 session_lock=0.0008 permit=0.0008 budget=0.0011 pixels=0.4266 accent=0.0008
+READ wall1 ms=2.4210 input=0.0000 hash1=0.0000 hash2=0.0000 codec=0.0000 linear=0.0000 sample=0.0000 kernel=0.0000 write=0.0000 original=0.0000 publish=0.0000 cache_lock=0.0001 session_lock=0.0005 permit=0.0000 budget=0.0000 pixels=0.0000 accent=0.0000
+KNOWN wall1 ms=0.1664
+IMPORT wall100 2084.5691
+TASK wall100 setup=205.4919 ms=1533.1661 input=21.6540 hash1=0.2348 hash2=0.0925 codec=11.9371 linear=1009.1057 sample=2.6923 kernel=175.1053 write=106.5537 original=196.2614 publish=109.1208 cache_lock=0.0030 session_lock=0.0040 permit=0.0098 budget=0.2649 pixels=106.9385 accent=0.0555
+READ wall100 ms=0.5118 input=0.0000 hash1=0.0000 hash2=0.0000 codec=0.0000 linear=0.0000 sample=0.0000 kernel=0.0000 write=0.0000 original=0.0000 publish=0.0000 cache_lock=0.0001 session_lock=0.0005 permit=0.0000 budget=0.0000 pixels=0.0000 accent=0.0000
+KNOWN wall100 ms=1.1655
+IMPORT wall1000 17233.4367
+TASK wall1000 setup=389.6297 ms=22114.4212 input=138.9268 hash1=7.0354 hash2=3.4983 codec=579.3406 linear=16262.3729 sample=9.8689 kernel=2090.0348 write=1253.0046 original=1397.9226 publish=1370.7802 cache_lock=0.0273 session_lock=0.0325 permit=0.0711 budget=9.6988 pixels=1421.7845 accent=9.4016
+READ wall1000 ms=34.1620 input=0.0000 hash1=0.0000 hash2=0.0000 codec=0.0000 linear=0.0000 sample=0.0000 kernel=0.0000 write=0.0000 original=0.0000 publish=0.0000 cache_lock=0.0003 session_lock=0.0010 permit=0.0000 budget=0.0000 pixels=0.0000 accent=0.0000
+KNOWN wall1000 ms=3.7687
+test smoke ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 46.23s

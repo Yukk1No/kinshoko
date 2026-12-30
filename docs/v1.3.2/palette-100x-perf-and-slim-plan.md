@@ -9,7 +9,15 @@
 - 云端 Linux x86_64，Xeon Platinum 8573C，5 个可见逻辑 CPU、cgroup 配额 4 核、内存 16 GiB，Rust 1.100.1，Python 3.12、Pillow 13、NumPy 2.3.5。编译与前端检查并存，墙钟含调度抖动，尤其不能外推 4K 绝对值到 Windows。测试没有清空 OS 页缓存，也没有用户真机图片。52 张仓库截图/素材按固定种子生成不同内容的 768×432、4K 及细线干扰图，包含高噪声 4K JPEG 4,268,743 B 和 PNG 15,928,958 B。样本有重复构图，不代表真实作品分布。
 - **原生提取**。从临时 git archive 独立编译仓库 fidelity 与 palette 源码，rustc opt-level=2、thin LTO，去掉与建库有关的 gate::prepare。38 个 gate、64 个 wall、8 对 3840×2160 PNG/JPEG。原图字节已在内存，真实 inspect、decode_linear、Box/R2、六槽、codec、grouped；缩略图用 render_sdr LinearLight 生成，先存临时文件，再计读和取色，不含制作费用，未经过 pack 索引。每图一路一次，按组总时间求比，非最佳值。详见 [stages.csv](../../prototypes/palette-100x-bench/stages.csv) 和 [quality.txt](../../prototypes/palette-100x-bench/quality.txt)。
 - **独立吞吐模型**。另用 Pillow 解码不透明 RGB8，子进程 Rust 对整数倍做 sRGB LUT、Box 和 R2，直接编译仓库 extract、codec 与评分，Python 双 SHA、每 16 张 SQLite 临时库写入与 proof 回读。代替了 moxcms、FIR、权限、登记和调度，管道复制是额外成本。仅比较同模型内候选和基线。原型强制逐张 48 B 完全一致才继续。[原始日志](../../prototypes/palette-100x-bench/micro.txt)。
-- **完整会话**。另写了真实 WorkspaceSession 启动、补齐、重开、pack、读取和并发写入的插桩测试；本次完整二进制的构建时间超出测量窗口，只完成 Rust 类型检查，未取得可信的真实会话 1/100/1000 张或锁竞争占比。下表没有把代理数据填成应用端到端结果。按 README 可独立重跑，生产上线前必须补测 Windows IPC 和前台争用。
+- **真实会话小图对照**。单独链接 release core 的插桩 rlib，探针 opt-level 1、lld --lto-O0，执行 measure.rs 的 wall_pipeline 直到 KNOWN，跳过后续模式。以 tiny.py 生成 32×18 的 80% JPEG、20% PNG，唯一内容，真实导入及 WorkspaceSession，单独进程串行执行。仅用来观察切换与写入的固定成本，编译和其他负载并存，单次墙钟，不代表正常发行优化或 Windows。另一个进程处理 768×432，一张 start/run 为 618.37/206.17 ms，百张 823.65/9024.29 ms；该进程同时跑质量测试，共用计数器，不采用它的分段。常规尺寸千张原生未完成。下表来自[小图日志](../../prototypes/palette-100x-bench/session.txt)，导入另计。百分比以 run 为分母，互斥等待单列观测，不重复加总。
+
+|张数|start ms|run ms|read_palettes ms|输入读|解码含线性|采样|六槽|SQLite 写|余项|缓存锁+session 锁+许可获取 ms|
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|1|954.5136|16.5874|2.4210|0.12%|43.44%|0.10%|3.86%|47.69%|4.79%|0.0019|
+|100|205.4919|1533.1661|0.5118|1.41%|65.82%|0.18%|11.42%|6.95%|14.22%|0.0168|
+|1000|389.6297|22114.4212|34.1620|0.63%|73.54%|0.04%|9.45%|5.67%|10.67%|0.1309|
+
+锁计时含无竞争调用成本，不含其他库内部锁。余项含授权、两次 SHA、缺口清点、发布复核、分配与调度。start 含首次位置和缓存初始化，不能由单次差异断言其随图片数下降。
 
 ## A / B　原生路径的瓶颈与精度
 
