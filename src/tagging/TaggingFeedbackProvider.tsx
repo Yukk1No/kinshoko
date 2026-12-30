@@ -71,15 +71,16 @@ export function useTaggingFeedback(slot?: TaggingSlot): (TaggingFeedback & { act
 
 /**
  * 圆钮现在要不要显示；没有 Provider 时都为假（不放额外的浮件）。`solo`：没有图库或没登录的空页上
- * 单独放一个——只在真有活动或要画师处理时，单纯加载模型、没有待办时不放。
+ * 单独放一个——只在真有活动（打标或整理颜色）或要画师处理时，单纯加载模型、没有待办时不放。
  */
 export function useTaggingButtonShown(): { shown: boolean; needsAction: boolean; solo: boolean } {
   const feedback = use(Context);
   const view = feedback?.view ?? null;
+  const colors = feedback?.colors ?? null;
   return {
-    shown: view !== null || (feedback?.colors ?? null) !== null,
+    shown: view !== null || colors !== null,
     needsAction: view?.needsAction ?? false,
-    solo: view !== null && !view.loading,
+    solo: (view !== null && !view.loading) || colors !== null,
   };
 }
 

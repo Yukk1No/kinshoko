@@ -91,6 +91,9 @@ export function usePaletteFill({
       const count = Math.max(0, coverage.pending - added);
       return setSpared({ ...spared, [place]: { batch: begun.current.stamp, count } });
     }
+    // 放过的图删掉或移走了几张：名额跟着减，之后导入的才不会占着它们的名额不补。
+    if (known > coverage.pending)
+      return setSpared({ ...spared, [place]: { ...spared[place], count: coverage.pending } });
     if (state === "failed" && !active) return;
     // 后台正在补别处时，零星几张等它补完；一大批才让它先补眼前的。
     if (running && (mine || !isBulk(missing, total))) return;
@@ -103,7 +106,7 @@ export function usePaletteFill({
       target = EVERYWHERE;
     }
     const at = target === here ? place : everyplace;
-    const stamp = JSON.stringify([at, coverage.ready, coverage.pending, state === "cancelled", turn]);
+    const stamp = JSON.stringify([at, coverage.ready, coverage.pending, known, state === "cancelled", turn]);
     if (begun.current.stamp === stamp) return;
     // 整个图库补到一半，让给眼前的一大批：记着还没补完，眼前的补完再接着补。
     if (running && begun.current.place === everyplace && at !== everyplace) swept.current = "";
@@ -132,6 +135,7 @@ export function usePaletteFill({
     active,
     running,
     missing,
+    known,
     total,
     safe,
     here,

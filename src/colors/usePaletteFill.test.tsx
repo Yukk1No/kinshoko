@@ -153,3 +153,24 @@ it("同样的图在两个图库里各有一份：按墙上的张数决定拦不�
   await act(() => pushStateChanged(["palette-fill"]));
   await waitFor(() => expect(result.current.held).toBeNull());
 });
+
+it("读不出颜色的图删掉以后又导入几张：新来的照样补", async () => {
+  let cover = { ready: 100, pending: 10 };
+  fake.on("color_counts", () => ({ counts: [], palettes: { ...cover, version: fill.version } }));
+  const { result } = hook(EVERYWHERE);
+  await waitFor(() => expect(starts()).toBe(1));
+  fill = { state: "completed", filled: 0, failed: 10, remaining: 0, version: 2 };
+  await act(() => pushStateChanged(["palette-fill", "workspace"]));
+  await act(async () => {});
+  expect(starts()).toBe(1);
+
+  // 删掉其中 5 张：不用再补。
+  cover = { ready: 100, pending: 5 };
+  await act(() => pushStateChanged(["workspace"]));
+  await waitFor(() => expect(result.current.coverage?.pending).toBe(5));
+  expect(starts()).toBe(1);
+  // 再导入 5 张，张数和一开始一样，图不一样。
+  cover = { ready: 100, pending: 10 };
+  await act(() => pushStateChanged(["workspace"]));
+  await waitFor(() => expect(starts()).toBe(2));
+});

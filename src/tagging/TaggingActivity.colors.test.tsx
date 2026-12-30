@@ -8,7 +8,7 @@ import { fakeBackend } from "../test/backend";
 import { pushStateChanged } from "../test/stateChanged";
 import { tipText } from "../test/tip";
 import { TaggingActivity } from "./TaggingActivity";
-import { TaggingFeedbackProvider } from "./TaggingFeedbackProvider";
+import { TaggingFeedbackProvider, useTaggingButtonShown } from "./TaggingFeedbackProvider";
 import { DONE_MS } from "./useColorProgress";
 
 let fill: PaletteFillStatus;
@@ -177,6 +177,24 @@ describe("右下角的后台进度", () => {
     await waitFor(() => expect(pans(".k-tagging-activity")).toEqual([0.75]));
     expect(text()).toBeNull();
     expect(await tipText(button)).toBe("还剩 3 张正在整理颜色，剩 300 张");
+  });
+
+  // 没登录的订阅页、没有图库的空页按 solo 决定放不放。
+  it("只在整理颜色时，空页上也单独放一个", async () => {
+    let solo: boolean | null = null;
+    function Probe() {
+      solo = useTaggingButtonShown().solo;
+      return null;
+    }
+    fill = filling(300, 100);
+    const fake = fakeBackend({ tagging_status: quiet });
+    fake.on("palette_fill_status", () => fill);
+    render(
+      <TaggingFeedbackProvider safe={false} onOpenSettings={() => {}}>
+        <Probe />
+      </TaggingFeedbackProvider>,
+    );
+    await waitFor(() => expect(solo).toBe(true));
   });
 
   it("多选收起时是小圆点，两样都写进名称", async () => {
