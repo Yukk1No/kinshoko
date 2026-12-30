@@ -1,0 +1,98 @@
+/* B 承盘：和文字按钮同一块纸键，收成 28 见方；指到时箭头落进盘里，图标转成强调色。 */
+.k-btn.is-sm.sub-tray {
+  width: 28px;
+  padding: 0;
+}
+.sub-tray:hover:not(:disabled) {
+  color: var(--accent-strong);
+}
+
+/* C 留位：没有底的线框，右沿和作品对齐；指到时才垫一层底，加号转成强调色。 */
+.k-icon-btn.sub-shelf {
+  width: 28px;
+  height: 28px;
+}
+.pw-dir-card[data-mode="grid"] .pw-dir-foot > .sub-shelf {
+  margin-right: -4px;
+}
+.sub-slot-plus {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    stroke var(--t-fast) var(--ease),
+    transform var(--t) var(--ease);
+}
+.sub-shelf:hover .sub-slot-plus {
+  stroke: var(--accent-strong);
+  transform: scale(1.12);
+}
+
+/* D 墨点：平时一圈细墨线，指到或聚焦时灌满墨，向左展开写出“订阅”。外框不变宽，名字不跟着折行。 */
+.sub-unfold {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+.sub-unfold > button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  width: max-content;
+  height: 26px;
+  align-items: center;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-pill);
+  corner-shape: round;
+  color: var(--ink);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 42%, transparent);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    color var(--t-fast) var(--ease),
+    background var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease);
+}
+.sub-unfold svg {
+  flex: none;
+}
+.sub-unfold-text {
+  display: grid;
+  grid-template-columns: 0fr;
+  transition: grid-template-columns var(--t) var(--ease);
+}
+.sub-unfold-text > span {
+  min-width: 0;
+  overflow: hidden;
+}
+.sub-unfold > button:is(:hover, :focus-visible):not(:disabled) {
+  color: var(--bg);
+  background: var(--ink);
+  box-shadow: none;
+}
+.sub-unfold > button:is(:hover, :focus-visible):not(:disabled) .sub-unfold-text {
+  grid-template-columns: 1fr;
+}
+.sub-unfold-text > span::before {
+  display: inline-block;
+  width: 4px;
+  content: "";
+}
+.sub-unfold-text > span::after {
+  display: inline-block;
+  width: 4px;
+  content: "";
+}
+
+/* 窄卡：图标不撑满一行。B、D 靠右，和已订阅卡片的 ⋯ 同一处；C 靠左，和“图库”同一处。 */
+[data-narrow] .pw-dir-card[data-mode="grid"] .pw-dir-foot > :is(.sub-tray, .sub-shelf, .sub-unfold) {
+  justify-self: end;
+}
+[data-narrow] .pw-dir-card[data-mode="grid"] .pw-dir-foot > .sub-shelf {
+  justify-self: start;
+  margin: 0 0 0 -5px;
+}
