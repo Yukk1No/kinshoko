@@ -2,6 +2,7 @@ import { useState, type SyntheticEvent } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { Languages } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
+import { nameEditKey } from "../ui/NameInput";
 import { Tip } from "../ui/Tip";
 import type { TagLabel } from "../bindings/TagLabel";
 import { editTagName } from "../ipc";
@@ -88,6 +89,7 @@ export function UntranslatedRename({ tag, catalogId, onSaved, onOpenChange }: Pr
             <form
               onSubmit={(event) => {
                 event.preventDefault();
+                event.stopPropagation();
                 save();
               }}
             >
@@ -98,6 +100,11 @@ export function UntranslatedRename({ tag, catalogId, onSaved, onOpenChange }: Pr
                   className="k-input"
                   autoFocus
                   value={draft}
+                  onKeyDown={(event) => {
+                    const action = nameEditKey(event);
+                    if (action === "cancel") change(false);
+                    if (action === "confirm") save();
+                  }}
                   disabled={busy}
                   onChange={(event) => setDraft(event.target.value)}
                 />
