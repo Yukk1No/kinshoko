@@ -1,3 +1,4 @@
+import type { ConditionInput } from "../bindings/ConditionInput";
 import type { Condition } from "../bindings/Condition";
 import type { ContentRating } from "../bindings/ContentRating";
 import type { Term } from "../bindings/Term";
@@ -39,3 +40,12 @@ export function resolvedTerm(condition: Condition, term: TermInput): Term | unde
 
 const RANK: ContentRating[] = ["general", "sensitive", "questionable", "explicit"];
 const byRank = (a: ContentRating, b: ContentRating) => RANK.indexOf(a) - RANK.indexOf(b);
+
+export const tagInput = (id: string): TermInput => ({ kind: "tag", id, dismissed: [] });
+
+export function appendTerm(conditions: ConditionInput[], term: TermInput, alternative: boolean, negate = false) {
+  const last = conditions.at(-1);
+  return alternative && last
+    ? conditions.with(-1, { ...last, any: [...last.any, term] })
+    : [...conditions, { any: [term], negate }];
+}

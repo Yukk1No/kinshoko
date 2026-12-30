@@ -1,16 +1,15 @@
-import type { CSSProperties, DragEvent, KeyboardEvent, PointerEvent } from "react";
+import type { CSSProperties, DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { Folder, FolderPlus, FolderSearch, FolderUp, FolderX, Pencil } from "kubai-icons-react/line";
 import { formatNumber } from "../i18n/format";
 import { FluidRow } from "../ui/FluidList";
 import { MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
-import { isMenuKey, openMenuAt } from "../ui/menuKey";
 import { Name } from "../ui/Name";
 import { Tip } from "../ui/Tip";
 import { SPRING_OPEN_MS } from "./fileDrag";
 import { FoldIcon } from "./FoldIcon";
-import type { MixedNode } from "./folderMove";
+import { folderRowKey, type FolderRowProps } from "./folderRowKeys";
 
 /** 填满底色与展开同时到（sidebar.css 的 sidebar-opening）。 */
 const OPENING = { "--spring-open": `${SPRING_OPEN_MS}ms` } as CSSProperties;
@@ -20,57 +19,48 @@ const OPENING = { "--spring-open": `${SPRING_OPEN_MS}ms` } as CSSProperties;
  * 右键菜单（#102 表“侧栏 · 文件夹”，#114）：新建子文件夹 · 新建智能文件夹 · 重命名 · ─ · 移到顶层 · ─ · 删除文件夹。
  * 智能文件夹的挡板关着时没有“新建智能文件夹”。
  */
-export function FolderRow({
-  node,
-  index,
-  depth,
-  parentId,
-  parent,
-  fold,
-  current,
-  count,
-  drop,
-  files,
-  onOpen,
-  onRename,
-  onFold,
-  onMoveKey,
-  onPointerDown,
-  onDragOver,
-  onDragLeave,
-  onDrop,
-  onNewSubfolder,
-  onNewSmartFolder,
-  onMoveToTop,
-  onDelete,
-}: {
-  node: MixedNode;
-  index: number;
-  depth: number;
-  parentId: string | null;
-  parent: boolean;
-  fold: boolean;
-  current: "page" | undefined;
-  count: number | null;
-  /** 图片拖到这一行上，放下就进这个文件夹。 */
-  drop: boolean;
-  /** 从窗口外拖着的文件松手就进这个文件夹：件数（可能读不到），以及是不是正等着展开它。 */
-  files: { count?: number; opening: boolean } | null;
-  onOpen: () => void;
-  onRename: () => void;
-  onFold: () => void;
-  /** Alt + 方向键挪文件夹；是挪动的按键时返回 true。 */
-  onMoveKey: (e: KeyboardEvent<HTMLButtonElement>) => boolean;
-  onPointerDown: (e: PointerEvent<HTMLButtonElement>) => void;
-  onDragOver: (e: DragEvent) => void;
-  onDragLeave: () => void;
-  onDrop: (e: DragEvent) => void;
-  onNewSubfolder: () => void;
-  /** 先打开这个文件夹，再开始在它里面新建智能文件夹（Item #176）。 */
-  onNewSmartFolder?: () => void;
-  onMoveToTop: () => void;
-  onDelete: () => void;
-}) {
+export function FolderRow(
+  props: FolderRowProps & {
+    current: "page" | undefined;
+    count: number | null;
+    /** 图片拖到这一行上，放下就进这个文件夹。 */
+    drop: boolean;
+    /** 从窗口外拖着的文件松手就进这个文件夹：件数（可能读不到），以及是不是正等着展开它。 */
+    files: { count?: number; opening: boolean } | null;
+    onOpen: () => void;
+    onDragOver: (e: DragEvent) => void;
+    onDragLeave: () => void;
+    onDrop: (e: DragEvent) => void;
+    onNewSubfolder: () => void;
+    /** 先打开这个文件夹，再开始在它里面新建智能文件夹（Item #176）。 */
+    onNewSmartFolder?: () => void;
+    onMoveToTop: () => void;
+    onDelete: () => void;
+  },
+) {
+  const {
+    node,
+    index,
+    depth,
+    parentId,
+    parent,
+    fold,
+    current,
+    count,
+    drop,
+    files,
+    onOpen,
+    onRename,
+    onFold,
+    onPointerDown,
+    onDragOver,
+    onDragLeave,
+    onDrop,
+    onNewSubfolder,
+    onNewSmartFolder,
+    onMoveToTop,
+    onDelete,
+  } = props;
   const { t } = useTranslation("library");
   return (
     <FluidRow index={index}>
@@ -95,20 +85,7 @@ export function FolderRow({
               onDragLeave={onDragLeave}
               onDrop={onDrop}
               onKeyDown={(e) => {
-                if (onMoveKey(e)) return;
-                if (parent && !e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-                  // ← 折起、→ 展开；已经是那个样子时不吃掉按键。
-                  if ((e.key === "ArrowLeft") !== fold) {
-                    e.preventDefault();
-                    onFold();
-                  }
-                } else if (e.key === "F2") {
-                  e.preventDefault();
-                  onRename();
-                } else if (isMenuKey(e)) {
-                  e.preventDefault();
-                  openMenuAt(e.currentTarget);
-                }
+                folderRowKey(e, props);
               }}
               data-kubai-trigger
             />

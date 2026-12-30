@@ -1,4 +1,5 @@
-import { type ContextType, useContext, useLayoutEffect, useRef, useState } from "react";
+import { useLatestRequest } from "./useLatestRequest";
+import { type ContextType, useContext, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
 import { errorText } from "../ipc";
@@ -74,13 +75,7 @@ function Actions({
   const targets = useContext(Targets);
   const currentRef = useRef(current);
   currentRef.current = current;
-  const sequence = useRef(0);
-  useLayoutEffect(
-    () => () => {
-      sequence.current++;
-    },
-    [],
-  );
+  const requests = useLatestRequest();
   /** 安全模式开着时，R-18 作品的标题、缩略图与收藏状态都不显示，和找不到这件作品一样说。 */
   const hidden = (work: PixivWork) => safeMode && work.explicit;
   const known = memory?.recall(workId) ?? null;
@@ -94,18 +89,18 @@ function Actions({
       setProblem({ kind: !enabled ? "disabled" : expired ? "expired" : "required" });
       return;
     }
-    const mine = ++sequence.current;
+    const isLatest = requests.begin();
     setProblem(null);
     setBusy(asked);
     try {
       const found = await request();
-      if (mine !== sequence.current) return;
+      if (!isLatest()) return;
       setBusy(null);
       if (!currentRef.current()) return;
       if (found === null) setProblem({ kind: "unavailable", asked });
       else use(found);
     } catch (error) {
-      if (mine !== sequence.current) return;
+      if (!isLatest()) return;
       setBusy(null);
       if (currentRef.current()) setProblem(problemOf(error, asked));
     }

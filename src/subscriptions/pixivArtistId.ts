@@ -8,12 +8,14 @@ export function normalizePixivArtistId(userId: string): string | null {
   return digits;
 }
 
+export const artistIdOrRaw = (id: string) => normalizePixivArtistId(id) ?? id;
+
 /** 比较两位 pixiv 画师 ID；任一方不是合法 ID 时退回原样比较。 */
 export function samePixivArtistId(left: string, right: string): boolean {
-  return (normalizePixivArtistId(left) ?? left) === (normalizePixivArtistId(right) ?? right);
+  return artistIdOrRaw(left) === artistIdOrRaw(right);
 }
 
 /** 画师订阅写入锁共用的键；同一画师的前导零写法落到同一把锁。 */
 export function pixivArtistKey(userId: string): string {
-  return `artist:${normalizePixivArtistId(userId) ?? userId}`;
+  return `artist:${artistIdOrRaw(userId)}`;
 }

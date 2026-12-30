@@ -78,6 +78,13 @@ export function GroupRow({
     const ids = group.tags.map((member) => member.tag.id);
     return { ids, members: new Set(ids) };
   }, [group.tags]);
+  const moveGroup = (delta: -1 | 1) => {
+    const ids = groups.map((g) => g.id);
+    void edit({ kind: "orderGroups", groupIds: moved(ids, index, delta) });
+  };
+  const moveMember = (at: number, delta: -1 | 1) => {
+    void edit({ kind: "orderMembers", groupId: group.id, tagIds: moved(ids, at, delta) });
+  };
   return (
     <div key={group.id} role="group" aria-label={fresh ? group.name : undefined} className="k-group">
       {renaming === group.id ? (
@@ -148,16 +155,7 @@ export function GroupRow({
                   data-focus-key={`${group.id}:up`}
                   aria-label={t("group.upLabel", { name: group.name })}
                   disabled={busy || index === 0}
-                  onClick={() =>
-                    void edit({
-                      kind: "orderGroups",
-                      groupIds: moved(
-                        groups.map((g) => g.id),
-                        index,
-                        -1,
-                      ),
-                    })
-                  }
+                  onClick={() => moveGroup(-1)}
                   data-kubai-trigger
                 >
                   <ArrowUp size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
@@ -170,16 +168,7 @@ export function GroupRow({
                   data-focus-key={`${group.id}:down`}
                   aria-label={t("group.downLabel", { name: group.name })}
                   disabled={busy || index === groups.length - 1}
-                  onClick={() =>
-                    void edit({
-                      kind: "orderGroups",
-                      groupIds: moved(
-                        groups.map((g) => g.id),
-                        index,
-                        1,
-                      ),
-                    })
-                  }
+                  onClick={() => moveGroup(1)}
                   data-kubai-trigger
                 >
                   <ArrowDown size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
@@ -239,9 +228,7 @@ export function GroupRow({
                           data-focus-key={`${group.id}:${tag.id}:prev`}
                           aria-label={t("member.prevLabel", { tag: name, group: group.name })}
                           disabled={busy || memberIndex === 0}
-                          onClick={() =>
-                            void edit({ kind: "orderMembers", groupId: group.id, tagIds: moved(ids, memberIndex, -1) })
-                          }
+                          onClick={() => moveMember(memberIndex, -1)}
                           data-kubai-trigger
                         >
                           <ArrowLeft size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
@@ -254,9 +241,7 @@ export function GroupRow({
                           data-focus-key={`${group.id}:${tag.id}:next`}
                           aria-label={t("member.nextLabel", { tag: name, group: group.name })}
                           disabled={busy || memberIndex === group.tags.length - 1}
-                          onClick={() =>
-                            void edit({ kind: "orderMembers", groupId: group.id, tagIds: moved(ids, memberIndex, 1) })
-                          }
+                          onClick={() => moveMember(memberIndex, 1)}
                           data-kubai-trigger
                         >
                           <ArrowRight size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />

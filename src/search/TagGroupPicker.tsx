@@ -1,3 +1,4 @@
+import { appendTerm, tagInput } from "./termResolution";
 // 标签分组（#607，design/ui-system/main-window-material.md“顶栏”）：查找框尾部的图标按钮，点开挂在查找框下面的面板，
 // 所有分组的标签一次摆出来，可以跨分组连选，面板不关。条件的手势沿用原型的分组条（bd8aea4 TagGroupBar.tsx）。
 import { useRef } from "react";
@@ -49,28 +50,21 @@ export function TagGroupPicker(p: Props) {
   // 按去重后的标签比较：同一标签在条件里出现两次时，不能冒充别的成员。
   const isAny = (g: TagGroupView) => (c: SearchInput["conditions"][number]) => {
     if (c.negate || !c.any.every((t) => t.kind === "tag")) return false;
-    const ids = new Set(c.any.map((t) => (t.kind === "tag" ? t.id : "")));
+    const ids = new Set(c.any.map((t) => t.id));
     return ids.size === g.tags.length && g.tags.every(({ tag }) => ids.has(tag.id));
   };
   const remove = (id: string) => p.onChange({ ...p.input, conditions: without(id) });
   const add = (id: string, mode: "and" | "or", negate = false) => {
     const conditions = without(id);
-    const term = { kind: "tag" as const, id, dismissed: [] };
-    const last = conditions.at(-1);
-    if (mode === "or" && last && !last.negate)
-      conditions[conditions.length - 1] = { ...last, any: [...last.any, term] };
-    else conditions.push({ any: [term], negate });
-    p.onChange({ ...p.input, conditions });
+    const alternative = mode === "or" && !conditions.at(-1)?.negate;
+    p.onChange({ ...p.input, conditions: appendTerm(conditions, tagInput(id), alternative, negate) });
   };
   const anyOf = (g: TagGroupView) =>
     p.onChange({
       ...p.input,
       conditions: p.input.conditions.some(isAny(g))
         ? p.input.conditions.filter((c) => !isAny(g)(c))
-        : [
-            ...p.input.conditions,
-            { any: g.tags.map(({ tag }) => ({ kind: "tag" as const, id: tag.id, dismissed: [] })), negate: false },
-          ],
+        : [...p.input.conditions, { any: g.tags.map(({ tag }) => tagInput(tag.id)), negate: false }],
     });
   return (
     <Popover.Root key={lens}>
