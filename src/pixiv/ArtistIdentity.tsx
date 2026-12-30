@@ -51,8 +51,8 @@ export function ArtistIdentity({
   activity,
   now,
   hideAvatar,
+  hideUnsubscribed,
   title,
-  note,
   children,
 }: {
   artist: ArtistHead;
@@ -60,14 +60,14 @@ export function ArtistIdentity({
   activity: Activity;
   now: number;
   hideAvatar?: boolean;
+  /** 旁边就是“订阅”时，不再写一遍“未订阅”。 */
+  hideUnsubscribed?: boolean;
   title: ReactNode;
-  /** 接在近况后面的一小段，例如收进哪个图库。 */
-  note?: ReactNode;
   children?: ReactNode;
 }) {
   const { t } = useTranslation("subscriptions");
-  // 名录里未订阅的只写名字：右边就是“订阅”，不再说一遍“未订阅”。
-  const status = size === "hero" || activity.subscription !== null;
+  const bare = hideUnsubscribed && !activity.subscription;
+  const unfollowed = activity.unfollowed && <span>{t("browse.notFollowed")}</span>;
   return (
     <div className="pw-identity" data-size={size}>
       {!hideAvatar && (
@@ -79,8 +79,15 @@ export function ArtistIdentity({
         />
       )}
       <div className="pw-identity-text">
-        {title}
-        {status && (
+        {size === "card" ? (
+          <div className="pw-dir-title k-description">
+            {title}
+            {unfollowed}
+          </div>
+        ) : (
+          title
+        )}
+        {!bare && (
           <div className="pw-dir-meta k-description">
             {activity.subscription?.lastError ? (
               <Tip label={failureText(activity.subscription.lastError)}>
@@ -94,8 +101,7 @@ export function ArtistIdentity({
                 {updateText(activity, t, now)}
               </span>
             )}
-            {activity.unfollowed && <span className="pw-dir-unfollowed">{t("browse.notFollowed")}</span>}
-            {note}
+            {size !== "card" && unfollowed}
           </div>
         )}
         {children}

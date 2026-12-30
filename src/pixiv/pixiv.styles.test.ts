@@ -8,77 +8,81 @@ import directory from "./artist-directory.css?raw";
 import artist from "./pixiv-artist.css?raw";
 import index from "./ArtistIndex.tsx?raw";
 
-it("画一律用原色：订没订阅只看有没有垫纸", () => {
+it("仅目录未订阅预览变淡，搜索和已订阅用原色", () => {
   const sheet = flatCss(directory);
-  expect(sheet).not.toMatch(/filter:|saturate\(|grayscale\(/);
-  expect(cssRule(sheet, ".pw-dir-card").background).toBe("transparent");
-  expect(cssRule(sheet, ".pw-dir-card.is-subscribed").background).toBe("var(--canvas-card)");
-  expect(cssRule(sheet, ".pw-dir-card.is-quiet").background).toBeUndefined();
+  expect(cssRule(sheet, ".pw-dir-card[data-muted] .pw-dir-thumbs")).toMatchObject({
+    filter: "saturate(0.35)",
+    opacity: "0.62",
+  });
+  expect(sheet).not.toContain(".is-quiet .pw-dir-thumbs");
   expect(cssRule(flatCss(pixiv), ".pw-mini-avatar")["font-weight"]).toBe("600");
-});
-
-it("悬停、焦点只换 --pw-dir-lift，不直接写投影：不然会盖掉多选的描边", () => {
-  const sheet = flatCss(directory);
-  const states = [...sheet.matchAll(/([^{}]*\.pw-dir-card[^{}]*:(?:hover|focus-within)[^{}]*)\{([^}]*)\}/g)];
-  expect(states.length).toBeGreaterThan(0);
-  for (const [, selector, body] of states) expect(body, selector).not.toContain("box-shadow");
-  for (const kind of ["is-subscribed", "is-quiet"])
-    expect(cssRule(sheet, `.pw-dir-card.${kind}`)["box-shadow"], kind).toBe("var(--pw-dir-lift)");
-  expect(cssRule(sheet, ".pw-dir-card[data-selected]")["box-shadow"]).toBe("var(--pw-dir-lift), var(--selection-ring)");
 });
 
 it("名牌头像按卡片、列表、卷首分档，卷首有细边线", () => {
   const sheet = flatCss(artist);
-  expect(cssRule(sheet, ".pw-avatar")).toMatchObject({ width: "36px", height: "36px", "font-size": "13px" });
-  expect(cssRule(sheet, '.pw-identity[data-size="list"] .pw-avatar')).toEqual({ width: "30px", height: "30px" });
-  expect(cssRule(sheet, ".pw-artist-hero-avatar")).toMatchObject({
-    width: "54px",
-    border: "1px solid var(--line)",
-    "font-size": "16px",
+  expect(cssRule(sheet, ".pw-avatar")).toMatchObject({ width: "50px", height: "50px", "font-size": "16px" });
+  expect(cssRule(sheet, '.pw-identity[data-size="list"] .pw-avatar')).toEqual({
+    width: "30px",
+    height: "30px",
+    "font-size": "13px",
   });
+  expect(cssRule(sheet, ".pw-artist-hero-avatar")).toMatchObject({ width: "54px", border: "1px solid var(--line)" });
 });
 
-it("虚拟列表算的卡高、列距与样式里的对得上", () => {
+describe("卡片头像压住作品左下角", () => {
+  const card = '.pw-identity[data-size="card"] .pw-avatar';
+  const avatar = flatCss(artist).includes(card) ? cssRule(flatCss(artist), card) : {};
   const sheet = flatCss(directory);
   const grid = cssRule(sheet, '.pw-dir-card[data-mode="grid"]');
-  const px = (value: string) => Number(/(\d+)px/.exec(value)![1]);
-  const constant = (name: string) => Number(new RegExp(`${name} = (\\d+)`).exec(index)?.[1]);
-  const caption = px(grid["grid-template"]);
-  expect(caption, "名牌行与头像等高").toBe(px(cssRule(flatCss(artist), ".pw-avatar").height));
-  expect(caption, "名字一行、近况一行").toBe(
-    px(cssRule(sheet, ".pw-dir-name")["line-height"]) + px(cssRule(sheet, ".pw-dir-meta").height),
-  );
-  expect(constant("GRID_PAD")).toBe(px(grid.padding));
-  expect(constant("GRID_CAPTION")).toBe(px(grid.gap) + caption + px(grid.padding));
-  expect(constant("GRID_GAP")).toBe(px(cssRule(sheet, ".pw-dir-row").gap));
-  expect(cssRule(flatCss(pixiv), ".pw-artists").gap, "搜索结果与目录同一档间距").toBe(
-    cssRule(sheet, ".pw-dir-row").gap,
-  );
-});
 
-describe("屏风", () => {
-  const sheet = flatCss(directory);
-  const works = '.pw-dir-card[data-mode="grid"] .pw-dir-works';
-  const widths = (selector: string) =>
-    cssRule(sheet, selector)
-      ["grid-template-columns"].split(" ")
-      .map((v) => (v === "var(--pw-wide)" ? wide : Number.parseFloat(v)));
-  const wide = Number.parseFloat(cssRule(sheet, works)["--pw-wide"]);
+  it("只压住一角（14–18 px），排在淡化的作品上面，压住的地方仍能点开作品", () => {
+    const overlap = -Number.parseFloat(avatar["margin-top"]) - Number.parseFloat(grid.gap);
+    expect(overlap).toBeGreaterThanOrEqual(14);
+    expect(overlap).toBeLessThanOrEqual(18);
+    expect(grid["align-content"], "多出的高不能撑进作品那一行").toBe("start");
+    expect(avatar).toMatchObject({ position: "relative", "pointer-events": "none" });
+  });
 
-  it.each([
-    [2, 2],
-    [3, 2],
-    [3, 3],
-  ])("%i 扇里指到第 %i 扇：摊开后仍盖住它收起时的位置，指针不动就不会来回跳", (count, nth) => {
-    const rest = widths(count === 2 ? `${works}[data-count="2"]` : `${works}:is([data-count="0"], [data-count="3"])`);
-    const open = widths(`${works}[data-count="${count}"]:has(> :nth-child(${nth}):hover)`);
-    const edges = (columns: number[]) => {
-      const start = columns.slice(0, nth - 1).reduce((sum, v) => sum + v, 0);
-      return [start, start + columns[nth - 1]];
-    };
-    expect(open.reduce((a, b) => a + b)).toBeCloseTo(rest.reduce((a, b) => a + b));
-    expect(edges(open)[0]).toBeLessThanOrEqual(edges(rest)[0]);
-    expect(edges(open)[1]).toBeGreaterThanOrEqual(edges(rest)[1]);
+  it("描边环、首字底下的纸面与卡片底色是同一个变量，过渡也一样快", () => {
+    expect(avatar["box-shadow"]).toBe("0 0 0 3px var(--pw-dir-paper)");
+    expect(avatar.background).toBe("linear-gradient(var(--pw-avatar-tone) 0 0) var(--pw-dir-paper)");
+    expect(cssRule(sheet, ".pw-dir-card").background).toBe("var(--pw-dir-paper)");
+    for (const css of [avatar.transition, cssRule(sheet, ".pw-dir-card").transition])
+      expect(css).toMatch(/background(?:-color)? var\(--t\) var\(--ease\)/);
+    expect(avatar.transition).toContain("box-shadow var(--t) var(--ease)");
+    // 状态规则直接改 background 的话，描边环会留在旧颜色上。
+    const states = [...sheet.matchAll(/(\.pw-dir-card\.is-(?:subscribed|quiet)[^{}]*)\{([^}]*)\}/g)];
+    const papers = states.flatMap(([, , body]) => body.match(/--pw-dir-paper: var\(--canvas-card[\w-]*\)/g) ?? []);
+    expect(papers).toHaveLength(4);
+    for (const [, selector, body] of states) expect(body, selector).not.toMatch(/(?:^|[;\s])background/);
+  });
+
+  it("操作在头像右边那一条里，不另起一行；窄卡才移到下面", () => {
+    const foot = '.pw-dir-card[data-mode="grid"] .pw-dir-foot > *';
+    expect(grid["grid-template-rows"].split(" "), "作品、名字、近况三行").toHaveLength(3);
+    expect(cssRule(sheet, foot)["grid-area"]).toBe("2 / 4 / -1 / auto");
+    expect(cssRule(sheet, `[data-narrow] ${foot}`)["grid-area"]).toBe("4 / 1 / auto / -1");
+    // 头像那一列的宽含右边的 10 px，与列表、卷首的间距相同。
+    const column = Number.parseFloat(grid["grid-template-columns"]);
+    const size = Number.parseFloat(cssRule(flatCss(artist), ".pw-avatar").width);
+    expect(column - size).toBe(Number.parseFloat(cssRule(flatCss(artist), ".pw-identity").gap));
+  });
+
+  it("虚拟列表算的卡高与样式里的行高、行距、内边距对得上", () => {
+    const px = (value: string) => (value.match(/\d+(?=px)/g) ?? []).map(Number);
+    const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+    const chrome = (padding: number[], rows: number[]) =>
+      padding[0] + padding.at(-1)! + sum(rows) + rows.length * px(grid.gap)[0];
+    const narrow = cssRule(sheet, '[data-narrow] .pw-dir-card[data-mode="grid"]');
+    const meta = cssRule(sheet, '[data-narrow] .pw-dir-card[data-mode="grid"] .pw-dir-meta');
+    const rows = px(grid["grid-template-rows"]);
+    const narrowRows = px(narrow["grid-template-rows"]);
+    expect(rows[1], "一行近况").toBeGreaterThanOrEqual(px(cssRule(sheet, ".pw-dir-meta").height)[0]);
+    expect(narrowRows[1], "窄卡两行近况").toBeGreaterThanOrEqual(2 * px(meta["line-height"])[0]);
+    expect(Number(/GRID_CHROME = (\d+)/.exec(index)?.[1])).toBe(chrome(px(grid.padding), rows));
+    expect(Number(/NARROW_CHROME = (\d+)/.exec(index)?.[1])).toBe(
+      chrome([px(grid.padding)[0], px(narrow["padding-bottom"])[0]], narrowRows),
+    );
   });
 });
 

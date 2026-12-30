@@ -171,7 +171,7 @@
   --btn-danger-lift-press:
     0 0 0 0.5px light-dark(#8a2828, rgba(0, 0, 0, 0.6)),
     inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.35));
-  /* 中性画布上的卡片（订阅页补充件 §2）：浮纸卡用于已订阅画师卡与单画师卷首，沉静卡用于指到未订阅画师时垫的浅纸；不借 --sheet-lift / --sheet-top。 */
+  /* 中性画布上的卡片（订阅页补充件 §2）：浮纸卡用于已订阅画师卡与单画师卷首，沉静卡用于未订阅画师；不借 --sheet-lift / --sheet-top。 */
   --canvas-card: light-dark(#fffdf8, #28263b);
   --canvas-card-hover: light-dark(#ffffff, #2e2b42);
   --canvas-card-lift:
@@ -187,8 +187,10 @@
     0 8px 18px -6px light-dark(rgba(43, 39, 71, 0.12), rgba(0, 0, 0, 0.46)),
     inset 0 1px 0 light-dark(#ffffff, rgba(244, 236, 220, 0.1));
   --canvas-card-muted: light-dark(#f2efe8, #1b1a26);
+  --canvas-card-muted-hover: light-dark(#f7f4ed, #211f30);
   --canvas-card-muted-edge: inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.09), rgba(244, 236, 220, 0.07));
-  /* 画师卡没有作品时的空屏，也是图没读出来时的底色 */
+  --canvas-card-muted-edge-hover: inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.16), rgba(244, 236, 220, 0.13));
+  /* 画师卡缩略图不足 3 张时的空格 */
   --thumb-empty: light-dark(rgba(43, 39, 71, 0.045), rgba(244, 236, 220, 0.045));
   /* 订阅页顶行的玻璃岛（补充件 §4）：比 --shadow-pop 轻一档；岛里的分段开关不带凹槽，选中块用这一对。 */
   --island-lift:

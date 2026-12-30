@@ -41,20 +41,34 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 50px;
+  height: 50px;
   overflow: hidden;
   border-radius: var(--r-pill);
   --pw-avatar-tone: var(--accent-soft);
   background: var(--pw-avatar-tone);
   color: var(--accent-strong);
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 600;
   line-height: 1;
 }
 
+/* 目录卡与搜索卡：头像压住作品左下角 14 px（上边距 = 14 + 卡片行距 2），外圈是卡片纸面色的描边环。
+   首字底色是半透明的，先铺一层纸面色，画才不会透上来。
+   定位是为了排在淡化的作品（filter / opacity 自成一层）上面；点压住的那一角仍算点作品。 */
 .pw-identity[data-size="card"] {
-  gap: 8px;
+  align-items: flex-start;
+}
+
+.pw-identity[data-size="card"] .pw-avatar {
+  position: relative;
+  margin-top: -16px;
+  background: linear-gradient(var(--pw-avatar-tone) 0 0) var(--pw-dir-paper);
+  box-shadow: 0 0 0 3px var(--pw-dir-paper);
+  pointer-events: none;
+  transition:
+    background-color var(--t) var(--ease),
+    box-shadow var(--t) var(--ease);
 }
 
 .pw-avatar[data-tone="gold"] {
@@ -70,6 +84,7 @@
 .pw-identity[data-size="list"] .pw-avatar {
   width: 30px;
   height: 30px;
+  font-size: 13px;
 }
 
 .pw-artist-hero-avatar {
@@ -77,7 +92,6 @@
   width: 54px;
   height: 54px;
   border: 1px solid var(--line);
-  font-size: 16px;
 }
 
 .pw-avatar > img {

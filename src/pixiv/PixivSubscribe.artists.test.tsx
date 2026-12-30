@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ToastProvider } from "../ui/Toast";
-import { PixivDensityContext } from "./density";
 import { useFeedback } from "./useFeedback";
 import { pickOption } from "../test/picker";
 import type { Subscription } from "../bindings/Subscription";
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import {
   fake,
-  homeElement,
   list,
   place,
   renderHome,
@@ -43,33 +41,15 @@ const toggleFilters = () => fireEvent.click(screen.getByRole("button", { name: "
 const cardOf = (cards: HTMLElement, name: string) =>
   within(cards).getByText(name).closest("[data-user-id]") as HTMLElement;
 
-/** 卡片上改库在“⋯”里：点开菜单里的“改收进的库”，等图库名单出现。 */
-async function openLibraries(card: HTMLElement, name = "山田") {
-  fireEvent.click(within(card).getByRole("button", { name: `更多操作：${name}` }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: /^改收进的库/ }));
-  return screen.findByRole("dialog", { name: "收进哪个图库" });
-}
-
-const useList = () => fireEvent.click(screen.getByRole("button", { name: "列表" }));
-
 describe("统一画师目录", () => {
-  it("已订阅画师的卡片写着近况与图库，操作都在 ⋯ 里；列表上另有图库按钮", async () => {
+  it("已订阅画师是带图库与 ⋯ 的卡片，未关注用普通文字标出", async () => {
     renderHome();
     const cards = await artistCards();
     const card = cardOf(cards, "山田");
     expect(within(card).getByText("未关注").closest(".k-pill")).toBeNull();
-    expect(within(card).getByText("参考库").closest("button")).toBeNull();
-    expect(within(card).queryByRole("button", { name: /^改收进的库/ })).toBeNull();
+    expect(within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "更多操作：山田" })).toBeTruthy();
     expect(card.closest(".is-subscribed")).toBeTruthy();
-    fireEvent.click(within(card).getByRole("button", { name: "更多操作：山田" }));
-    expect((await screen.findByRole("menuitem", { name: /^改收进的库/ })).textContent).toBe("改收进的库参考库");
-    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
-    useList();
-    const row = cardOf(cards, "山田");
-    expect(within(row).getByRole("button", { name: "改收进的库，现在收进「参考库」" })).toBeTruthy();
-    fireEvent.click(within(row).getByRole("button", { name: "更多操作：山田" }));
-    await screen.findByRole("menu");
-    expect(screen.queryByRole("menuitem", { name: /^改收进的库/ })).toBeNull();
   });
 
   it("卡片与列表是一组两段的切换：按下的那段说得出名字，点另一段换样子", async () => {
@@ -89,50 +69,6 @@ describe("统一画师目录", () => {
     expect(avatar("list").dataset.tone).toBe(tone);
     expect([grid, list].map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
     expect(screen.getByRole("listbox", { name: "画师" }).dataset.mode).toBe("list");
-  });
-
-  it("作品最多三件，各占屏风的一扇；一件也没有时是三扇空屏", async () => {
-    const preview = (n: number) => ({ workId: String(n), page: 0, url: `https://i.pximg.net/${n}.jpg` });
-    setExtraDirectoryArtists([
-      { ...followedRow("88", "白塔"), previewWorks: [1, 2, 3].map(preview) } as never,
-      { ...followedRow("89", "千景"), previewWorks: [preview(4)] } as never,
-      followedRow("90", "空木"),
-    ]);
-    renderHome();
-    const cards = await artistCards();
-    const works = (name: string) => cardOf(cards, name).querySelector<HTMLElement>(".pw-dir-works")!;
-    expect(works("白塔").dataset.count).toBe("3");
-    expect(works("白塔").querySelectorAll(":scope > img")).toHaveLength(3);
-    expect(works("千景").dataset.count).toBe("1");
-    expect(works("空木").dataset.count).toBe("0");
-    expect(works("空木").querySelectorAll(":scope > .pw-dir-blank")).toHaveLength(3);
-    // 坏掉的那张让出位置，剩下的重新铺开。
-    fireEvent.error(works("白塔").querySelector("img")!);
-    expect(works("白塔").dataset.count).toBe("2");
-  });
-
-  it("未订阅的只写名字和“订阅”；已订阅而未关注的写在近况后面", async () => {
-    setExtraDirectoryArtists([followedRow("88", "白塔")]);
-    renderHome();
-    const cards = await artistCards();
-    for (const mode of ["卡片", "列表"]) {
-      fireEvent.click(screen.getByRole("button", { name: mode }));
-      const quiet = within(cardOf(cards, "白塔"));
-      expect(quiet.getByRole("button", { name: "订阅" })).toBeTruthy();
-      expect(quiet.queryByText("未订阅")).toBeNull();
-      expect(within(cardOf(cards, "山田")).getByText("未关注").closest(".pw-dir-meta")).toBeTruthy();
-    }
-  });
-
-  it("画师大小变了，卡高跟着变", async () => {
-    setExtraDirectoryArtists([followedRow("88", "白塔")]);
-    const home = (density: number) => <PixivDensityContext value={density}>{homeElement()}</PixivDensityContext>;
-    const { rerender } = render(home(240));
-    const cards = await artistCards();
-    const height = () => cards.style.getPropertyValue("--pw-dir-card-h");
-    const wide = height();
-    rerender(home(160));
-    await waitFor(() => expect(height()).not.toBe(wide));
   });
 
   it("目录晚到时，虚拟窗口仍按挂上的名录元素测量", async () => {
@@ -163,7 +99,7 @@ describe("统一画师目录", () => {
     renderHome();
     const cards = await artistCards();
     const card = cardOf(cards, "白塔");
-    expect(card.closest(".is-quiet")).toBeTruthy();
+    expect(card.closest(".is-quiet[data-muted]")).toBeTruthy();
     fireEvent.click(within(card).getByRole("button", { name: "订阅" }));
     await waitFor(() => expect(fake.calls("artist_subscriptions_set")).toHaveLength(1));
     const { desired } = fake.calls("artist_subscriptions_set")[0].args as {
@@ -174,6 +110,26 @@ describe("统一画师目录", () => {
     expect(desired[0].expected).toBeNull();
     expect(desired[0].subscription).toMatchObject({ name: "白塔", libraryId: "L" });
     expect(fake.calls("subscription_add")).toHaveLength(0);
+  });
+
+  it("卡片上已有“订阅”，不再写“未订阅”；列表里照写", async () => {
+    setExtraDirectoryArtists([followedRow("88", "白塔")]);
+    renderHome();
+    const cards = await artistCards();
+    expect(within(cardOf(cards, "白塔")).queryByText("未订阅")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "列表" }));
+    expect(within(cardOf(cards, "白塔")).getByText("未订阅")).toBeTruthy();
+  });
+
+  it.each([
+    [0, "今天有新图", "pw-dir-fresh"],
+    [2, "2 天前有新图", ""],
+  ])("%s 天前收到过新图：写“%s”，只有今天的前面带一点强调色", async (days, text, mark) => {
+    // 样本目录拿上次检查的时间当收到新图的时间。
+    setList([{ ...list[0], lastCheckedAt: Date.now() - days * 86_400_000 }]);
+    renderHome();
+    const card = cardOf(await artistCards(), "山田");
+    expect(within(card).getByText(text).className).toBe(mark);
   });
 
   it("上次检查没完成时，卡片先说这件事", async () => {
@@ -254,14 +210,10 @@ describe("统一画师目录", () => {
     renderHome();
     const cards = await artistCards();
     const card = cardOf(cards, "山田");
-    fireEvent.click(within(await openLibraries(card)).getByRole("option", { name: "pixiv" }));
-    await within(card).findByText("pixiv");
-    useList();
-    await pickOption(
-      within(cardOf(cards, "山田")).getByRole("button", { name: "改收进的库，现在收进「pixiv」" }),
-      "参考库",
+    await pickOption(within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" }), "pixiv");
+    await waitFor(() =>
+      expect(within(card).queryByRole("button", { name: "改收进的库，现在收进「pixiv」" })).toBeTruthy(),
     );
-    await within(cardOf(cards, "山田")).findByRole("button", { name: "改收进的库，现在收进「参考库」" });
   });
 
   it("多选时在卡片上改库，点名单里的图库不算点卡片", async () => {
@@ -269,8 +221,8 @@ describe("统一画师目录", () => {
     const cards = await artistCards();
     fireEvent.click(screen.getByRole("button", { name: "选择" }));
     const card = cardOf(cards, "山田");
-    fireEvent.click(within(await openLibraries(card)).getByRole("option", { name: "pixiv" }));
-    await within(card).findByText("pixiv");
+    await pickOption(within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" }), "pixiv");
+    await within(card).findByRole("button", { name: "改收进的库，现在收进「pixiv」" });
     expect(card.getAttribute("aria-selected")).toBe("false");
     fireEvent.click(card);
     expect(card.getAttribute("aria-selected")).toBe("true");
@@ -282,12 +234,13 @@ describe("统一画师目录", () => {
     fireEvent.click(screen.getByRole("button", { name: "选择" }));
     const card = cardOf(cards, "山田");
     const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
-    const picker = await openLibraries(card);
+    fireEvent.click(within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" }));
+    const picker = await screen.findByRole("dialog", { name: "收进哪个图库" });
     await waitFor(() => expect(picker.contains(document.activeElement)).toBe(true));
     press(" ");
     press("ArrowDown");
     press("Enter");
-    await within(card).findByText("pixiv");
+    await within(card).findByRole("button", { name: "改收进的库，现在收进「pixiv」" });
     expect(card.getAttribute("aria-selected")).toBe("false");
 
     fireEvent.click(card);
@@ -306,7 +259,6 @@ describe("统一画师目录", () => {
   it("名单开着时再点同一个按钮就收起，不会又打开", async () => {
     renderHome();
     const cards = await artistCards();
-    useList();
     fireEvent.click(screen.getByRole("button", { name: "选择" }));
     const card = cardOf(cards, "山田");
     fireEvent.click(card);

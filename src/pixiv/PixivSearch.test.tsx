@@ -400,7 +400,7 @@ describe("订阅页的搜索", () => {
     renderHome(true);
     searchArtists();
     const list = await screen.findByRole("list", { name: "画师" });
-    const thumbs = list.querySelector(".pw-dir-works")!;
+    const thumbs = list.querySelector(".pw-dir-thumbs")!;
     const images = () => Array.from(thumbs.querySelectorAll("img"));
     expect(images().map((img) => img.src.split("/").at(-1))).toEqual(["91_p0.jpg", "92_p0.jpg", "93_p0.jpg"]);
     const [first, second, third] = images();
@@ -408,24 +408,13 @@ describe("订阅页的搜索", () => {
     expect(images().map((img) => img.src.split("/").at(-1))).toEqual(["91_p0.jpg", "93_p0.jpg", "94_p0.jpg"]);
     expect(images()[1]).toBe(third);
     fireEvent.error(first);
-    // 没有候选可补：不留空格，剩下的几扇重新铺开。
-    expect(thumbs.getAttribute("data-count")).toBe("2");
+    expect(thumbs.querySelectorAll(".pw-dir-thumb-empty")).toHaveLength(1);
     for (const image of images()) fireEvent.error(image);
     expect(images()).toHaveLength(0);
-    expect(thumbs.getAttribute("data-count")).toBe("0");
-    expect(thumbs.querySelector(".pw-dir-blank svg")).toBeTruthy();
+    expect(thumbs.matches(".is-empty")).toBe(true);
+    expect(thumbs.querySelector(".pw-dir-thumb-empty svg")).toBeTruthy();
     expect(fake.calls("subscription_search_artists")).toHaveLength(1);
     expect(fake.calls("subscription_work")).toHaveLength(0);
-  });
-
-  it("画师卡右边是“关注”：已订阅的只写“已订阅”，不写一行放不下的近况", async () => {
-    fake.on("subscriptions", [{ ...artistSubscription("31", "林一号"), lastError: { code: "network" } }]);
-    renderHome(true);
-    searchArtists();
-    const results = await screen.findByRole("list", { name: "画师" });
-    const card = within(results).getAllByRole("listitem")[0].querySelector<HTMLElement>(".pw-dir-card")!;
-    await waitFor(() => expect(card.classList.contains("is-subscribed")).toBe(true));
-    expect(card.querySelector(".pw-dir-meta")?.textContent).toBe("已订阅");
   });
 
   it("找画师：列出 pixiv 上的画师，可以关注；点一位看作品", async () => {
@@ -434,6 +423,7 @@ describe("订阅页的搜索", () => {
     const list = await screen.findByRole("list", { name: "画师" });
     const rows = within(list).getAllByRole("listitem");
     const card = rows[0].querySelector(".pw-dir-card")!;
+    expect(card.hasAttribute("data-muted")).toBe(false);
     expect(card.querySelector(".pw-identity[data-size=card] .pw-avatar")?.textContent).toBe("林");
     expect(Array.from(card.querySelectorAll("img"), (img) => img.src.split("/").at(-1))).toEqual([
       "91_p0.jpg",
@@ -443,12 +433,12 @@ describe("订阅页的搜索", () => {
     const avatar = rows[1].querySelector(".pw-avatar")!;
     const image = avatar.querySelector("img")!;
     expect(image.src).toContain("avatar.jpg");
-    // 头像与读不出时的首字圆是同一个元素。
+    // 描边环按 data-size=card 给，头像与读不出时的首字圆是同一个元素。
     expect(avatar.closest(".pw-dir-card .pw-identity")?.getAttribute("data-size")).toBe("card");
     fireEvent.error(image);
     expect(avatar.isConnected).toBe(true);
     expect(avatar.textContent).toBe("林");
-    expect(rows[1].querySelector('.pw-dir-works[data-count="0"]')).toBeTruthy();
+    expect(rows[1].querySelector(".pw-dir-thumbs.is-empty")).toBeTruthy();
     expect(list.textContent).not.toMatch(/pixiv ID|31|32/);
     expect(within(rows[1]).getByRole("button", { name: "已关注" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(within(rows[0]).getByRole("button", { name: "关注" }));

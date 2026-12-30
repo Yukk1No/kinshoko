@@ -147,6 +147,7 @@ export function ArtistResults({
         {artists.length > 0 && (
           <ul
             className="pw-artists"
+            data-narrow={grid.narrow || undefined}
             aria-label={t("browse.searchKindArtists")}
             style={
               {
@@ -159,7 +160,6 @@ export function ArtistResults({
           >
             {visible.map((a, i) => {
               const following = feedback?.followed(a.userId) ?? a.followed;
-              const { subscription } = artistActivity(directoryControl, a.userId);
               const seen = new Set<string>();
               const previews = a.works.flatMap((work) => {
                 const page = work.pages[0];
@@ -171,8 +171,7 @@ export function ArtistResults({
                 <li key={a.userId} aria-posinset={start + i + 1} aria-setsize={artists.length}>
                   <ArtistCard
                     artist={a}
-                    // 右边是“关注”，剩下的宽写不全近况：已订阅的只写“已订阅”。
-                    activity={{ subscription: subscription && { ...subscription, lastError: null } }}
+                    activity={artistActivity(directoryControl, a.userId)}
                     now={now}
                     mode="grid"
                     previews={previews}
