@@ -168,3 +168,84 @@ fn error_projections_preserve_nested_payloads_and_old_backup_reasons() {
         );
     }
 }
+
+#[test]
+fn backup_check_keeps_the_projected_failure_and_only_serializes_its_code() {
+    use crate::backup::{BackupError, CheckPart};
+    let error = BackupError::TargetWrite(std::io::ErrorKind::StorageFull.into());
+    let diagnostic = error.to_string();
+    let check = CheckPart {
+        checked: 1,
+        problems: vec![Failure::project(error)],
+    };
+    assert_eq!(check.problems[0].to_string(), diagnostic);
+    assert_eq!(
+        serde_json::to_value(check).unwrap(),
+        serde_json::json!({"checked": 1, "problems": [{"code": "backupTargetDiskFull"}]})
+    );
+}
+
+#[test]
+fn share_and_backup_forward_container_codes_but_keep_their_own_failures() {
+    use crate::backup::BackupError;
+    use crate::library::SharePackageError;
+    use crate::package::PackageError;
+    use serde_json::json;
+    use std::io::{Error, ErrorKind::StorageFull};
+
+    for (error, expected) in [
+        (
+            PackageError::Damaged("crc".into()),
+            json!({"code":"fileDamaged","detail":"crc"}),
+        ),
+        (
+            PackageError::Io(Error::other("disk")),
+            json!({"code":"backupIo","detail":"disk"}),
+        ),
+        (
+            PackageError::Write(StorageFull.into()),
+            json!({"code":"backupTargetDiskFull"}),
+        ),
+        (
+            PackageError::Write(Error::other("disk")),
+            json!({"code":"fileWriteFailed","detail":"disk"}),
+        ),
+        (
+            PackageError::NoSpace {
+                needed: 12,
+                free: 5,
+            },
+            json!({"code":"fileNoSpace","missing":7}),
+        ),
+        (
+            PackageError::Cancelled,
+            json!({"code":"fileExportCancelled"}),
+        ),
+    ] {
+        let failure = Failure::project(SharePackageError::Package(error));
+        assert_eq!(serde_json::to_value(failure).unwrap(), expected);
+    }
+    for (error, expected) in [
+        (
+            SharePackageError::Damaged("entry".into()),
+            json!({"code":"sharePackageDamaged","detail":"entry"}),
+        ),
+        (
+            SharePackageError::Io(Error::other("disk")),
+            json!({"code":"io","detail":"disk"}),
+        ),
+    ] {
+        assert_eq!(
+            serde_json::to_value(Failure::project(error)).unwrap(),
+            expected
+        );
+    }
+    assert_eq!(
+        Failure::project(BackupError::Package(PackageError::Cancelled)).kind,
+        ErrorKind::FileExportCancelled
+    );
+    assert_eq!(
+        Failure::project(BackupError::Cancelled).kind,
+        ErrorKind::RestoreCancelled
+    );
+}

@@ -10,6 +10,7 @@ use crate::library::{
     ColorQueryError, Error as LibraryError, OriginalCheckProblem, SharePackageError,
     TableCheckProblem,
 };
+use crate::package::PackageError;
 use crate::palette_cache::CacheError;
 use crate::reference_groups::GroupError;
 use crate::session::{PaletteAccessError, WorkspaceLensError};
@@ -187,35 +188,23 @@ project_error!(GroupError as E {
     }
 });
 
-impl From<SharePackageError> for ErrorKind {
-    fn from(error: SharePackageError) -> Self {
-        match error {
-            // 容器层的错误与备份包共用同一组 file* 代码，不另造重复的。
-            SharePackageError::Package(error) => error.into(),
-            SharePackageError::Library(error) => error.into(),
-            SharePackageError::Catalog(error) => error.into(),
-            SharePackageError::ContentTooLarge => Self::ShareContentTooLarge,
-            SharePackageError::Damaged(detail) => Self::SharePackageDamaged { detail },
-            SharePackageError::OriginalChanged { path } => Self::SharePackageOriginalChanged {
-                path: path.display().to_string(),
-            },
-            SharePackageError::ImageNotImported { file, cause } => {
-                Self::SharePackageImportStopped {
-                    file,
-                    cause: Box::new(cause.into()),
-                }
-            }
-            SharePackageError::Io(error) => Self::Io {
-                detail: error.to_string(),
-            },
-        }
+project_error!(SharePackageError as E {
+    unit { ContentTooLarge => ShareContentTooLarge }
+    detail { Io => Io }
+    field { detail: Damaged => SharePackageDamaged }
+    forward { Package, Library, Catalog }
+    map {
+        E::OriginalChanged { path: file } => Self::SharePackageOriginalChanged { path: path(&file) },
+        E::ImageNotImported { file, cause } => Self::SharePackageImportStopped {
+            file, cause: Box::new(cause.into()),
+        },
     }
-}
+});
 
 project_error!(BackupError as E {
     unit {
         UnknownSnapshot => UnknownSnapshot, BackupFolderRequired => BackupFolderRequired,
-        RestoreIntoBackup => RestoreIntoBackup
+        RestoreIntoBackup => RestoreIntoBackup, Cancelled => RestoreCancelled,
     }
     detail { Io => BackupIo }
     boxed_cause { Incomplete => SnapshotIncomplete }
@@ -224,7 +213,6 @@ project_error!(BackupError as E {
     map {
         E::GroupNeedsLibrary { group, library } => Self::RestoreGroupNeedsLibrary { group, library },
         E::LibraryNameTaken { name } => Self::RestoreLibraryNameTaken { name },
-        E::Cancelled => Self::RestoreCancelled,
         E::Problems(problems) => Self::BackupProblems {
             problems: problems.into_iter().map(|p| p.kind).collect(),
         },
@@ -238,30 +226,22 @@ project_error!(BackupError as E {
     }
 });
 
-impl From<crate::package::PackageError> for ErrorKind {
-    fn from(error: crate::package::PackageError) -> Self {
-        use crate::package::PackageError as E;
-        match error {
-            E::NotAPackage => Self::NotAKinshokoFile,
-            E::NeedsUpdate => Self::FileNeedsUpdate,
-            E::Damaged(detail) => Self::FileDamaged { detail },
-            E::NoSpace { needed, free } => Self::FileNoSpace {
-                missing: needed.saturating_sub(free),
-            },
-            E::TooLargeForVolume { limit, .. } => Self::FileSizeLimit { limit },
-            E::Cancelled => Self::FileExportCancelled,
-            E::Write(error) if error.kind() == std::io::ErrorKind::StorageFull => {
-                Self::BackupTargetDiskFull
-            }
-            E::Write(error) => Self::FileWriteFailed {
-                detail: error.to_string(),
-            },
-            E::Io(error) => Self::BackupIo {
-                detail: error.to_string(),
-            },
-        }
+project_error!(PackageError as E {
+    unit {
+        NotAPackage => NotAKinshokoFile, NeedsUpdate => FileNeedsUpdate,
+        Cancelled => FileExportCancelled,
     }
-}
+    detail { Io => BackupIo }
+    field { detail: Damaged => FileDamaged }
+    map {
+        E::NoSpace { needed, free } => Self::FileNoSpace { missing: needed.saturating_sub(free) },
+        E::TooLargeForVolume { limit, .. } => Self::FileSizeLimit { limit },
+        E::Write(error) => match error.kind() {
+            std::io::ErrorKind::StorageFull => Self::BackupTargetDiskFull,
+            _ => Self::FileWriteFailed { detail: error.to_string() },
+        },
+    }
+});
 
 project_error!(StoreProblem as E {
     unit { Changed => BackupOriginalChanged } detail { Unreadable => BackupOriginalUnreadable }

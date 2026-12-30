@@ -1,5 +1,6 @@
+import { commands } from "../bindings/commands";
 import { useEffect, useState } from "react";
-import { errorText, pickFolder, picturesFolder } from "../ipc";
+import { errorText, pickFolder } from "../ipc";
 import { useSaveDestination } from "./SaveDestination";
 import { createLibraryParentPrefill } from "./savePrefill";
 
@@ -14,7 +15,7 @@ export function useNewLibraryLocation(onError: (message: string) => void) {
   const [picking, setPicking] = useState(false);
   useEffect(() => {
     // 忽略失败：读不到「图片」文件夹时只是没有预填。
-    picturesFolder().then(setPictures, () => {});
+    commands.library.picturesFolder().then(setPictures, () => {});
   }, []);
   const choose = async () => {
     setPicking(true);

@@ -32,10 +32,6 @@ export function inspectSharePackage(path: string): Promise<SharePackagePreview> 
   return commands.sharePackage.inspectSharePackage({ path });
 }
 
-export function pickSharePackagePath(): Promise<string | null> {
-  return commands.sharePackage.pickSharePackagePath({});
-}
-
 export function suggestShareLibraryName(base: string): Promise<string> {
   return commands.sharePackage.suggestShareLibraryName({ base });
 }

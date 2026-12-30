@@ -1,9 +1,9 @@
 // 打开 Kinshoko 文件的对话框只有一个，挂在应用最外层：设置页、欢迎页、拖入窗口与导入都从这里打开。
 // 打开前先读根清单（不看扩展名）：备份文件进恢复对话框，图库文件（分享包）进导入确认；读不了就把原因交给调用方显示。
+import { commands } from "../bindings/commands";
 import { useEffect, useEffectEvent, useLayoutEffect, useSyncExternalStore } from "react";
 import type { OpenedPackage } from "../bindings/OpenedPackage";
-import { onFileDrop, onOpenFilesRequested, openPackage, pickBackupFile, takeOpenedFiles } from "../ipc";
-import { pickSharePackagePath } from "../ipc/sharePackage";
+import { onFileDrop, onOpenFilesRequested, openPackage, pickBackupFile } from "../ipc";
 import { isErrorCode } from "../ipc/commandError";
 
 let current: OpenedPackage | null = null;
@@ -149,7 +149,7 @@ export async function chooseBackupFile(where?: PackageHostKind): Promise<void> {
 
 /** 选一个图库文件（分享包）并打开导入确认；没选时什么也不做。 */
 export async function chooseSharePackage(canOpen = () => true): Promise<void> {
-  const path = await pickSharePackagePath();
+  const path = await commands.sharePackage.pickSharePackagePath({});
   if (path && canOpen()) await openPackageDialog(path, canOpen);
 }
 
@@ -214,7 +214,7 @@ export function useOpenedFiles(onError: (error: unknown) => void) {
   const report = useEffectEvent(onError);
   useEffect(() => {
     const open = async () => {
-      const paths = await takeOpenedFiles();
+      const paths = await commands.backup.takeOpenedFiles();
       for (const path of paths) {
         if (!queued(path)) waiting.push({ path, report });
       }

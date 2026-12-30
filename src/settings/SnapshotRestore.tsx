@@ -1,3 +1,4 @@
+import { commands } from "../bindings/commands";
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useIsPresent } from "motion/react";
 import { useTranslation } from "react-i18next";
@@ -7,7 +8,7 @@ import type { SnapshotList } from "../bindings/SnapshotList";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
 import type { Stamp } from "../bindings/Stamp";
 import type { UnreadableSnapshot } from "../bindings/UnreadableSnapshot";
-import { backupSnapshots, backupSourceSnapshots, pickFolder, restoreBackup, restoreBackupSource } from "../ipc";
+import { backupSourceSnapshots, pickFolder, restoreBackup, restoreBackupSource } from "../ipc";
 import { BACKUP_STATUS_KEY, backupStatusMirror } from "../state/settings";
 import { CommandFailure, describeCommandError, errorText, isErrorCode } from "../ipc/commandError";
 import { RestoreWriting, useRestoreExecution, useRestoreReceipt } from "../backup/RestoreSession";
@@ -273,7 +274,9 @@ export function useSnapshotRestore(
   const open = () => {
     setFailure(null);
     return session.open(
-      from === "folder" ? chooseFolder : { key: from.target ?? "", list: backupSnapshots, restore: restoreBackup },
+      from === "folder"
+        ? chooseFolder
+        : { key: from.target ?? "", list: commands.backup.backupSnapshots, restore: restoreBackup },
     );
   };
 

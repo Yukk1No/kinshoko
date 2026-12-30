@@ -1,3 +1,4 @@
+import { commands } from "../bindings/commands";
 import type { BackupPreview } from "../bindings/BackupPreview";
 import type { BackupStatus } from "../bindings/BackupStatus";
 import type { ModelChoice } from "../bindings/ModelChoice";
@@ -6,15 +7,12 @@ import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { SnapshotList } from "../bindings/SnapshotList";
 import {
   backupPreview,
-  backupSnapshots,
-  backupStatus,
   interfaceLanguageChoice,
   type InterfaceLanguageChoice,
   onBackupStatus,
   onSafeModeSetting,
   safeMode,
   shellSettings,
-  taggingModels,
 } from "../ipc";
 import { createBackendMirror } from "../ipc/backendMirror";
 import { useBackendMirror } from "../ipc/useBackendMirror";
@@ -52,7 +50,7 @@ export const BACKUP_STATUS_KEY = "local-backup-status";
 
 /** 备份计划的唯一后端镜像。`backup-status` 推送带着完整状态，直接接受；写入成功后也由调用方交回同一份。 */
 export const backupStatusMirror = createBackendMirror<typeof BACKUP_STATUS_KEY, BackupStatus>({
-  read: () => backupStatus(),
+  read: () => commands.backup.backupStatus(),
   listen: (_invalidate, accept) => onBackupStatus((status) => accept(BACKUP_STATUS_KEY, status)),
 });
 
@@ -93,14 +91,14 @@ export const backupSnapshotsKey = (target: string, lastSnapshot: string | null) 
  * 用来写出没备份上的图库还能恢复到哪天；备份位置不在时读取失败，界面只是不显示。
  */
 export const backupSnapshotsMirror = createBackendMirror<string, SnapshotList>({
-  read: () => backupSnapshots(),
+  read: () => commands.backup.backupSnapshots(),
 });
 
 export const TAGGING_MODELS_KEY = "tagging-models";
 
 /** 打标模型与各硬件档的下载状态镜像。重读不丢掉上一份，界面在后台刷新时不用收起模型区。 */
 export const taggingModelsMirror = createBackendMirror<typeof TAGGING_MODELS_KEY, ModelChoice>({
-  read: () => taggingModels(),
+  read: () => commands.tagging.taggingModels(),
 });
 
 export const INTERFACE_LANGUAGE_CHOICE_KEY = "interface-language-choice";

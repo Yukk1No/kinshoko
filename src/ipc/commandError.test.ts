@@ -1,9 +1,10 @@
+import { commands } from "../bindings/commands";
 import { afterEach, expect, it } from "vitest";
 import fixtures from "../../crates/kinshoko-core/tests/fixtures/command-errors.json";
 import type { CommandError } from "../bindings/CommandError";
 import { i18n } from "../i18n/instance";
 import zh from "../i18n/locales/zh-CN/errors";
-import { appInfo, isCursorExpired, isUnknownImage, workspaceStatus } from "../ipc";
+import { isCursorExpired, isUnknownImage, workspaceStatus } from "../ipc";
 import {
   CommandFailure,
   commandErrorOf,
@@ -204,7 +205,7 @@ it("英文界面按代码取英文文案", async () => {
 
 it("命令失败时抛出带代码的错误，显示为说明文字", async () => {
   fakeBackend.typed({ app_info: () => Promise.reject({ code: "unknownImage" }) });
-  const failure = await appInfo().then(
+  const failure = await commands.app.appInfo().then(
     () => null,
     (e: unknown) => e,
   );
@@ -258,7 +259,7 @@ it("工作区接收原有的视角失效、游标过期和资料库不可用代�
 
 it("不是命令错误的失败原样交回", async () => {
   fakeBackend.typed({ app_info: () => Promise.reject("插件不在") });
-  await expect(appInfo()).rejects.toBe("插件不在");
+  await expect(commands.app.appInfo()).rejects.toBe("插件不在");
   expect(errorText({ code: "cursorExpired" })).toBe("浏览结果已变化，请从头重新浏览");
   expect(errorCode("浏览结果已变化，请从头重新浏览")).toBeUndefined();
 });

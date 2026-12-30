@@ -21,13 +21,7 @@ import type { TaggingSnapshot } from "../bindings/TaggingSnapshot";
 import type { UpdateProgress } from "../bindings/UpdateProgress";
 import type { UpdateChannel } from "../bindings/UpdateChannel";
 import type { UnregisteredRestore } from "../bindings/UnregisteredRestore";
-import type { UpdateStatus } from "../bindings/UpdateStatus";
 import { testPick } from "./plugins";
-
-/** 自动标签的当前状态，所有资料库合计（#414），连同这一轮的进度与最近一次结果（#175）。 */
-export function taggingStatus(): Promise<TaggingSnapshot> {
-  return commands.tagging.taggingStatus();
-}
 
 /** 画师确认后下载打标模型（可续传）。 */
 export async function taggingDownload(): Promise<void> {
@@ -53,11 +47,6 @@ export async function taggingRetryFailed(): Promise<void> {
   await commands.tagging.taggingRetryFailed();
 }
 
-/** 设置中的打标模型名称、各硬件档的需求与是否已下载，以及画师选的硬件档。 */
-export function taggingModels(): Promise<ModelChoice> {
-  return commands.tagging.taggingModels();
-}
-
 /** 换用硬件档（`null` 为自动），保存在本设备。 */
 export function taggingSetDevice(device: Device | null): Promise<ModelChoice> {
   return commands.tagging.taggingSetDevice({ device });
@@ -79,9 +68,7 @@ export function onTaggingStatus(handler: (status: TaggingSnapshot) => void): Pro
 }
 
 /** 应用壳设置：开机自启与全局快捷键。 */
-export function shellSettings(): Promise<ShellSettingsView> {
-  return commands.app.shellSettings();
-}
+export const shellSettings = () => commands.app.shellSettings();
 
 /**
  * 改一项程序设置（#527），返回改后的整份设置；失败时 reject 原因，原来的设置不变。
@@ -104,11 +91,6 @@ export function setShortcutsPaused(paused: boolean): Promise<ShellSettingsView> 
 /** 开关运行日志（只写本机），立即生效。 */
 export function setRunLog(on: boolean): Promise<ShellSettingsView> {
   return commands.app.setRunLog({ on });
-}
-
-/** 本机的界面缩放档位（百分比，#173）。只存本机，不进程序设置备份。 */
-export function uiScale(): Promise<number> {
-  return commands.app.uiScale();
 }
 
 /** 换一档界面缩放，主窗口立即缩放；返回保存后的档位。 */
@@ -155,17 +137,7 @@ export async function clearRunLog(): Promise<void> {
   await commands.app.clearRunLog();
 }
 
-/** 上次检查更新的结果。 */
-export function updateStatus(): Promise<UpdateStatus> {
-  return commands.updater.updateStatus();
-}
-
 // ---------- 本地备份与恢复（#69） ----------
-
-/** 备份计划（目标、范围、上次结果）与正在进行的备份。 */
-export function backupStatus(): Promise<BackupStatus> {
-  return commands.backup.backupStatus();
-}
 
 /** 选择备份目标目录；`null` 为清除。 */
 export function setBackupTarget(target: string | null): Promise<BackupStatus> {
@@ -184,11 +156,6 @@ export function backupPreview(selection: ScopeSelection): Promise<BackupPreview>
 /** 马上备份一次；进度与结果经 `onBackupStatus` 推送。 */
 export async function startBackup(): Promise<void> {
   await commands.backup.startBackup();
-}
-
-/** 备份位置里的日期，新的在前；读不了的日期另列。 */
-export function backupSnapshots(): Promise<SnapshotList> {
-  return commands.backup.backupSnapshots();
 }
 
 /** 从快照恢复出独立的资料库（放在 `into` 下）与参考组，返回自动运行的往返检查结果。 */
@@ -241,11 +208,6 @@ export function openPackage(path: string): Promise<OpenedPackage> {
   return commands.backup.openPackage({ path });
 }
 
-/** 取走在资源管理器里双击、还没打开的 Kinshoko 文件路径（#1143）。 */
-export function takeOpenedFiles(): Promise<string[]> {
-  return commands.backup.takeOpenedFiles();
-}
-
 /** 又有双击的 Kinshoko 文件排进来了：用 `takeOpenedFiles` 取。 */
 export function onOpenFilesRequested(handler: () => void): Promise<UnlistenFn> {
   return onBackendEvent("open-files", () => handler());
@@ -270,11 +232,6 @@ export function onBackupStatus(handler: (status: BackupStatus) => void): Promise
   return onBackendEvent<BackupStatus>("backup-status", handler);
 }
 
-/** 向 GitHub Releases 检查新版本。 */
-export function checkUpdate(): Promise<UpdateStatus> {
-  return commands.updater.checkUpdate();
-}
-
 /** 换更新通道（#204）：保存选择，作废上一次检查的结果；随后按新通道重新检查。 */
 export function setUpdateChannel(channel: UpdateChannel): Promise<ShellSettingsView> {
   return commands.updater.setUpdateChannel({ channel });
@@ -287,11 +244,6 @@ export async function installUpdate(version: string): Promise<void> {
 
 export function onUpdateProgress(handler: (progress: UpdateProgress) => void): Promise<UnlistenFn> {
   return onBackendEvent<UpdateProgress>("update-progress", handler);
-}
-
-/** 当前界面语言（#354）。 */
-export function interfaceLanguage(): Promise<string> {
-  return commands.app.interfaceLanguage();
 }
 
 /** 设置里「界面语言」可选的值（#358）：跟随系统或某种界面语言。 */

@@ -3,15 +3,12 @@ import { commands } from "./bindings/commands";
 import type { PackageProgress } from "./bindings/PackageProgress";
 import type { DeletedFolders } from "./bindings/DeletedFolders";
 import type { SaveDestination } from "./bindings/SaveDestination";
-import type { SaveMemory } from "./bindings/SaveMemory";
 import type { ImportOptions } from "./bindings/ImportOptions";
 import type { LibraryTarget } from "./bindings/LibraryTarget";
 import type { LibraryDeletePreview } from "./bindings/LibraryDeletePreview";
 import type { LibraryDeleteToken } from "./bindings/LibraryDeleteToken";
 import type { LibraryBatchFailure } from "./bindings/LibraryBatchFailure";
-// 前端调用 Tauri 命令的唯一入口。参数与返回值的类型来自 ts-rs 生成的 ./bindings，
-// 不在这里手写；Rust 侧改了类型，重新生成后这里会在类型检查时报错。
-import type { AppInfo } from "./bindings/AppInfo";
+// 参数和返回值沿用生成绑定。无须适配的命令由调用方直接使用。
 import type { EagleLibraryCandidate } from "./bindings/EagleLibraryCandidate";
 import type { EagleTagMapping } from "./bindings/EagleTagMapping";
 import type { MappedExternal } from "./bindings/MappedExternal";
@@ -20,7 +17,6 @@ import type { ImageDetail } from "./bindings/ImageDetail";
 import type { ImageEdit } from "./bindings/ImageEdit";
 import type { PermanentDeletePreview } from "./bindings/PermanentDeletePreview";
 import type { LibraryInfo } from "./bindings/LibraryInfo";
-import type { LibraryRegistration } from "./bindings/LibraryRegistration";
 import type { RegisteredLibrary } from "./bindings/RegisteredLibrary";
 import type { RecoveryReport } from "./bindings/RecoveryReport";
 import { isErrorCode } from "./ipc/commandError";
@@ -33,19 +29,13 @@ export * from "./ipc/workspace";
 export * from "./ipc/commandError";
 export { fileDropRow, onFileDrop, type DropPrefill, type FileDrop } from "./ipc/fileDrop";
 
-export function appInfo(): Promise<AppInfo> {
-  return commands.app.appInfo();
-}
-
 /** 启动时打开本设备上次打开的资料库并装配后端。打开了哪个是后端细节（ADR-0008），界面不留。 */
 export async function openLastLibrary(): Promise<void> {
   await commands.library.currentLibrary();
 }
 
 /** 保存入口各自记住的位置（ADR-0016）。 */
-export function saveMemory(): Promise<SaveMemory> {
-  return commands.library.saveMemory();
-}
+export const saveMemory = () => commands.library.saveMemory();
 
 /** 导入对话框里亲手选定了保存目标。 */
 export async function rememberImportDestination(destination: SaveDestination): Promise<void> {
@@ -67,11 +57,6 @@ export async function rememberNewLibraryParent(parent: string): Promise<void> {
   await commands.library.rememberNewLibraryParent({ parent });
 }
 
-/** 系统的「图片」文件夹；取不到时为空。 */
-export function picturesFolder(): Promise<string | null> {
-  return commands.library.picturesFolder();
-}
-
 /** 在 parent 下新建名为 name 的资料库，登记到本设备并打开。 */
 export function createLibrary(parent: string, name: string): Promise<LibraryInfo> {
   return commands.library.createLibrary({ parent, name });
@@ -82,9 +67,7 @@ export function createLibraryUnopened(parent: string, name: string): Promise<Reg
   return commands.library.createLibraryUnopened({ parent, name });
 }
 
-export function registeredLibraries(): Promise<LibraryRegistration[]> {
-  return commands.library.registeredLibraries();
-}
+export const registeredLibraries = () => commands.library.registeredLibraries();
 
 export function inspectLibrary(root: string) {
   return commands.maintenance.inspectLibrary({ root });

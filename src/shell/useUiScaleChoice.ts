@@ -1,6 +1,7 @@
+import { commands } from "../bindings/commands";
 import { useCallback, useRef, useState } from "react";
 import { i18n } from "../i18n";
-import { setUiScale, uiScale } from "../ipc";
+import { setUiScale } from "../ipc";
 import { usePageKeymap } from "../keymap/usePageKeymap";
 import type { useToast } from "../ui/Toast";
 import { initialUiScale, stepUiScale, type UiScaleStep } from "./uiScale";
@@ -39,7 +40,7 @@ export function useUiScaleChoice(toast: ReturnType<typeof useToast>) {
             if (uiScaleTarget.current === wanted) acceptUiScale(saved);
           } catch (e) {
             toast.error(i18n.t("shell:uiScaleFailed", { error: errorText(e) }));
-            acceptUiScale(await uiScale().catch(() => uiScaleSaved.current));
+            acceptUiScale(await commands.app.uiScale().catch(() => uiScaleSaved.current));
           }
         }
       } finally {
