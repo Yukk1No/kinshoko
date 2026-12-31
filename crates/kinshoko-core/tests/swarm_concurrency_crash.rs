@@ -7,10 +7,10 @@ use std::sync::Barrier;
 use std::thread;
 use std::time::Duration;
 
-use kinshoko_core::{Library, PublicationGate};
 use kinshoko_core::library::{BrowseQuery, BrowseScope, ImageEdit, ImportSource, LibraryEvent};
 use kinshoko_core::reference_groups::{GroupError, GroupUsage, ReferenceGroupUsage};
 use kinshoko_core::visual_search::{Cache, Cancel, Key};
+use kinshoko_core::{Library, PublicationGate};
 use sha2::{Digest, Sha256};
 
 struct NoGroups;
@@ -23,7 +23,8 @@ impl ReferenceGroupUsage for NoGroups {
 
 fn purge(lib: &Library, ids: &[String]) {
     let preview = lib.preview_permanent_delete(ids, &NoGroups).unwrap();
-    lib.permanent_delete(ids, &preview.token, &NoGroups).unwrap();
+    lib.permanent_delete(ids, &preview.token, &NoGroups)
+        .unwrap();
 }
 
 fn browse(lib: &Library, scope: BrowseScope) -> HashSet<String> {
@@ -67,7 +68,7 @@ fn child(root: &Path, name: &str, crash: bool) {
     }
 }
 
-fn outstanding(root: &Path) -> (usize, usize) {
+fn outstanding(root: &Path) -> (i64, i64) {
     rusqlite::Connection::open(root.join("library.sqlite"))
         .unwrap()
         .query_row(
@@ -265,7 +266,14 @@ fn concurrent_library_and_index() {
         start.wait();
         let task = lib.import(ImportSource { paths });
         let staging = root.join(".staging");
-        while std::fs::read_dir(&staging).unwrap().next().is_none() {
+        // Permanent deletion also writes hidden ownership records here.
+        let has_import = || {
+            std::fs::read_dir(&staging).unwrap().any(|entry| {
+                let name = entry.unwrap().file_name();
+                !name.to_string_lossy().starts_with('.')
+            })
+        };
+        while !has_import() {
             thread::sleep(Duration::from_millis(1));
         }
         task.cancel();
@@ -286,7 +294,7 @@ fn concurrent_library_and_index() {
                 .iter()
                 .all(|item| item.outcome.image_id().is_none())
         );
-        assert!(std::fs::read_dir(staging).unwrap().next().is_none());
+        assert!(!has_import());
     });
     assert_eq!(browse(&lib, BrowseScope::All), expected);
     drop(lens);

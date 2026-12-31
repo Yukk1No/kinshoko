@@ -24,6 +24,10 @@ name = "import_pipeline"
 path = "tests/import_pipeline.rs"
 
 [[test]]
+name = "swarm_concurrency_crash"
+path = "tests/swarm_concurrency_crash.rs"
+
+[[test]]
 name = "application_settings_backup"
 path = "tests/application_settings_backup.rs"
 
