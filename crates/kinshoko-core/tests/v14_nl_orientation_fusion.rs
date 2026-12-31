@@ -64,7 +64,7 @@ impl Transport for Mock<'_> {
 
 #[test]
 fn orientation_fusion() {
-    // Vault changes revoke in-flight requests process-wide, including other tests.
+    // Isolate the process-wide active request budget from other tests.
     if std::env::var_os("KINSHOKO_FUSION_CHILD").is_none() {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .env("KINSHOKO_FUSION_CHILD", "1")
@@ -252,4 +252,55 @@ fn local_tag_skips_words_consumed_by_orientation() {
     assert_eq!(group.quote, "wallpaper art");
     assert_eq!(group.any.len(), 1);
     assert_eq!(group.any[0].name, "wallpaper art");
+}
+
+#[test]
+fn conjunctions_keep_literal_tag_spelling_with_or_without_orientation() {
+    for suffix in ["", " landscape"] {
+        let query = format!("café noir\u{3000}AnD\u{a0}C++ art{suffix}");
+        let intent = local(&query).unwrap();
+        assert_eq!(
+            intent
+                .groups
+                .iter()
+                .map(|g| g.quote.as_str())
+                .collect::<Vec<_>>(),
+            ["café noir", "C++ art"]
+        );
+        intent.validate(&query).unwrap();
+    }
+}
+
+#[test]
+fn incomplete_conjunctions_remain_editable() {
+    for query in ["landscape and", "AND portrait", "art and AND square"] {
+        let intent = local(query).unwrap();
+        assert_eq!(intent.unresolved, [query]);
+        assert!(intent.draft(query, &[]).unwrap().input.is_none());
+    }
+}
+
+#[test]
+fn repeated_multilingual_fragments_preserve_literal_offsets() {
+    for (query, tag) in [
+        (
+            "\u{6a2a}\u{56fe}\u{6bd4}\u{4f8b}\u{6bd4}\u{4f8b} art",
+            "\u{6bd4}\u{4f8b} art",
+        ),
+        (
+            "\u{6a2a}\u{56fe}\u{6bd4}\u{4f8b}\u{6bd4}\u{4f8b}\u{6bd4}\u{4f8b} art",
+            "\u{6bd4}\u{4f8b}\u{6bd4}\u{4f8b} art",
+        ),
+        ("wallpaper\u{3000}ratio, ratio + neon", "ratio + neon"),
+        ("land_art\u{ff0c}landscape", "land_art"),
+        ("landscape and café 🦊", "café 🦊"),
+        ("landscape and candy land", "candy land"),
+    ] {
+        let intent = local(query).unwrap();
+        assert!(matches!(intent.orientation, Some(Frame::Landscape)));
+        assert_eq!(intent.groups.len(), 1, "{query}");
+        assert_eq!(intent.groups[0].quote, tag);
+        assert_eq!(intent.groups[0].any[0].name, tag);
+        intent.validate(query).unwrap();
+    }
 }

@@ -240,7 +240,7 @@ impl Vault {
         let decision = request.batch.is_some();
         let deadline = Instant::now() + Duration::from_secs(if decision { 5 } else { 15 });
         gate.check()?;
-        let generation = *GENERATION.lock().map_err(|_| Error::Locked)?;
+        let call = Call::new(gate, deadline, &self.root)?;
         let (id, provider, model, key) = self.route(
             revision,
             request.probe_profile.as_deref(),
@@ -254,15 +254,12 @@ impl Vault {
         if wire.body.len() > if decision { 65536 } else { 32768 } {
             return Err(Error::TooLarge);
         }
-        let call = Call {
-            gate,
-            deadline,
-            generation,
-        };
         call.check()?;
         let lease = budget::Lease::acquire(id)?;
-        let response = lease.finish(transport.post(&wire, &call))?;
+        // Record rate limits even when cancellation wins the race with a transport error.
+        let response = lease.finish(transport.post(&wire, &call));
         call.check()?;
+        let response = response?;
 
         let value = unique(&response.body)?;
         ensure(!value.to_string().contains(key.header()?))?;

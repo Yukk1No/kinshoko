@@ -103,18 +103,19 @@ pub(super) fn schema() -> Value {
 impl IntentV1 {
     pub fn parse(query: &str, raw: &str) -> Result<Self, Error> {
         let v = unique(raw.as_bytes())?;
-        // Serde also accepts positional sequences for structs. Require objects
-        // everywhere the schema specifies one, including nested alternatives.
-        ensure(v["groups"].as_array().is_some_and(|groups| {
-            groups.iter().all(|g| {
-                g["any"]
-                    .as_array()
-                    .is_some_and(|a| a.iter().all(Value::is_object))
-            })
-        }))?;
-        for field in ["colors", "frame"] {
-            ensure(v.get(field).is_some_and(|x| x.is_null() || x.is_object()))?;
+        // Serde also accepts positional structs and externally tagged unit
+        // variants. Require the object and string forms advertised by schema().
+        for group in v["groups"].as_array().ok_or(Error::InvalidReply)? {
+            ensure(group["op"].is_string())?;
+            for term in group["any"].as_array().ok_or(Error::InvalidReply)? {
+                ensure(term["ns"].is_string())?;
+            }
         }
+        for (field, variant) in [("colors", "tolerance"), ("frame", "value")] {
+            let value = v.get(field).ok_or(Error::InvalidReply)?;
+            ensure(value.is_null() || value[variant].is_string())?;
+        }
+        ensure(v["orientation"].is_null() || v["orientation"].is_string())?;
         let intent: Self = serde_json::from_value(v).map_err(|_| Error::InvalidReply)?;
         intent.validate(query)?;
         Ok(intent)
@@ -149,5 +150,39 @@ impl IntentV1 {
             ensure(cited(&f.quote) && self.orientation.is_none_or(|shape| shape == f.value))?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enum_fields_follow_string_schema() {
+        let valid = json!({
+            "version":1,
+            "groups":[{"op":"must","quote":"art","any":[{"ns":"general","name":"art"}]}],
+            "colors":{"all":[[0,0,0]],"any":[],"tolerance":"tight","quote":"black"},
+            "frame":{"value":"portrait","quote":"portrait"},
+            "orientation":"portrait",
+            "unresolved":[]
+        });
+        let query = "black portrait art";
+        assert!(IntentV1::parse(query, &valid.to_string()).is_ok());
+        for path in [
+            "/groups/0/op",
+            "/groups/0/any/0/ns",
+            "/colors/tolerance",
+            "/frame/value",
+            "/orientation",
+        ] {
+            let mut invalid = valid.clone();
+            let field = invalid.pointer_mut(path).unwrap();
+            *field = json!({(field.as_str().unwrap()):null});
+            assert!(
+                IntentV1::parse(query, &invalid.to_string()).is_err(),
+                "{path}"
+            );
+        }
     }
 }

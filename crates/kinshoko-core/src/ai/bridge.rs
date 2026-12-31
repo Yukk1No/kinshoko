@@ -72,7 +72,7 @@ impl IntentV1 {
             exact: true,
             conditions: vec![],
         };
-        let mut prefer = vec![];
+        let mut prefer: Vec<ConditionInput> = vec![];
         let mut issues = vec![];
         for (group, g) in intent.groups.iter().enumerate() {
             let mut any = vec![];
@@ -102,7 +102,11 @@ impl IntentV1 {
                 negate: matches!(g.op, Operation::Exclude),
             };
             if matches!(g.op, Operation::Prefer) {
-                if !prefer.contains(&condition) {
+                // An OR group earns one vote regardless of alternative order.
+                if !prefer.iter().any(|prior| {
+                    prior.any.len() == condition.any.len()
+                        && prior.any.iter().all(|term| condition.any.contains(term))
+                }) {
                     prefer.push(condition)
                 }
             } else {
@@ -180,5 +184,44 @@ impl Frame {
 
     pub fn matches(self, width: u32, height: u32) -> bool {
         self.filter().is_ok_and(|matches| matches(width, height))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reordered_alternatives_do_not_double_weight_a_preference() {
+        let query = "clouds or rain";
+        let group = |names: [&str; 2]| Group {
+            op: Operation::Prefer,
+            quote: query.into(),
+            any: names
+                .map(|name| Term {
+                    ns: Namespace::General,
+                    name: name.into(),
+                })
+                .into(),
+        };
+        let intent = IntentV1 {
+            version: 1,
+            groups: vec![group(["rain", "clouds"]), group(["clouds", "rain"])],
+            colors: None,
+            frame: None,
+            orientation: None,
+            unresolved: vec![],
+        };
+        let tags = ["rain", "clouds"].map(|name| ScopedTag {
+            id: name,
+            names: vec![name],
+            namespace: TagNamespace::General,
+            visible: true,
+            rating: Some(ContentRating::General),
+        });
+        let draft = intent.draft(query, &tags).unwrap();
+        assert_eq!(draft.intent.groups.len(), 2);
+        assert_eq!(draft.prefer.len(), 1);
+        assert_eq!(draft.prefer[0].any.len(), 2);
     }
 }

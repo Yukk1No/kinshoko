@@ -130,6 +130,7 @@ pub(super) fn decode(p: &Provider, model: &str, r: &Request, v: &Value) -> Resul
                 return Err(Error::Refused);
             }
             ensure(c["finishReason"] == "STOP")?;
+            ensure(c["content"].get("role").is_none_or(|role| role == "model"))?;
             &only(&c["content"]["parts"])?["text"]
         }
         Provider::Anthropic => {
@@ -137,6 +138,7 @@ pub(super) fn decode(p: &Provider, model: &str, r: &Request, v: &Value) -> Resul
                 return Err(Error::Refused);
             }
             ensure(v["stop_reason"] == "end_turn")?;
+            ensure(v.get("role").is_none_or(|role| role == "assistant"))?;
             let t = only(&v["content"])?;
             ensure(t["type"] == "text")?;
             &t["text"]
@@ -147,9 +149,60 @@ pub(super) fn decode(p: &Provider, model: &str, r: &Request, v: &Value) -> Resul
                 return Err(Error::Refused);
             }
             ensure(c["finish_reason"] == "stop")?;
+            ensure(
+                c["message"]
+                    .get("role")
+                    .is_none_or(|role| role == "assistant"),
+            )?;
             &c["message"]["content"]
         }
         Provider::Jev => return Err(Error::Unsupported),
     };
     IntentV1::parse(&r.query, raw.as_str().ok_or(Error::InvalidReply)?).map(Reply::Draft)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explicit_message_roles_must_match_the_provider() {
+        let request = Request::understand("portrait", &[]).unwrap();
+        let text = json!({
+            "version":1, "groups":[], "colors":null, "frame":null,
+            "orientation":"portrait", "unresolved":[]
+        })
+        .to_string();
+        for (provider, mut reply, path, role) in [
+            (
+                Provider::Gemini,
+                json!({"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":text}]}}]}),
+                "/candidates/0/content",
+                "model",
+            ),
+            (
+                Provider::Anthropic,
+                json!({"stop_reason":"end_turn","content":[{"type":"text","text":text}]}),
+                "",
+                "assistant",
+            ),
+            (
+                Provider::Compatible {
+                    base: "https://example.org".into(),
+                    format: Format::Object,
+                },
+                json!({"choices":[{"finish_reason":"stop","message":{"content":text}}]}),
+                "/choices/0/message",
+                "assistant",
+            ),
+        ] {
+            reply.pointer_mut(path).unwrap()["role"] = json!(role);
+            assert!(decode(&provider, "model", &request, &reply).is_ok());
+            reply.pointer_mut(path).unwrap()["role"] = json!("user");
+            assert!(matches!(
+                decode(&provider, "model", &request, &reply),
+                Err(Error::InvalidReply)
+            ));
+        }
+    }
 }
