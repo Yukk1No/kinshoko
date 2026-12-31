@@ -278,6 +278,18 @@ it("只看画只响应单按 F", () => {
   );
 });
 
+it.each([
+  ["main.importImages", "o", true],
+  ["main.togglePane", "b", true],
+  ["wall.pin", "p", false],
+  ["wall.crop", "F1", false],
+] as const)("%s fires once per press", (action, key, ctrlKey) => {
+  const matches = (repeat: boolean) => keymapRegistry.matches(action, keyEvent(null, { key, ctrlKey, repeat }));
+  expect(matches(false)).toBe(true);
+  for (let i = 0; i < 5; i++) expect(matches(true)).toBe(false);
+  expect(matches(false)).toBe(true);
+});
+
 describe("查看器和截图按住按键", () => {
   it.each([
     ["viewer.back", "Escape"],

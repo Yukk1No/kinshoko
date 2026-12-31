@@ -1,3 +1,4 @@
+import { visible } from "./visible";
 import type { Box, Layout } from "./layout";
 
 export type Direction = "up" | "down" | "left" | "right";
@@ -85,16 +86,16 @@ export function neighbour(layout: Layout, from: number, dir: Direction): number 
   }
 
   const right = dir === "right";
-  const allAhead: number[] = [];
-  const aligned: number[] = [];
-  for (let i = 0; i < layout.boxes.length; i++) {
-    if (i === from) continue;
+  const ahead = (b: Box) => (right ? b.x >= a.x + a.w - 1 : b.x + b.w <= a.x + 1);
+  const pool = visible(layout, a.y, a.y + a.h).filter((i) => {
     const b = layout.boxes[i];
-    if (!(right ? b.x >= a.x + a.w - 1 : b.x + b.w <= a.x + 1)) continue;
-    allAhead.push(i);
-    if (overlaps(a.y, a.y + a.h, b.y, b.y + b.h)) aligned.push(i);
+    return i !== from && ahead(b) && overlaps(a.y, a.y + a.h, b.y, b.y + b.h);
+  });
+  if (!pool.length) {
+    for (let i = 0; i < layout.boxes.length; i++) {
+      if (i !== from && ahead(layout.boxes[i])) pool.push(i);
+    }
   }
-  const pool = aligned.length ? aligned : allAhead;
   if (!pool.length) return from;
   let stop = right ? Infinity : -Infinity;
   for (const i of pool) {

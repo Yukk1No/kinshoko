@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import desktop from "../i18n/locales/zh-CN/desktop";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
 import { resize, setMedia } from "../test/platform";
 import { tipText } from "../test/tip";
@@ -371,9 +372,15 @@ describe("截图侧栏：单列画廊", () => {
     const image = () => tile("a").querySelector("img")!;
     const first = image();
     const other = tile("b").querySelector("img");
+    const label = card("a").getAttribute("aria-label");
     fireEvent.error(first);
+    expect(card("a").getAttribute("aria-label")).toBe(
+      [label, desktop.history.imageMissing].join(desktop.history.labelJoin),
+    );
     const retry = () => fireEvent.click(within(tile("a")).getByRole("button", { name: "重试" }));
     retry();
+    expect(card("a").getAttribute("aria-busy")).toBe("true");
+    expect(card("a").getAttribute("aria-label")).toBe(label);
     expect(image()).not.toBe(first);
     expect(image().src).toBe(first.src);
     expect(document.activeElement).toBe(card("a"));
@@ -382,6 +389,8 @@ describe("截图侧栏：单列画廊", () => {
     fireEvent.error(image());
     retry();
     fireEvent.load(image());
+    expect(card("a").hasAttribute("aria-busy")).toBe(false);
+    expect(card("a").getAttribute("aria-label")).toBe(label);
     expect(tile("b").querySelector("img")).toBe(other);
     expect(within(tile("a")).queryByRole("button", { name: "重试" })).toBeNull();
     for (const name of ["复制", "收藏", "查看大图"])

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   anchorSelection,
   clearSelection,
@@ -22,6 +22,13 @@ function click(
 }
 
 describe("SelectionModel", () => {
+  it("only looks up the anchor for a range", () => {
+    const ids = [...IDS];
+    const lookup = vi.spyOn(ids, "indexOf");
+    click({ anchor: "a" }, new Set(), "c", { ctrlKey: true }, ids);
+    expect(lookup).toHaveBeenCalledExactlyOnceWith("c");
+  });
+
   it("单击只保留当前项，不把它当切换", () => {
     const first = click(emptySelectionModel, new Set(["a", "b"]), "c");
     expect([...first.selected]).toEqual(["c"]);

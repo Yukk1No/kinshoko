@@ -1,5 +1,8 @@
 import { type GestureBinding, type KeyBinding, type KeymapEntry, KeymapRegistry } from "./KeymapRegistry";
 
+export { escapeKey } from "./escape";
+export { isImeComposing } from "./KeymapRegistry";
+
 const key = (key: string, options: Partial<Omit<KeyBinding, "kind" | "key">> = {}): KeyBinding => ({
   kind: "key",
   key,
@@ -79,6 +82,7 @@ export const KEYMAP_ENTRIES = [
   {
     scope: "main",
     action: "main.importImages",
+    ignoreRepeat: true,
     labelKey: "importing:plan.title",
     bindings: [key("o", { mod: true, shift: false })],
     editable: "allow",
@@ -86,6 +90,7 @@ export const KEYMAP_ENTRIES = [
   {
     scope: "main",
     action: "main.togglePane",
+    ignoreRepeat: true,
     labelKey: "shell:emptyPane.collapse",
     bindings: [key("b", { mod: true, shift: false })],
     editable: "allow",
@@ -123,12 +128,14 @@ export const KEYMAP_ENTRIES = [
   {
     scope: "wall",
     action: "wall.pin",
+    ignoreRepeat: true,
     labelKey: "common:image.pinWhole",
     bindings: [key("p")],
   },
   {
     scope: "wall",
     action: "wall.crop",
+    ignoreRepeat: true,
     labelKey: "common:image.pinPart",
     bindings: [key("F1")],
   },

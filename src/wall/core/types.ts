@@ -69,6 +69,8 @@ export type ContextTarget<T extends WallItem> =
 
 export type WallCardItemProps = {
   "data-wall-item": string;
+  "aria-posinset"?: number;
+  "aria-setsize"?: number;
   onClick?: (e: MouseEvent<HTMLElement>) => void;
   onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void;
   onDragStart?: (e: DragEvent<HTMLElement>) => void;
@@ -195,6 +197,8 @@ export type MasonryWallProps<T extends WallItem> = {
   zoomable?: boolean;
   /** False stops anchor restoration even if the anchor item is not found yet. */
   hasMore?: boolean;
+  /** The displayed set is complete, independent of whether paging is enabled. */
+  complete?: boolean;
   /** Optional localStorage key to persist the single-section scroll anchor. */
   anchorStorageKey?: string | null;
   /** Map an anchor stored inside a tray back to its host item id before saving. */

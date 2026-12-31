@@ -6,6 +6,8 @@ import type { WallCardAdapter, WallCardItemProps, WallItem } from "./types";
 
 export type CachedItemEntry<T extends WallItem> = {
   item: T;
+  index: number;
+  setSize: number | undefined;
   box: Box;
   selected: boolean;
   trayIndex: number;
@@ -33,6 +35,7 @@ function defaultSameItem<T extends WallItem>(a: T, b: T): boolean {
 export function resolveCachedCardNode<T extends WallItem>({
   item,
   index,
+  setSize,
   box,
   selected,
   trayIndex,
@@ -44,6 +47,7 @@ export function resolveCachedCardNode<T extends WallItem>({
 }: {
   item: T;
   index: number;
+  setSize: number | undefined;
   box: Box;
   selected: boolean;
   trayIndex: number;
@@ -58,6 +62,8 @@ export function resolveCachedCardNode<T extends WallItem>({
   const kept = prevCache.get(item.id);
   if (
     kept &&
+    kept.index === index &&
+    kept.setSize === setSize &&
     same(kept.item, item) &&
     sameBox(kept.box, box) &&
     kept.selected === selected &&
@@ -78,6 +84,11 @@ export function resolveCachedCardNode<T extends WallItem>({
       }
     : { "data-wall-item": id };
 
+  if (setSize !== undefined) {
+    itemProps["aria-posinset"] = index + 1;
+    itemProps["aria-setsize"] = setSize;
+  }
+
   const node = adapter.renderCard({
     item,
     index,
@@ -88,6 +99,6 @@ export function resolveCachedCardNode<T extends WallItem>({
     toggleSelect: () => handlersRef.current.toggle(id),
   });
 
-  nextCache.set(item.id, { item, box, selected, trayIndex, renderKey, node });
+  nextCache.set(item.id, { item, index, setSize, box, selected, trayIndex, renderKey, node });
   return node;
 }

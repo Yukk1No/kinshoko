@@ -250,6 +250,7 @@ export function PixivWall({
         holdReflow={inspector?.holdReflow ?? false}
         settle={inspector?.settle ?? null}
         hasMore={!!onNearEnd}
+        complete={status?.done && !status.loading && !status.failed}
         nearEndOffset={NEAR_END}
         onNearEnd={onNearEnd}
         suspended={viewed !== null}
