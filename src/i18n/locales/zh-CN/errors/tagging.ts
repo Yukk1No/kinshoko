@@ -13,7 +13,7 @@ export default {
   taggingBadImage: "无法给这张图添加标签",
   taggingCrashed: "自动标签进程异常退出",
   taggingDeviceLost: "显卡被重置或显存不足",
-  modelDirFailed: "无法建立模型目录",
+  modelDirFailed: "无法创建模型文件夹",
   modelUnreadable: "无法读取模型",
   modelChecksumFailed: "{{model}} 校验失败，已删除，稍后重新下载",
   modelTagsChecksumFailed: "{{model}} 的词表校验失败，已删除，稍后重新下载",

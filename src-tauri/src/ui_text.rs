@@ -89,9 +89,9 @@ fn in_lang(lang: &str, key: Text) -> &'static str {
         Text::DataDirUnwritable => pick(
             en,
             "Kinshoko 无法写入数据文件夹：\n{root}\n\n原因：{error}\n\n\
-             Kinshoko 把设置、自动标签模型等数据保存在程序所在目录下的 data 文件夹。\
-             请把 Kinshoko 安装到当前用户可以写入的位置（例如默认的 %LOCALAPPDATA%\\Kinshoko），\
-             或者给这个文件夹写入权限后重新启动。",
+             设置、自动标签模型等数据保存在 data 文件夹里。这个文件夹和 Kinshoko 程序放在一起。\
+             请把 Kinshoko 安装到你能保存文件的位置（例如默认的 %LOCALAPPDATA%\\Kinshoko），\
+             或允许当前账户在这个文件夹里保存文件，然后重新启动 Kinshoko。",
             "Kinshoko can't write to its data folder:\n{root}\n\nReason: {error}\n\n\
              Kinshoko keeps settings, tagging models and other data in the data folder next to the program. \
              Install Kinshoko somewhere the current user can write to (such as the default %LOCALAPPDATA%\\Kinshoko), \
@@ -99,8 +99,8 @@ fn in_lang(lang: &str, key: Text) -> &'static str {
         ),
         Text::DataMigrationFailed => pick(
             en,
-            "Kinshoko 迁移数据时出错，未能完成：\n{error}；有些数据还在 {staging}，下次启动时会放回原处再迁移\n\n请重新启动 Kinshoko 再试。",
-            "Kinshoko ran into an error while moving its data and couldn't finish:\n{error}. Some data is still in {staging}; the next time Kinshoko starts, it will put it back and move it again\n\nStart Kinshoko again to retry.",
+            "Kinshoko 未能将所有数据移到新位置。\n\n原因：{error}\n\n部分数据还在 {staging}。请重新启动 Kinshoko，程序会先把数据放回原处，再试一次。",
+            "Kinshoko couldn't finish moving its data.\n\nReason: {error}\n\nSome data is still in {staging}. Restart Kinshoko to put the data back in its original location and try again.",
         ),
         Text::DeskUnreadable => pick(
             en,

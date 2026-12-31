@@ -139,10 +139,8 @@ const settings: Translation<typeof zh> = {
     failed: "Runtime check didn't pass",
     problem: {
       decodeMissing: "WebView2 is out of date, so reference images can't be shown.",
-      decodeFailed:
-        "This WebView2 couldn't decode the built-in PNG sample, so it's not confirmed that reference images can be shown.",
-      decodeTimedOut:
-        "Decoding the built-in PNG sample timed out, so it's not confirmed that reference images can be shown.",
+      decodeFailed: "The test image couldn't be opened. Reference images may not display correctly.",
+      decodeTimedOut: "The check timed out. Reference images may not display correctly.",
     },
     advice:
       "After updating WebView2, quit Kinshoko from the tray and restart it. If the problem continues, save the diagnostic information.",
