@@ -27,15 +27,20 @@ export function usePixivViewing({
   select: (hostId: string, page: number) => void;
 }) {
   const [viewing, setViewing] = useState<{ hostId: string; page: number; index: number } | null>(null);
-  const sequence = useMemo<ViewedPage[]>(
-    () =>
-      sections.flatMap((s) =>
-        s.works.flatMap((work) =>
-          work.pages.map((_, page): ViewedPage => ({ hostId: `${s.key}:${work.id}`, work, page })),
-        ),
-      ),
-    [sections],
-  );
+  const showing = active && viewing !== null;
+  const sequence = useMemo<ViewedPage[]>(() => {
+    const pages: ViewedPage[] = [];
+    if (!showing) return pages;
+    for (const section of sections) {
+      for (const work of section.works) {
+        const hostId = `${section.key}:${work.id}`;
+        work.pages.forEach((_, page) => {
+          pages.push({ hostId, work, page });
+        });
+      }
+    }
+    return pages;
+  }, [sections, showing]);
   const index = useMemo(() => {
     if (!viewing) return -1;
     const matches = (entry: ViewedPage | undefined) => entry?.hostId === viewing.hostId && entry.page === viewing.page;
@@ -44,17 +49,19 @@ export function usePixivViewing({
   if (viewing && (index < 0 || !active)) setViewing(null);
   const current = index >= 0 && active ? sequence[index] : null;
 
-  const live = useRef({ sequence, index, select, onNearEnd });
-  live.current = { sequence, index, select, onNearEnd };
+  const live = useRef({ sections, sequence, index, select, onNearEnd });
+  live.current = { sections, sequence, index, select, onNearEnd };
 
   /** 从墙上的一格打开（一摞或单页作品从 `page` 起，托盘里的页就从那一页起）。 */
   const open = useCallback((hostId: string, page = 0) => setViewing({ hostId, page, index: -1 }), []);
   /** 从详情面板或菜单打开：这件作品在墙上的第一格。 */
-  const openWork = useCallback((work: PixivWork, page = 0) => {
-    const { sequence } = live.current;
-    const index = sequence.findIndex((e) => e.work.id === work.id && e.page === page);
-    if (index >= 0) setViewing({ hostId: sequence[index].hostId, page, index });
-  }, []);
+  const openWork = useCallback(
+    (work: PixivWork, page = 0) => {
+      const section = live.current.sections.find((s) => s.works.some((w) => w.id === work.id && w.pages[page]));
+      if (section) open(`${section.key}:${work.id}`, page);
+    },
+    [open],
+  );
   const step = useCallback((delta: -1 | 1) => {
     const { sequence: list, index: at } = live.current;
     const next = list[at + delta];

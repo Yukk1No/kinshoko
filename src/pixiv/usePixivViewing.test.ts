@@ -58,3 +58,37 @@ it("同代相邻步进不扫前缀，跨段同作重排按段定位，详情取�
   act(() => result.current.openWork(item));
   expect(result.current.current?.hostId).toBe("b:x");
 });
+
+it("expands pages only while viewing and opens the first section containing the requested page", () => {
+  const short = work("x");
+  const long = work("x", { pages: [...short.pages, ...short.pages], pageCount: 2 });
+  const other = work("y");
+  const readPages = vi.fn(() => other.pages);
+  const unrelated = {
+    ...other,
+    get pages() {
+      return readPages();
+    },
+  };
+  const sections = [
+    { key: "a", works: [short] },
+    { key: "b", works: [long, unrelated] },
+  ];
+  const initialProps = props(sections, vi.fn());
+  const { result, rerender } = renderHook(usePixivViewing, { initialProps });
+  rerender({ ...initialProps, sections: [...sections] });
+  expect(readPages).not.toHaveBeenCalled();
+  act(() => result.current.openWork(short, 1));
+  expect(result.current.current?.hostId).toBe("b:x");
+  expect(result.current.position).toEqual({ index: 2, total: 4 });
+  act(() => result.current.step(-1));
+  expect(readPages).toHaveBeenCalledTimes(1);
+  act(() => result.current.close());
+  rerender(initialProps);
+  expect(readPages).toHaveBeenCalledTimes(1);
+  act(() => result.current.open("b:x"));
+  rerender({ ...initialProps, active: false });
+  expect(result.current.current).toBeNull();
+  rerender(initialProps);
+  expect(readPages).toHaveBeenCalledTimes(2);
+});
