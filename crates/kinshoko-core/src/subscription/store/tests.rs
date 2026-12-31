@@ -204,12 +204,61 @@ fn batch_receipt_lookups_match_one_query_per_item_across_chunks() {
     assert_eq!(received.len(), 2001);
 }
 
+fn version(conn: &rusqlite::Connection) -> i64 {
+    conn.query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap()
+}
+
+fn schema_version(conn: &rusqlite::Connection) -> i64 {
+    conn.query_row("PRAGMA schema_version", [], |row| row.get(0))
+        .unwrap()
+}
+
+// v1.3.1 uses the same insert_in/list_in and the first eleven migrations.
+fn open_v131(dir: &std::path::Path) -> rusqlite::Connection {
+    let mut conn = crate::sqlite::open(dir.join(super::FILE)).unwrap();
+    assert!(version(&conn) <= 11, "v1.3.1 rejects v{}", version(&conn));
+    super::migrations().to_version(&mut conn, 11).unwrap();
+    conn
+}
+
+#[test]
+fn subscriptions_round_trip_through_v131_with_the_covering_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = open_v131(dir.path());
+    let first = Store::insert_in(&old, artist("42", "a"), 1).unwrap();
+    receive_work(&old, "a", "1", &first.id, &["one"]);
+    drop(old);
+
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.list().unwrap(), std::slice::from_ref(&first));
+    assert_covering_index(&store.conn());
+    let second = store.add(artist("43", "b"), 2).unwrap();
+    drop(store);
+
+    let old = open_v131(dir.path());
+    let indexed_schema = schema_version(&old);
+    assert_eq!(
+        Store::list_in(&old).unwrap(),
+        [first.clone(), second.clone()]
+    );
+    let third = Store::insert_in(&old, artist("44", "c"), 3).unwrap();
+    receive_work(&old, "c", "2", &third.id, &["two"]);
+    drop(old);
+
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(version(&store.conn()), 11);
+    assert_eq!(schema_version(&store.conn()), indexed_schema);
+    assert_eq!(store.list().unwrap(), [first, second, third]);
+    assert!(store.image_in_use("a", "one").unwrap());
+    assert!(store.image_in_use("c", "two").unwrap());
+}
+
 #[test]
 fn subscription_move_upgrades_receipts_and_tracks_shared_images_per_library() {
     let dir = tempfile::tempdir().unwrap();
     {
-        let mut old = crate::sqlite::open(dir.path().join(super::FILE)).unwrap();
-        super::migrations().to_version(&mut old, 11).unwrap();
+        let old = open_v131(dir.path());
         receive_work(&old, "a", "1", "sub", &["shared", "shared"]);
         receive_work(&old, "b", "1", "sub", &["shared", "other"]);
     }
@@ -253,8 +302,8 @@ fn subscription_move_upgrades_receipts_and_tracks_shared_images_per_library() {
 
 #[test]
 fn subscription_move_adds_one_covering_index_for_a_full_batch() {
-    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
-    super::migrations().to_version(&mut conn, 11).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let old = open_v131(dir.path());
     let index_count = |db: &rusqlite::Connection| {
         db.query_row(
             "SELECT count(*) FROM pragma_index_list('received_page')",
@@ -263,10 +312,25 @@ fn subscription_move_adds_one_covering_index_for_a_full_batch() {
         )
         .unwrap()
     };
-    let before = index_count(&conn);
-    super::migrations().to_latest(&mut conn).unwrap();
-    assert_eq!(index_count(&conn), before + 1);
+    let before = index_count(&old);
+    drop(old);
+    for _ in 0..2 {
+        let store = Store::open(dir.path()).unwrap();
+        assert_eq!(index_count(&store.conn()), before + 1);
+        assert_eq!(version(&store.conn()), 11);
+        assert_covering_index(&store.conn());
+    }
+}
 
+fn assert_covering_index(conn: &rusqlite::Connection) {
+    let columns = conn
+        .prepare("SELECT name FROM pragma_index_info('received_page_by_image') ORDER BY seqno")
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(columns, ["library_id", "image_id"]);
     let ids = vec!["?"; 899].join(",");
     let plan = conn
         .prepare(&format!(
@@ -286,4 +350,102 @@ fn subscription_move_adds_one_covering_index_for_a_full_batch() {
         "{plan}"
     );
     assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+}
+
+#[test]
+fn v11_repairs_a_wrong_or_partial_image_index() {
+    for definition in [
+        "(image_id, library_id)",
+        "(library_id, image_id) WHERE page = 0",
+        "(library_id, image_id COLLATE NOCASE)",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let old = open_v131(dir.path());
+        receive_work(&old, "a", "1", "sub", &["one", "two"]);
+        old.execute_batch(&format!(
+            "CREATE INDEX received_page_by_image ON received_page {definition}"
+        ))
+        .unwrap();
+        drop(old);
+
+        let store = Store::open(dir.path()).unwrap();
+        assert_eq!(version(&store.conn()), 11);
+        assert_covering_index(&store.conn());
+        assert!(store.image_in_use("a", "two").unwrap());
+    }
+}
+
+#[test]
+fn v11_never_drops_an_unrelated_index_or_unique_constraint() {
+    for sql in [
+        "CREATE INDEX received_page_by_image ON subscription(library_id)",
+        "CREATE UNIQUE INDEX received_page_by_image ON received_page(library_id, image_id)",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let old = open_v131(dir.path());
+        old.execute_batch(sql).unwrap();
+        let original = schema_version(&old);
+        assert!(matches!(
+            Store::open(dir.path()),
+            Err(StoreError::Sqlite(_))
+        ));
+        assert_eq!(version(&old), 11);
+        assert_eq!(schema_version(&old), original);
+    }
+}
+
+fn candidate(dir: &std::path::Path) -> rusqlite::Connection {
+    let conn = open_v131(dir);
+    conn.execute_batch(super::IMAGE_INDEX).unwrap();
+    conn.pragma_update(None, "user_version", 12).unwrap();
+    conn
+}
+
+#[test]
+fn candidate_v12_remains_read_write_without_downgrading() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = candidate(dir.path());
+    let first = Store::insert_in(&db, artist("42", "a"), 1).unwrap();
+    drop(db);
+
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.list().unwrap(), std::slice::from_ref(&first));
+    assert_covering_index(&store.conn());
+    let second = store.add(artist("43", "b"), 2).unwrap();
+    drop(store);
+
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(version(&store.conn()), 12);
+    assert_eq!(store.list().unwrap(), [first, second]);
+}
+
+#[test]
+fn unknown_v12_and_future_versions_are_rejected_unchanged() {
+    use rusqlite_migration::{Error, MigrationDefinitionError};
+
+    for change in [
+        "DROP INDEX received_page_by_image",
+        "DROP INDEX received_page_by_image;
+         CREATE INDEX received_page_by_image ON received_page(image_id, library_id)",
+        "ALTER TABLE subscription ADD COLUMN future TEXT",
+        "DROP TRIGGER artist_directory_received_page_insert",
+        "PRAGMA user_version = 13",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = candidate(dir.path());
+        db.execute_batch(change).unwrap();
+        let before = version(&db);
+        let original = schema_version(&db);
+        assert!(
+            matches!(
+                Store::open(dir.path()),
+                Err(StoreError::Migration(Error::MigrationDefinition(
+                    MigrationDefinitionError::DatabaseTooFarAhead
+                )))
+            ),
+            "{change}"
+        );
+        assert_eq!(version(&db), before);
+        assert_eq!(schema_version(&db), original);
+    }
 }

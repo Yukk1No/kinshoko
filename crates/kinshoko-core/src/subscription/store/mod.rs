@@ -57,10 +57,74 @@ fn migrations() -> Migrations<'static> {
         )),
         M::up(include_str!("../migrations/1053_pixiv_first_page.sql")),
         M::up(include_str!("../migrations/1054_bookmark_owner.sql")),
-        M::up(include_str!(
-            "../migrations/1055_received_page_by_image.sql"
-        )),
     ])
+}
+
+const IMAGE_INDEX: &str = include_str!("../migrations/1055_received_page_by_image.sql");
+
+// #1664 used v12 for just this index. Keep the rollback path to v1.3.1 open and
+// never rewrite the version of a database that has already reached v12.
+fn prepare_schema(conn: &mut Connection) -> Result<(), StoreError> {
+    let migrations = migrations();
+    if usize::from(migrations.current_version(conn)?) == 12 && is_candidate_v12(conn)? {
+        return Ok(());
+    }
+    migrations.to_latest(conn)?;
+    if image_index_matches(conn)? == Some(true) {
+        return Ok(());
+    }
+
+    // Recheck under the write lock in case another opener installed it first.
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    match image_index_matches(&tx)? {
+        Some(true) => {}
+        Some(false) => {
+            tx.execute_batch("DROP INDEX received_page_by_image")?;
+            tx.execute_batch(IMAGE_INDEX)?;
+        }
+        None => tx.execute_batch(IMAGE_INDEX)?,
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+// Only an ordinary, non-unique index on this table is ours to replace.
+fn image_index_matches(conn: &Connection) -> rusqlite::Result<Option<bool>> {
+    conn.query_row(
+        "SELECT partial = 0 AND (
+             SELECT count(*) = 2 AND count(*) FILTER (
+                 WHERE coll = 'BINARY' AND [desc] = 0 AND
+                       ((seqno = 0 AND name = 'library_id') OR (seqno = 1 AND name = 'image_id'))
+             ) = 2
+             FROM pragma_index_xinfo('received_page_by_image') WHERE [key] = 1
+         )
+         FROM pragma_index_list('received_page')
+         WHERE name = 'received_page_by_image' COLLATE NOCASE AND [unique] = 0",
+        [],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+fn is_candidate_v12(conn: &Connection) -> Result<bool, StoreError> {
+    if image_index_matches(conn)? != Some(true) {
+        return Ok(false);
+    }
+    // Compare all other application DDL against the actual v11 migrations.
+    // Ignore SQLite statistics and checkout-specific line endings.
+    fn schema(db: &Connection) -> rusqlite::Result<Vec<String>> {
+        db.prepare(
+            "SELECT sql FROM sqlite_schema
+             WHERE name NOT GLOB 'sqlite_*'
+               AND NOT (type = 'index' AND name = 'received_page_by_image')
+             ORDER BY type, name",
+        )?
+        .query_map([], |row| Ok(row.get::<_, String>(0)?.replace("\r\n", "\n")))?
+        .collect()
+    }
+    let mut reference = Connection::open_in_memory()?;
+    migrations().to_version(&mut reference, 11)?;
+    Ok(schema(conn)? == schema(&reference)?)
 }
 
 #[derive(Debug)]
@@ -130,7 +194,7 @@ impl Store {
     pub fn open(dir: &Path) -> Result<Store, StoreError> {
         std::fs::create_dir_all(dir)?;
         let mut conn = crate::sqlite::open(dir.join(FILE))?;
-        migrations().to_latest(&mut conn)?;
+        prepare_schema(&mut conn)?;
         Ok(Store {
             work_detail: OnceLock::new(),
             conn: Mutex::new(conn),
