@@ -1,4 +1,5 @@
 import { createContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { overlayOpen } from "../keymap/overlay";
 import { escapeKey } from "../keymap/escape";
 import { INSPECTOR_WIDTH } from "./InspectorResizer";
 
@@ -123,7 +124,7 @@ let floatEscapeOrder = 0;
 const FLOAT_ESCAPE_PRIORITY: Record<FloatEscapePane, number> = { sidebar: 0, inspector: 1 };
 
 function floatEscapeKey(event: KeyboardEvent) {
-  if (!escapeKey(event)) return;
+  if (event.key !== "Escape" || overlayOpen() || !escapeKey(event)) return;
   const top = [...floatEscapes.values()].sort(
     (a, b) => FLOAT_ESCAPE_PRIORITY[b.pane] - FLOAT_ESCAPE_PRIORITY[a.pane] || b.order - a.order,
   )[0];

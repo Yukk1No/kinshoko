@@ -1,6 +1,12 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { releaseStartup, resetStartupGate, startupThumbnailShown, startupWallPage } from "../startupGate";
+import {
+  releaseStartup,
+  resetStartupGate,
+  startupThumbnailShown,
+  startupWallMounted,
+  startupWallPage,
+} from "../startupGate";
 import { StartupSplash } from "./StartupSplash";
 
 let reduced = true;
@@ -85,4 +91,18 @@ describe("StartupSplash (#338)", () => {
     frames(1200);
     expect(screen.queryByRole("status", { name: "正在打开图库" })).toBeNull();
   });
+});
+
+it("keeps progress monotonic when more cards mount after a thumbnail arrives", () => {
+  render(<StartupSplash />);
+  act(() => {
+    startupWallPage(12);
+    startupWallMounted(2);
+    startupThumbnailShown();
+  });
+  const before = Number(bar().dataset.progress);
+  act(() => startupWallMounted(12));
+  expect(Number(bar().dataset.progress)).toBeGreaterThanOrEqual(before);
+  act(() => startupThumbnailShown());
+  expect(screen.getByRole("status").dataset.phase).not.toBe("leaving");
 });

@@ -25,3 +25,22 @@ it("没命中的键不问 `when`；命中了才问，不许时按键照常放行
   expect(fireEvent.keyDown(document.body, { key: "o", code: "KeyO", ctrlKey: true })).toBe(false);
   expect(onAction).toHaveBeenCalledExactlyOnceWith(KEYS[0], expect.any(KeyboardEvent));
 });
+
+it("respects editable targets inside a shadow root", () => {
+  const onAction = vi.fn();
+  renderHook(() => usePageKeymap(["main.search"], onAction));
+  const host = document.createElement("div");
+  const root = host.attachShadow({ mode: "open" });
+  document.body.append(host);
+  try {
+    for (const tag of ["input", "textarea", "div"]) {
+      const editor = document.createElement(tag);
+      if (tag === "div") editor.setAttribute("contenteditable", "plaintext-only");
+      root.append(editor);
+      expect(fireEvent.keyDown(editor, { key: "/", composed: true })).toBe(true);
+    }
+    expect(onAction).not.toHaveBeenCalled();
+  } finally {
+    host.remove();
+  }
+});

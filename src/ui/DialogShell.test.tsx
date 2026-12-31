@@ -400,3 +400,18 @@ it.each(["dialog", "alertdialog"])("registers an opening %s and unregisters the 
     for (const ghost of document.querySelectorAll(".is-k-ghost")) ghost.remove();
   }
 });
+
+it.each([{ isComposing: true }, { keyCode: 229 }])("keeps the dialog open on IME Escape %o", async (init) => {
+  const change = vi.fn();
+  render(
+    <DialogShell open purpose="form" title="Edit" onOpenChange={change}>
+      <input />
+    </DialogShell>,
+  );
+  const input = await screen.findByRole("textbox");
+  input.focus();
+  fireEvent.keyDown(input, { key: "Escape", ...init });
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(change).toHaveBeenCalledExactlyOnceWith(false);
+});

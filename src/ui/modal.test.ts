@@ -24,3 +24,8 @@ it("关闭中的对话框（没有 data-open）不算", () => {
   document.body.innerHTML = '<div class="k-dialog" role="dialog" hidden></div>';
   expect(modalOpen()).toBe(false);
 });
+
+it("does not treat a persistent error toast as a modal", () => {
+  document.body.innerHTML = '<div class="k-toast" role="alertdialog"></div>';
+  expect(modalOpen()).toBe(false);
+});

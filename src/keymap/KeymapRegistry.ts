@@ -196,7 +196,7 @@ export class KeymapRegistry<Action extends string = string> {
     for (const binding of entry.bindings) {
       if (binding.kind !== "key" || !keyBindingMatches(binding, event)) continue;
       const editable = binding.editable ?? entry.editable ?? "ignore";
-      if (editable === "allow" || !isEditableTarget(event.target)) return true;
+      if (editable === "allow" || !isEditableTarget(event.composedPath?.()[0] ?? event.target)) return true;
     }
     return false;
   }

@@ -493,3 +493,23 @@ it("折叠宽度的锚点在旧提示之前，关闭后移交给下一个可见�
   act(() => api!.close(id));
   await waitFor(() => expect(first.hasAttribute("data-front")).toBe(true));
 });
+
+it("keeps focused toast Escape local and lets the IME cancel composition first", async () => {
+  render(<Grab />);
+  act(() => {
+    api!.error("offline");
+  });
+  const toast = (await screen.findByText("offline")).closest<HTMLElement>(".k-toast")!;
+  act(() => toast.focus());
+  const outer = vi.fn();
+  document.addEventListener("keydown", outer);
+  try {
+    expect(fireEvent.keyDown(toast, { key: "Escape", keyCode: 229 })).toBe(true);
+    expect(toast.hasAttribute("data-ending-style")).toBe(false);
+    fireEvent.keyDown(toast, { key: "Escape" });
+    expect(outer).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByText("offline")).toBeNull());
+  } finally {
+    document.removeEventListener("keydown", outer);
+  }
+});

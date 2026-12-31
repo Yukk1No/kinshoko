@@ -203,3 +203,19 @@ describe("浮起的详情面板", () => {
     expect(floatingInspectorWidth(250, 320)).toBe(250);
   });
 });
+
+it.each(["menu", "dialog", "alertdialog"])("leaves Escape to an open %s before focus moves", (role) => {
+  const close = vi.fn();
+  renderHook(() => useFloatEscape(true, close));
+  const layer = document.createElement("div");
+  layer.setAttribute("role", role);
+  document.body.append(layer);
+  try {
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true);
+    expect(close).not.toHaveBeenCalled();
+  } finally {
+    layer.remove();
+  }
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(close).toHaveBeenCalledTimes(1);
+});

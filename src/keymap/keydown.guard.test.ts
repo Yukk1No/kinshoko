@@ -84,6 +84,12 @@ function overlay(role: string, attributes: Record<string, string> = {}, root: Pa
 
 describe("共用的“浮层开着”判断", () => {
   afterEach(() => document.body.replaceChildren());
+  it("ignores menus inside hidden or inert containers", () => {
+    for (const attribute of ["hidden", "inert"]) overlay("menu", {}, overlay("group", { [attribute]: "" }));
+    expect(noOverlayOpen()).toBe(true);
+    overlay("dialog");
+    expect(noOverlayOpen()).toBe(false);
+  });
 
   it("对话框、提醒对话框、菜单都算，行内浮层也算", () => {
     expect(overlayOpen()).toBe(false);
