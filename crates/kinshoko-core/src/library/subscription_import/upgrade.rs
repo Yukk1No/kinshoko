@@ -37,7 +37,7 @@ pub(in crate::library) fn upgrade(tx: &Transaction) -> Result<(), Error> {
         .query_map([PIXIV], |r| Original::try_from(r))?
         .collect::<Result<Vec<_>, _>>()?;
     for (id, name, lang, ..) in &mut rows {
-        if lang.starts_with("zh") {
+        if lang.starts_with("zh") && legacy_han_only(name) {
             let judged = source_names::detect_lang(name, lang);
             if judged != *lang {
                 work_tags::set_language(tx, id, name, &judged)?;
@@ -91,29 +91,60 @@ pub(in crate::library) fn upgrade(tx: &Transaction) -> Result<(), Error> {
     Ok(())
 }
 
+// Freeze the v24 detector's Han ranges. A mixed-script name could not have
+// acquired a Chinese language from that rule, so keep its assigned language.
+fn legacy_han_only(name: &str) -> bool {
+    let mut letters = name.chars().filter(|c| c.is_alphabetic()).peekable();
+    letters.peek().is_some()
+        && letters.all(|c| {
+            matches!(c, '\u{4E00}'..='\u{9FFF}' | '\u{3400}'..='\u{4DBF}' | '\u{F900}'..='\u{FAFF}'
+                | '\u{20000}'..='\u{3134F}' | '\u{3005}' | '\u{3007}')
+        })
+}
+
 fn drop_popularity_marks(tx: &Transaction) -> Result<bool, Error> {
-    // 旧版复用已有标签时未必写入 pixiv 来源名称，从事实反查所有叫法。
+    // v24 could reuse any of these spellings. Facts store the work and tag
+    // ID without the matched spelling, even when a Pixiv source name exists.
     let mut stmt = tx.prepare(
         "WITH used AS (
              SELECT DISTINCT f.tag_id FROM tag_fact f JOIN tag t ON t.id = f.tag_id
              WHERE f.source LIKE 'pixiv:%' AND t.namespace = 'general'
          )
          SELECT tag_id, name FROM used JOIN tag_source_name USING (tag_id)
-         UNION SELECT tag_id, name FROM used JOIN tag_name USING (tag_id)
-         UNION SELECT tag_id, name FROM used JOIN tag_alias USING (tag_id)",
+         UNION ALL SELECT tag_id, name FROM used JOIN tag_name USING (tag_id)
+         UNION ALL SELECT tag_id, name FROM used JOIN tag_alias USING (tag_id)",
     )?;
-    let mut marks = std::collections::HashSet::new();
+    #[derive(Default)]
+    struct Spellings {
+        mark: bool,
+        ordinary: bool,
+    }
+    let mut tags = std::collections::HashMap::<String, Spellings>::new();
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
+        let spellings = tags.entry(row.get(0)?).or_default();
         if super::is_popularity_mark(&row.get::<_, String>(1)?) {
-            marks.insert(row.get::<_, String>(0)?);
+            spellings.mark = true;
+        } else {
+            spellings.ordinary = true;
         }
     }
-    for tag_id in &marks {
-        tx.execute(
-            "DELETE FROM tag_fact WHERE tag_id = ?1 AND source LIKE 'pixiv:%'",
-            [tag_id],
-        )?;
+    let mut delete =
+        tx.prepare("DELETE FROM tag_fact WHERE tag_id = ?1 AND source LIKE 'pixiv:%'")?;
+    let mut changed = false;
+    let mut ambiguous = 0;
+    for (id, spellings) in tags {
+        if !spellings.mark {
+            continue;
+        }
+        if spellings.ordinary {
+            ambiguous += 1;
+        } else {
+            changed |= delete.execute([id])? > 0;
+        }
     }
-    Ok(!marks.is_empty())
+    if ambiguous > 0 {
+        crate::diagnostics::warn("pixiv.upgrade.preserved_mixed_tags", ambiguous);
+    }
+    Ok(changed)
 }
