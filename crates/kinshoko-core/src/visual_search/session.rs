@@ -3,9 +3,8 @@
 use std::{
     collections::{BTreeMap, HashSet},
     io::{self, Read},
-    path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, Weak,
+        Arc,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -174,14 +173,14 @@ impl Query<'_> {
         std::fs::create_dir_all(&dir).map_err(io_failure)?;
         // Recovery may replace the database. Keep one owner from open through
         // close, without serializing decoding in unrelated libraries.
-        let owner = cache_owner(&dir);
-        let _lease = owner.lock().unwrap_or_else(|e| e.into_inner());
+        let owner = super::cache::cache_owner(&dir);
+        let lease = owner.lock().unwrap_or_else(|e| e.into_inner());
         if self.check().is_err() {
             return Ok(Vec::new());
         }
         #[cfg(test)]
         CACHE_OPENS.set(CACHE_OPENS.get() + 1);
-        let mut cache = Cache::open(&dir).map_err(cache_failure)?;
+        let mut cache = Cache::open_owned(&dir, &lease).map_err(cache_failure)?;
         let mut out = Vec::new();
         for batch in sources.chunks(256) {
             if self.check().is_err() {
@@ -255,18 +254,6 @@ fn io_failure(e: io::Error) -> Failure {
 #[cfg(test)]
 thread_local! {
     static CACHE_OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-fn cache_owner(dir: &Path) -> Arc<Mutex<()>> {
-    static OWNERS: Mutex<BTreeMap<PathBuf, Weak<Mutex<()>>>> = Mutex::new(BTreeMap::new());
-    let mut owners = OWNERS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(owner) = owners.get(dir).and_then(Weak::upgrade) {
-        return owner;
-    }
-    owners.retain(|_, owner| owner.strong_count() > 0);
-    let owner = Arc::new(Mutex::new(()));
-    owners.insert(dir.to_owned(), Arc::downgrade(&owner));
-    owner
 }
 
 fn cache_failure(_: CacheUnavailable) -> Failure {
@@ -409,12 +396,14 @@ impl WorkspaceSession {
                     let index = Index::build(&bank).ok_or(QueryError::IndexTooLarge)?;
                     let mut scores = vec![0; bank.len()];
                     let mut rotated = gray;
-                    for _ in 0..4 {
+                    for turn in 0..4 {
                         q.check()?;
                         for m in index.search(&rotated) {
                             scores[m.row] = scores[m.row].max(m.inliers);
                         }
-                        rotated = image::imageops::rotate90(&rotated);
+                        if turn < 3 {
+                            rotated = image::imageops::rotate90(&rotated);
+                        }
                     }
                     let mut matches: Vec<_> = scores
                         .into_iter()

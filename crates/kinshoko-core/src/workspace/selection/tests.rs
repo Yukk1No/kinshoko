@@ -699,3 +699,27 @@ fn batches_keep_library_ids_and_drop_only_sealed_sources() {
         assert_eq!(batch.image_ids, [id]);
     }
 }
+
+#[test]
+fn freeze_rejects_a_snapshot_predating_another_library_rating_change() {
+    let f = Fixture::new();
+    let a = f.library("a");
+    let b = f.library("b");
+    f.import(&a, 1);
+    let copy = f.import(&b, 1);
+    let snapshot = f
+        .session
+        .with_workspace_resources(|ws, d, c| ws.snapshot(d, c))
+        .unwrap();
+    b.edit(
+        &[copy],
+        &[ImageEdit::SetRating {
+            rating: ContentRating::Explicit,
+        }],
+    )
+    .unwrap();
+    let result = f.session.with_workspace_resources(|ws, d, c| {
+        ws.freeze_rows(d, c, &Fixture::query(), true, &snapshot)
+    });
+    assert!(matches!(result, Err(WorkspaceLensError::CursorExpired)));
+}

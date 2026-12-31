@@ -90,8 +90,9 @@ impl Cache {
                                     if token.cancelled() {
                                         return done;
                                     }
-                                    if let Some(features) =
-                                        load(key).and_then(|bytes| extract(key, bytes))
+                                    if let Some(features) = load(key)
+                                        .filter(|_| !token.cancelled())
+                                        .and_then(|bytes| extract(key, bytes))
                                     {
                                         done.push((**sha, Arc::new(features)));
                                         break;
@@ -110,19 +111,22 @@ impl Cache {
                 break;
             }
             let mut writes = Rows::new();
+            let mut failed = 0;
             for (sha, group) in groups {
                 if let Some(features) = known.get(&sha) {
                     for key in group {
                         writes.insert(key.clone(), features.clone());
                     }
+                } else {
+                    failed += group.len();
                 }
             }
             if !writes.is_empty() && !self.write(&writes, || token.cancelled())? {
                 break;
             }
-            let ready = hits.len() + writes.len();
-            progress.ready += ready;
-            progress.failed += batch.len() - ready;
+            // Progress counts input positions, even when several share one cache row.
+            progress.ready += batch.len() - failed;
+            progress.failed += failed;
             progress.pending -= batch.len();
             report(progress);
         }

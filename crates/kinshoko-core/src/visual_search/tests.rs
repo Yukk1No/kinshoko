@@ -414,3 +414,83 @@ fn corrupt_record_and_changed_file_are_misses() {
         1
     );
 }
+
+#[test]
+fn repeated_inputs_count_as_ready_on_cold_and_warm_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cache = Cache::open(dir.path()).unwrap();
+    let bytes = png(1);
+    let keys = vec![key(1, &bytes); 257];
+    let token = Cancel::default();
+    for _ in 0..2 {
+        let p = cache
+            .index(&keys, 2, &token, |_| Some(bytes.clone()), |_| {})
+            .unwrap();
+        assert_eq!((p.ready, p.failed, p.pending), (keys.len(), 0, 0));
+    }
+}
+
+#[test]
+fn changed_digest_does_not_mask_a_matching_cache_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cache = Cache::open(dir.path()).unwrap();
+    let bytes = png(1);
+    let keys = [key(1, &bytes), key(1, b"other")];
+    cache
+        .index(
+            &keys[..1],
+            1,
+            &Cancel::default(),
+            |_| Some(bytes.clone()),
+            |_| {},
+        )
+        .unwrap();
+    let rows = cache.read(&keys).unwrap();
+    assert!(rows.contains_key(&keys[0]));
+    assert!(!rows.contains_key(&keys[1]));
+}
+
+#[test]
+fn concurrent_recovery_keeps_all_writers_on_one_database() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("visual-search.sqlite"), b"broken database").unwrap();
+    let barrier = std::sync::Barrier::new(8);
+    let bytes = png(2);
+    let keys: Vec<_> = (0..8).map(|i| key(i, &bytes)).collect();
+    std::thread::scope(|scope| {
+        for k in &keys {
+            scope.spawn(|| {
+                barrier.wait();
+                let mut cache = Cache::open(dir.path()).unwrap();
+                cache
+                    .index(
+                        std::slice::from_ref(k),
+                        1,
+                        &Cancel::default(),
+                        |_| Some(bytes.clone()),
+                        |_| {},
+                    )
+                    .unwrap();
+            });
+        }
+    });
+    let cache = Cache::open(dir.path()).unwrap();
+    assert_eq!(cache.read(&keys).unwrap().len(), keys.len());
+}
+
+#[test]
+fn narrow_query_samples_stay_bounded_and_have_no_matches() {
+    let bank = [Fingerprint::extract(&scene(1))];
+    let index = Index::build(&bank).unwrap();
+    for (width, height) in [(1, 65535), (65535, 1)] {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        GrayImage::new(width, height)
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        let sample = super::sample(bytes.get_ref()).unwrap();
+        assert_eq!(sample.width().max(sample.height()), 480);
+        assert_eq!(sample.width().min(sample.height()), 1);
+        assert!(Spatial::extract(&sample).is_none());
+        assert!(index.search(&sample).is_empty());
+    }
+}

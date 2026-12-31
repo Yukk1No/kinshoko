@@ -89,3 +89,18 @@ fn concurrent_replacements_publish_only_complete_snapshots() {
     });
     assert_eq!(dir.path().read_dir().unwrap().count(), 1);
 }
+
+#[test]
+fn automatic_upgrade_preserves_future_first_step_status() {
+    let json = serde_json::json!({
+        "guide_version": 3,
+        "steps": {"AddFirstLibrary": {"deferred": true}}
+    });
+    let state: GuideState = serde_json::from_value(json.clone()).unwrap();
+    let upgraded = state.with_existing_library();
+    assert_eq!(
+        serde_json::to_value(&upgraded).unwrap()["steps"],
+        json["steps"]
+    );
+    assert_eq!(upgraded.complete(AddFirstLibrary).completed_count(), 1);
+}

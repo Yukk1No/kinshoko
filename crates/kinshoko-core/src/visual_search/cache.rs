@@ -1,6 +1,10 @@
 use super::{similar_ref::Spatial, source_match::Fingerprint};
 use rusqlite::{Connection, ErrorCode, params, params_from_iter};
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard, Weak},
+};
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Key {
@@ -61,9 +65,27 @@ fn connect(path: &Path) -> rusqlite::Result<Connection> {
     Ok(db)
 }
 
+pub(super) fn cache_owner(dir: &Path) -> Arc<Mutex<()>> {
+    static OWNERS: Mutex<BTreeMap<PathBuf, Weak<Mutex<()>>>> = Mutex::new(BTreeMap::new());
+    let mut owners = OWNERS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(owner) = owners.get(dir).and_then(Weak::upgrade) {
+        return owner;
+    }
+    owners.retain(|_, owner| owner.strong_count() > 0);
+    let owner = Arc::new(Mutex::new(()));
+    owners.insert(dir.to_owned(), Arc::downgrade(&owner));
+    owner
+}
+
 impl Cache {
     /// One owner per library cache directory. Close before reopening for recovery.
     pub fn open(dir: &Path) -> Result<Self> {
+        let owner = cache_owner(dir);
+        let lease = owner.lock().unwrap_or_else(|e| e.into_inner());
+        Self::open_owned(dir, &lease)
+    }
+
+    pub(super) fn open_owned(dir: &Path, _lease: &MutexGuard<'_, ()>) -> Result<Self> {
         let path = dir.join("visual-search.sqlite");
         match connect(&path) {
             Ok(db) => Ok(Self(db)),
@@ -90,22 +112,23 @@ impl Cache {
     pub fn read(&self, keys: &[Key]) -> Result<Rows> {
         let mut result = Rows::new();
         for chunk in keys.chunks(256) {
-            let wanted: HashMap<_, _> = chunk.iter().map(|k| (k.image_id.as_str(), k)).collect();
+            let wanted: HashMap<_, _> = chunk
+                .iter()
+                .map(|k| ((k.image_id.as_str(), k.sha.as_slice()), k))
+                .collect();
             let marks = vec!["?"; chunk.len()].join(",");
             let mut stmt = self.0.prepare_cached(&format!(
                 "SELECT image_id,sha,source,similar FROM features WHERE image_id IN ({marks})"
             ))?;
             let mut rows = stmt.query(params_from_iter(chunk.iter().map(|k| &k.image_id)))?;
             while let Some(row) = rows.next()? {
-                let Some(key) = wanted
-                    .get(row.get_ref(0)?.as_str().unwrap_or_default())
-                    .copied()
+                let (Ok(id), Ok(sha)) = (row.get_ref(0)?.as_str(), row.get_ref(1)?.as_blob())
                 else {
                     continue;
                 };
-                if row.get_ref(1)?.as_blob().ok() != Some(key.sha.as_slice()) {
+                let Some(&key) = wanted.get(&(id, sha)) else {
                     continue;
-                }
+                };
                 let blob = |i: usize| row.get_ref(i).ok()?.as_blob().ok();
                 if let (Some(source), Some(similar)) = (
                     blob(2).and_then(|b| Fingerprint::decode(&key.sha, b)),

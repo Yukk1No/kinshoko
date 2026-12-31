@@ -87,12 +87,12 @@ impl Workspace {
         catalog: &mut TagCatalog,
         query: &WorkspaceQuery,
         safe: bool,
+        snapshot: &std::sync::Arc<Snapshot>,
     ) -> Result<(selection::FrozenSelection, Generation, Option<u32>), CatalogError> {
-        let snapshot = self.snapshot(device, catalog)?;
         let matched = self.matching_rows(
             device,
             catalog,
-            &snapshot,
+            snapshot,
             &snapshot.status(safe).revision,
             query,
             safe,
