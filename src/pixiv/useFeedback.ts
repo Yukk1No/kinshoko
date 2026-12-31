@@ -79,9 +79,14 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
   // 收藏状态与可见性共用序号：写入中、写成前发出的读取、比已接纳的页更早的读取都不能覆盖结果。
   const sequence = useRef(0);
   const lastChange = useRef(new Map<string, number>());
+  const reads = useRef(new Set<number>());
   const beginBookmarkRead = useCallback(() => {
     const read = ++sequence.current;
-    return (works: readonly PixivWork[], isPrivate?: boolean) => {
+    reads.current.add(read);
+    const finish = () => {
+      if (reads.current.delete(read) && !reads.current.size) lastChange.current.clear();
+    };
+    const accept = (works: readonly PixivWork[], isPrivate?: boolean) => {
       const updates = new Map<string, boolean>();
       for (const work of works) {
         const last = lastChange.current.get(work.id);
@@ -105,6 +110,17 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
           return next ?? before;
         });
     };
+    return Object.assign(
+      (works: readonly PixivWork[], isPrivate?: boolean) => {
+        if (!reads.current.has(read)) return;
+        try {
+          accept(works, isPrivate);
+        } finally {
+          finish();
+        }
+      },
+      { finish },
+    );
   }, [undo, visibility]);
   const bookmarked = useCallback((work: PixivWork) => bookmarks.get(work.id) ?? work.bookmarked, [bookmarks]);
   /** 关注了没有；还不知道时为空。 */
@@ -136,7 +152,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
         await subscriptionSetBookmark(work.id, on, isPrivate, session?.ownerUserId);
         if (on) visibility.current.set(work.id, isPrivate);
         else visibility.current.delete(work.id);
-        lastChange.current.set(work.id, ++sequence.current);
+        if (reads.current.size) lastChange.current.set(work.id, ++sequence.current);
         remember?.(work, on);
         return true;
       } catch (error) {

@@ -12,14 +12,15 @@ const PARALLEL = 6;
 
 /** 同一份图集重开只短等缺页，避免坏图每次都耗尽首次测量预算。 */
 const RETRY_MS = 500;
+const BATCH_SETTLED = Symbol("batch settled");
 const MAX_WORKS = 128;
 
 type Measurement = {
   key: string;
   byPreview: Map<string, PageSize>;
   complete?: PageSize[];
-  pending?: Promise<PageSize[]>;
-  consumers: Set<AbortSignal | undefined>;
+  finished?: boolean;
+  pending?: { result: Promise<PageSize[]>; join: (signal?: AbortSignal) => void };
 };
 
 /** 每件作品只保留最近一次请求里的预览地址。旧任务只写自己的记录，不能覆盖新请求。 */
@@ -84,20 +85,24 @@ function pump() {
       continue;
     }
     running++;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => probe.resolve(null), MEASURE_MS);
     void probe.promise.then(() => {
       window.clearTimeout(timer);
+      controller.abort();
       running--;
       pump();
     });
-    void loadImageSize(src)
+    void loadImageSize(src, controller.signal)
       // 忽略失败：这次按封面比例排，重开时只补测缺页。
       .catch(() => null)
       .then((size) => probe.resolve(size && size.width > 0 && size.height > 0 ? size : null));
   }
 }
 
-export async function measurePreview(id: string, preview: string, wanted: () => boolean, batch?: AbortSignal) {
+export async function measurePreview(id: string, preview: string, signal: AbortSignal, batch = false) {
+  if (signal.aborted) return null;
+  const wanted = () => !signal.aborted;
   const key = previewKey(id, preview);
   let probe = pending.get(key);
   if (!probe) {
@@ -112,51 +117,70 @@ export async function measurePreview(id: string, preview: string, wanted: () => 
     if (probe.wanted.size || pending.get(key) !== probe) return;
     pending.delete(key);
     urgent.delete(probe);
-    queue.delete(probe);
-    probe.resolve(null);
+    // Only a manual dismissal can reuse an in-flight result from this turn.
+    if (queue.delete(probe) || signal.reason === BATCH_SETTLED) probe.resolve(null);
+    else if (signal.aborted) window.setTimeout(probe.resolve, 0, null);
   };
-  batch?.addEventListener("abort", release, { once: true });
+  signal.addEventListener("abort", release, { once: true });
   if (!batch) pump();
   const size = await probe.promise;
-  batch?.removeEventListener("abort", release);
+  signal.removeEventListener("abort", release);
   release();
   if (!batch && size && wanted()) viewed(key, size);
   return size;
 }
 
-/** 同一件共享测量。取消只阻止继续派发，已发出的成功页仍可供重开使用。 */
+/** 同一件共享测量。最后一位离开时释放探测，已量好的页仍可复用。 */
 export function measurePageSizes(work: PixivWork, signal?: AbortSignal): Promise<PageSize[]> {
+  if (signal?.aborted) return Promise.resolve(work.pages.map(() => cover(work)));
   const key = pageSizeKey(work);
   const previous = measurements.get(work.id);
   if (previous?.key === key) {
     if (previous.complete) return Promise.resolve(previous.complete);
     if (previous.pending) {
-      previous.consumers.add(signal);
-      return previous.pending;
+      previous.pending.join(signal);
+      return previous.pending.result;
     }
   }
   const previews = work.pages.slice(1).map((page) => page.preview);
   const byPreview = new Map<string, PageSize>();
-  const consumers = new Set([signal]);
+  const consumers = new Set<AbortSignal | undefined>();
   const controller = new AbortController();
-  const entry: Measurement = { key, byPreview, consumers };
+  const deadline = Promise.withResolvers<void>();
+  const join = (consumer?: AbortSignal) => {
+    if (consumers.has(consumer)) return;
+    consumers.add(consumer);
+    consumer?.addEventListener(
+      "abort",
+      () => {
+        consumers.delete(consumer);
+        if (consumers.size) return;
+        entry.pending = undefined;
+        controller.abort();
+      },
+      { once: true, signal: controller.signal },
+    );
+  };
+  const entry: Measurement = { key, byPreview };
+  join(signal);
   measurements.delete(work.id);
   measurements.set(work.id, entry);
   if (measurements.size > MAX_WORKS) measurements.delete(measurements.keys().next().value!);
 
-  const wanted = () => [...consumers].some((consumer) => !consumer?.aborted);
+  let settled = false;
   const jobs = [...new Set(previews)].map(async (preview) => {
     const known = previous?.byPreview.get(preview) ?? viewed(previewKey(work.id, preview));
-    const size = known ?? (await measurePreview(work.id, preview, wanted, controller.signal));
-    if (size && !controller.signal.aborted) byPreview.set(preview, size);
+    const size = known ?? (await measurePreview(work.id, preview, controller.signal, true));
+    if (size && !settled) byPreview.set(preview, size);
   });
   const first = cover(work);
-  const budget = previous?.key === key || byPreview.size > 0 ? RETRY_MS : MEASURE_MS;
-  const deadline = Promise.withResolvers<void>();
+  const budget = (previous?.key === key && previous.finished) || byPreview.size > 0 ? RETRY_MS : MEASURE_MS;
   const timer = window.setTimeout(deadline.resolve, budget);
-  entry.pending = Promise.race([Promise.all(jobs), deadline.promise]).then(() => {
+  const result = Promise.race([Promise.all(jobs), deadline.promise]).then(() => {
     window.clearTimeout(timer);
-    controller.abort();
+    settled = true;
+    entry.finished = !controller.signal.aborted;
+    controller.abort(BATCH_SETTLED);
     consumers.clear();
     entry.pending = undefined;
     const sizes = [first, ...previews.map((preview) => byPreview.get(preview) ?? first)];
@@ -164,8 +188,9 @@ export function measurePageSizes(work: PixivWork, signal?: AbortSignal): Promise
     return sizes;
   });
   // 先挂批次截止时间，再发首轮，避免同一时刻单页超时又派发下一轮。
+  entry.pending = { result, join };
   pump();
-  return entry.pending;
+  return result;
 }
 
 /** 单测之间清掉量好的尺寸。 */

@@ -18,7 +18,11 @@ type Memory = {
 export function useBookmarkSession(account = "") {
   // biome-ignore lint/correctness/useExhaustiveDependencies: 换了账号就换一份空的。
   const session = useMemo(
-    () => ({ visibility: { current: new Map<string, boolean>() }, undo: new Map<string, symbol>() }),
+    () => ({
+      written: new Map<string, { at: number; bookmarked: boolean }>(),
+      visibility: { current: new Map<string, boolean>() },
+      undo: new Map<string, symbol>(),
+    }),
     [account],
   );
   // 轻提示比发起取消的来源行活得久。换账号或离开整个会话时，旧提示不能再写。
@@ -59,7 +63,7 @@ export function useBookmarkMemory(account: string, ownerUserId: string, safe: bo
       writeSession.onInvalidate.clear();
     };
   }, [writeSession]);
-  const { visibility, undo } = accountSession;
+  const { visibility, undo, written } = accountSession;
   const [known, setKnown] = useState<{ account: string; works: ReadonlyMap<string, PixivWork> }>({
     account,
     works: new Map(),
@@ -75,26 +79,26 @@ export function useBookmarkMemory(account: string, ownerUserId: string, safe: bo
   // 读和写排成一列：比写入更早发出的读取，回来得再晚也不能盖掉写入的结果。写入按账号分开记，
   // 上一个账号晚写成的不影响这个账号的读取。
   const sequence = useRef(0);
-  const written = useRef(new Map<string, { at: number; bookmarked: boolean }>());
   const remember = useCallback(
     (work: PixivWork, bookmarked: boolean) => {
       // 安全模式变化只阻止后续写入；已成功的回执仍属于原账号。退出后再登同一账号也已换了会话。
       if (active.current?.accountSession !== accountSession) return;
-      written.current.set(`${account}/${work.id}`, { at: ++sequence.current, bookmarked });
+      written.set(work.id, { at: ++sequence.current, bookmarked });
       keep({ ...work, bookmarked });
     },
-    [account, accountSession, keep],
+    [accountSession, keep, written],
   );
   const beginRead = useCallback(() => {
     const at = ++sequence.current;
     return (work: PixivWork) => {
-      const write = written.current.get(`${account}/${work.id}`);
+      if (active.current?.accountSession !== accountSession) return work;
+      const write = written.get(work.id);
       const now = write && write.at > at ? { ...work, bookmarked: write.bookmarked } : work;
       if (write?.bookmarked === false && now.bookmarked) undo.delete(work.id);
       keep(now);
       return now;
     };
-  }, [account, keep, undo]);
+  }, [accountSession, keep, undo, written]);
   return useMemo(
     () => ({ recall, remember, beginRead, visibility, undo, writeSession }),
     [recall, remember, beginRead, visibility, undo, writeSession],

@@ -1,4 +1,4 @@
-import { memo, type ReactNode, useContext, useEffect, useMemo } from "react";
+import { memo, type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { Feed } from "../bindings/Feed";
@@ -41,7 +41,24 @@ function FeedWall(props: FeedViewProps) {
   const state = usePixivFeed(feed, null, !!owner && safe, active);
   // 读回来的作品按页交给已收账本，筛掉的也交：不问就永远不知道它收没收。墙换掉或卸载时交还。
   const { track } = collecting;
-  useEffect(() => track(state.batches), [state.batches, track]);
+  const { batches } = state;
+  const held = useRef<{ batches: typeof batches; release: () => void } | null>(null);
+  useEffect(() => {
+    const old = held.current;
+    // Only a strict append may overlap ownership. Replacements must re-establish ledger order.
+    const append = old && batches.length > old.batches.length && old.batches.every((page, i) => page === batches[i]);
+    if (!append) old?.release();
+    const release = track(batches);
+    if (append) old.release();
+    held.current = { batches, release };
+  }, [batches, track]);
+  useEffect(
+    () => () => {
+      held.current?.release();
+      held.current = null;
+    },
+    [],
+  );
   return <FeedContent {...props} active={active} state={state} />;
 }
 
