@@ -369,6 +369,22 @@ fn safe_mode_keeps_cached_image_reads_isolated_between_lenses() {
                 Err(Error::UnknownImage)
             ));
             assert!(matches!(library.image("i"), Err(Error::UnknownImage)));
+            assert!(matches!(
+                library.image_rating("i"),
+                Err(Error::UnknownImage)
+            ));
+            assert!(matches!(
+                library.thumbnail("i", 128),
+                Err(Error::UnknownImage)
+            ));
+            assert!(matches!(
+                library.clipboard_pixels("i"),
+                Err(Error::UnknownImage)
+            ));
+            assert!(matches!(
+                library.reveal_original("i"),
+                Err(Error::UnknownImage)
+            ));
         } else {
             assert_eq!(library.image_sources("i").unwrap().len(), 1);
         }

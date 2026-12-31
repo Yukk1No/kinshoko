@@ -1,6 +1,6 @@
 //! 打开截图历史的两个阶段，以及读不懂的索引怎么处理。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -15,12 +15,12 @@ use super::{
 
 /// `history.json` 的内容。
 #[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Index {
     pub(super) format_version: u32,
     pub(super) entries: Vec<Stored>,
     /// 索引丢失或读不懂时目录里已有的截图文件（id）：不知道它们是否还有主人，清理孤儿时跳过。
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) preserved: Vec<String>,
 }
 
@@ -72,6 +72,10 @@ impl CaptureHistory {
         if let Some(bytes) = &bytes
             && let Ok(index) = serde_json::from_slice::<Index>(bytes)
             && index.format_version == FORMAT_VERSION
+            && {
+                let mut ids = HashSet::new();
+                index.entries.iter().all(|entry| ids.insert(&entry.id))
+            }
         {
             return Ok(index);
         }
@@ -120,12 +124,14 @@ impl CaptureHistory {
         }
         self.restoring = false;
         let before = self.revision;
-        let committed = self.commit(self.entries.clone(), self.undo.clone());
+        if let Err(error) = self.commit(self.entries.clone(), self.undo.clone()) {
+            self.restoring = true;
+            return Err(error);
+        }
         self.remove_strays();
         super::thumbs::remove_thumb_strays(&self.dir, |id| {
             self.entries.iter().any(|stored| stored.id == id)
         });
-        committed?;
         Ok(self.revision != before)
     }
 
@@ -150,5 +156,56 @@ impl CaptureHistory {
                 let _ = fs::remove_file(file.path());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn incomplete_or_duplicate_index_preserves_capture_files() {
+        let entry = serde_json::json!({
+            "id": "a", "width": 1, "height": 1, "createdAt": 1
+        });
+        for index in [
+            serde_json::json!({"formatVersion": FORMAT_VERSION}),
+            serde_json::json!({"formatVersion": FORMAT_VERSION, "entries": [
+                entry, {"deleted": true, "id": "a", "width": 1, "height": 1, "createdAt": 1}
+            ]}),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("a.png");
+            fs::write(&file, b"original").unwrap();
+            let bytes = serde_json::to_vec(&index).unwrap();
+            fs::write(dir.path().join(INDEX_FILE), &bytes).unwrap();
+            let history = CaptureHistory::open(dir.path()).unwrap();
+            assert!(file.exists());
+            assert!(history.entries().is_empty());
+            assert_eq!(
+                fs::read(dir.path().join(UNREADABLE_INDEX_FILE)).unwrap(),
+                bytes
+            );
+        }
+    }
+
+    #[test]
+    fn failed_restore_can_retry_before_cleanup() {
+        let dir = tempfile::tempdir().unwrap();
+        let index = serde_json::json!({"formatVersion": FORMAT_VERSION, "entries": [
+            {"deleted": true, "id": "a", "width": 1, "height": 1, "createdAt": 1}
+        ]});
+        fs::write(dir.path().join(INDEX_FILE), index.to_string()).unwrap();
+        let blocker = dir.path().join("history.json.tmp");
+        fs::create_dir(&blocker).unwrap();
+        let stray = dir.path().join("stray.png");
+        fs::write(&stray, b"original").unwrap();
+        let mut history = CaptureHistory::open_restoring(dir.path()).unwrap();
+        assert!(history.finish_restore().is_err());
+        assert!(stray.exists());
+        fs::remove_dir(blocker).unwrap();
+        assert!(history.finish_restore().unwrap());
+        assert!(!stray.exists());
+        assert!(!history.finish_restore().unwrap());
     }
 }

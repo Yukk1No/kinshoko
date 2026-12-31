@@ -19,6 +19,11 @@ export function anchorSelection(model: SelectionModel, id: string): SelectionMod
   return model.anchor === id ? model : { anchor: id };
 }
 
+/** Select a single item whose membership has already been verified. */
+export function singleSelection(model: SelectionModel, id: string): SelectionResult {
+  return { model: anchorSelection(model, id), selected: new Set([id]) };
+}
+
 export function clickSelection(
   model: SelectionModel,
   ids: readonly string[],
@@ -30,21 +35,20 @@ export function clickSelection(
   if (target < 0) return { model, selected: new Set(selected) };
 
   const additive = !!(modifiers.ctrlKey || modifiers.metaKey);
-  const anchor = model.anchor === null ? -1 : ids.indexOf(model.anchor);
-  if (modifiers.shiftKey && anchor >= 0) {
+  const anchor = modifiers.shiftKey && model.anchor !== null ? ids.indexOf(model.anchor) : -1;
+  if (anchor >= 0) {
     const [from, to] = [anchor, target].sort((a, b) => a - b);
     const next = additive ? new Set(selected) : new Set<string>();
     for (const x of ids.slice(from, to + 1)) next.add(x);
     return { model, selected: next };
   }
 
-  const nextModel = anchorSelection(model, id);
   if (additive) {
     const next = new Set(selected);
     if (!next.delete(id)) next.add(id);
-    return { model: nextModel, selected: next };
+    return { model: anchorSelection(model, id), selected: next };
   }
-  return { model: nextModel, selected: new Set([id]) };
+  return singleSelection(model, id);
 }
 
 export function moveSelection(

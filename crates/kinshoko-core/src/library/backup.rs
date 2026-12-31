@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use rusqlite::types::ValueRef;
@@ -275,8 +275,7 @@ impl Library {
         root: &Path,
         expected_id: &str,
     ) -> Result<Vec<RestoreProvenance>, Error> {
-        checked_info(root, expected_id)?;
-        let conn = store::inspect_db(&root.join(DB_FILE))?;
+        let (_, conn) = checked_connection(root, expected_id)?;
         let present: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='restore_provenance')",
             [],
@@ -290,9 +289,8 @@ impl Library {
 
     /// 依赖清单（只读，不升级、不对账）：数据库大小与引用的全部原文件。
     pub fn dependencies_at(root: &Path, expected_id: &str) -> Result<LibraryDependencies, Error> {
-        let library = checked_info(root, expected_id)?;
+        let (library, conn) = checked_connection(root, expected_id)?;
         let db = root.join(DB_FILE);
-        let conn = store::inspect_db(&db)?;
         Ok(LibraryDependencies {
             database_size: std::fs::metadata(&db)?.len(),
             originals: originals(&conn, &library.root)?,
@@ -337,9 +335,6 @@ impl Library {
             std::fs::copy(database, root.join(DB_FILE))?;
             let mut conn = store::open_db(&root.join(DB_FILE))?;
             for dep in originals(&conn, root)? {
-                if !safe_key(&dep.file.key) {
-                    return Err(Error::NotALibrary(database.to_path_buf()));
-                }
                 if let Some(dir) = dep.source.parent() {
                     std::fs::create_dir_all(dir)?;
                 }
@@ -373,10 +368,11 @@ impl Library {
                 ],
             )?;
             tx.commit()?;
+            // The caller can immediately rename or roll back this directory. Opening
+            // a live Library would leave inventory and thumbnail workers racing it.
+            super::recovery::reconcile(&mut conn, root)?;
             drop(conn);
-            // 按资料库自己的规则打开一次：对账、确认能用。
-            let library = Library::open(root)?;
-            Ok(library.info().clone())
+            Library::inspect(root)
         })();
         if result.is_err() {
             let _ = std::fs::remove_dir_all(root);
@@ -391,8 +387,7 @@ impl Library {
         expected: &[OriginalFile],
         curation_expected: &[TableDigest],
     ) -> Result<LibraryCheck, Error> {
-        let info = checked_info(root, expected_id)?;
-        let conn = store::inspect_db(&root.join(DB_FILE))?;
+        let (info, conn) = checked_connection(root, expected_id)?;
         let mut check = LibraryCheck::default();
         let present: HashMap<String, Dependency> = originals(&conn, &info.root)?
             .into_iter()
@@ -446,12 +441,12 @@ fn clear_legacy_application_settings(conn: &Connection) -> Result<(), Error> {
     Ok(())
 }
 
-fn checked_info(root: &Path, expected_id: &str) -> Result<LibraryInfo, Error> {
-    let info = Library::inspect(root)?;
+fn checked_connection(root: &Path, expected_id: &str) -> Result<(LibraryInfo, Connection), Error> {
+    let (info, conn) = Library::inspect_connection(root)?;
     if info.id != expected_id {
         return Err(Error::NotALibrary(root.to_path_buf()));
     }
-    Ok(info)
+    Ok((info, conn))
 }
 
 fn originals(conn: &Connection, root: &Path) -> Result<Vec<Dependency>, Error> {
@@ -467,13 +462,63 @@ fn originals(conn: &Connection, root: &Path) -> Result<Vec<Dependency>, Error> {
             },
         })
     })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    let mut dependencies = Vec::new();
+    for row in rows {
+        let dep = row?;
+        if !snapshot_key(&dep.file.key) {
+            return Err(Error::NotALibrary(root.to_owned()));
+        }
+        dependencies.push(dep);
+    }
+    Ok(dependencies)
 }
 
 /// 备份里读出的位置只能落在资料库目录里。
-fn safe_key(key: &str) -> bool {
-    let path = Path::new(key);
-    !key.is_empty() && path.components().all(|c| matches!(c, Component::Normal(_)))
+fn snapshot_key(key: &str) -> bool {
+    // Snapshot callers can also supply a single file at the library root.
+    // Keep database files, private locks and managed directories off limits.
+    if key.contains('/') {
+        return safe_key(key);
+    }
+    safe_component(key)
+        && !key.starts_with('.')
+        && !key.eq_ignore_ascii_case(ORIGINALS_DIR)
+        && !key.eq_ignore_ascii_case(super::CACHE_DIR)
+        && !key.to_ascii_lowercase().starts_with("library.")
+}
+
+pub(super) fn safe_key(key: &str) -> bool {
+    let Some((ORIGINALS_DIR, relative)) = key.split_once('/') else {
+        return false;
+    };
+    relative.split('/').all(safe_component)
+}
+
+pub(super) fn safe_component(part: &str) -> bool {
+    if part.is_empty()
+        || part.ends_with(['.', ' '])
+        || part
+            .chars()
+            .any(|c| c.is_control() || r#"\:<>"|?*"#.contains(c))
+    {
+        return false;
+    }
+    let stem = part
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(' ');
+    if ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+        .iter()
+        .any(|name| stem.eq_ignore_ascii_case(name))
+    {
+        return false;
+    }
+    !stem.get(..3).is_some_and(|prefix| {
+        (prefix.eq_ignore_ascii_case("COM") || prefix.eq_ignore_ascii_case("LPT"))
+            && (matches!(&stem.as_bytes()[3..], [b'0'..=b'9'])
+                || matches!(&stem[3..], "¹" | "²" | "³"))
+    })
 }
 
 pub(crate) fn hash_file(path: &Path) -> std::io::Result<String> {
@@ -518,4 +563,64 @@ pub(crate) fn copy_hashed(source: &Path, target: &Path) -> Result<String, CopyEr
     }
     to.sync_all().map_err(CopyError::Write)?;
     Ok(hex(&hasher.finalize()))
+}
+
+#[cfg(test)]
+mod restore_tests {
+    use super::*;
+
+    #[test]
+    fn staged_restore_does_not_launch_background_inventory() {
+        use crate::library::recovery::SCANS_STARTED;
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.sqlite");
+        drop(store::create_db(&source, "source").unwrap());
+        let stage = dir.path().join("stage");
+        let before = SCANS_STARTED.get();
+        let info = Library::restore_at(
+            &source,
+            &stage,
+            "restored",
+            &RestoreProvenance {
+                old_library_id: "old".into(),
+                backup_id: "backup".into(),
+                restored_at: 1,
+            },
+            &mut |_, _| unreachable!(),
+        )
+        .unwrap();
+        assert_eq!(SCANS_STARTED.get(), before);
+        assert_eq!(info.name, "restored");
+        std::fs::remove_dir_all(stage).unwrap();
+    }
+
+    #[test]
+    fn backup_keys_are_portable_original_paths() {
+        assert!(snapshot_key("a"));
+        assert!(snapshot_key("file.png"));
+        assert!(!safe_key("a"));
+        assert!(snapshot_key("originals/ab/file.png"));
+        for key in [
+            "library.sqlite",
+            "LIBRARY.SQLITE-wal",
+            ".import.lock",
+            "CACHE",
+            "other/file.png",
+            "NUL",
+            "../a",
+            "originals",
+            "originals/../library.sqlite",
+            r"originals/..\file",
+            "originals/a:stream",
+            "originals/a.",
+            "originals/nul.png",
+            "originals/COM1.txt",
+            "originals/LPT².png",
+            "originals/con .jpg",
+            "originals//file",
+            "originals/file ",
+        ] {
+            assert!(!snapshot_key(key), "{key}");
+        }
+    }
 }

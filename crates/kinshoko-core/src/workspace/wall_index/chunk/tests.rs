@@ -65,4 +65,14 @@ fn offline_reads_each_bucket_using_its_own_format_and_digest() {
         rows.iter()
             .all(|i| i.effective_rating() == Some(ContentRating::Explicit))
     );
+
+    // A rewritten root invalidates the stored proof. Individual digests alone
+    // cannot establish the newest-first ordering required by the inventory.
+    root.chunks.reverse();
+    db.execute(
+        "UPDATE provider_facts SET images=?1",
+        [serde_json::to_string(&root).unwrap()],
+    )
+    .unwrap();
+    assert!(offline(&db, "lib").is_err());
 }

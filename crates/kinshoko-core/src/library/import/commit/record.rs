@@ -25,7 +25,13 @@ pub(super) fn write_record(
 ) -> Result<(ImportOutcome, Option<i64>), Error> {
     save::validate_folder(tx, &r.destination)?;
     let now = now_ms();
-    if r.respects_deletion() && skip_deleted(tx, &r.sha)? {
+    // The batch already resolved all live and trashed copies under BEGIN IMMEDIATE.
+    if r.respects_deletion()
+        && existing.is_none()
+        && tx
+            .prepare_cached("SELECT 1 FROM eagle_deleted_content WHERE sha256 = ?1")?
+            .exists([&r.sha])?
+    {
         // pending 留给调用方撤回；中断时由下次打开资料库的对账撤回。
         return Ok((ImportOutcome::SkippedDeleted, None));
     }

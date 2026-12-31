@@ -243,11 +243,14 @@ mod tests {
             .build(mock_context(noop_assets()))
             .unwrap();
         let mut wakes = 0;
-        forward_launch(app.handle(), &args, |app| {
+        forward_launch(app.handle(), &args, dir.path(), |app| {
             wakes += 1;
-            assert_eq!(backup::take_opened_files(app.state()), ["a.ksk", "b.KSK"]);
+            assert_eq!(
+                backup::take_opened_files(app.state()),
+                ["a.ksk", "b.KSK"].map(|name| dir.path().join(name).to_str().unwrap().to_owned())
+            );
         });
-        forward_launch(app.handle(), &args[..1], |app| {
+        forward_launch(app.handle(), &args[..1], dir.path(), |app| {
             wakes += 1;
             assert!(backup::take_opened_files(app.state()).is_empty());
         });

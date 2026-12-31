@@ -245,7 +245,9 @@ fn slot_message(hwnd: HWND, data: &SlotData, msg: u32, wp: WPARAM, lp: LPARAM) -
             if !buttons_held(wp.0) {
                 data.mouse_pressed.set(false);
                 // SAFETY：释放本线程的捕获；随后的 WM_CAPTURECHANGED 因 `mouse_pressed` 已清掉不报取消。
-                let _ = unsafe { ReleaseCapture() };
+                if holds_capture(hwnd) {
+                    let _ = unsafe { ReleaseCapture() };
+                }
                 post_host(WM_RETIRE, 0);
             }
             pointer(data, PointerKind::Mouse, at, PointerEvent::Up(button));

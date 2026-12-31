@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { KeyboardEvent, MouseEvent, MutableRefObject } from "react";
-import { keymapRegistry } from "../../keymap/registry";
+import { escapeKey, isImeComposing, keymapRegistry } from "../../keymap/registry";
 import { isMenuKey, openMenuAt } from "../../ui/menuKey";
 import type { Positions } from "./wallPages";
 import {
@@ -11,6 +11,7 @@ import {
   clickSelection,
   emptySelectionModel,
   selectAllSelection,
+  singleSelection,
   type SelectionModel,
 } from "../../ui/selectionModel";
 import type { Press } from "./doubleClick";
@@ -86,7 +87,7 @@ export function useWallInteractions<T extends WallItem>({
   selection: WallSelectionConfig<T> | undefined;
   suspended: WallSuspension;
   margin: number;
-  syncMount: (el: HTMLElement) => void;
+  syncMount: (el: HTMLElement) => boolean;
   prepareReflow: (keepScheduled?: boolean) => void;
   holdForDoubleClick: () => void;
   onContainerKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void;
@@ -113,19 +114,31 @@ export function useWallInteractions<T extends WallItem>({
     state.returnFocusToWall = suspended === true;
   }, [suspended, interactionRef, viewportRef]);
 
+  // A virtual target may appear only in the commit scheduled by syncMount.
+  const retryFocus = useRef<string | null>(null);
   useLayoutEffect(() => {
     const state = interactionRef.current;
-    const id = state.returnTo;
-    const el = scrollerRef.current;
-    if (!id || !el) return;
+    const retry = retryFocus.current;
+    retryFocus.current = null;
+    const id = state.returnTo ?? retry;
     state.returnTo = null;
+    const el = scrollerRef.current;
+    if (!id || !el || suspended || el.closest("[inert],[hidden]")) return;
     const i = position.get(id);
     const box = i === undefined ? undefined : layout.boxes[i];
-    if (box && el.clientHeight > 0 && (box.y + box.h <= el.scrollTop || box.y >= el.scrollTop + el.clientHeight)) {
+    if (!box) return;
+    if (retry === id) {
+      const { activeElement, body } = el.ownerDocument;
+      if (activeElement !== body && activeElement !== el) return;
+    } else if (el.clientHeight > 0 && (box.y + box.h <= el.scrollTop || box.y >= el.scrollTop + el.clientHeight)) {
       el.scrollTop = Math.max(0, box.y - Math.max(0, (el.clientHeight - box.h) / 2));
-      syncMount(el);
+      if (syncMount(el)) retryFocus.current = id;
     }
-    findWallItem(el, id)?.focus({ preventScroll: true });
+    const node = findWallItem(el, id);
+    if (node) {
+      retryFocus.current = null;
+      node.focus({ preventScroll: true });
+    }
   });
 
   const liveRef = useRef({
@@ -255,7 +268,10 @@ export function useWallInteractions<T extends WallItem>({
         if (anchor === undefined) state.selectionModel = anchorSelection(state.selectionModel, id);
         return;
       }
-      const next = clickSelection(state.selectionModel, curIds, sel.selected, id, e);
+      const next =
+        target !== undefined && !e.shiftKey && !additive
+          ? singleSelection(state.selectionModel, id)
+          : clickSelection(state.selectionModel, curIds, sel.selected, id, e);
       state.selectionModel = next.model;
       apply(next.selected);
     },
@@ -372,13 +388,14 @@ export function useWallInteractions<T extends WallItem>({
       else selectById(id, e);
     },
     itemKeyDown(id, e) {
+      if (e.defaultPrevented || isImeComposing(e.nativeEvent)) return;
       const { selection: sel, ids: curIds, items, layout: curLayout, position: curPos } = liveRef.current;
       const index = curPos.get(id);
       const item = index === undefined ? undefined : items[index];
       if (!sel || !item) return;
       if (e.key === "Enter") {
         e.preventDefault();
-        activateById(id);
+        if (!e.repeat) activateById(id);
         return;
       }
       if (e.key === " ") {
@@ -507,7 +524,7 @@ export function useWallInteractions<T extends WallItem>({
       const atId = at?.dataset.wallItem ?? at?.dataset.wallControl ?? "";
       const inTray = curTrayIds.size > 0 && curTrayIds.has(atId);
       if (unmodified && e.key === "Escape" && curTray && curTrayIds.size) {
-        e.preventDefault();
+        if (!escapeKey(e, e.currentTarget) || e.repeat) return;
         if (!dropTraySelection()) {
           prepareTrayClose();
           curTray.onClose();

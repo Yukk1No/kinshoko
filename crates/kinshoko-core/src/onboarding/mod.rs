@@ -99,6 +99,13 @@ impl GuideState {
     }
 
     pub fn with_existing_library(self) -> Self {
+        // Automatic migration must not replace a status written by a newer guide.
+        if matches!(
+            self.steps.get(&StoredId::Known(GuideStep::AddFirstLibrary)),
+            Some(StoredStatus::Unknown(_))
+        ) {
+            return self;
+        }
         self.skip(GuideStep::AddFirstLibrary)
     }
 

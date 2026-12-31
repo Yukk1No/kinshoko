@@ -141,10 +141,12 @@ impl Library {
     /// 单张参考图的详情。
     pub fn image(&self, image_id: &str) -> Result<ImageDetail, Error> {
         crate::capture_move::barrier::read(&self.inner.info.id, || {
-            let conn = self.inner.readers.get();
+            // Visibility and all detail queries must see the same rating and notes.
+            let mut conn = self.inner.readers.get();
+            let tx = conn.transaction()?;
             let lens = self.inner.lens_filter();
-            lens::require_visible(&conn, &lens, image_id)?;
-            edit::detail(&conn, &lens, image_id)
+            lens::require_visible(&tx, &lens, image_id)?;
+            edit::detail(&tx, &lens, image_id)
         })
     }
 

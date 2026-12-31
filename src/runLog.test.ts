@@ -62,6 +62,45 @@ it("界面无从提示的失败记一条警告：命令失败只记错误代码�
   ]);
 });
 
+function unreadable(): never {
+  throw new Error("private.png");
+}
+
+it.each([
+  ["没有原型", () => Object.create(null)],
+  ["toString 抛错", () => ({ toString: unreadable })],
+  ["message 读取失败", () => Object.defineProperty(new Error(), "message", { get: unreadable })],
+  ["原型读取失败", () => new Proxy({}, { getPrototypeOf: unreadable })],
+  [
+    "命令错误代码不是字符串",
+    () => Object.assign(new CommandFailure({ code: "pinClosed" }), { code: Object.create(null) }),
+  ],
+] as const)("警告原因%s 时只记一条固定警告，不打断调用方", (_, makeReason) => {
+  const calls = backend();
+  const reason = makeReason();
+  expect(() => logFailure("listen", reason)).not.toThrow();
+  expect(calls()).toEqual([{ level: "warn", message: "listen: unknown error" }]);
+});
+
+it("警告脱敏时不把自定义错误名或路径发给后端", () => {
+  const calls = backend();
+  const error = Object.assign(new Error("open /home/artist/sketch.png"), { name: "private.png" });
+  logFailure("listen", error);
+  expect(calls()).toEqual([{ level: "warn", message: "listen: Error [redacted]" }]);
+});
+
+it("警告保留首行、React 编号和长度上限", () => {
+  const calls = backend();
+  logFailure("listen", "  plugin   gone\nmore");
+  logFailure("listen", new Error("Minified React error #418; visit https://react.dev/errors/418"));
+  logFailure("listen", "x".repeat(241));
+  expect(calls()).toEqual([
+    { level: "warn", message: "listen: plugin gone" },
+    { level: "warn", message: "listen: Minified React error #418" },
+    { level: "warn", message: `listen: ${"x".repeat(240)}...` },
+  ]);
+});
+
 it("渲染日志只接受已有区域，未知值每次都降级为固定事件", () => {
   const calls = backend();
   const surfaces = [

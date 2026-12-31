@@ -41,9 +41,10 @@ pub(in crate::library) fn set_tag_approx(
         return Err(Error::SameTag);
     }
     let (a, b) = (a.to_owned(), b.to_owned());
+    let safe = inner.safe();
     write(inner, Vec::new(), move |tx, _| {
-        require_tag(tx, &a)?;
-        require_tag(tx, &b)?;
+        require_visible_tag(tx, safe, &a)?;
+        require_visible_tag(tx, safe, &b)?;
         delete_pair(tx, &a, &b)?;
         tx.execute(
             "INSERT INTO personal_approx (tag_a, tag_b, relation, decided_at)
@@ -56,7 +57,12 @@ pub(in crate::library) fn set_tag_approx(
 
 pub(in crate::library) fn remove_tag_approx(inner: &Inner, a: &str, b: &str) -> Result<(), Error> {
     let (a, b) = (a.to_owned(), b.to_owned());
-    write(inner, Vec::new(), move |tx, _| delete_pair(tx, &a, &b))
+    let safe = inner.safe();
+    write(inner, Vec::new(), move |tx, _| {
+        require_visible_tag(tx, safe, &a)?;
+        require_visible_tag(tx, safe, &b)?;
+        delete_pair(tx, &a, &b)
+    })
 }
 
 /// 个人近似对应表的全部条目，最近记下的在前。

@@ -15,7 +15,8 @@ const SCHEMA: &str = "
     CREATE INDEX IF NOT EXISTS segment_level ON segment(level);
     CREATE TABLE IF NOT EXISTS entry(key TEXT PRIMARY KEY, generation TEXT NOT NULL, pos INTEGER NOT NULL, bytes INTEGER NOT NULL, used INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS entry_generation ON entry(generation);
-    CREATE INDEX IF NOT EXISTS entry_use ON entry(used);
+    DROP INDEX IF EXISTS entry_use;
+    CREATE INDEX IF NOT EXISTS entry_use_key ON entry(used,key);
     CREATE TABLE IF NOT EXISTS retired(id TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS compact(id TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS usage(total INTEGER NOT NULL);
@@ -153,7 +154,8 @@ impl MediaCachePack {
         let tx = db.transaction().map_err(sql)?;
         // The file identifies its layout. A DDL change (including a lost
         // accounting trigger) changes SQLite's schema cookie and rechecks it.
-        const PACK_LAYOUT: i32 = 0x4b4d5031; // KMP1
+        // KMP1 can have a matching cookie but only an index on used.
+        const PACK_LAYOUT: i32 = 0x4b4d5032; // KMP2
         let initialized: bool = tx
             .query_row(
                 "SELECT application_id=?1 AND user_version=schema_version

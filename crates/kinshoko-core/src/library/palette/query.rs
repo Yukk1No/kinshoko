@@ -262,11 +262,20 @@ fn distance_score(targets: &[Target], row: &CompactPaletteRow) -> Option<f32> {
     if (row.searchable.count_ones() as usize) < targets.len() {
         return None;
     }
+    let slot_score =
+        |target: &Target, i: usize| worth(target.fit(Oklab::from_fixed(row.lab[i])), row.weight[i]);
+    if let [target] = targets {
+        let best = row
+            .indices()
+            .map(|i| slot_score(target, i))
+            .fold(0.0, f32::max);
+        return (best > 0.0).then_some(best);
+    }
     // 每种颜色先整行算完；大多数图在第一种颜色就落空，到不了后面的分配。
     let mut worths = [[0f32; SLOTS]; SLOTS];
     for (target, worths) in targets.iter().zip(&mut worths) {
         for i in row.indices() {
-            worths[i] = worth(target.fit(Oklab::from_fixed(row.lab[i])), row.weight[i]);
+            worths[i] = slot_score(target, i);
         }
         if worths.iter().all(|&worth| worth == 0.0) {
             return None;

@@ -44,6 +44,19 @@ beforeEach(() => {
 });
 
 describe("PixivWall 滚动性能与边沿触发", () => {
+  it("announces a final size only when the feed finishes, even if loading is paused", () => {
+    const sections = [{ key: "rec", works: [makeWork(1), makeWork(2)] }];
+    const status = { loading: false, done: false, failed: null, retry: vi.fn(), empty: false };
+    const view = render(<PixivWall sections={sections} safe={false} status={status} />);
+    const option = screen.getAllByRole("option")[1];
+    expect(option.getAttribute("aria-posinset")).toBe("2");
+    expect(option.getAttribute("aria-setsize")).toBe("-1");
+    view.rerender(
+      <PixivWall sections={sections} safe={false} status={{ ...status, done: true }} onNearEnd={vi.fn()} />,
+    );
+    expect(option.getAttribute("aria-setsize")).toBe("2");
+  });
+
   it("列表缩短把滚动位置夹回顶部时同步挂载窗口", () => {
     const longSections: WallSection[] = [
       { key: "first", works: Array.from({ length: 24 }, (_, i) => makeWork(i + 1)) },

@@ -141,12 +141,20 @@ it("张数和来源按钮只拦截自身激活键，整页快捷键继续冒泡"
 it("点张数在原位打开托盘，各页按页序排进去；托盘里的页不带张数，也不带页码", async () => {
   render(<Harness />);
   await screen.findAllByRole("option");
+  const last = () => card("b")!;
+  expect(last().getAttribute("aria-posinset")).toBe("3");
+  expect(last().getAttribute("aria-setsize")).toBe("3");
   fireEvent.click(count());
   expect(tray()).not.toBeNull();
   expect(shownIds()).toEqual(["a", "p0", "p1", "p2", "b"]);
+  expect(last().getAttribute("aria-posinset")).toBe("5");
+  expect(last().getAttribute("aria-setsize")).toBe("5");
   expect(card("p0")!.querySelector(".stack-sheet")).toBeNull();
   expect(document.querySelector(".card-count")).toBeNull();
   expect(document.querySelector(".card-page")).toBeNull();
+  fireEvent.keyDown(last(), { key: "Escape" });
+  expect(last().getAttribute("aria-posinset")).toBe("3");
+  expect(last().getAttribute("aria-setsize")).toBe("3");
 });
 
 it("单击一摞选中整摞；再单击、双击或回车打开托盘，不进查看器", async () => {

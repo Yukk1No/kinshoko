@@ -37,7 +37,7 @@ function setup(content = 1100, props: Partial<Parameters<typeof ScrollArea>[0]> 
   const root = view.container.querySelector<HTMLElement>(".k-scroll")!;
   const bar = root.querySelector<HTMLElement>(".k-scrollbar");
   const thumb = root.querySelector<HTMLElement>(".k-scrollbar-thumb");
-  return { root, viewport, bar, thumb };
+  return { root, viewport, bar, thumb, unmount: view.unmount };
 }
 
 beforeEach(() => {
@@ -325,4 +325,23 @@ describe("滚动区", () => {
     act(() => setMedia("(forced-colors: active)", true));
     expect(root.querySelector(".k-scrollbar")).toBeNull();
   });
+});
+
+it.each(["lostpointercapture", "pointercancel", "unmount"])("ends only the owning drag on %s", (end) => {
+  const { root, viewport, thumb, unmount } = setup();
+  const down = (pointerId: number) => fireEvent.pointerDown(thumb!, { pointerId, button: 0, clientY: 10 });
+  down(1);
+  down(2);
+  fireEvent.pointerMove(thumb!, { pointerId: 2, clientY: 41 });
+  expect(viewport.scrollTop).toBe(0);
+  fireEvent.pointerUp(thumb!, { pointerId: 2 });
+  expect(root.dataset.drag).toBe("");
+  fireEvent.pointerMove(thumb!, { pointerId: 1, clientY: 41 });
+  const top = viewport.scrollTop;
+  expect(top).toBeGreaterThan(0);
+  if (end === "unmount") unmount();
+  else fireEvent(thumb!, new PointerEvent(end, { pointerId: 1 }));
+  expect(root.dataset.drag).toBeUndefined();
+  fireEvent.pointerMove(thumb!, { pointerId: 1, clientY: 52 });
+  expect(viewport.scrollTop).toBe(top);
 });

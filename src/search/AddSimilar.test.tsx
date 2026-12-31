@@ -111,3 +111,15 @@ it("加相近标签时用原名或可见图库区分同名同数的候选，只�
   fireEvent.click(screen.getByRole("option", { name: /速写/ }));
   expect(onPick.mock.calls).toEqual([[tag("tail-b", "猫尾")]]);
 });
+
+it("keeps the newest candidate ID when an older same-name match arrives last", async () => {
+  const { startRead, input, onPick } = await setup();
+  const old = await startRead("a");
+  const current = await startRead("ab");
+  await act(async () => current.resolve([candidate("new", "abc")]));
+  await act(async () => old.resolve([candidate("old", "abc")]));
+  fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+  expect(onPick).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onPick.mock.calls).toEqual([[tag("new", "abc")]]);
+});

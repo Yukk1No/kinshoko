@@ -92,13 +92,19 @@ pub(super) fn preview(
     let ids = super::write::unique(ids);
     let safe_mode = inner.safe();
     let lens = lens::lens_filter(safe_mode);
-    let revision = {
+    let batches = super::write::batches(&ids)?;
+    let checked_revision = || -> Result<_, Error> {
         let mut conn = inner.readers.get();
         let tx = conn.transaction()?;
-        super::write::require_images(&tx, &super::write::batches(&ids)?, &lens, true)?;
-        trash_revision(&tx)?
+        super::write::require_images(&tx, &batches, &lens, true)?;
+        trash_revision(&tx)
     };
+    let revision = checked_revision()?;
     let groups = groups_using(inner, &ids, usage)?;
+    // Group lookup runs outside SQLite. Ratings can change without a trash revision.
+    if checked_revision()? != revision || inner.safe() != safe_mode {
+        return Err(Error::DeletePreviewStale);
+    }
     let token = Bound {
         library_id: &inner.info.id,
         image_ids: &ids,
@@ -118,7 +124,7 @@ pub(super) fn preview(
 pub(super) fn trash_ids(inner: &Inner) -> Result<Vec<String>, Error> {
     let lens = inner.lens_filter();
     let conn = inner.readers.get();
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT image.id FROM image WHERE image.deleted_at IS NOT NULL AND {lens}
              ORDER BY image.deleted_at, image.id"
     ))?;
@@ -167,7 +173,7 @@ pub(super) fn execute(
             return Err(Error::DeletePreviewStale);
         }
         super::write::require_images(tx, &batches, &lens, true)?;
-        super::capture_move::require_unreserved(tx, &deleted)?;
+        super::capture_move::require_unreserved_batches(tx, &batches)?;
         for batch in batches {
             remove_batch(tx, &batch, true)?;
         }
@@ -391,6 +397,41 @@ mod tests {
         assert_eq!(clear_after_commit(&library.inner).unwrap().len(), 1);
         assert_eq!(pending(), None);
         assert!(!root.join(blocked).exists());
+    }
+
+    #[test]
+    fn preview_drops_results_when_a_rating_seals_the_image_during_group_lookup() {
+        use crate::library::{ContentRating, ImageEdit, Library};
+
+        struct Groups<'a>(&'a Library);
+        impl ReferenceGroupUsage for Groups<'_> {
+            fn groups_using(
+                &self,
+                _: &str,
+                ids: &[String],
+            ) -> Result<Vec<GroupUsage>, crate::reference_groups::GroupError> {
+                self.0
+                    .edit_batch(
+                        ids,
+                        &[ImageEdit::SetRating {
+                            rating: ContentRating::Explicit,
+                        }],
+                    )
+                    .unwrap();
+                Ok(vec![])
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::create(&dir.path().join("lib"), "test").unwrap();
+        library.inner.write(|tx| {
+            tx.execute_batch("INSERT INTO image
+                (id,sha256,size,format,rel_path,width,height,orientation,original_name,imported_at,deleted_at)
+                VALUES ('a','hash-a',1,'png','a.png',1,1,1,'a',0,1)")?;
+            Ok(())
+        }).unwrap();
+        let preview = library.preview_empty_trash(&Groups(&library));
+        assert!(library.trash_ids().unwrap().is_empty());
+        assert!(matches!(preview, Err(Error::UnknownImage)));
     }
 
     #[test]

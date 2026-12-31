@@ -44,6 +44,11 @@ impl Namespace {
 }
 
 impl IntentV1 {
+    pub(super) fn shape(&self) -> Option<Frame> {
+        self.orientation
+            .or_else(|| self.frame.as_ref().map(|f| f.value))
+    }
+
     /// Revalidate even edited intents against the original query.
     pub fn draft(self, query: &str, tags: &[ScopedTag<'_>]) -> Result<SearchDraft, Error> {
         self.validate(query)?;
@@ -67,7 +72,7 @@ impl IntentV1 {
             exact: true,
             conditions: vec![],
         };
-        let mut prefer = vec![];
+        let mut prefer: Vec<ConditionInput> = vec![];
         let mut issues = vec![];
         for (group, g) in intent.groups.iter().enumerate() {
             let mut any = vec![];
@@ -97,7 +102,11 @@ impl IntentV1 {
                 negate: matches!(g.op, Operation::Exclude),
             };
             if matches!(g.op, Operation::Prefer) {
-                if !prefer.contains(&condition) {
+                // An OR group earns one vote regardless of alternative order.
+                if !prefer.iter().any(|prior| {
+                    prior.any.len() == condition.any.len()
+                        && prior.any.iter().all(|term| condition.any.contains(term))
+                }) {
                     prefer.push(condition)
                 }
             } else {
@@ -106,7 +115,9 @@ impl IntentV1 {
         }
         let ready = issues.is_empty()
             && intent.unresolved.is_empty()
-            && (!input.conditions.is_empty() || intent.colors.is_some() || intent.frame.is_some());
+            && (!input.conditions.is_empty()
+                || intent.colors.is_some()
+                || intent.shape().is_some());
         Ok(SearchDraft {
             intent,
             input: ready.then_some(input),
@@ -160,14 +171,57 @@ impl Colors {
 }
 
 impl Frame {
-    /// Use display dimensions, already corrected for EXIF by the library.
+    // Orientation is internal to library. Decode its public filter envelope once
+    // before scanning workspace cards, retaining the library's square tolerance.
+    pub(super) fn filter(self) -> Result<impl Fn(u32, u32) -> bool, Error> {
+        let input = json!({"conditions": [], "orientation": self});
+        let shape = crate::library::Library::decode_filter_input(&input.to_string())
+            .map_err(|_| Error::InvalidReply)?
+            .orientation
+            .ok_or(Error::InvalidReply)?;
+        Ok(move |width, height| shape.matches(width, height))
+    }
+
     pub fn matches(self, width: u32, height: u32) -> bool {
-        width > 0
-            && height > 0
-            && match self {
-                Frame::Portrait => width < height,
-                Frame::Landscape => width > height,
-                Frame::Square => width == height,
-            }
+        self.filter().is_ok_and(|matches| matches(width, height))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reordered_alternatives_do_not_double_weight_a_preference() {
+        let query = "clouds or rain";
+        let group = |names: [&str; 2]| Group {
+            op: Operation::Prefer,
+            quote: query.into(),
+            any: names
+                .map(|name| Term {
+                    ns: Namespace::General,
+                    name: name.into(),
+                })
+                .into(),
+        };
+        let intent = IntentV1 {
+            version: 1,
+            groups: vec![group(["rain", "clouds"]), group(["clouds", "rain"])],
+            colors: None,
+            frame: None,
+            orientation: None,
+            unresolved: vec![],
+        };
+        let tags = ["rain", "clouds"].map(|name| ScopedTag {
+            id: name,
+            names: vec![name],
+            namespace: TagNamespace::General,
+            visible: true,
+            rating: Some(ContentRating::General),
+        });
+        let draft = intent.draft(query, &tags).unwrap();
+        assert_eq!(draft.intent.groups.len(), 2);
+        assert_eq!(draft.prefer.len(), 1);
+        assert_eq!(draft.prefer[0].any.len(), 2);
     }
 }

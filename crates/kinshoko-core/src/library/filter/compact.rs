@@ -122,6 +122,10 @@ fn intersect<'a>(
     cache: &mut Masks<'a>,
 ) -> Result<(), Error> {
     for plan in plans {
+        // Even a negated disjunction can only remove candidates.
+        if members.iter().all(|&word| word == 0) {
+            break;
+        }
         let mut any = if plan.ranks == 0 {
             vec![0; members.len()]
         } else {
@@ -152,10 +156,15 @@ fn intersect<'a>(
             }
         }
         if !plan.folders.is_empty() {
-            let members = folder_tree_members("?1");
-            for folder in &plan.folders {
-                mark(conn, &members, [folder], index, &mut any)?;
-            }
+            let mut args = Vec::with_capacity(1);
+            let sql = folder_matches(&plan.folders, &mut args);
+            mark(
+                conn,
+                &sql,
+                rusqlite::params_from_iter(args),
+                index,
+                &mut any,
+            )?;
         }
         if !plan.collected.is_empty() {
             for (slot, (&mask, &time)) in index

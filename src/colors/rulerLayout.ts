@@ -98,7 +98,16 @@ export function nudged(hex: string, across: number, up: number): string {
   return washAt(reach.band, L + up * 0.03, (h + across * 4 + 360) % 360);
 }
 
-export type Frame = { index: number; role: Role; left: number; top: number; width: number; height: number };
+export type Frame = {
+  position: number;
+  wrapped: boolean;
+  index: number;
+  role: Role;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+};
 type Side = Marks & { list: Mark[]; detents: Mark[]; ridges: Ridge[] };
 export type Drawing = { hue: Side; grey: Side; frames: Frame[] };
 
@@ -152,7 +161,16 @@ export function drawing(layout: RulerLayout, search: ColorSearch, peek: Peek | n
     const near = peek?.own === index;
     add(p, on ? "on" : "set", index * 3 + 1, hex, { near, hot: near ? peek.side : 0 });
     for (const dx of lapsOf(layout, p))
-      out.frames.push({ index, role: p.role, left: p.left + dx, top: p.top, width: p.width, height: p.height });
+      out.frames.push({
+        position: layout[p.role].width ? Math.round((1000 * p.x) / layout[p.role].width) / 10 : 0,
+        wrapped: dx !== 0,
+        index,
+        role: p.role,
+        left: p.left + dx,
+        top: p.top,
+        width: p.width,
+        height: p.height,
+      });
   });
   if (peek && peek.own < 0) add(place(layout, peek.hex, search.tolerance), "ghost", 40, peek.hex);
   // 正在微调的画在最后，叠着也看得全

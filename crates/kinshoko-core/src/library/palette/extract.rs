@@ -196,6 +196,11 @@ impl Pixels {
             height: sample.average.height() as usize,
             all,
         };
+        // Unscaled samples clone the average. Every neighbourhood decision
+        // would write back exactly the RGB and coverage already stored.
+        if sample.points == sample.average {
+            return pixels;
+        }
         // 取到的原图像素与平均不是同一种颜色：这一块里混着几种颜色。细密的线条和网点
         // 每一格的平均都差不多，看上去是平的，只有这里看得出来。
         let mixed: Vec<bool> = sample

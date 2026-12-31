@@ -112,3 +112,22 @@ describe("预取队列", () => {
     expect(load).not.toHaveBeenCalledWith("later");
   });
 });
+
+it("retries failed URLs only on fresh demand and stops polling the limit after disposal", async () => {
+  const load = vi.fn(async (url: string) => {
+    if (url === "x") throw Error("offline");
+  });
+  const q = createPrefetcher({ load, concurrency: 1 });
+  const limited = vi.fn(() => false);
+  q.limitWhile(limited);
+  q.want(["x", "x", "y"]);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(load.mock.calls.flat()).toEqual(["x", "y"]);
+  q.want(["x", "y"]);
+  expect(load.mock.calls.flat()).toEqual(["x", "y", "x"]);
+  q.dispose();
+  limited.mockClear();
+  await Promise.resolve();
+  expect(limited).not.toHaveBeenCalled();
+});

@@ -90,6 +90,17 @@ describe("Windows installer prerequisites", () => {
     ]);
   });
 
+  it("discards partial and completed WebView2 downloads without changing the installer result", () => {
+    const install = template.match(/Function InstallWebView2([\s\S]*?)FunctionEnd/)[1];
+    const download = install.slice(0, install.indexOf("Goto install_webview2"));
+    expect(download).toContain("InitPluginsDir");
+    expect(download).toContain(String.raw`StrCpy $6 "$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe"`);
+    expect(download).toMatch(/NSISdl::download .*"\$6"[\s\S]*?\$\{Else\}\s+Delete "\$6"\s+DetailPrint .*\s+Return/);
+    expect(install).toMatch(
+      /ExecWait .*\$1\s+IfErrors 0 \+2\s+StrCpy \$1 1\s+!if .*downloadBootstrapper"\s+Delete "\$6"/,
+    );
+  });
+
   it("requires the Vite Chromium baseline even during /UPDATE", () => {
     const major = readFileSync("vite.config.ts", "utf8").match(/target: "chrome(\d+)"/)[1];
     expect(config.bundle.windows.minimumWebview2Version).toBe(major + ".0.0.0");

@@ -100,6 +100,14 @@ fn word(byte: u8) -> bool {
 
 fn recognize(input: &str, start: usize) -> Option<(DraftCondition, usize)> {
     let bytes = input.as_bytes();
+    // Do not read the fractional part of a decimal as a standalone rating.
+    if bytes[start].is_ascii_digit()
+        && start >= 2
+        && bytes[start - 1] == b'.'
+        && bytes[start - 2].is_ascii_digit()
+    {
+        return None;
+    }
     PHRASES
         .iter()
         .flat_map(|(condition, phrases)| phrases.iter().map(move |s| (*condition, *s)))
@@ -155,4 +163,14 @@ impl DraftCondition {
             _ => None,
         }
     }
+}
+
+#[test]
+fn decimal_ratings_do_not_turn_into_whole_star_suggestions() {
+    let draft = Library::parse_filter_draft("4.5 stars 3.4+ stars 4.5\u{661f} 5 stars.");
+    assert_eq!(draft.conditions, [DraftCondition::Stars(5)]);
+    assert_eq!(
+        draft.keywords,
+        ["4.5", "stars", "3.4+", "stars", "4.5\u{661f}", "."]
+    );
 }

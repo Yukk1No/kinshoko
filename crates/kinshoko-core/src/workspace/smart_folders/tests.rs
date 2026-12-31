@@ -1005,3 +1005,20 @@ fn counts_reject_safe_mode_round_trip_during_matching() {
         Err(WorkspaceLensError::LensStale(_))
     ));
 }
+
+#[test]
+fn counts_reject_approximation_change_during_matching() {
+    let (_dir, session, library, _) = count_fixture();
+    let other = session.clone();
+    BEFORE_MATCH.replace(Some(Box::new(move || {
+        other
+            .with_workspace_resources(|workspace, _, _| {
+                workspace.use_smart_folder_approx(BuiltinApproxTable::default());
+                Ok(())
+            })
+            .unwrap();
+    })));
+    let count = || session.smart_folder_counts(&library.info().id, false);
+    assert!(matches!(count(), Err(WorkspaceLensError::CursorExpired)));
+    assert_eq!(count().unwrap()[0].count, 1);
+}

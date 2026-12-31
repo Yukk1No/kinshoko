@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Library } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { DialogShell } from "../ui/DialogShell";
@@ -36,9 +36,14 @@ export function ShareExportDialog({
   const [includeSourceLinks, setIncludeSourceLinks] = useState(true);
   const [transferError, setError] = useState<string | null>(null);
   const error = transferError ?? (previewError ? readError : null);
-  const { busy, run, cancelButton, view } = useShareTransfer("export", setError);
+  const submitting = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const { run, cancelButton, view } = useShareTransfer("export", setError);
 
   const start = async () => {
+    if (submitting.current) return;
+    submitting.current = true;
+    setBusy(true);
     setError(null);
     try {
       const path = await pickShareExportPath(libraryName);
@@ -49,6 +54,9 @@ export function ShareExportDialog({
       });
     } catch (e) {
       setError(errorText(e));
+    } finally {
+      submitting.current = false;
+      setBusy(false);
     }
   };
   // 用到备注或来源链接的智能文件夹，取消对应的勾选后整个不带（包括通过范围引用它们的行）。
@@ -73,7 +81,7 @@ export function ShareExportDialog({
         <>
           <span className="k-grow" />
           {cancelButton ?? (
-            <button type="button" className="k-btn is-quiet" onClick={onClose}>
+            <button type="button" className="k-btn is-quiet" disabled={busy} onClick={onClose}>
               <span className="k-label">{t("cancel")}</span>
             </button>
           )}

@@ -170,20 +170,34 @@ fn token(form: &[(&str, &str)]) -> Result<Session, AuthError> {
 }
 
 fn session(v: &Value) -> Result<Session, AuthError> {
-    let access_token = v["access_token"].as_str().ok_or(AuthError::Unreadable)?;
-    let refresh_token = v["refresh_token"].as_str().ok_or(AuthError::Unreadable)?;
-    let expires_in = v["expires_in"].as_u64().unwrap_or(3600);
+    let token = |key: &str| {
+        v[key]
+            .as_str()
+            .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic()))
+            .ok_or(AuthError::Unreadable)
+    };
+    let expires_in = match v.get("expires_in") {
+        None => 3600,
+        Some(value) => value
+            .as_u64()
+            .filter(|n| *n > 0)
+            .ok_or(AuthError::Unreadable)?,
+    };
     let user = &v["user"];
+    let user_id = match &user["id"] {
+        Value::Number(n) => n.as_u64().filter(|id| *id > 0).map(|id| id.to_string()),
+        Value::String(s) => super::normalize_user_id(s),
+        _ => None,
+    }
+    .ok_or(AuthError::Unreadable)?;
     Ok(Session {
-        access_token: access_token.to_owned(),
-        expires_at: SystemTime::now() + Duration::from_secs(expires_in),
-        refresh_token: refresh_token.to_owned(),
+        access_token: token("access_token")?.to_owned(),
+        expires_at: SystemTime::now()
+            .checked_add(Duration::from_secs(expires_in))
+            .ok_or(AuthError::Unreadable)?,
+        refresh_token: token("refresh_token")?.to_owned(),
         account: Account {
-            user_id: match &user["id"] {
-                Value::Number(n) => n.to_string(),
-                Value::String(s) => s.clone(),
-                _ => String::new(),
-            },
+            user_id,
             name: user["name"].as_str().unwrap_or_default().to_owned(),
             explicit_allowed: user["x_restrict"].as_i64().unwrap_or(0) > 0,
             avatar: user["profile_image_urls"]["px_170x170"]
@@ -222,6 +236,27 @@ mod tests {
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(request.verifier.as_bytes()));
         assert!(url.contains(&format!("code_challenge={challenge}&")));
         assert_ne!(request.verifier, LoginRequest::new().verifier);
+    }
+
+    #[test]
+    fn invalid_session_fields_are_rejected_before_replacing_credentials() {
+        for (field, value) in [
+            ("access_token", serde_json::json!(" ")),
+            ("refresh_token", serde_json::json!("")),
+            ("user", serde_json::json!({"id": "0"})),
+            ("expires_in", serde_json::json!(0)),
+            ("expires_in", serde_json::json!(-1)),
+            ("expires_in", serde_json::json!(u64::MAX)),
+        ] {
+            let mut body = serde_json::json!({
+                "access_token": "a", "refresh_token": "r", "user": {"id": 1}
+            });
+            body[field] = value;
+            assert!(
+                matches!(session(&body), Err(AuthError::Unreadable)),
+                "{field}"
+            );
+        }
     }
 
     #[test]

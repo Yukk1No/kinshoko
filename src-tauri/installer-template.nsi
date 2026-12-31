@@ -547,17 +547,18 @@ FunctionEnd
 Function InstallWebView2
   StrCpy $1 1
   !if "${INSTALLWEBVIEW2MODE}" == "downloadBootstrapper"
-    Delete "$TEMP\MicrosoftEdgeWebview2Setup.exe"
+    InitPluginsDir
+    StrCpy $6 "$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe"
     DetailPrint "$(webview2Downloading)"
-    NSISdl::download "https://go.microsoft.com/fwlink/p/?LinkId=2124703" "$TEMP\MicrosoftEdgeWebview2Setup.exe"
+    NSISdl::download "https://go.microsoft.com/fwlink/p/?LinkId=2124703" "$6"
     Pop $0
     ${If} $0 == "success"
       DetailPrint "$(webview2DownloadSuccess)"
     ${Else}
+      Delete "$6"
       DetailPrint "$(webview2DownloadError)"
       Return
     ${EndIf}
-    StrCpy $6 "$TEMP\MicrosoftEdgeWebview2Setup.exe"
     Goto install_webview2
   !endif
 
@@ -585,6 +586,10 @@ Function InstallWebView2
   ExecWait '"$6" ${WEBVIEW2INSTALLERARGS} /install' $1
   IfErrors 0 +2
     StrCpy $1 1
+  !if "${INSTALLWEBVIEW2MODE}" == "downloadBootstrapper"
+    Delete "$6"
+    ClearErrors
+  !endif
 FunctionEnd
 
 Function UpdateWebView2

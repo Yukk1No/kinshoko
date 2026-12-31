@@ -12,6 +12,7 @@ const PARALLEL = 6;
 
 /** 同一份图集重开只短等缺页，避免坏图每次都耗尽首次测量预算。 */
 const RETRY_MS = 500;
+const BATCH_SETTLED = Symbol("batch settled");
 const MAX_WORKS = 128;
 
 type Measurement = {
@@ -116,8 +117,8 @@ export async function measurePreview(id: string, preview: string, signal: AbortS
     if (probe.wanted.size || pending.get(key) !== probe) return;
     pending.delete(key);
     urgent.delete(probe);
-    // Drop queued work immediately. Allow an in-flight load to finish in this turn only.
-    if (queue.delete(probe)) probe.resolve(null);
+    // Only a manual dismissal can reuse an in-flight result from this turn.
+    if (queue.delete(probe) || signal.reason === BATCH_SETTLED) probe.resolve(null);
     else if (signal.aborted) window.setTimeout(probe.resolve, 0, null);
   };
   signal.addEventListener("abort", release, { once: true });
@@ -179,7 +180,7 @@ export function measurePageSizes(work: PixivWork, signal?: AbortSignal): Promise
     window.clearTimeout(timer);
     settled = true;
     entry.finished = !controller.signal.aborted;
-    controller.abort();
+    controller.abort(BATCH_SETTLED);
     consumers.clear();
     entry.pending = undefined;
     const sizes = [first, ...previews.map((preview) => byPreview.get(preview) ?? first)];

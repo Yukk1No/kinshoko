@@ -1,0 +1,58 @@
+[
+  {
+    "id": "H10-01",
+    "branch": "fix/h10-anchor",
+    "title": "阻止坏掉的滚动位置触发整库追读",
+    "write_paths": [
+      "src/wall/core/useWallViewport.ts",
+      "src/wall/Wall.workspace-anchor.test.tsx"
+    ],
+    "verify_cmd": "npm run check -- src/wall/Wall.workspace-anchor.test.tsx src/wall/core/boundary.test.ts && npm run check",
+    "prompt": "你是 Yukk1No/kinshoko 的独立 persistent worker H10-01。任务「阻止坏掉的滚动位置触发整库追读」。北京时间 2026-12-31 07:50 (+08:00) 硬截止，包含 commit、push 和 Ready PR。07:26 起跑，目标 15–20 分钟交卷，尽早给全量检查留时间。\n在独立干净工作区 git fetch origin main && git switch -c fix/h10-anchor origin/main。读 AGENTS.md 和 docs/agents/cross-entry-checklist.md；核查开放 PR 和可用的 kinshoko Board，记录不可见的锁。若已修复或有同路径在写，报告证据，不重复提交。只允许改 src/wall/core/useWallViewport.ts、src/wall/Wall.workspace-anchor.test.tsx，含测试；不改依赖、锁文件、生成物、设计、样式或界面文案，不派子任务。依赖缺失用 npm ci。\n目标是重开万图文件夹时，格式错误的位置与没记位置有相同的首屏请求数。读 src/wall/useWallPages.ts 的追页条件和 src/wall/core/layout.ts 的 Anchor。用 Wall.workspace-anchor 现有 key、props、batch、replies，存入字符串 '{}'，返回 batch(0) 后断言只有一次请求且首屏已交付，旧代码会等下一页。只在 loadStoredAnchor 将 JSON 当 unknown 校验，非数组对象、非空字符串 id、有限数字 delta 才可用，保留负数、小数及 ID 原值。补测字符串偏移、缺字段、非有限值（原始 JSON 1e400）、存储异常、有效深层位置。不要主动删键、改键格式、追页策略或安全模式。核对创建视口、切换键、discardStoredAnchor 比较删除、useFolderJump 保存/回滚四条读取路径，保留后写入的新位置。\n先加失败测试并运行 npm run check -- src/wall/Wall.workspace-anchor.test.tsx src/wall/core/boundary.test.ts，记下失败断言或未处理错误，再做最小修复。完成后在仓库根目录执行 npm run check -- src/wall/Wall.workspace-anchor.test.tsx src/wall/core/boundary.test.ts && npm run check，以退出码和实际用例数为准，禁止跳测或削弱断言。git diff --check 并核对 git status --short，只暂存白名单，复核暂存差异。检查通过后 commit，git push -u origin fix/h10-anchor，向 main 开非草稿 Ready PR「阻止坏掉的滚动位置触发整库追读」，不合并。PR 写明复现、修复、已核对入口数/总数、遗漏与刻意差异、验证结果及回滚影响。交回 PR URL、SHA、写集和检查状态，CI 未结束单列；遇真实阻塞或到点如实交代未完成项，不越界或宣称假绿。"
+  },
+  {
+    "id": "H10-02",
+    "branch": "fix/h10-history",
+    "title": "清空最近搜索失败时不再误报成功",
+    "write_paths": [
+      "src/pixiv/compass/searchHistory.ts",
+      "src/pixiv/compass/searchHistory.test.ts",
+      "src/pixiv/compass/CompassSearch.recent.test.tsx"
+    ],
+    "verify_cmd": "npm run check -- src/pixiv/compass/searchHistory.test.ts src/pixiv/compass/CompassSearch.recent.test.tsx && npm run check",
+    "prompt": "你是 Yukk1No/kinshoko 的独立 persistent worker H10-02。任务「清空最近搜索失败时不再误报成功」。北京时间 2026-12-31 07:50 (+08:00) 硬截止，包含 commit、push 和 Ready PR。07:26 起跑，目标 15–20 分钟交卷，尽早给全量检查留时间。\n在独立干净工作区 git fetch origin main && git switch -c fix/h10-history origin/main。读 AGENTS.md 和 docs/agents/cross-entry-checklist.md；核查开放 PR 和可用的 kinshoko Board，记录不可见的锁。若已修复或有同路径在写，报告证据，不重复提交。只允许改 src/pixiv/compass/searchHistory.ts、src/pixiv/compass/searchHistory.test.ts、src/pixiv/compass/CompassSearch.recent.test.tsx，含测试；不改依赖、锁文件、生成物、设计、样式或界面文案，不派子任务。依赖缺失用 npm ci。\n目标是清空失败不返回可撤销记录，也不触发已有的成功提示。读 CompassSearch.tsx 的 clearAll 空数组短路和 useHoldSweep。先记一条作品词，模拟 Storage.prototype.removeItem 只在目标键抛错，断言 clearSearches() 返回 []、原记录仍在，当前会返回一条。让内部 save 明确反馈写入结果，清空成功才返回原列表，保留原有通知、缓存、对外类型和存储不可用时搜索可用的行为。复用已有长按测试，失败后列表仍在且没有成功/撤销，恢复存储后再次清空可撤销；覆盖同词作品与画师、撤销前新搜词、上限和去重。每例恢复 mock 和计时器。清空只有长按到底一个调用点，短按单删、记词、撤销合并沿用原规则。不加文案、提示或新状态，不改组件。\n先加失败测试并运行 npm run check -- src/pixiv/compass/searchHistory.test.ts src/pixiv/compass/CompassSearch.recent.test.tsx，记下失败断言或未处理错误，再做最小修复。完成后在仓库根目录执行 npm run check -- src/pixiv/compass/searchHistory.test.ts src/pixiv/compass/CompassSearch.recent.test.tsx && npm run check，以退出码和实际用例数为准，禁止跳测或削弱断言。git diff --check 并核对 git status --short，只暂存白名单，复核暂存差异。检查通过后 commit，git push -u origin fix/h10-history，向 main 开非草稿 Ready PR「清空最近搜索失败时不再误报成功」，不合并。PR 写明复现、修复、已核对入口数/总数、遗漏与刻意差异、验证结果及回滚影响。交回 PR URL、SHA、写集和检查状态，CI 未结束单列；遇真实阻塞或到点如实交代未完成项，不越界或宣称假绿。"
+  },
+  {
+    "id": "H10-03",
+    "branch": "fix/h10-progress",
+    "title": "大文件差一个字节时进度仍低于 100%",
+    "write_paths": [
+      "src/i18n/format.ts",
+      "src/i18n/format.test.ts"
+    ],
+    "verify_cmd": "npm run check -- src/i18n/format.test.ts && npm run check",
+    "prompt": "你是 Yukk1No/kinshoko 的独立 persistent worker H10-03。任务「大文件差一个字节时进度仍低于 100%」。北京时间 2026-12-31 07:50 (+08:00) 硬截止，包含 commit、push 和 Ready PR。07:26 起跑，目标 15–20 分钟交卷，尽早给全量检查留时间。\n在独立干净工作区 git fetch origin main && git switch -c fix/h10-progress origin/main。读 AGENTS.md 和 docs/agents/cross-entry-checklist.md；核查开放 PR 和可用的 kinshoko Board，记录不可见的锁。若已修复或有同路径在写，报告证据，不重复提交。只允许改 src/i18n/format.ts、src/i18n/format.test.ts，含测试；不改依赖、锁文件、生成物、设计、样式或界面文案，不派子任务。依赖缺失用 npm ci。\n目标是共享进度只在确实完成时到 100。先测 percentOf(1073741823,1073741824) 应为 99，现为 100。核对 AutoTaggingSettings 下载/续传、useTaggingProgress 活动/简报/续传、ImportBar、useShareTransfer 七处直接调用及 formatPercent。只修 percentOf，有限且总数正时先按原始数判断完成或超额，未完成最多 99；保留现有整数百分比浮点纠偏（例如 29/100）、负数归零、NaN/无穷/非正总数归零。补测 1 GiB 与更大安全整数边界、刚好完成、超额、formatPercent(1-Number.EPSILON) 和普通比例。保留 clampRatio、语言格式、后端字节数和所有调用点，不改变任务完成状态。\n先加失败测试并运行 npm run check -- src/i18n/format.test.ts，记下失败断言或未处理错误，再做最小修复。完成后在仓库根目录执行 npm run check -- src/i18n/format.test.ts && npm run check，以退出码和实际用例数为准，禁止跳测或削弱断言。git diff --check 并核对 git status --short，只暂存白名单，复核暂存差异。检查通过后 commit，git push -u origin fix/h10-progress，向 main 开非草稿 Ready PR「大文件差一个字节时进度仍低于 100%」，不合并。PR 写明复现、修复、已核对入口数/总数、遗漏与刻意差异、验证结果及回滚影响。交回 PR URL、SHA、写集和检查状态，CI 未结束单列；遇真实阻塞或到点如实交代未完成项，不越界或宣称假绿。"
+  },
+  {
+    "id": "H10-04",
+    "branch": "fix/h10-unlisten",
+    "title": "接住 Tauri 异步退订失败并继续清理",
+    "write_paths": [
+      "src/ipc/stateEvents.ts",
+      "src/ipc/stateEvents.test.ts"
+    ],
+    "verify_cmd": "npm run check -- src/ipc/stateEvents.test.ts src/ipc/backendMirror.test.ts && npm run check",
+    "prompt": "你是 Yukk1No/kinshoko 的独立 persistent worker H10-04。任务「接住 Tauri 异步退订失败并继续清理」。北京时间 2026-12-31 07:50 (+08:00) 硬截止，包含 commit、push 和 Ready PR。07:26 起跑，目标 15–20 分钟交卷，尽早给全量检查留时间。\n在独立干净工作区 git fetch origin main && git switch -c fix/h10-unlisten origin/main。读 AGENTS.md 和 docs/agents/cross-entry-checklist.md；核查开放 PR 和可用的 kinshoko Board，记录不可见的锁。若已修复或有同路径在写，报告证据，不重复提交。只允许改 src/ipc/stateEvents.ts、src/ipc/stateEvents.test.ts，含测试；不改依赖、锁文件、生成物、设计、样式或界面文案，不派子任务。依赖缺失用 npm ci。\n目标是离开页面时一个退订失败也不影响其他释放，不产生 unhandled rejection。对照 npm ci 后 node_modules/@tauri-apps/api/event.js 的 listen 返回 async 退订和 src/ipc/stateEvents.ts 的 stopQuietly。先给 listenGroup 注入返回拒绝 Promise 的 stop 和第二个计数 stop，调用 release 后跨过一次事件循环，旧版 Vitest 会报告未处理拒绝。也可用可观测 thenable 明确断言拒绝被消费。只在 stopQuietly 统一处理同步 throw 与异步 reject，立即执行 stop，不串行等待，不扩大公开类型或新增日志。覆盖组正常释放、释放后才注册、主题总线旧代晚到、最后一人离开四处；断言每个 stop 一次、旧回调静默、无额外补读和未处理拒绝。复用现有 fakeSource，保留挂接失败重试上限与补读，不屏蔽全局错误，不改其他监听器。\n先加失败测试并运行 npm run check -- src/ipc/stateEvents.test.ts src/ipc/backendMirror.test.ts，记下失败断言或未处理错误，再做最小修复。完成后在仓库根目录执行 npm run check -- src/ipc/stateEvents.test.ts src/ipc/backendMirror.test.ts && npm run check，以退出码和实际用例数为准，禁止跳测或削弱断言。git diff --check 并核对 git status --short，只暂存白名单，复核暂存差异。检查通过后 commit，git push -u origin fix/h10-unlisten，向 main 开非草稿 Ready PR「接住 Tauri 异步退订失败并继续清理」，不合并。PR 写明复现、修复、已核对入口数/总数、遗漏与刻意差异、验证结果及回滚影响。交回 PR URL、SHA、写集和检查状态，CI 未结束单列；遇真实阻塞或到点如实交代未完成项，不越界或宣称假绿。"
+  },
+  {
+    "id": "H10-05",
+    "branch": "fix/h10-warning",
+    "title": "让异常对象无法打断警告记录和失败恢复",
+    "write_paths": [
+      "src/runLog.ts",
+      "src/runLog.test.ts"
+    ],
+    "verify_cmd": "npm run check -- src/runLog.test.ts src/ipc/stateEvents.test.ts && npm run check",
+    "prompt": "你是 Yukk1No/kinshoko 的独立 persistent worker H10-05。任务「让异常对象无法打断警告记录和失败恢复」。北京时间 2026-12-31 07:50 (+08:00) 硬截止，包含 commit、push 和 Ready PR。07:26 起跑，目标 15–20 分钟交卷，尽早给全量检查留时间。\n在独立干净工作区 git fetch origin main && git switch -c fix/h10-warning origin/main。读 AGENTS.md 和 docs/agents/cross-entry-checklist.md；核查开放 PR 和可用的 kinshoko Board，记录不可见的锁。若已修复或有同路径在写，报告证据，不重复提交。只允许改 src/runLog.ts、src/runLog.test.ts，含测试；不改依赖、锁文件、生成物、设计、样式或界面文案，不派子任务。依赖缺失用 npm ci。\n目标是诊断代码不再把一次失败变成第二次异常。先用 fakeBackend 捕获 log_frontend，调用 logFailure(\"listen\",Object.create(null)) 断言不抛且有一条固定兜底警告，当前 String(reason) 抛 TypeError。再测抛错的 toString、Error.message getter、带路径的 message 配合自定义 name 为 private.png，断言 IPC 不含自定义名或路径。只收紧 describe/withoutPaths 的失败边界及脱敏类型，保留标准 TypeError 等既有类型、普通文本、CommandFailure 代码、React 编号、长度限制。不要序列化对象或在 catch 再读坏对象。核对 listenGroup.failed 在日志后还要 onMissed、usePendingRequest 在日志后还要继续 drain；不改这两个调用方、后端落盘、全局异常/渲染固定事件和 100 条配额。\n先加失败测试并运行 npm run check -- src/runLog.test.ts src/ipc/stateEvents.test.ts，记下失败断言或未处理错误，再做最小修复。完成后在仓库根目录执行 npm run check -- src/runLog.test.ts src/ipc/stateEvents.test.ts && npm run check，以退出码和实际用例数为准，禁止跳测或削弱断言。git diff --check 并核对 git status --short，只暂存白名单，复核暂存差异。检查通过后 commit，git push -u origin fix/h10-warning，向 main 开非草稿 Ready PR「让异常对象无法打断警告记录和失败恢复」，不合并。PR 写明复现、修复、已核对入口数/总数、遗漏与刻意差异、验证结果及回滚影响。交回 PR URL、SHA、写集和检查状态，CI 未结束单列；遇真实阻塞或到点如实交代未完成项，不越界或宣称假绿。"
+  }
+]

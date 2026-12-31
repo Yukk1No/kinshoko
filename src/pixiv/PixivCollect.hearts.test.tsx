@@ -472,3 +472,22 @@ it("serializes duplicate bookmark clicks across sources and unlocks after failur
     expect(await result.current[1].setBookmark(item, true)).toBe(true);
   });
 });
+
+it("consumes each bookmark read once, including abandoned reads", async () => {
+  setup(null);
+  const { result } = renderHook(() => useFeedback());
+  const item = work("1");
+  await act(async () => {
+    await result.current.setBookmark(item, true);
+  });
+  const read = result.current.beginBookmarkRead();
+  act(() => {
+    read([]);
+    read([item]);
+  });
+  expect(result.current.bookmarked(item)).toBe(true);
+  const abandoned = result.current.beginBookmarkRead();
+  abandoned.finish();
+  act(() => abandoned([item]));
+  expect(result.current.bookmarked(item)).toBe(true);
+});

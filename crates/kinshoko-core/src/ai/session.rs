@@ -238,17 +238,117 @@ impl Permit for Gate<'_> {
     }
 }
 
+// Keep source slices intact, including punctuation and non-ASCII whitespace.
+fn split_conjunctions(text: &str, has_conditions: bool) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for (i, _) in text.match_indices(['a', 'A']) {
+        let end = i + "and".len();
+        if (has_conditions || (i != 0 && end != text.len()))
+            && (i == 0 || text[..i].ends_with(char::is_whitespace))
+            && text
+                .get(i..end)
+                .is_some_and(|s| s.eq_ignore_ascii_case("and"))
+            && (end == text.len() || text[end..].starts_with(char::is_whitespace))
+        {
+            parts.push(text[start..i].trim());
+            start = end;
+        }
+    }
+    parts.push(text[start..].trim());
+    parts
+}
+
 // Keep unknown phrases editable. Never broaden a failed parse to "all".
-fn local(query: &str) -> IntentV1 {
+fn local(query: &str) -> Result<IntentV1, Error> {
     let mut intent = IntentV1 {
         version: 1,
         groups: vec![],
         colors: None,
         frame: None,
+        orientation: None,
         unresolved: vec![],
     };
     let text = query.trim();
-    let parts: Vec<_> = text.split(" and ").map(str::trim).collect();
+    let draft = crate::library::Library::parse_filter_draft(text);
+    // Keep the original clause editable when IntentV1 cannot represent it.
+    for condition in &draft.conditions {
+        let Some(shape) = condition.orientation() else {
+            intent.unresolved = vec![text.into()];
+            continue;
+        };
+        let frame: Frame = serde_json::from_value(json!(shape)).map_err(|_| Error::InvalidReply)?;
+        if intent.orientation.is_some_and(|prior| prior != frame) {
+            intent.unresolved = vec![text.into()];
+        } else {
+            intent.orientation = Some(frame);
+        }
+    }
+    let clauses = split_conjunctions(text, !draft.conditions.is_empty());
+    let parts = if draft.conditions.is_empty() {
+        // Preserve exact multi-word tag names in legacy local searches.
+        clauses
+    } else {
+        if clauses.iter().any(|part| part.is_empty()) {
+            intent.unresolved = vec![text.into()];
+            return Ok(intent);
+        }
+        // Recover literal tag phrases from adjacent keywords. A condition,
+        // punctuation or an explicit conjunction separates two phrases.
+        let mut phrases: Vec<&str> = Vec::new();
+        let mut end = 0;
+        for (index, word) in draft.keywords.iter().enumerate() {
+            if word.eq_ignore_ascii_case("and") {
+                continue;
+            }
+            // A keyword such as "land" can also occur inside "landscape".
+            let rest = &text[end..];
+            // A tag may overlap the end of a longer condition. match_indices
+            // skips overlapping occurrences, so consider every character start.
+            let last = rest.rfind(word).ok_or(Error::InvalidReply)?;
+            let offset = rest
+                .char_indices()
+                .find(|(i, _)| {
+                    if !rest[*i..].starts_with(word) {
+                        return false;
+                    }
+                    let ascii_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+                    let boundary = |left: &str, right: &str| {
+                        !left.ends_with(ascii_word) || !right.starts_with(ascii_word)
+                    };
+                    let after = &rest[*i + word.len()..];
+                    if !boundary(&rest[..*i], word) || !boundary(word, after) {
+                        return false;
+                    }
+                    if *i == last {
+                        return true;
+                    }
+                    let mut masked = text.to_owned();
+                    let start = end + i;
+                    masked.replace_range(start..start + word.len(), ",");
+                    // A shorter synonym can still produce the same orientation.
+                    // Only the intended keyword should disappear.
+                    let parsed = crate::library::Library::parse_filter_draft(&masked);
+                    parsed.conditions == draft.conditions
+                        && parsed.keywords.iter().eq(draft.keywords[..index]
+                            .iter()
+                            .chain(&draft.keywords[index + 1..]))
+                })
+                .map(|(i, _)| i)
+                .ok_or(Error::InvalidReply)?;
+            let start = end + offset;
+            let next = start + word.len();
+            if text[end..start].trim().is_empty()
+                && let Some(last) = phrases.last_mut()
+            {
+                *last = &text[end - last.len()..next];
+            } else {
+                phrases.push(&text[start..next]);
+            }
+            end = next;
+        }
+        phrases
+    };
     if parts.len() <= 12
         && parts
             .iter()
@@ -265,9 +365,9 @@ fn local(query: &str) -> IntentV1 {
             });
         }
     } else {
-        intent.unresolved.push(text.into())
+        intent.unresolved = vec![text.into()];
     }
-    intent
+    Ok(intent)
 }
 
 impl<'a, T: Transport> SearchSession<'a, T> {
@@ -308,7 +408,7 @@ impl<'a, T: Transport> SearchSession<'a, T> {
         let (intent, failure) = match reply {
             Ok(Reply::Draft(intent)) => (intent, None),
             Ok(_) => return Err(Error::InvalidReply),
-            Err(e) => (local(query), Some(Failure::project(e))),
+            Err(e) => (local(query)?, Some(Failure::project(e))),
         };
         let search = context.bind(self.workspace, intent, query)?;
         gate.current()?;
@@ -370,6 +470,7 @@ impl<'a, T: Transport> SearchSession<'a, T> {
         rank: bool,
     ) -> Result<(Vec<String>, Vec<Candidate>), Error> {
         let safe = ctx.grant.on();
+        let shape = bound.intent.shape().map(Frame::filter).transpose()?;
         let input = bound.input.as_ref().ok_or(Error::InvalidReply)?;
         self.workspace
             .with_workspace_resources(|w, d, c| {
@@ -422,11 +523,9 @@ impl<'a, T: Transport> SearchSession<'a, T> {
                     });
                 }
                 for card in cards {
-                    if bound
-                        .intent
-                        .frame
+                    if shape
                         .as_ref()
-                        .is_some_and(|f| !f.value.matches(card.width, card.height))
+                        .is_some_and(|matches| !matches(card.width, card.height))
                     {
                         continue;
                     }
@@ -476,3 +575,7 @@ impl<'a, T: Transport> SearchSession<'a, T> {
 #[cfg(test)]
 #[path = "../../tests/v14_byok_search_integration.rs"]
 mod matrix;
+
+#[cfg(test)]
+#[path = "../../tests/v14_nl_orientation_fusion.rs"]
+mod fusion;

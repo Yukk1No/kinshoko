@@ -208,7 +208,8 @@ impl Answers {
             return vec![];
         }
         let destinations: Vec<_> = scored.iter().map(|s| s.0).collect();
-        scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+        // Numeric ties include both signs of zero. Preserve the local slot order.
+        scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
         destinations
             .into_iter()
             .zip(scored.into_iter().map(|s| s.0))
@@ -277,5 +278,25 @@ impl Task {
             confidence,
             reason,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn equal_zero_probabilities_keep_local_order() {
+        let mut by_slot = BTreeMap::new();
+        for (slot, p) in [(0, -0.0), (2, 0.0), (3, 1.0)] {
+            let answer = json!({"type":"predicate","probability":p});
+            by_slot.insert(slot, Task::Predicate.decode(true, &answer).unwrap());
+        }
+        let answers = Answers {
+            requested_model: "test".into(),
+            actual_model: None,
+            by_slot,
+        };
+        assert_eq!(answers.moves(), [(0, 3), (2, 0), (3, 2)]);
     }
 }

@@ -323,3 +323,68 @@ fn reopening_rewrites_each_surviving_thumbnail_once() {
     assert_eq!(pack.get(&entries[127].0), None);
     assert_eq!(pack.get(&entries[128].0).unwrap(), b"grid");
 }
+
+#[test]
+fn subscription_cache_upgrades_a_current_kmp1_cookie_and_trims_in_touch_order() {
+    let root = tempfile::tempdir().unwrap();
+    let pack = MediaCachePack::new(root.path().to_owned());
+    for key in ["e", "d", "c", "b", "a"] {
+        pack.put(key, b"data", 7, Some(20), &Default::default())
+            .unwrap();
+    }
+    {
+        let db = Connection::open(root.path().join("index.sqlite")).unwrap();
+        db.execute_batch(
+            "DROP INDEX IF EXISTS entry_use_key;
+             CREATE INDEX IF NOT EXISTS entry_use ON entry(used);
+             CREATE TABLE touches(key TEXT);
+             CREATE TABLE victims(key TEXT);
+             CREATE TRIGGER track_delete AFTER DELETE ON entry
+             BEGIN INSERT INTO victims VALUES(OLD.key); END;
+             CREATE TRIGGER track_touch AFTER UPDATE OF used ON entry
+             BEGIN INSERT INTO touches VALUES(NEW.key); END;
+             PRAGMA application_id=0x4b4d5031;",
+        )
+        .unwrap();
+        let cookie: i32 = db
+            .query_row("PRAGMA schema_version", [], |r| r.get(0))
+            .unwrap();
+        db.pragma_update(None, "user_version", cookie).unwrap();
+    }
+
+    let reopened = MediaCachePack::new(root.path().to_owned());
+    let reads = [("a".into(), 9), ("b".into(), 7), ("e".into(), 6)].into();
+    reopened.put("f", b"latest", 8, Some(20), &reads).unwrap();
+    // At the cap all five survived. Crossing it must evict b then c to reach <= 18.
+    assert_eq!(reopened.get("f").as_deref(), Some(b"latest".as_slice()));
+    for key in ["a", "d", "e"] {
+        assert_eq!(reopened.get(key).as_deref(), Some(b"data".as_slice()));
+    }
+    for key in ["b", "c"] {
+        assert!(reopened.get(key).is_none());
+    }
+    let db = reopened.open_index_read_only().unwrap();
+    let stats: (i64, i64, i64) = db
+        .query_row(
+            "SELECT total, (SELECT count(*) FROM touches),
+         (SELECT count(*) FROM sqlite_schema WHERE name='entry_use') FROM usage",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(stats, (18, 1, 0));
+    let victims: String = db
+        .query_row(
+            "SELECT group_concat(key ORDER BY rowid) FROM victims",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(victims, "b,c");
+    let mut oldest = db.prepare(OLDEST).unwrap();
+    assert_eq!(
+        oldest.query_row([], |r| r.get::<_, String>(0)).unwrap(),
+        "d"
+    );
+    assert_eq!(oldest.get_status(rusqlite::StatementStatus::Sort), 0);
+}

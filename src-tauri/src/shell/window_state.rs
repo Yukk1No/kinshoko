@@ -14,6 +14,7 @@ struct NormalPosition {
     scale: f64,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct WorkArea<'a> {
     pub(super) monitor: &'a str,
     pub(super) origin: [i32; 2],
@@ -51,15 +52,22 @@ impl Placement {
         fs::rename(tmp, path)
     }
 
-    pub(super) fn observe(&mut self, maximized: bool, size: [f64; 2]) {
-        self.maximized = maximized;
-        if !maximized && valid_size(size) {
-            self.normal_size = Some(size);
+    pub(super) fn observe(
+        &mut self,
+        maximized: bool,
+        size: [f64; 2],
+        position: Option<(WorkArea<'_>, [i32; 2])>,
+    ) {
+        // A transient empty frame cannot describe a new restore rectangle.
+        if !valid_size(size) {
+            return;
         }
-    }
-
-    pub(super) fn record_position(&mut self, work: &WorkArea<'_>, position: [i32; 2]) {
-        if !self.maximized {
+        self.maximized = maximized;
+        if maximized {
+            return;
+        }
+        self.normal_size = Some(size);
+        if let Some((work, position)) = position {
             self.normal_position = Some(NormalPosition {
                 monitor: work.monitor.to_owned(),
                 offset: [0, 1].map(|i| i64::from(position[i]) - i64::from(work.origin[i])),
@@ -113,9 +121,9 @@ mod tests {
             size: [1920, 1040],
             scale: 1.5,
         };
-        placement.observe(false, [950.0, 640.0]);
+        placement.observe(false, [950.0, 640.0], None);
         assert_eq!(placement.restore(&work), None);
-        placement.record_position(&work, [-1800, 130]);
+        placement.observe(false, [950.0, 640.0], Some((work, [-1800, 130])));
         assert_eq!(placement.restore(&work), None); // bottom outside the work area
         work.size[1] = 1050;
         assert_eq!(placement.restore(&work), Some([-1800, 130]));
@@ -128,7 +136,7 @@ mod tests {
         work.scale = 2.0;
         assert_eq!(placement.restore(&work), None);
         work.scale = 1.0;
-        placement.record_position(&work, [1919, 0]);
+        placement.observe(false, [950.0, 640.0], Some((work, [1919, 0])));
         assert_eq!(placement.restore(&work), None);
     }
 
@@ -162,7 +170,7 @@ mod tests {
         });
         fs::write(dir.path().join(FILE_NAME), input.to_string()).unwrap();
         let mut placement = Placement::open(dir.path()).unwrap();
-        placement.observe(true, [1920.0, 1040.0]);
+        placement.observe(true, [1920.0, 1040.0], None);
         placement.save(dir.path()).unwrap();
         let saved: serde_json::Value =
             serde_json::from_slice(&fs::read(dir.path().join(FILE_NAME)).unwrap()).unwrap();
@@ -175,18 +183,34 @@ mod tests {
         let mut placement = Placement::open(dir.path()).unwrap();
         assert_eq!(placement, Placement::default());
 
-        placement.observe(false, [950.0, 640.0]);
-        placement.observe(true, [1920.0, 1040.0]);
+        placement.observe(false, [950.0, 640.0], None);
+        placement.observe(true, [1920.0, 1040.0], None);
         placement.save(dir.path()).unwrap();
 
         let mut restored = Placement::open(dir.path()).unwrap();
         assert!(restored.maximized);
         assert_eq!(restored.normal_size, Some([950.0, 640.0]));
 
-        restored.observe(false, [950.0, 640.0]);
+        restored.observe(false, [950.0, 640.0], None);
         restored.save(dir.path()).unwrap();
 
         assert!(!Placement::open(dir.path()).unwrap().maximized);
+    }
+
+    #[test]
+    fn empty_frames_keep_the_last_complete_placement() {
+        let work = WorkArea {
+            monitor: "left",
+            origin: [-1920, 0],
+            size: [1920, 1080],
+            scale: 1.0,
+        };
+        let mut placement = Placement::default();
+        placement.observe(false, [950.0, 640.0], Some((work, [-1800, 90])));
+        placement.observe(true, [1920.0, 1080.0], None);
+        let before = placement.clone();
+        placement.observe(false, [0.0, 0.0], Some((work, [0, 0])));
+        assert_eq!(placement, before);
     }
 
     #[test]

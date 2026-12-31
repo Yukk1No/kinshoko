@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import type { RestoreReport } from "../bindings/RestoreReport";
 import { formatMoment } from "../i18n/format";
 import { fakeBackend, shellSettings } from "../test/backend";
+import { useRestoreReceipt } from "./RestoreSession";
 import { BackupFileRestore } from "./BackupFileRestore";
 import { planNames, view } from "./BackupFileRestore.fixtures";
 import { closeAllPackages, registerLibraryOpener } from "./kinshokoFile";
@@ -792,4 +793,31 @@ it("同一轮渲染内连点恢复只创建一份副本", async () => {
     fireEvent.click(start);
   });
   expect(fake.calls("restore_backup_file")).toHaveLength(1);
+});
+
+it("split receipt commits focus the next action once enabled", () => {
+  function Receipt({ busy }: { busy: boolean }) {
+    return useRestoreReceipt({ report, settings: { ok: true, problems: [] } }, vi.fn(), vi.fn(), vi.fn(), {
+      busy,
+      retrySettings: vi.fn(),
+    }).actions;
+  }
+  const { rerender } = render(<Receipt busy />);
+  const button = screen.getByRole("button");
+  rerender(<Receipt busy={false} />);
+  expect(document.activeElement).toBe(button);
+});
+
+it("locks restore location until the picker closes", async () => {
+  const pick = Promise.withResolvers<string | null>();
+  const fake = fakeBackend.typed({ pick_folder: () => pick.promise });
+  render(<BackupFileRestore view={view()} onClose={vi.fn()} />);
+  const choose = screen.getByRole("button", { name: "选择存放位置" });
+  await act(async () => {
+    fireEvent.click(choose);
+    fireEvent.click(choose);
+  });
+  await act(async () => pick.resolve(null));
+  expect(fake.calls("pick_folder")).toHaveLength(1);
+  expect(choose.matches(":disabled")).toBe(false);
 });

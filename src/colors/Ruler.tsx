@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useDevicePixelRatio } from "../ui/devicePixelRatio";
+import { isComposingKey } from "../ui/composing";
 import { useNight } from "../ui/nightTheme";
 import { reducedNow } from "../ui/reducedMotion";
 import { dragOffset, dragStart, type DragStart, offset } from "./colorPointer";
@@ -282,12 +283,14 @@ export function Ruler({
   };
 
   const onKeyDown = (event: KeyboardEvent, index: number) => {
+    if (event.defaultPrevented || isComposingKey(event)) return;
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
     if (!step && event.key !== "Delete") return;
     // 去掉的是这种颜色，不是墙上选着的图。
     event.preventDefault();
     event.stopPropagation();
     const now = live.current;
+    if (drag.current || (!step && event.repeat)) return;
     if (!step) return change(dropColor(now, index), true);
     change(paintColor({ ...now, cur: index }, index, nudged(now.list[index].hex, step[0], step[1])), true);
   };
@@ -295,20 +298,21 @@ export function Ruler({
   const frames = (role: Role) =>
     drawn?.frames
       .filter((frame) => frame.role === role)
-      .map(({ index, left, top, width, height }, i) => {
+      .map(({ index, left, top, width, height, position, wrapped }) => {
         const { hex } = search.list[index];
         const name = nameOf(hex);
         return (
           <div
             // 色相绕过两头时同一种颜色有两块
-            key={`${index}/${i}`}
+            key={`${index}/${wrapped}`}
             className="frame"
             data-i={index}
             data-on={index === search.cur || undefined}
             role="slider"
-            tabIndex={0}
+            aria-hidden={wrapped || undefined}
+            tabIndex={wrapped ? undefined : 0}
             aria-label={t("frame", { name, tolerance: t(`tolerance.${search.tolerance}`) })}
-            aria-valuenow={Math.round((left + width / 2) * 10) / 10}
+            aria-valuenow={position}
             aria-valuetext={name}
             style={{ left, top, width, height }}
             onKeyDown={(event) => onKeyDown(event, index)}

@@ -203,3 +203,87 @@ fn batch_receipt_lookups_match_one_query_per_item_across_chunks() {
     }
     assert_eq!(received.len(), 2001);
 }
+
+#[test]
+fn subscription_move_upgrades_receipts_and_tracks_shared_images_per_library() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut old = crate::sqlite::open(dir.path().join(super::FILE)).unwrap();
+        super::migrations().to_version(&mut old, 11).unwrap();
+        receive_work(&old, "a", "1", "sub", &["shared", "shared"]);
+        receive_work(&old, "b", "1", "sub", &["shared", "other"]);
+    }
+    let store = Store::open(dir.path()).unwrap();
+    let lookup = || {
+        store
+            .images_in_use([
+                ("a", "shared"),
+                ("a", "other"),
+                ("b", "shared"),
+                ("b", "other"),
+            ])
+            .unwrap()
+    };
+    let mut expected = std::collections::HashSet::from([
+        ("a".to_owned(), "shared".to_owned()),
+        ("b".to_owned(), "shared".to_owned()),
+        ("b".to_owned(), "other".to_owned()),
+    ]);
+    assert_eq!(lookup(), expected);
+    for page in [0, 1] {
+        assert_eq!(
+            store
+                .conn()
+                .execute(
+                    "DELETE FROM received_page WHERE library_id='a' AND page=?1",
+                    [page],
+                )
+                .unwrap(),
+            1
+        );
+        if page == 1 {
+            expected.remove(&("a".to_owned(), "shared".to_owned()));
+        }
+        assert_eq!(lookup(), expected);
+    }
+    receive_work(&store.conn(), "a", "2", "sub", &["shared"]);
+    expected.insert(("a".to_owned(), "shared".to_owned()));
+    assert_eq!(lookup(), expected);
+}
+
+#[test]
+fn subscription_move_adds_one_covering_index_for_a_full_batch() {
+    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+    super::migrations().to_version(&mut conn, 11).unwrap();
+    let index_count = |db: &rusqlite::Connection| {
+        db.query_row(
+            "SELECT count(*) FROM pragma_index_list('received_page')",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    let before = index_count(&conn);
+    super::migrations().to_latest(&mut conn).unwrap();
+    assert_eq!(index_count(&conn), before + 1);
+
+    let ids = vec!["?"; 899].join(",");
+    let plan = conn
+        .prepare(&format!(
+            "EXPLAIN QUERY PLAN SELECT DISTINCT image_id FROM received_page
+         WHERE library_id = ? AND image_id IN ({ids})",
+        ))
+        .unwrap()
+        .query_map(rusqlite::params_from_iter(0..900), |r| {
+            r.get::<_, String>(3)
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap()
+        .join(" ");
+    assert!(
+        plan.contains("COVERING INDEX received_page_by_image") && plan.contains("image_id=?"),
+        "{plan}"
+    );
+    assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+}

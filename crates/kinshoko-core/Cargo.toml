@@ -13,6 +13,10 @@ autotests = false
 name = "integration"
 path = "tests/integration.rs"
 
+[[test]]
+name = "swarm_filter_palette_fuzz"
+path = "tests/swarm_filter_palette_fuzz.rs"
+
 # 以子进程重跑自身某个测试的，依赖全进程状态初始值的（thumbnail_memory、import_pipeline），
 # 以及验收文档按目标名引用的 fidelity，仍各自独立。
 [[test]]
@@ -22,6 +26,10 @@ path = "tests/fidelity.rs"
 [[test]]
 name = "import_pipeline"
 path = "tests/import_pipeline.rs"
+
+[[test]]
+name = "swarm_concurrency_crash"
+path = "tests/swarm_concurrency_crash.rs"
 
 [[test]]
 name = "application_settings_backup"
@@ -38,6 +46,10 @@ path = "tests/backup_content_restore.rs"
 [[test]]
 name = "backup_crash"
 path = "tests/backup_crash.rs"
+
+[[test]]
+name = "swarm_backup_chaos"
+path = "tests/swarm_backup_chaos.rs"
 
 [[test]]
 name = "eagle_crash"
@@ -131,3 +143,7 @@ workspace = true
 [[test]]
 name = "sqlite_materialized_fts"
 path = "tests/sqlite_materialized_fts.rs"
+
+[[test]]
+name = "swarm_scale_perf_guard"
+path = "tests/swarm_scale_perf_guard.rs"

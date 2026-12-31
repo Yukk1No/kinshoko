@@ -51,18 +51,28 @@ fn read_response(response: Result<ureq::Response, ureq::Error>) -> Result<Vec<u8
             network_failure(e.source().and_then(|cause| cause.downcast_ref()))
         }
     })?;
+    // We never request a byte range. A partial body can still have a valid magic header.
+    if response.status() == 206 {
+        return Err(network_failure(None));
+    }
     let length = response
         .header("Content-Length")
         .and_then(|n| n.parse().ok());
     if length.is_some_and(|n: u64| n > MAX_IMAGE_BYTES) {
         return Err(SourceError::Unreadable);
     }
-    let mut bytes = Vec::new();
+    // Avoid geometric growth on ordinary thumbnails. Do not reserve a large
+    // original solely on the strength of an untrusted length header.
+    let capacity = length.filter(|&n| n <= 8 * 1024 * 1024).unwrap_or(0);
+    let mut bytes = Vec::with_capacity(capacity as usize);
     response
         .into_reader()
         .take(MAX_IMAGE_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| network_failure(Some(&e)))?;
+    if bytes.is_empty() {
+        return Err(network_failure(None));
+    }
     (bytes.len() as u64 <= MAX_IMAGE_BYTES)
         .then_some(bytes)
         .ok_or(SourceError::Unreadable)
@@ -326,6 +336,20 @@ mod tests {
             );
             assert_eq!(result, Err(SourceError::Cancelled));
             assert!(images.cache.get(&image_url("a.jpg").unwrap()).is_none());
+        }
+    }
+
+    #[test]
+    fn incomplete_payload_never_becomes_an_image() {
+        for wire in [
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-2/10\r\n\r\nabc",
+            "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc",
+            "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+        ] {
+            assert_eq!(
+                read_response(Ok(wire.parse().unwrap())),
+                Err(SourceError::Network)
+            );
         }
     }
 

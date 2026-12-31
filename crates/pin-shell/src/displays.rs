@@ -28,7 +28,19 @@ impl Display {
 
 /// 系统报的 DPI（96 为 100%）换成缩放比例。
 pub fn scale_from_dpi(dpi: u32) -> f64 {
-    f64::from(dpi) / 96.0
+    if dpi == 0 { 1.0 } else { f64::from(dpi) / 96.0 }
+}
+
+// Win32 window sizes are positive signed integers even on negative-origin displays.
+pub(crate) fn monitor_rect(left: i32, top: i32, right: i32, bottom: i32) -> Option<ScreenRect> {
+    let width = right.checked_sub(left)?;
+    let height = bottom.checked_sub(top)?;
+    (width > 0 && height > 0).then_some(ScreenRect {
+        x: left,
+        y: top,
+        width: width as u32,
+        height: height as u32,
+    })
 }
 
 /// Compare file identity and metadata without reading every profile on every timer tick.
@@ -97,7 +109,17 @@ mod tests {
     }
 
     #[test]
+    fn monitor_bounds_accept_negative_origins_but_reject_invalid_extents() {
+        let r = monitor_rect(-3840, -2160, 0, 0).unwrap();
+        assert_eq!((r.x, r.y, r.width, r.height), (-3840, -2160, 3840, 2160));
+        assert!(monitor_rect(1, 0, 1, 10).is_none());
+        assert!(monitor_rect(0, 10, 1, 5).is_none());
+        assert!(monitor_rect(i32::MIN, 0, i32::MAX, 1).is_none());
+    }
+
+    #[test]
     fn dpi_to_scale() {
+        assert_eq!(scale_from_dpi(0), 1.0);
         assert_eq!(scale_from_dpi(96), 1.0);
         assert_eq!(scale_from_dpi(120), 1.25);
         assert_eq!(scale_from_dpi(144), 1.5);

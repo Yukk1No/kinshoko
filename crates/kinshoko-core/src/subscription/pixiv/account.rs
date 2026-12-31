@@ -322,7 +322,7 @@ impl PixivAccount {
     pub(super) fn reject_session(
         &self,
         epoch: RequestEpoch,
-        token: &str,
+        rejected: &Arc<Session>,
         expire: bool,
     ) -> Result<(), SourceError> {
         let mut state = self.lock();
@@ -330,7 +330,7 @@ impl PixivAccount {
         if state
             .session
             .as_ref()
-            .is_some_and(|session| session.access_token == token)
+            .is_some_and(|session| Arc::ptr_eq(session, rejected))
         {
             if expire {
                 Self::expire(&self.path, &mut state);

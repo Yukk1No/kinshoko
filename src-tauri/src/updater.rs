@@ -262,11 +262,13 @@ async fn install_pending<R: Runtime>(
         Ok(()) => Ok(()),
         Err(e) => {
             crate::run_log::error("安装更新失败", &e);
+            use tauri_plugin_updater::Error as E;
             Err(match e {
-                tauri_plugin_updater::Error::Minisign(_)
-                | tauri_plugin_updater::Error::SignatureUtf8(_) => {
-                    UpdateRejection::SignatureInvalid
-                }
+                E::Minisign(_)
+                | E::SignatureUtf8(_)
+                | E::Base64(_)
+                | E::SignedVersionMismatch { .. }
+                | E::MissingSignedVersion => UpdateRejection::SignatureInvalid,
                 _ => UpdateRejection::InstallFailed,
             })
         }

@@ -96,7 +96,7 @@ export function useBookmarkMemory(account: string, ownerUserId: string, safe: bo
       if (active.current?.accountSession !== accountSession) return work;
       const previous = latest.get(work.id);
       if (previous && previous.at > at) return { ...work, bookmarked: previous.bookmarked };
-      if (work.bookmarked && !pendingBookmarks.has(work.id)) undo.delete(work.id);
+      if (previous?.bookmarked === false && work.bookmarked && !pendingBookmarks.has(work.id)) undo.delete(work.id);
       latest.set(work.id, { at, bookmarked: work.bookmarked });
       keep(work);
       return work;

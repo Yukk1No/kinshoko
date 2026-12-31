@@ -31,7 +31,7 @@ const HEX = "#EC9FA9";
 
 let written: string[];
 let backend: ReturnType<typeof fakeBackend>;
-let reads: { onload: (() => void) | null; onerror: (() => void) | null }[];
+let reads: { removeAttribute: (name: string) => void; onload: (() => void) | null; onerror: (() => void) | null }[];
 beforeEach(() => {
   mockConvertFileSrc("windows");
   written = [];
@@ -44,6 +44,7 @@ beforeEach(() => {
     "Image",
     class {
       src = "";
+      removeAttribute = vi.fn();
       crossOrigin = "";
       naturalWidth = 800;
       naturalHeight = 600;
@@ -217,4 +218,17 @@ describe("看图取色", () => {
     expect(reads).toHaveLength(0);
     expect(screen.queryByRole("button", { name: "取色" })).toBeNull();
   });
+});
+
+it("discards the offscreen source when closed and waits for a new load on reopen", async () => {
+  await open({ held: false });
+  const image = reads.at(-1)!;
+  press("e");
+  expect(image.removeAttribute).toHaveBeenCalledWith("src");
+  expect(image.onload).toBeNull();
+  press("e");
+  fireEvent.pointerMove(stage(), spot);
+  expect(live()).toBeNull();
+  await act(async () => reads.at(-1)!.onload?.());
+  expect(live()).not.toBeNull();
 });
