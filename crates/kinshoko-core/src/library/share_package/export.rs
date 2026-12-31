@@ -54,13 +54,12 @@ fn folders_and_members(conn: &rusqlite::Connection) -> Result<FolderMembers, Err
          WHERE image.deleted_at IS NULL ORDER BY m.folder_id, m.added_at, m.image_id",
     )?;
     let mut members: HashMap<String, Vec<String>> = HashMap::new();
-    for row in stmt
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?
-        .collect::<Result<Vec<_>, _>>()?
-    {
-        members.entry(row.1).or_default().push(row.0);
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    for row in rows {
+        let (folder, image) = row?;
+        members.entry(image).or_default().push(folder);
     }
     Ok((folders, members))
 }
@@ -92,7 +91,13 @@ fn content(
         total_files: 0,
     })?;
     let rows = live_rows(&tx)?;
-    let (folders, members) = folders_and_members(&tx)?;
+    if rows
+        .iter()
+        .any(|row| !crate::library::backup::safe_key(&row.rel_path))
+    {
+        return Err(damaged("invalid original path"));
+    }
+    let (folders, mut members) = folders_and_members(&tx)?;
     let library_id = library.info().id.clone();
     let mut images = Vec::with_capacity(rows.len());
     let start = ShareProgress {
@@ -129,7 +134,7 @@ fn content(
                 id: row.id.clone(),
                 file: entry_name(row),
                 size: row.size,
-                folders: members.get(&row.id).cloned().unwrap_or_default(),
+                folders: members.remove(&row.id).unwrap_or_default(),
                 snapshot,
             });
         }
@@ -175,12 +180,16 @@ impl Library {
     pub fn share_export_preview(&self) -> Result<SharePackagePreview, Error> {
         let mut conn = self.inner.readers.get();
         let tx = conn.transaction()?;
-        let rows = live_rows(&tx)?;
+        let (image_count, total_bytes): (i64, i64) = tx.query_row(
+            "SELECT count(*), coalesce(sum(max(size, 0)), 0) FROM image WHERE deleted_at IS NULL",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
         Ok(SharePackagePreview {
             package_id: None,
             library_name: self.info().name.clone(),
-            image_count: rows.len() as u64,
-            total_bytes: rows.iter().map(|row| row.size).sum(),
+            image_count: image_count as u64,
+            total_bytes: total_bytes as u64,
             skipped_sections: Vec::new(),
             smart_folder_needs: smart_folders::preview(&tx)?,
         })
@@ -214,6 +223,9 @@ impl Library {
             .saturating_add(64 << 10)
             .saturating_add(total_files.saturating_mul(1024));
         volume.check(estimated, 0)?;
+        let exported_at = content.exported_at;
+        let has_smart_folders = content.smart_folders.is_some();
+        drop(content);
         let mut done_bytes = 0u64;
         progress(ShareProgress {
             done_bytes,
@@ -222,11 +234,11 @@ impl Library {
             total_files,
         })?;
         let mut writer = PackageWriter::create(out)?;
-        for (index, (image, row)) in content.images.iter_mut().zip(&rows).enumerate() {
+        for (index, row) in rows.iter().enumerate() {
             let done_files = index as u64;
             let path = self.inner.root.join(&row.rel_path);
             let mut file = File::open(&path)?;
-            let sha = writer.add_stored(&image.file, &mut file, row.size, &mut |n| {
+            let sha = writer.add_stored(&entry_name(row), &mut file, row.size, &mut |n| {
                 done_bytes = done_bytes.saturating_add(n);
                 progress(ShareProgress {
                     done_bytes,
@@ -262,7 +274,7 @@ impl Library {
                 sha256: None,
             },
         ];
-        if content.smart_folders.is_some() {
+        if has_smart_folders {
             // 数据在内容清单里；这一段只让不认识它的版本在预览里列出跳过项。
             sections.push(Section {
                 name: smart_folders::SECTION.into(),
@@ -274,7 +286,7 @@ impl Library {
         }
         let root = RootManifest::new(
             PackageKind::Library,
-            content.exported_at,
+            exported_at,
             jiff::ZonedDateTime::now().offset().seconds() / 60,
             Vec::new(),
             sections,
