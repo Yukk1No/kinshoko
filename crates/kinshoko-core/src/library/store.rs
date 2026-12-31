@@ -345,6 +345,7 @@ pub(super) fn create_db(path: &Path, name: &str) -> Result<Connection, Error> {
 }
 
 fn install_projections(tx: &rusqlite::Transaction<'_>) -> Result<(), Error> {
+    tx.execute_batch(include_str!("migrations/tagging_failed_by_source.sql"))?;
     // The primary key starts with folder_id. Permanent deletion looks up each image instead.
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS folder_decision_by_image ON folder_decision(image_id)",

@@ -363,6 +363,7 @@ fn failures_recorded_before_the_upgrade_are_sorted_by_their_reason() {
         conn.execute_batch(&format!(
             "UPDATE tagging_state SET reason = '打标子进程在这张图上反复出错：会话结束'
                WHERE image_id = '{crashed}';
+             DROP INDEX IF EXISTS tagging_failed_by_source;
              ALTER TABLE tagging_state DROP COLUMN failure;
              PRAGMA user_version = {};",
             before_tagging_failure()

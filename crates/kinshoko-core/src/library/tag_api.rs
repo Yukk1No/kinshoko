@@ -76,7 +76,17 @@ impl Library {
 
     /// 模型来源 `source` 还没打过标的参考图（不含回收站中的），新导入的在前，最多 `limit` 张。
     pub fn images_to_tag(&self, source: &FactSource, limit: u32) -> Result<Vec<String>, Error> {
-        tagging_state::images_to_tag(&self.inner, source, limit)
+        self.tagging_batch(source, limit, i64::MAX)
+            .map(|(ids, _)| ids)
+    }
+
+    pub(crate) fn tagging_batch(
+        &self,
+        source: &FactSource,
+        limit: u32,
+        max_seq: i64,
+    ) -> Result<(Vec<String>, i64), Error> {
+        tagging_state::images_to_tag(&self.inner.readers.get(), source, limit, max_seq)
     }
 
     /// 模型来源 `source` 还没打过标的参考图有几张，范围同 [`Library::images_to_tag`]。
