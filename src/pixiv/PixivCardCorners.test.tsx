@@ -198,6 +198,7 @@ describe("卡片角上的角标与按钮", () => {
     expect(check("7").getAttribute("aria-checked")).toBe("false");
     expect(check("7").tabIndex).toBe(-1);
     fireEvent.click(check("7"));
+    expect(document.activeElement).toBe(card("作品7，画师"));
     fireEvent.click(check("8"));
     expect(card("作品7，画师").getAttribute("aria-selected")).toBe("true");
     expect(card("作品8，画师").getAttribute("aria-selected")).toBe("true");
@@ -206,7 +207,18 @@ describe("卡片角上的角标与按钮", () => {
     fireEvent.click(check("7"));
     expect(card("作品7，画师").getAttribute("aria-selected")).toBe("false");
     expect(card("作品8，画师").getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(card("作品8，画师"));
+    for (const keys of [{ key: "Delete" }, { key: "p" }, { key: "c", ctrlKey: true }]) {
+      fireEvent.keyDown(document.activeElement!, keys);
+    }
     expect(db.fake.calls("subscription_collect")).toHaveLength(0);
+    expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(0);
+
+    fireEvent.keyDown(document.activeElement!, { key: "i" });
+    const panel = await screen.findByRole("complementary", { name: "详情" });
+    fireEvent.click(within(panel).getByRole("button", { name: "收进图库" }));
+    await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
+    expect(db.fake.calls("subscription_collect")[0].args.work).toMatchObject({ id: "8" });
   });
 
   it("详情面板里多选有“收到别处…”：先选保存目标，已收齐的也再收一次", async () => {

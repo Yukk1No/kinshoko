@@ -283,6 +283,7 @@ export function MasonryWall<T extends WallItem>({
 
   const {
     handlersRef,
+    finishTrayUncheck,
     selectAll,
     prepareTrayOpen,
     prepareTrayClose,
@@ -335,6 +336,11 @@ export function MasonryWall<T extends WallItem>({
     saveMappedAnchor,
     checkEdges,
   ]);
+
+  useLayoutEffect(() => {
+    // Restoring the tray anchor can schedule a second commit to mount the new viewport.
+    if (currentMount === viewportRef.current.mountWindow) finishTrayUncheck();
+  });
 
   // Measure the items where they are before the cell opens or closes, so the reflow can move them from there.
   const placeLead = useEffectEvent(() => {

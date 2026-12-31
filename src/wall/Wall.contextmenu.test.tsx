@@ -130,6 +130,71 @@ it("Ctrl+C 复制：选中单张时作用于它；聚焦未选中的卡片时选
   expect(card("4").getAttribute("aria-selected")).toBe("true");
 });
 
+const check = (id: string) => document.querySelector<HTMLElement>(`[role="checkbox"][data-wall-control="${id}"]`)!;
+const shortcuts = [
+  ["trash", { key: "Delete" }],
+  ["pin", { key: "p" }],
+  ["copy", { key: "c", ctrlKey: true }],
+] as const;
+
+it.each(shortcuts)("取消勾选后 %s 只作用于剩下的卡片", async (command, keys) => {
+  const onCommand = vi.fn();
+  render(<Harness initial={["1", "2"]} onCommand={onCommand} />);
+  await screen.findAllByRole("img");
+  fireEvent.click(check("1"));
+  fireEvent.keyDown(document.activeElement!, keys);
+  expect(onCommand).toHaveBeenCalledExactlyOnceWith(
+    command,
+    [expect.objectContaining({ id: "2" })],
+    expect.any(Object),
+  );
+  expect(document.activeElement).toBe(card("2"));
+
+  card("1").focus();
+  fireEvent.keyDown(document.activeElement!, keys);
+  expect(onCommand).toHaveBeenLastCalledWith(command, [expect.objectContaining({ id: "1" })], expect.any(Object));
+});
+
+it("取消最后一项后焦点回墙，快捷键不再作用于原卡片", async () => {
+  const onCommand = vi.fn();
+  render(<Harness initial={["1"]} onCommand={onCommand} />);
+  await screen.findAllByRole("img");
+  fireEvent.click(check("1"));
+  expect(document.activeElement).toBe(document.querySelector("[data-wall-scroller]"));
+  for (const [, keys] of shortcuts) fireEvent.keyDown(document.activeElement!, keys);
+  expect(onCommand).not.toHaveBeenCalled();
+  expect(card("1").getAttribute("aria-selected")).toBe("false");
+});
+
+it.each([
+  { top: 400, mounted: true },
+  { top: 6000, mounted: false },
+])("剩余选中卡滚出视口（挂载 $mounted）后焦点回墙，复制仍只取选中项", async ({ top, mounted }) => {
+  fakeBackend.typed({
+    workspace_browse: () =>
+      workspacePage(Array.from({ length: 400 }, (_, i) => ({ id: String(i), width: 100, height: 100 }))),
+  });
+  const onCommand = vi.fn();
+  render(<Harness onCommand={onCommand} />);
+  await screen.findAllByRole("img");
+  const wall = document.querySelector<HTMLElement>("[data-wall-scroller]")!;
+  fireEvent.click(check("0"));
+  const first = card("0");
+  expect(Number.parseFloat(first.style.top) + Number.parseFloat(first.style.height)).toBeLessThan(top);
+  wall.scrollTop = top;
+  fireEvent.scroll(wall);
+  expect(first.isConnected).toBe(mounted);
+  const current = screen.getAllByRole("option").find((node) => Number.parseFloat(node.style.top) >= wall.scrollTop)!;
+  const id = current.dataset.id!;
+  fireEvent.click(check(id));
+  expect(document.activeElement).toBe(current);
+  fireEvent.click(check(id));
+  expect(document.activeElement).toBe(wall);
+  expect(wall.scrollTop).toBe(top);
+  for (const [, keys] of shortcuts) fireEvent.keyDown(document.activeElement!, keys);
+  expect(onCommand).toHaveBeenCalledExactlyOnceWith("copy", [expect.objectContaining({ id: "0" })], expect.any(Object));
+});
+
 it("Ctrl+C 在多选时交给调用方（由它提示一次只能复制一张）", async () => {
   const onCommand = vi.fn();
   render(<Harness initial={["1", "3"]} onCommand={onCommand} />);
