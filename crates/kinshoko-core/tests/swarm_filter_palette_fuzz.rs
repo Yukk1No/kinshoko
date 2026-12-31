@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 use std::io::Cursor;
 
 use kinshoko_core::library::{
-    BrowseScope, ColorQuery, ColorTolerance, CompactPaletteRow, ImagePalette, Library, extract_palette,
+    BrowseScope, ColorQuery, ColorTolerance, CompactPaletteRow, ImagePalette, Library,
+    extract_palette,
 };
 use kinshoko_core::search::{Condition, ConditionTree, Term};
 use serde_json::json;
@@ -29,7 +30,14 @@ fn orientation_and_compound_sql_match_independent_membership() {
     {
         // Integer pixel slack avoids both multiplication and floating-point rounding.
         let edge = long - long / 50;
-        for short in [0, 1, edge.saturating_sub(1), edge, edge.saturating_add(1), long] {
+        for short in [
+            0,
+            1,
+            edge.saturating_sub(1),
+            edge,
+            edge.saturating_add(1),
+            long,
+        ] {
             sizes.extend([(long, short), (short, long)]);
         }
     }
@@ -38,7 +46,7 @@ fn orientation_and_compound_sql_match_independent_membership() {
         tx.execute(
             "INSERT INTO image(id,sha256,size,format,rel_path,width,height,orientation,original_name,imported_at)
              VALUES (?1,?1,1,'png',?1,?2,?3,1,?1,?4)",
-            rusqlite::params![i.to_string(), w, h, i % 11 + 1],
+            rusqlite::params![i.to_string(), w, h, (i % 11 + 1) as i64],
         )
         .unwrap();
     }
@@ -62,7 +70,9 @@ fn orientation_and_compound_sql_match_independent_membership() {
     };
     for name in [None, Some("square"), Some("portrait"), Some("landscape")] {
         let value = json!({"conditions":[], "orientation":name});
-        let shape = Library::decode_filter_input(&value.to_string()).unwrap().orientation;
+        let shape = Library::decode_filter_input(&value.to_string())
+            .unwrap()
+            .orientation;
         for tree in [&ConditionTree::default(), &compound] {
             let mut expected = BTreeSet::new();
             for (i, &(w, h)) in sizes.iter().enumerate() {
@@ -84,8 +94,14 @@ fn orientation_and_compound_sql_match_independent_membership() {
                     expected.insert(i.to_string());
                 }
             }
-            let ids = lib.filter_image_ids(&BrowseScope::All, tree, shape).unwrap();
-            assert_eq!(ids.symmetric_difference(&expected).next(), None, "{name:?} {tree:?}");
+            let ids = lib
+                .filter_image_ids(&BrowseScope::All, tree, shape)
+                .unwrap();
+            assert_eq!(
+                ids.symmetric_difference(&expected).next(),
+                None,
+                "{name:?} {tree:?}"
+            );
         }
     }
 }
@@ -271,8 +287,16 @@ fn workspace_preserves_wall_order_for_equal_scores_across_pages() {
     session
         .fill_palettes(true, sources, &Default::default(), |_| {})
         .unwrap();
-    let browse = |q: &WorkspaceQuery| session.browse(true, q, PendingPage::fill_placeholders).unwrap();
-    let order: Vec<_> = browse(&query).cards.into_iter().map(|c| c.image_id).collect();
+    let browse = |q: &WorkspaceQuery| {
+        session
+            .browse(true, q, PendingPage::fill_placeholders)
+            .unwrap()
+    };
+    let order: Vec<_> = browse(&query)
+        .cards
+        .into_iter()
+        .map(|c| c.image_id)
+        .collect();
     assert_eq!(order.len(), 13);
     query.colors = Some(ColorFilter {
         all: vec![red],
