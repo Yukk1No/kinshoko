@@ -480,3 +480,28 @@ describe("界面没得知目标已换", () => {
     await gone(/可以更新/);
   });
 });
+
+it.each([available(NEW), { state: "upToDate" } as const])(
+  "keeps download progress and failure with the installed version after switching to $state",
+  async (result) => {
+    const app = await noticed({ healthy: true, check: async () => result });
+    app.openSettings();
+    const row = (await screen.findByText(`可以更新到 ${OLD}`)).closest("li")!;
+    fireEvent.click(within(row).getByRole("button", { name: "安装并重启" }));
+    await waitFor(() => expect(app.installed).toEqual([OLD]));
+    await app.switchInSettings();
+    if (result.state === "available") {
+      const next = (await screen.findByText(`可以更新到 ${NEW}`)).closest("li")!;
+      expect(next.textContent).not.toContain("正在下载更新…");
+      expect(within(next).queryByRole("button")).toBeNull();
+    } else {
+      await screen.findByText("已是最新");
+    }
+    const active = screen.getByText(`正在更新到 ${OLD}`).closest("li")!;
+    expect(active.textContent).toContain("正在下载更新…");
+    await app.failInstall("updateSignatureInvalid");
+    expect((await screen.findByText(/更新包没有通过验证/)).textContent).toContain(OLD);
+    expect(screen.queryByText(`正在更新到 ${OLD}`)).toBeNull();
+    expect(app.installed).toEqual([OLD]);
+  },
+);

@@ -107,6 +107,13 @@ impl Drop for ExitRequest {
 }
 
 impl OperationSlot {
+    // The close worker must not hold the plan lock while an install owns the slot.
+    // A successful handoff exits the process. On failure, re-read today's plan.
+    pub fn on_window_closed(&self, run_if_due: impl FnOnce()) {
+        self.wait_idle();
+        run_if_due();
+    }
+
     // The tray reservation excludes all other callers while the installer
     // lends its slot to the exit worker. Never wait with the plan locked.
     pub fn before_install_exit(&self) {
@@ -352,6 +359,42 @@ mod tests {
         );
         drop(slot.try_begin(OperationKind::Backup).unwrap());
         assert!(slot.request_exit().is_some());
+    }
+
+    #[test]
+    fn closing_during_install_rechecks_the_plan_after_failure() {
+        use super::super::{BackupJob, now};
+        use kinshoko_core::backup::BackupPlan;
+        use std::path::Path;
+
+        for already_done in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut plan = BackupPlan::open(dir.path()).unwrap();
+            plan.set_target(Some(Path::new("A"))).unwrap();
+            if already_done {
+                plan.record_success(now(), "today").unwrap();
+            }
+            let slot = slot();
+            let install = slot.try_begin(OperationKind::Install).unwrap();
+            let (send, recv) = mpsc::channel();
+            let worker = thread::spawn(move || {
+                slot.on_window_closed(|| {
+                    let job = BackupJob::if_due(&plan, &slot, None).unwrap();
+                    send.send(job.is_some()).unwrap();
+                    if let Some(job) = job {
+                        job.finish(&mut plan, now(), Ok(Ok(report("closed"))));
+                    }
+                    assert!(BackupJob::if_due(&plan, &slot, None).unwrap().is_none());
+                });
+            });
+            assert_eq!(
+                recv.recv_timeout(Duration::from_millis(50)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            );
+            drop(install);
+            assert_eq!(recv.recv_timeout(GIVE_UP).unwrap(), !already_done);
+            worker.join().unwrap();
+        }
     }
 
     #[test]

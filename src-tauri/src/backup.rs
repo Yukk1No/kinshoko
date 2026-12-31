@@ -288,7 +288,11 @@ fn run_if_due(app: &AppHandle, exit: Option<&ExitRequest>) {
 /// 主窗口关闭（画师眼里的“退出”）：今天还没备份就在后台备份，进程留在托盘。
 pub fn on_main_window_closed(app: &AppHandle) {
     let app = app.clone();
-    std::thread::spawn(move || run_if_due(&app, None));
+    std::thread::spawn(move || {
+        app.state::<BackupState>()
+            .slot
+            .on_window_closed(|| run_if_due(&app, None));
+    });
 }
 
 /// 托盘“退出”：今天还没备份就先备份（或等正在进行的备份结束），再结束进程。

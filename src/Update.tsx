@@ -128,7 +128,12 @@ export function UpdateSection({
   const { installingVersion, progress, failure, install } = useInstall();
   const installing = installingVersion !== null;
   const expired = failure?.outdated && status?.state === "available";
-  const error = failure === null || expired ? null : errorText(failure.reason);
+  const error =
+    failure === null || expired
+      ? null
+      : failure.outdated || offers(status, failure.version)
+        ? errorText(failure.reason)
+        : `${failure.version} ${errorText(failure.reason)}`;
 
   if (status === null) return null;
 
@@ -216,11 +221,18 @@ export function UpdateSection({
               />
             </SettingsRow>
           )}
+          {installingVersion !== null && !offers(status, installingVersion) && (
+            <SettingsRow
+              icon={<Download size={16} strokeWidth={1.75} trigger="none" />}
+              title={t("notice.installing", { version: installingVersion })}
+              meta={progressText(progress)}
+            />
+          )}
           {status.state === "available" && (
             <SettingsRow
               icon={<Download size={16} strokeWidth={1.75} trigger="none" />}
               title={t("install.title", { version: status.version })}
-              meta={installing ? progressText(progress) : undefined}
+              meta={installingVersion === status.version ? progressText(progress) : undefined}
               below={status.notes && <p className="k-description is-spaced update-notes">{status.notes}</p>}
             >
               {!installing && (
