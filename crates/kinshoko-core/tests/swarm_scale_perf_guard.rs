@@ -28,8 +28,11 @@ fn measure(name: &str, seconds: u64, run: impl FnOnce()) {
     run();
     let elapsed = start.elapsed();
     // Keep successful samples visible with the default libtest capture settings.
-    writeln!(std::io::stderr(), "{name}: {elapsed:?}").unwrap();
-    assert!(elapsed < Duration::from_secs(seconds), "{name}: {elapsed:?}");
+    writeln!(std::io::stderr().lock(), "{name}: {elapsed:?}").unwrap();
+    assert!(
+        elapsed < Duration::from_secs(seconds),
+        "{name}: {elapsed:?}"
+    );
 }
 
 // Only the duplicate-import workload needs files on disk. Populate the inventory in
@@ -42,7 +45,7 @@ fn seed(lib: &Library, offset: usize, palettes: &mut PaletteCache) {
          INSERT INTO folder(id,name,ord,created_at) SELECT 'f'||i,'Folder '||i,i,1 FROM n;",
     )
     .unwrap();
-    let mut cards = Vec::new();
+    let mut originals = Vec::new();
     {
         let mut insert = tx
             .prepare(
@@ -58,22 +61,26 @@ fn seed(lib: &Library, offset: usize, palettes: &mut PaletteCache) {
                 8,
                 image::Rgb(if i % 2 == 0 { RED } else { [20, 20, 240] }),
             );
-            pixels.put_pixel(0, 0, image::Rgb([n as u8, (n >> 8) as u8, 0]));
+            // Keep each PNG unique without adding a searchable accent to its palette.
+            for (bit, pixel) in pixels.pixels_mut().enumerate() {
+                pixel[1] += ((n as u64 >> bit) & 1) as u8;
+            }
             let mut png = std::io::Cursor::new(Vec::new());
             pixels.write_to(&mut png, image::ImageFormat::Png).unwrap();
             let bytes = png.into_inner();
             let sha = format!("{:x}", Sha256::digest(&bytes));
             let key = PaletteKey::from_sha256(&sha).unwrap();
-            cards.push(PreparedPalette::extract(key, &bytes).unwrap());
+            let size = bytes.len() as i64;
+            originals.push((key, bytes));
             let path = format!("originals/{}/{sha}.png", &sha[..2]);
             insert
                 .execute(rusqlite::params![
                     format!("img-{n}"),
                     sha,
-                    bytes.len(),
+                    size,
                     path,
                     format!("{n}.png"),
-                    n + 1
+                    n as i64 + 1
                 ])
                 .unwrap();
         }
@@ -84,6 +91,24 @@ fn seed(lib: &Library, offset: usize, palettes: &mut PaletteCache) {
     )
     .unwrap();
     tx.commit().unwrap();
+    // Bound CPU work during setup and keep the database writes on the test thread.
+    let cards = std::thread::scope(|scope| {
+        let workers: Vec<_> = originals
+            .chunks(PER_LIBRARY.div_ceil(4))
+            .map(|chunk| {
+                scope.spawn(move || {
+                    chunk
+                        .iter()
+                        .map(|(key, bytes)| PreparedPalette::extract(*key, bytes).unwrap())
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().unwrap())
+            .collect::<Vec<_>>()
+    });
     palettes.write(&cards, || false).unwrap();
 }
 
@@ -136,7 +161,10 @@ fn paging(session: &WorkspaceSession, all: &WorkspaceQuery, lib: &Library) {
     }
     let warm = builds();
     measure("alternating pages x16", 5, || {
-        let mut seen = [std::collections::HashSet::new(), std::collections::HashSet::new()];
+        let mut seen = [
+            std::collections::HashSet::new(),
+            std::collections::HashSet::new(),
+        ];
         for _ in 0..8 {
             for (i, q) in queries.iter_mut().enumerate() {
                 let page = browse(q);
@@ -165,7 +193,11 @@ fn visual_reads(dir: &Path) {
             sha: Sha256::digest(i.to_le_bytes()).into(),
         })
         .collect();
-    let rows: Rows = keys.iter().cloned().map(|k| (k, features.clone())).collect();
+    let rows: Rows = keys
+        .iter()
+        .cloned()
+        .map(|k| (k, features.clone()))
+        .collect();
     cache.upsert(&rows).unwrap();
     assert_eq!(cache.read(&keys).unwrap().len(), keys.len());
     measure("visual hot reads x3", 6, || {
@@ -185,7 +217,12 @@ fn duplicate_imports(dir: &Path, libraries: &[Arc<Library>]) {
             path
         })
         .collect();
-    let import = |lib: &Library| lib.import(ImportSource { paths: paths.clone() }).wait();
+    let import = |lib: &Library| {
+        lib.import(ImportSource {
+            paths: paths.clone(),
+        })
+        .wait()
+    };
     for lib in libraries {
         let report = import(lib);
         assert_eq!(report.items.len(), paths.len());
@@ -222,9 +259,12 @@ fn selection(session: &WorkspaceSession, all: &WorkspaceQuery, libraries: &[Arc<
             assert_eq!(summary.libraries.len(), 2);
             for (lib, chunk) in libraries.iter().zip(ids.chunks(PER_LIBRARY)) {
                 let id = lib.info().id;
-                assert!(summary.libraries.iter().any(|entry| {
-                    entry.library_id == id && entry.count == PER_LIBRARY
-                }));
+                assert!(
+                    summary
+                        .libraries
+                        .iter()
+                        .any(|entry| { entry.library_id == id && entry.count == PER_LIBRARY })
+                );
                 let overview = session
                     .with_workspace_resources(|w, d, c| {
                         w.selection_overview(d, c, session.safe_mode(), &id, chunk, "en")
