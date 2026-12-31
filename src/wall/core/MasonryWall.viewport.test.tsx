@@ -482,3 +482,46 @@ it.each(["wall", "dialog"])("respects %s focus when a virtual return target moun
   expect((document.activeElement as HTMLElement).dataset.wallItem).toBeDefined();
   expect(document.activeElement).not.toBe(target());
 });
+
+it("saves the outgoing scroll anchor before another wall can replace it", () => {
+  vi.useFakeTimers();
+  const ref = createRef<MasonryWallHandle>();
+  const wall = (key: string, offset: number) => (
+    <MasonryWall
+      ref={ref}
+      items={makeItems(100, offset)}
+      anchorStorageKey={key}
+      cardAdapter={{ renderCard: ({ item, itemProps }) => <div key={item.id} {...itemProps} /> }}
+    />
+  );
+  const { rerender } = render(wall("a", 0));
+  const el = ref.current!.scroller()!;
+  el.scrollTop = 1200;
+  fireEvent.scroll(el);
+  const anchor = ref.current!.getAnchor();
+  expect(anchor).toBeTruthy();
+  localStorage.setItem("b", JSON.stringify({ id: "m-120", delta: 0 }));
+  rerender(wall("b", 100));
+  act(() => vi.advanceTimersByTime(300));
+  expect(JSON.parse(localStorage.getItem("a")!)).toEqual(anchor);
+});
+
+it("stops wheel momentum on a wall switch", () => {
+  vi.useFakeTimers();
+  const ref = createRef<MasonryWallHandle>();
+  const items = makeItems(100);
+  const wall = (key: string) => (
+    <MasonryWall
+      ref={ref}
+      items={items}
+      anchorStorageKey={key}
+      cardAdapter={{ renderCard: ({ item, itemProps }) => <div key={item.id} {...itemProps} /> }}
+    />
+  );
+  const { rerender } = render(wall("a"));
+  const el = ref.current!.scroller()!;
+  expect(fireEvent.wheel(el, { deltaMode: 1, deltaY: 3 })).toBe(false);
+  rerender(wall("b"));
+  act(() => vi.advanceTimersByTime(100));
+  expect(el.scrollTop).toBe(0);
+});

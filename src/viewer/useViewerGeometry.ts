@@ -14,6 +14,10 @@ export function useViewerGeometry(stage: RefObject<HTMLDivElement | null>, natur
   const [view, setView] = useState<View>({ mode: "fit", zoomScale: 1, offset: { x: 0, y: 0 } });
   const { mode, offset } = view;
   const setOffset = (offset: Point) => setView((prev) => ({ ...prev, offset }));
+  const panBy = (dx: number, dy: number) => {
+    if (!dx && !dy) return;
+    setView((prev) => ({ ...prev, offset: { x: prev.offset.x + dx, y: prev.offset.y + dy } }));
+  };
   const [flipped, setFlipped] = useState(false);
   const fitWidth = Math.min(
     natural.width,
@@ -57,6 +61,7 @@ export function useViewerGeometry(stage: RefObject<HTMLDivElement | null>, natur
     const el = stage.current;
     if (!el) return;
     event.preventDefault();
+    if (!event.deltaY) return;
     const rect = el.getBoundingClientRect();
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.height : 1;
     zoomAt(
@@ -99,6 +104,7 @@ export function useViewerGeometry(stage: RefObject<HTMLDivElement | null>, natur
     mode,
     offset,
     setOffset,
+    panBy,
     flipped,
     setFlipped,
     toggleFlip,

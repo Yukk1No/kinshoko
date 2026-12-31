@@ -1,6 +1,6 @@
 // Mount window virtualization, scroll anchor persistence, smooth wheel, Ctrl+wheel zoom, and section/end edge triggers.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MutableRefObject, UIEvent } from "react";
 import { flushSync } from "react-dom";
 import { cardAt, captureAnchor, type Anchor, type Layout, type SectionLayout } from "./layout";
@@ -18,7 +18,7 @@ export type ViewportState = {
   settledTop: number | null;
   restoring: boolean;
   scrollingTimer: number;
-  pendingSave: { key: string; timer: number } | null;
+  pendingSave: { key: string; anchor: Anchor | null; timer: number } | null;
   reportedSection: string | undefined;
   nearEndFor: { sectionsRef: unknown; totalHeight: number; hasMore: boolean } | null;
   smoothWheel: ReturnType<typeof createSmoothWheel> | null;
@@ -179,19 +179,39 @@ export function useWallViewport({
     [mountAt, viewportRef],
   );
 
-  const saveMappedAnchor = useCallback((key: string, anchor: Anchor | null) => {
-    const mapped = callbacksRef.current.mapStoredAnchor ? callbacksRef.current.mapStoredAnchor(anchor) : anchor;
-    saveStoredAnchor(key, mapped);
+  const mappedAnchor = useCallback((anchor: Anchor | null) => {
+    const map = callbacksRef.current.mapStoredAnchor;
+    return map ? map(anchor) : anchor;
   }, []);
 
-  const flushSave = useCallback(() => {
+  const takePending = useCallback(() => {
     const vp = viewportRef.current;
     const pending = vp.pendingSave;
-    if (!pending) return;
-    clearTimeout(pending.timer);
+    if (pending) clearTimeout(pending.timer);
     vp.pendingSave = null;
-    saveMappedAnchor(pending.key, vp.anchor);
-  }, [viewportRef, saveMappedAnchor]);
+    return pending;
+  }, [viewportRef]);
+
+  const saveMappedAnchor = useCallback(
+    (key: string, anchor: Anchor | null) => {
+      takePending();
+      saveStoredAnchor(key, mappedAnchor(anchor));
+    },
+    [mappedAnchor, takePending],
+  );
+
+  const flushSave = useCallback(() => {
+    const pending = takePending();
+    if (pending) saveStoredAnchor(pending.key, pending.anchor);
+  }, [takePending]);
+
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    return () => {
+      vp.smoothWheel?.stop();
+      if (vp.pendingSave?.key === anchorStorageKey) flushSave();
+    };
+  }, [anchorStorageKey, flushSave, viewportRef]);
 
   useEffect(() => {
     const vp = viewportRef.current;
@@ -270,11 +290,24 @@ export function useWallViewport({
       vp.settledTop = null;
       vp.anchor = captureAnchor(live.layout, live.ids, top, el.clientHeight);
       if (live.anchorStorageKey) {
-        if (vp.pendingSave) clearTimeout(vp.pendingSave.timer);
-        vp.pendingSave = { key: live.anchorStorageKey, timer: window.setTimeout(flushSave, SAVE_ANCHOR_MS) };
+        takePending();
+        vp.pendingSave = {
+          key: live.anchorStorageKey,
+          anchor: mappedAnchor(vp.anchor),
+          timer: window.setTimeout(flushSave, SAVE_ANCHOR_MS),
+        };
       }
     },
-    [viewportRef, liveViewportRef, prioritizeScrollLanding, syncMount, checkEdges, flushSave],
+    [
+      viewportRef,
+      liveViewportRef,
+      prioritizeScrollLanding,
+      syncMount,
+      checkEdges,
+      flushSave,
+      mappedAnchor,
+      takePending,
+    ],
   );
 
   useEffect(() => {

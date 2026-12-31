@@ -229,3 +229,15 @@ it("离开查看器时那张已在视口里：不滚动，只接回焦点", asyn
   expect(wall.scrollTop).toBe(0);
   expect(document.activeElement).toBe(document.querySelector('.card[data-id="1"]'));
 });
+
+it("drops queued decodes when the wall empties", async () => {
+  const pending = Promise.withResolvers<void>();
+  decode.mockReturnValue(pending.promise);
+  const { rerender } = render(<Wall {...props} />);
+  await waitFor(() => expect(decoded).toHaveLength(4));
+  fakeBackend.typed({ workspace_browse: () => workspacePage([]) });
+  rerender(<Wall {...props} reloadKey={1} />);
+  await waitFor(() => expect(mountedIds()).toHaveLength(0));
+  await act(async () => pending.resolve());
+  expect(decoded).toHaveLength(4);
+});
