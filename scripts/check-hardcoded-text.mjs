@@ -384,10 +384,12 @@ export function maskRustNonUiText(code, shape) {
 /** 一个文件里写死中文的行：[{ line, text }]。 */
 export function findHardcodedText(text, path) {
   const lang = path.endsWith(".rs") ? "rs" : "ts";
-  const stripped = stripComments(text.replace(/\r\n/g, "\n"), lang);
+  if (!CJK.test(text)) return [];
+  const normalized = text.replace(/\r\n/g, "\n");
+  const stripped = stripComments(normalized, lang);
   const shape = stripped.shape;
   const code = lang === "rs" ? maskRustNonUiText(stripped.code, shape) : stripped.code;
-  const original = text.replace(/\r\n/g, "\n").split("\n");
+  const original = normalized.split("\n");
   const skipped = lang === "rs" ? new Set([...rustTestLines(shape), ...rustMarkedLines(original, shape)]) : new Set();
   const hits = [];
   code.split("\n").forEach((line, index) => {
@@ -410,12 +412,7 @@ export function isSkippedDir(path) {
 
 function listFiles(root, dir, exts) {
   const out = [];
-  let entries;
-  try {
-    entries = readdirSync(join(root, dir), { withFileTypes: true });
-  } catch {
-    return out;
-  }
+  const entries = readdirSync(join(root, dir), { withFileTypes: true });
   for (const entry of entries) {
     const path = `${dir}/${entry.name}`;
     if (entry.isDirectory()) {
@@ -432,7 +429,19 @@ function listFiles(root, dir, exts) {
 function addedLines(root, base) {
   const diff = execFileSync(
     "git",
-    ["diff", "--unified=0", "--no-color", "--no-renames", base, "--", ...ROOTS.map((r) => r.dir)],
+    [
+      "-c",
+      "core.quotePath=false",
+      "diff",
+      "--dst-prefix=b/",
+      "--no-ext-diff",
+      "--unified=0",
+      "--no-color",
+      "--no-renames",
+      base,
+      "--",
+      ...ROOTS.map((r) => r.dir),
+    ],
     {
       cwd: root,
       encoding: "utf8",
@@ -441,9 +450,14 @@ function addedLines(root, base) {
   );
   const added = new Map();
   let file = null;
+  let inHeader = false;
   for (const line of diff.split("\n")) {
-    if (line.startsWith("+++ ")) {
-      file = line === "+++ /dev/null" ? null : line.slice(6);
+    if (line.startsWith("diff --git ")) {
+      inHeader = true;
+      file = null;
+    } else if (inHeader && line.startsWith("+++ ")) {
+      inHeader = false;
+      file = line === "+++ /dev/null" ? null : line.slice(6).replace(/\t$/, "");
       if (file && !added.has(file)) added.set(file, new Set());
     } else if (file && line.startsWith("@@")) {
       const m = /\+(\d+)(?:,(\d+))?/.exec(line);
