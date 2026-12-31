@@ -238,6 +238,27 @@ impl Permit for Gate<'_> {
     }
 }
 
+// Keep source slices intact, including punctuation and non-ASCII whitespace.
+fn split_conjunctions(text: &str, has_conditions: bool) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for (i, _) in text.match_indices(['a', 'A']) {
+        let end = i + "and".len();
+        if (has_conditions || (i != 0 && end != text.len()))
+            && (i == 0 || text[..i].ends_with(char::is_whitespace))
+            && text
+                .get(i..end)
+                .is_some_and(|s| s.eq_ignore_ascii_case("and"))
+            && (end == text.len() || text[end..].starts_with(char::is_whitespace))
+        {
+            parts.push(text[start..i].trim());
+            start = end;
+        }
+    }
+    parts.push(text[start..].trim());
+    parts
+}
+
 // Keep unknown phrases editable. Never broaden a failed parse to "all".
 fn local(query: &str) -> Result<IntentV1, Error> {
     let mut intent = IntentV1 {
@@ -263,23 +284,34 @@ fn local(query: &str) -> Result<IntentV1, Error> {
             intent.orientation = Some(frame);
         }
     }
-    let parts: Vec<_> = if draft.conditions.is_empty() {
+    let clauses = split_conjunctions(text, !draft.conditions.is_empty());
+    let parts = if draft.conditions.is_empty() {
         // Preserve exact multi-word tag names in legacy local searches.
-        text.split(" and ").map(str::trim).collect()
+        clauses
     } else {
+        if clauses.iter().any(|part| part.is_empty()) {
+            intent.unresolved = vec![text.into()];
+            return Ok(intent);
+        }
         // Recover literal tag phrases from adjacent keywords. A condition,
         // punctuation or an explicit conjunction separates two phrases.
         let mut phrases: Vec<&str> = Vec::new();
         let mut end = 0;
-        for word in &draft.keywords {
+        for (index, word) in draft.keywords.iter().enumerate() {
             if word.eq_ignore_ascii_case("and") {
                 continue;
             }
             // A keyword such as "land" can also occur inside "landscape".
             let rest = &text[end..];
+            // A tag may overlap the end of a longer condition. match_indices
+            // skips overlapping occurrences, so consider every character start.
+            let last = rest.rfind(word).ok_or(Error::InvalidReply)?;
             let offset = rest
-                .match_indices(word)
+                .char_indices()
                 .find(|(i, _)| {
+                    if !rest[*i..].starts_with(word) {
+                        return false;
+                    }
                     let ascii_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
                     let boundary = |left: &str, right: &str| {
                         !left.ends_with(ascii_word) || !right.starts_with(ascii_word)
@@ -288,16 +320,19 @@ fn local(query: &str) -> Result<IntentV1, Error> {
                     if !boundary(&rest[..*i], word) || !boundary(word, after) {
                         return false;
                     }
-                    // Only repeated words are ambiguous. Mask this occurrence
-                    // and reject it if it was part of a recognized condition.
-                    if !after.contains(word) {
+                    if *i == last {
                         return true;
                     }
                     let mut masked = text.to_owned();
                     let start = end + i;
                     masked.replace_range(start..start + word.len(), ",");
-                    crate::library::Library::parse_filter_draft(&masked).conditions
-                        == draft.conditions
+                    // A shorter synonym can still produce the same orientation.
+                    // Only the intended keyword should disappear.
+                    let parsed = crate::library::Library::parse_filter_draft(&masked);
+                    parsed.conditions == draft.conditions
+                        && parsed.keywords.iter().eq(draft.keywords[..index]
+                            .iter()
+                            .chain(&draft.keywords[index + 1..]))
                 })
                 .map(|(i, _)| i)
                 .ok_or(Error::InvalidReply)?;

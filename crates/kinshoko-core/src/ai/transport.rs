@@ -1,14 +1,28 @@
 use super::*;
 use std::{
+    collections::BTreeMap,
     io::{self, Read, Write},
     net::{IpAddr, TcpStream, ToSocketAddrs},
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, mpsc},
     thread,
 };
 use ureq::rustls::{ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName};
 
 /// Serializes revocation with each individual non-blocking socket write.
-pub(super) static GENERATION: Mutex<u64> = Mutex::new(0);
+// Keep only live calls. Distinct Vault instances may share a canonical root.
+static CALLS: Mutex<BTreeMap<u64, PathBuf>> = Mutex::new(BTreeMap::new());
+
+pub(super) fn commit_change(
+    root: &Path,
+    persist: impl FnOnce() -> Result<(), Error>,
+) -> Result<(), Error> {
+    let mut calls = CALLS.lock().map_err(|_| Error::Locked)?;
+    persist()?;
+    calls.retain(|_, path| path != root);
+    Ok(())
+}
+
 pub trait Permit {
     fn check(&self) -> Result<(), Error>;
     /// Recheck session evidence under the visibility permit before invoking write once.
@@ -22,21 +36,47 @@ pub struct Call<'a> {
     pub(super) deadline: Instant,
     pub(super) generation: u64,
 }
-impl Call<'_> {
+impl Drop for Call<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut calls) = CALLS.lock() {
+            calls.remove(&self.generation);
+        }
+    }
+}
+impl<'a> Call<'a> {
+    pub(super) fn new(gate: &'a dyn Permit, deadline: Instant, root: &Path) -> Result<Self, Error> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let generation = NEXT.fetch_add(1, Ordering::Relaxed);
+        CALLS
+            .lock()
+            .map_err(|_| Error::Locked)?
+            .insert(generation, root.to_owned());
+        Ok(Self {
+            gate,
+            deadline,
+            generation,
+        })
+    }
+
     pub fn check(&self) -> Result<(), Error> {
         self.gate.check()?;
         if Instant::now() >= self.deadline {
             return Err(Error::Timeout);
         }
-        if *GENERATION.lock().map_err(|_| Error::Locked)? != self.generation {
+        if !CALLS
+            .lock()
+            .map_err(|_| Error::Locked)?
+            .contains_key(&self.generation)
+        {
             return Err(Error::Conflict);
         }
         Ok(())
     }
     pub fn write(&self, mut f: impl FnMut() -> io::Result<usize>) -> Result<usize, Error> {
         self.check()?;
-        let lock = GENERATION.lock().map_err(|_| Error::Locked)?;
-        if *lock != self.generation {
+        let lock = CALLS.lock().map_err(|_| Error::Locked)?;
+        if !lock.contains_key(&self.generation) {
             return Err(Error::Conflict);
         }
         let result = self.gate.commit(&mut || {
@@ -188,8 +228,7 @@ impl Transport for Https {
         let mut socket = connect(host.into(), port, call)?;
         socket.set_nonblocking(true).map_err(|_| Error::Offline)?;
         let mut sent = false;
-        let mut raw = vec![];
-        let mut buf = [0; 8192];
+        let mut incoming = Incoming::default();
         loop {
             call.check()?;
             if !tls.is_handshaking() && !sent {
@@ -243,81 +282,158 @@ impl Transport for Https {
                 Ok(_) => (),
             }
             let state = tls.process_new_packets().map_err(|_| Error::Endpoint)?;
-            while let Ok(n) = tls.reader().read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                raw.extend_from_slice(&buf[..n]);
-                if raw.len() > 160 * 1024 {
-                    return Err(Error::TooLarge);
-                }
+            let available = state.plaintext_bytes_to_read();
+            if available > 0
+                && let Some(response) = incoming.read(tls.reader(), available)?
+            {
+                return Ok(response);
             }
             if state.peer_has_closed() {
                 break;
             }
         }
-        parse_http(&raw)
+        Err(Error::InvalidReply)
     }
 }
+
 const BODY_LIMIT: usize = 128 * 1024;
 
-fn take_line<'a>(raw: &mut &'a [u8]) -> Result<&'a [u8], Error> {
-    let end = raw
-        .windows(2)
-        .position(|pair| pair == b"\r\n")
-        .ok_or(Error::InvalidReply)?;
-    let line = &raw[..end];
-    *raw = &raw[end + 2..];
-    Ok(line)
+#[derive(Default)]
+enum Phase {
+    #[default]
+    Head,
+    Fixed(usize),
+    ChunkSize,
+    Chunk(usize),
+    Trailers,
 }
 
-fn decode_chunks(mut raw: &[u8]) -> Result<Vec<u8>, Error> {
-    let mut body = Vec::new();
-    loop {
-        let line = take_line(&mut raw)?;
-        let size = line
-            .split(|&b| b == b';')
-            .next()
-            .ok_or(Error::InvalidReply)?;
-        ensure(size.iter().all(u8::is_ascii_hexdigit))?;
-        let size = usize::from_str_radix(
-            std::str::from_utf8(size).map_err(|_| Error::InvalidReply)?,
-            16,
-        )
-        .map_err(|_| Error::InvalidReply)?;
-        if size == 0 {
-            // Ignore trailer fields, but require the terminating blank line.
-            loop {
-                let trailer = take_line(&mut raw)?;
-                if trailer.is_empty() {
-                    ensure(raw.is_empty())?;
-                    return Ok(body);
-                }
-                ensure(trailer.contains(&b':'))?;
+// Consume each byte once even when TLS splits a delimiter across reads.
+#[derive(Default)]
+struct Incoming {
+    raw: Vec<u8>,
+    start: usize,
+    scan: usize,
+    phase: Phase,
+    response: Option<Response>,
+}
+
+impl Incoming {
+    fn delimiter(&mut self, marker: &[u8]) -> Option<usize> {
+        self.scan = self.scan.max(self.start);
+        while self.scan + marker.len() <= self.raw.len() {
+            if self.raw[self.scan..].starts_with(marker) {
+                return Some(self.scan);
             }
+            self.scan += 1;
         }
-        if size > BODY_LIMIT - body.len() {
+        None
+    }
+
+    fn read(&mut self, mut reader: impl Read, len: usize) -> Result<Option<Response>, Error> {
+        let old = self.raw.len();
+        if len > 160 * 1024 - old {
             return Err(Error::TooLarge);
         }
-        let (chunk, rest) = raw.split_at_checked(size).ok_or(Error::InvalidReply)?;
-        raw = rest.strip_prefix(b"\r\n").ok_or(Error::InvalidReply)?;
-        body.extend_from_slice(chunk);
+        self.raw.resize(old + len, 0);
+        reader
+            .read_exact(&mut self.raw[old..])
+            .map_err(|_| Error::Offline)?;
+        self.advance()
+    }
+
+    fn advance(&mut self) -> Result<Option<Response>, Error> {
+        loop {
+            match self.phase {
+                Phase::Head => {
+                    let Some(end) = self.delimiter(b"\r\n\r\n") else {
+                        return Ok(None);
+                    };
+                    let head = &self.raw[self.start..end + 4];
+                    self.start = end + 4;
+                    if let Some((response, phase)) = parse_head(head)? {
+                        self.response = Some(response);
+                        self.phase = phase;
+                    }
+                }
+                Phase::Fixed(n) | Phase::Chunk(n) => {
+                    let chunked = matches!(self.phase, Phase::Chunk(_));
+                    let end = self.start + n;
+                    let delimiter_len = if chunked { 2 } else { 0 };
+                    if self.raw.len() < end + delimiter_len {
+                        return Ok(None);
+                    }
+                    let response = self.response.as_mut().ok_or(Error::InvalidReply)?;
+                    response.body.extend_from_slice(&self.raw[self.start..end]);
+                    self.start = end;
+                    if !chunked {
+                        break;
+                    }
+                    ensure(self.raw[end..].starts_with(b"\r\n"))?;
+                    self.start += 2;
+                    self.phase = Phase::ChunkSize;
+                }
+                Phase::ChunkSize | Phase::Trailers => {
+                    let Some(end) = self.delimiter(b"\r\n") else {
+                        return Ok(None);
+                    };
+                    let line = &self.raw[self.start..end];
+                    self.start = end + 2;
+                    if matches!(self.phase, Phase::Trailers) {
+                        if line.is_empty() {
+                            break;
+                        }
+                        ensure(line.contains(&b':'))?;
+                        continue;
+                    }
+                    let n = chunk_size(line)?;
+                    let response = self.response.as_ref().ok_or(Error::InvalidReply)?;
+                    if n > BODY_LIMIT - response.body.len() {
+                        return Err(Error::TooLarge);
+                    }
+                    self.phase = if n == 0 {
+                        Phase::Trailers
+                    } else {
+                        Phase::Chunk(n)
+                    };
+                }
+            }
+        }
+        ensure(self.start == self.raw.len())?;
+        let response = self.response.take().ok_or(Error::InvalidReply)?;
+        std::str::from_utf8(&response.body).map_err(|_| Error::InvalidReply)?;
+        Ok(Some(response))
     }
 }
 
-fn parse_http(raw: &[u8]) -> Result<Response, Error> {
-    // ureq 2's FromStr can only parse UTF-8. Keep the wire body out of it:
-    // a chunk delimiter may occur between bytes of one Unicode scalar.
-    let end = raw
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .ok_or(Error::InvalidReply)?;
-    let (head, payload) = raw.split_at(end + 4);
+fn chunk_size(line: &[u8]) -> Result<usize, Error> {
+    // RFC 9112 permits SP / HTAB immediately before a chunk extension.
+    let mut size = line;
+    if let Some(end) = line.iter().position(|&b| b == b';') {
+        size = &line[..end];
+        while matches!(size.last(), Some(b' ' | b'\t')) {
+            size = &size[..size.len() - 1];
+        }
+    }
+    ensure(size.iter().all(u8::is_ascii_hexdigit))?;
+    usize::from_str_radix(
+        std::str::from_utf8(size).map_err(|_| Error::InvalidReply)?,
+        16,
+    )
+    .map_err(|_| Error::InvalidReply)
+}
+
+fn parse_head(head: &[u8]) -> Result<Option<(Response, Phase)>, Error> {
     let r: ureq::Response = std::str::from_utf8(head)
         .map_err(|_| Error::InvalidReply)?
         .parse()
         .map_err(|_| Error::InvalidReply)?;
-    let mut response = Response {
+    if (100..200).contains(&r.status()) {
+        // Interim responses have no body. This client never upgrades protocols.
+        ensure(r.status() != 101 && !r.has("Content-Length") && !r.has("Transfer-Encoding"))?;
+        return Ok(None);
+    }
+    let response = Response {
         status: r.status(),
         retry_after: r.header("Retry-After").and_then(|s| s.parse().ok()),
         body: vec![],
@@ -326,30 +442,35 @@ fn parse_http(raw: &[u8]) -> Result<Response, Error> {
     ensure(!r.has("Content-Encoding"))?;
     let len = r
         .header("Content-Length")
-        .map(|s| s.parse::<usize>())
-        .transpose()
-        .map_err(|_| Error::InvalidReply)?;
+        .map(|s| {
+            ensure(s.bytes().all(|b| b.is_ascii_digit()))?;
+            s.parse::<usize>().map_err(|_| Error::InvalidReply)
+        })
+        .transpose()?;
     ensure(r.all("Content-Length").len() <= 1 && r.all("Transfer-Encoding").len() <= 1)?;
-    response.body = match (len, r.header("Transfer-Encoding")) {
-        (Some(n), None) => {
-            if n > BODY_LIMIT {
-                return Err(Error::TooLarge);
-            }
-            ensure(payload.len() == n)?;
-            payload.to_vec()
-        }
-        (None, Some(encoding)) if encoding.eq_ignore_ascii_case("chunked") => {
-            decode_chunks(payload)?
-        }
+    let phase = match (len, r.header("Transfer-Encoding")) {
+        (Some(n), None) if n > BODY_LIMIT => return Err(Error::TooLarge),
+        (Some(n), None) => Phase::Fixed(n),
+        (None, Some(encoding)) if encoding.eq_ignore_ascii_case("chunked") => Phase::ChunkSize,
         _ => return Err(Error::InvalidReply),
     };
-    std::str::from_utf8(&response.body).map_err(|_| Error::InvalidReply)?;
-    Ok(response)
+    Ok(Some((response, phase)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Incoming {
+        fn push(&mut self, bytes: &[u8]) -> Result<Option<Response>, Error> {
+            self.read(bytes, bytes.len())
+        }
+    }
+
+    fn parse_http(raw: &[u8]) -> Result<Response, Error> {
+        Incoming::default().push(raw)?.ok_or(Error::InvalidReply)
+    }
+
     #[test]
     fn ai_chunked_utf8_split_inside_json_string() {
         let raw=b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7\r\n{\"q\":\"\xe8\r\n4\r\n\x93\x9d\"}\r\n0\r\n\r\n";
@@ -393,5 +514,79 @@ mod tests {
             parse_http(b"HTTP/1.1 429 Slow\r\nRetry-After: 42\r\n\r\n"),
             Err(Error::Limited(42))
         ));
+    }
+
+    #[test]
+    fn informational_heads_precede_the_final_status() {
+        let interim = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n";
+        let ok = format!("{interim}HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{{}}");
+        assert_eq!(parse_http(ok.as_bytes()).unwrap().body, b"{}");
+        let limited = format!("{interim}HTTP/1.1 429 Slow\r\nRetry-After: 17\r\n\r\n");
+        assert!(matches!(
+            parse_http(limited.as_bytes()),
+            Err(Error::Limited(17))
+        ));
+        assert!(parse_http(interim.as_bytes()).is_err());
+        for head in [
+            "HTTP/1.1 101 Switching Protocols",
+            "HTTP/1.1 100 Continue\r\nContent-Length: 0",
+            "HTTP/1.1 103 Early Hints\r\nTransfer-Encoding: chunked",
+        ] {
+            assert!(parse_http(format!("{head}\r\n\r\n{ok}").as_bytes()).is_err());
+        }
+    }
+
+    #[test]
+    fn chunk_extensions_allow_whitespace_before_semicolon() {
+        let raw = b"2 \t; name=\"part 1\"\r\n{}\r\n0 ;done\r\nX-Test: ok\r\n\r\n";
+        let mut incoming = Incoming::default();
+        let head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+        assert!(incoming.push(head).unwrap().is_none());
+        assert_eq!(incoming.push(raw).unwrap().unwrap().body, b"{}");
+    }
+
+    #[test]
+    fn complete_responses_do_not_wait_for_tls_close() {
+        for raw in [
+            &b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"[..],
+            b"HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\n{\r\n1\r\n}\r\n0\r\nX-End: ok\r\n\r\n",
+        ] {
+            for split in 0..raw.len() {
+                let mut incoming = Incoming::default();
+                assert!(incoming.push(&raw[..split]).unwrap().is_none());
+                let response = incoming.push(&raw[split..]).unwrap().unwrap();
+                assert_eq!(response.body, b"{}");
+            }
+        }
+    }
+
+    #[test]
+    fn content_length_is_decimal_digits_only() {
+        for length in ["+2", "-2", "2.0", "0x2"] {
+            let raw = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{{}}");
+            assert!(matches!(
+                parse_http(raw.as_bytes()),
+                Err(Error::InvalidReply)
+            ));
+        }
+        let padded = b"HTTP/1.1 200 OK\r\nContent-Length: 002\r\n\r\n{}";
+        assert_eq!(parse_http(padded).unwrap().body, b"{}");
+    }
+
+    #[test]
+    fn incremental_frames_enforce_wire_and_decoded_limits() {
+        let mut fixed = Incoming::default();
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {BODY_LIMIT}\r\n\r\n");
+        assert!(fixed.push(head.as_bytes()).unwrap().is_none());
+        let body = vec![b'x'; BODY_LIMIT];
+        assert_eq!(fixed.push(&body).unwrap().unwrap().body, body);
+        let mut chunks = Incoming::default();
+        let head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n20000\r\n";
+        assert!(chunks.push(head).unwrap().is_none());
+        assert!(chunks.push(&body).unwrap().is_none());
+        assert!(matches!(chunks.push(b"\r\n1\r\n"), Err(Error::TooLarge)));
+        let mut wire = Incoming::default();
+        assert!(wire.push(&vec![b'x'; 160 * 1024]).unwrap().is_none());
+        assert!(matches!(wire.push(b"x"), Err(Error::TooLarge)));
     }
 }

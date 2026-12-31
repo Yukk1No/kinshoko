@@ -222,7 +222,7 @@ impl Protector for Dpapi {
     }
 }
 pub struct Vault {
-    root: PathBuf,
+    pub(super) root: PathBuf,
     protector: Box<dyn Protector>,
 }
 fn io_error(_: io::Error) -> Error {
@@ -296,8 +296,6 @@ impl Vault {
     }
     pub fn change(&self, revision: u64, op: Change) -> Result<View, Error> {
         let _lock = WRITER.lock().map_err(|_| Error::Locked)?;
-        let mut generation = GENERATION.lock().map_err(|_| Error::Locked)?;
-        *generation = generation.wrapping_add(1);
         let mut d = match self.read() {
             Err(Error::Locked) if matches!(op, Change::Reset) => Disk::default(),
             r => r?,
@@ -343,8 +341,11 @@ impl Vault {
         d.validate()?;
         let plain = Secret(serde_json::to_vec(&d).map_err(|_| Error::Storage)?);
         let cipher = self.protector.seal(&plain.0).map_err(io_error)?;
-        crate::atomic_file::replace(&self.path()?, &[HEADER, &cipher].concat())
-            .map_err(io_error)?;
+        let path = self.path()?;
+        let bytes = [HEADER, &cipher].concat();
+        transport::commit_change(&self.root, || {
+            crate::atomic_file::replace(&path, &bytes).map_err(io_error)
+        })?;
         Ok(d.view)
     }
     pub(super) fn route(
@@ -429,5 +430,66 @@ mod tests {
         for model in ["", "..", "x?key=bad", "a/b", "x\r\nHeader"] {
             assert!(!model_ok(model))
         }
+    }
+}
+
+#[cfg(test)]
+mod change_tests {
+    use super::*;
+
+    struct DuringChange<'a>(&'a Vault, &'a Vault);
+
+    impl Transport for DuringChange<'_> {
+        fn post(&self, _: &Wire, call: &Call) -> Result<Response, Error> {
+            call.check()?;
+            assert_eq!(
+                self.0.change(0, Change::Reset).unwrap_err(),
+                Error::Conflict
+            );
+            assert_eq!(call.check(), Ok(()), "failed change");
+            self.1.change(0, Change::Reset).unwrap();
+            assert_eq!(call.check(), Ok(()), "unrelated vault");
+            self.0.change(1, Change::Reset).unwrap();
+            assert_eq!(call.write(|| panic!("stale write")), Err(Error::Conflict));
+            Err(Error::Conflict)
+        }
+    }
+
+    struct Allowed;
+    impl Permit for Allowed {
+        fn check(&self) -> Result<(), Error> {
+            Ok(())
+        }
+        fn commit(
+            &self,
+            write: &mut dyn FnMut() -> io::Result<usize>,
+        ) -> Result<io::Result<usize>, Error> {
+            Ok(write())
+        }
+    }
+
+    #[test]
+    fn only_committed_changes_to_the_same_vault_revoke_calls() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let vault = offline(dir.path());
+        let view = vault
+            .change(
+                0,
+                Change::Add(
+                    Provider::OpenAi,
+                    Some("example".into()),
+                    None,
+                    Secret::new(b"test-only-9786".to_vec()).unwrap(),
+                ),
+            )
+            .unwrap();
+        let probe = Request::probe(view.profiles[0].id.clone(), Channel::Understand).unwrap();
+        let transport = DuringChange(&offline(dir.path()), &offline(other.path()));
+        assert!(matches!(
+            vault.submit(1, probe, &transport, &Allowed),
+            Err(Error::Conflict)
+        ));
+        assert_eq!(vault.view().unwrap().revision, 2);
     }
 }

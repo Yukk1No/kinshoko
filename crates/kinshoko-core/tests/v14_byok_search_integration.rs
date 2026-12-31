@@ -29,6 +29,10 @@ impl Transport for Mock<'_> {
             self.calls.set(self.calls.get() + 1);
             Ok(body.len())
         })?;
+        if !decide && self.mode == "cancel-offline" {
+            self.cancel.store(true, Ordering::Release);
+            return Err(Error::Offline);
+        }
         if !decide && self.mode == "draft-switch" {
             self.session
                 .visibility()
@@ -201,6 +205,7 @@ fn offline_search_matrix() {
         "jev",
         "phantom",
         "cancel",
+        "cancel-offline",
         "before",
         "timeout",
         "429",
@@ -288,6 +293,13 @@ fn offline_search_matrix() {
             assert_eq!(blocked.failure, Some(Failure::project(Error::Privacy)));
             assert!(blocked.search.input.is_none());
             assert_eq!(mock.calls.get(), 0);
+        }
+        if mode == "cancel-offline" {
+            let draft = search.draft("clouds").unwrap();
+            assert_eq!(draft.failure, Some(Failure::project(Error::Cancelled)));
+            assert!(draft.search.input.is_some());
+            assert_eq!(mock.calls.get(), 1);
+            continue;
         }
         if mode == "draft-switch" {
             assert!(matches!(search.draft("clouds"), Err(Error::Expired)));
