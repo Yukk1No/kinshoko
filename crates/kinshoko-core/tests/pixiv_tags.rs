@@ -351,7 +351,7 @@ fn an_external_that_belongs_to_an_artist_is_not_aligned() {
 }
 
 #[test]
-fn earlier_pixiv_tags_are_corrected_on_upgrade() {
+fn subscription_import_corrects_earlier_pixiv_tags_on_upgrade() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("kinshoko");
     let image;
@@ -372,6 +372,7 @@ fn earlier_pixiv_tags_are_corrected_on_upgrade() {
                     tag("占位热度", None),
                     tag("复用热度", None),
                     tag("别名热度", None),
+                    tag("alias-only", None),
                     tag("占位巨乳", None),
                     tag("占位魔女", None),
                 ],
@@ -389,6 +390,9 @@ fn earlier_pixiv_tags_are_corrected_on_upgrade() {
                 WHERE name = '复用热度';
              INSERT INTO tag_alias (tag_id, name, lang)
                 SELECT tag_id, '500users入り', NULL FROM tag_source_name WHERE name = '别名热度';
+             INSERT INTO tag_alias (tag_id, name, lang)
+                SELECT tag_id, '7500users入り', NULL FROM tag_source_name WHERE name = 'alias-only';
+             DELETE FROM tag_source_name WHERE name = 'alias-only';
              UPDATE tag_source_name SET name = 'large_breasts', lang = 'en' WHERE name = '占位巨乳';
              UPDATE tag_source_name SET name = '魔女' WHERE name = '占位魔女';
              INSERT INTO tag_source_name (tag_id, name, lang, source)
@@ -402,7 +406,7 @@ fn earlier_pixiv_tags_are_corrected_on_upgrade() {
     library.set_safe_mode(false);
     assert_eq!(
         shown(&library, &image, "zh-CN"),
-        ["原神", "女巫", "巨乳", "金发", "鳴潮"]
+        ["别名热度", "原神", "女巫", "巨乳", "金发", "鳴潮"]
     );
     assert_eq!(
         vocabulary_tag(&library, "鳴潮").source_names,
@@ -427,6 +431,137 @@ fn earlier_pixiv_tags_are_corrected_on_upgrade() {
         definition.external.iter().any(|e| e.name == "witch")
             && definition.default_names.contains(&n("zh-CN", "女巫"))
     }));
+}
+
+#[test]
+fn subscription_import_preserves_shared_pixiv_facts_on_upgrade() {
+    check_v24_upgrade(false);
+}
+
+#[test]
+fn subscription_import_preserves_shared_pixiv_facts_with_popularity_alias() {
+    check_v24_upgrade(true);
+}
+
+fn check_v24_upgrade(with_alias: bool) {
+    use kinshoko_core::DeviceLibraries;
+    use kinshoko_core::library::{TagEdit, TagRef};
+    use rusqlite::Connection;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("kinshoko");
+    let db = || Connection::open(root.join("library.sqlite")).unwrap();
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let lib = device.create(&root, "Library").unwrap();
+    lib.set_safe_mode(false);
+    let registration = device.libraries()[0].clone();
+    let manual = collect(&lib, 1, page("1", None, vec![]));
+    lib.edit_tags(
+        std::slice::from_ref(&manual),
+        &[TagEdit::Add {
+            tag: TagRef::Named {
+                namespace: TagNamespace::General,
+                name: "白".into(),
+                lang: "zh-CN".into(),
+            },
+        }],
+    )
+    .unwrap();
+    let white = vocabulary_tag(&lib, "白").id;
+    if with_alias {
+        lib.add_tag_alias(
+            &white,
+            &TagAlias {
+                name: "白500users入り".into(),
+                lang: None,
+            },
+        )
+        .unwrap();
+    }
+    let first = collect(
+        &lib,
+        2,
+        page(
+            "42",
+            None,
+            vec![
+                tag("白", None),
+                tag("mark-placeholder", None),
+                tag("Q版练习", None),
+            ],
+        ),
+    );
+    let second = collect(&lib, 3, page("43", None, vec![tag("白", None)]));
+    let practice = vocabulary_tag(&lib, "Q版练习").id;
+    let mark = vocabulary_tag(&lib, "mark-placeholder").id;
+    lib.set_source_name_lang(&practice, "Q版练习", "zh-CN")
+        .unwrap();
+    drop(lib);
+    drop(device);
+
+    let version = |conn: &Connection| {
+        conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap()
+    };
+    let latest = version(&db());
+    // v24 kept reused originals as aliases and imported popularity marks verbatim.
+    db().execute_batch(
+        "INSERT INTO tag_alias(tag_id, name, lang)
+             SELECT tag_id, name, NULL FROM tag_source_name WHERE name='白';
+         DELETE FROM tag_source_name WHERE name='白';
+         UPDATE tag_source_name SET name='5000users入り', lang='ja' WHERE name='mark-placeholder';
+         DROP TABLE eagle_smart_folder;
+         DROP TABLE smart_folder;
+         PRAGMA user_version=24;
+         CREATE TRIGGER interrupt_upgrade BEFORE UPDATE ON vocabulary_revision
+         WHEN NOT EXISTS (SELECT 1 FROM tag_fact f JOIN tag_source_name n USING(tag_id)
+                          WHERE f.source='pixiv:42' AND n.name='5000users入り')
+         BEGIN SELECT RAISE(ABORT, 'interrupt popularity cleanup'); END;",
+    )
+    .unwrap();
+    let check = |conn: Connection, expect_mark: bool| {
+        assert_eq!(version(&conn), if expect_mark { 24 } else { latest });
+        let mut fact = conn
+            .prepare("SELECT 1 FROM tag_fact WHERE image_id=?1 AND source=?2 AND tag_id=?3")
+            .unwrap();
+        assert!(fact.exists([&first, "pixiv:42", &white]).unwrap());
+        assert!(fact.exists([&second, "pixiv:43", &white]).unwrap());
+        assert!(fact.exists([&first, "pixiv:42", &practice]).unwrap());
+        assert_eq!(
+            fact.exists([&first, "pixiv:42", &mark]).unwrap(),
+            expect_mark
+        );
+    };
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    assert!(device.restore_last_opened().unwrap().is_none());
+    check(db(), true);
+    assert!(device.upgrade_registered(&registration).is_err());
+    check(db(), true);
+    db().execute_batch("DROP TRIGGER interrupt_upgrade")
+        .unwrap();
+    let backup = device.upgrade_registered(&registration).unwrap().unwrap();
+    check(Connection::open(backup).unwrap(), true);
+    assert!(device.upgrade_registered(&registration).unwrap().is_none());
+    drop(device);
+    let reopen = || {
+        let lib = Library::open(&root).unwrap();
+        lib.set_safe_mode(false);
+        assert_eq!(lib.info().id, registration.id);
+        check(db(), false);
+        assert_eq!(shown(&lib, &manual, "zh-CN"), ["白"]);
+        assert_eq!(shown(&lib, &first, "zh-CN"), ["Q版练习", "白"]);
+        assert_eq!(shown(&lib, &second, "zh-CN"), ["白"]);
+        assert_eq!(
+            vocabulary_tag(&lib, "Q版练习").source_names,
+            [n("zh-CN", "Q版练习")]
+        );
+        lib.vocabulary_revision().unwrap()
+    };
+    let revision = reopen();
+    assert_eq!(reopen(), revision);
+    // Exercise step 30 again on the already cleaned fixture.
+    db().pragma_update(None, "user_version", 29).unwrap();
+    assert_eq!(reopen(), revision);
 }
 
 #[test]
