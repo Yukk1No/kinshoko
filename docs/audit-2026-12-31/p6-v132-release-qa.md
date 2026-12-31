@@ -1,20 +1,21 @@
 # Kinshoko v1.3.2 发版前集成审计 · P6
 
-**结论　暂缓发布（NO-GO）。** 未发现可归因于本轮的 P0。**本轮 #1664 新增 P1 级回退风险**，设备订阅库在启动时升至 v12，回退 v1.3.1 后订阅无法初始化。#1663 在旧库首次写开时同步建索引，写入受限的实验中只有候选打不开。另有三项存量高风险仍能重现，包括旧库来源事实丢失、恢复日志卡住启动和快捷键选错操作对象。#1634 已消除恢复路径中的一处竞争，保留 Windows 复验。**可合并本审计，建议先解决下表风险再打正式标签。**
+**结论　暂缓发布（NO-GO）。** 未发现可归因于本轮的 P0。**本轮 #1664 新增 P1 级回退风险**，设备订阅库在启动时升至 v12，回退 v1.3.1 后订阅无法初始化。#1663 在旧库首次写开时同步建索引，写入受限的实验中只有候选打不开。存量阻断包括 Pixiv 旧列表把撤销请求从非公开改成公开、旧库来源事实丢失、恢复日志卡住启动和快捷键选错操作对象。**可合并本审计，建议先解决下表风险再打正式标签。**
 
-审计基线为 [v1.3.1 · bf21cfbd](https://github.com/Yukk1No/kinshoko/tree/bf21cfbdbdcf808db641a5ac17eb41a2a843ff1b) 到 [origin/main · 86a5b5cf](https://github.com/Yukk1No/kinshoko/tree/86a5b5cf218908e4d35152786eb99d1de49aebb1)。截至 2026-12-31 01:06 UTC，最初 52 个 PR 扩展到 **101 个主线 PR**。含 260 个提交、621 个净变更文件（+43295 / −11336 行），145 个文件曾被至少两个 PR 改过。范围按提交可达性划分，版本号尚为 1.3.1，本文把这一段主干当作 v1.3.2 候选。文末逐项列出合并提交，行号均以本基线为准。下文 `library/`、`desktop/` 等 Rust 短路径相对 `crates/kinshoko-core/src/`，`tests/` 相对 `crates/kinshoko-core/`。仓库根路径写全。
+审计基线为 [v1.3.1 · bf21cfbd](https://github.com/Yukk1No/kinshoko/tree/bf21cfbdbdcf808db641a5ac17eb41a2a843ff1b) 到 [origin/main · 82152d2e](https://github.com/Yukk1No/kinshoko/tree/82152d2e30070ce2cd82ba710544f9bc1e8095b7)。截至 2026-12-31 01:29 UTC，最初 52 个 PR 扩展到 **105 个主线 PR**。含 272 个提交、638 个净变更文件（+43816 / −11397 行），152 个文件曾被至少两个 PR 改过。范围按提交可达性划分，版本号尚为 1.3.1，本文把这一段主干当作 v1.3.2 候选。首次提交覆盖 `86a5b5cf` 之前及该次合入的 101 项。随后核对 #1643、#1667、#1671、#1674 的 27 个前端文件，更新了发现与复现结果。文末逐项列出合并提交，行号均以本基线为准。下文 `library/`、`desktop/` 等 Rust 短路径相对 `crates/kinshoko-core/src/`，`tests/` 相对 `crates/kinshoko-core/`。仓库根路径写全。
 
 ## 发版决定
 
 | 顺序 | 当前证据 | 放行条件 |
 | --- | --- | --- |
-| 1 · P1-D | #1664 设备订阅库版本上升，旧版拒绝再读 | 让只加索引的更新保留回退能力，或明示单向升级并准备经过验证的回退包 |
-| 2 · P1-A | v1.2.0 正常建库后升级，合法的 Pixiv 来源事实可被别名连带删除 | 纯热度仍能清掉，混合身份保留，升级副本和重试可核对 |
-| 3 · P1-B | 冲突旧设置遇上恢复中断，两次启动都不能重放 | 写日志前能证明可撤回，已有日志能保全并恢复 |
-| 4 · P1-C | 取消勾选 A 后，Delete、P、Ctrl+C 仍对 A 生效 | App 的 IPC 与墙的回调都只收到剩余选项，保留主动聚焦单图规则 |
-| 5 · P1-G 首次开库 | #1663 同步建索引。写入受限时旧版能开而候选报错，条件性 P1 | 在实际 Windows Release 上比较有代表性的旧库与第二次启动，验证磁盘不足的回退或恢复办法，核对响应和磁盘余量 |
-| 6 · P1-E、F 及残缺库 | 旧盘离线会清除暂存副本，历史目录成环时卡住写事务，部分残库打不开 | 旧用户路径先保全再恢复。残缺状态能诊断并有边界地退出，不能假成功 |
-| 7 · P2、P3 | 补色、分享失败清理、位置追读、旧调用面和测试收集等 | 分项修，保留独立回退点。V1.4 内部发现只在接线前要求修复 |
+| 1 · P1-H | Pixiv 旧公开列表迟到，下一次撤销从非公开变为公开请求 | 同账号、同作品跨入口共用读写顺序。旧页不改写可见性，不使撤销失效 |
+| 2 · P1-D | #1664 设备订阅库版本上升，旧版拒绝再读 | 让只加索引的更新保留回退能力，或明示单向升级并准备经过验证的回退包 |
+| 3 · P1-A | v1.2.0 正常建库后升级，合法的 Pixiv 来源事实可被别名连带删除 | 纯热度仍能清掉，混合身份保留，升级副本和重试可核对 |
+| 4 · P1-B | 冲突旧设置遇上恢复中断，两次启动都不能重放 | 写日志前能证明可撤回，已有日志能保全并恢复 |
+| 5 · P1-C | 取消勾选 A 后，Delete、P、Ctrl+C 仍对 A 生效 | App 的 IPC 与墙的回调都只收到剩余选项，保留主动聚焦单图规则 |
+| 6 · P1-G 首次开库 | #1663 同步建索引。写入受限时旧版能开而候选报错，条件性 P1 | 在实际 Windows Release 上比较有代表性的旧库与第二次启动，验证磁盘不足的回退或恢复办法，核对响应和磁盘余量 |
+| 7 · P1-E、F 及残缺库 | 旧盘离线会清除暂存副本，历史目录成环时卡住写事务，部分残库打不开 | 旧用户路径先保全再恢复。残缺状态能诊断并有边界地退出，不能假成功 |
+| 8 · P2、P3 | 补色、分享失败清理、位置追读、旧调用面和测试收集等 | 分项修，保留独立回退点。V1.4 内部发现只在接线前要求修复 |
 
 P0 指普遍无法启动、大面积不可恢复数据丢失等灾难性影响。P1 指存在具体路径的严重错误目标、静默数据丢失、启动或整库操作受阻。P2 指局部错误、有恢复路线的失败或明显的性能风险。P3 指维护负担和低影响写放大。按**影响**评级，另列**触发条件、证据和引入时间**。静态隐患与人工损坏样本不作为正常用户必然遇到的回归。表内先列建议发版前解决的内容，再列需验证处置办法的条件性阻断。P1-D 的分级考虑版本回退时的服务可用性，仓库没有规定每一次前向迁移都要支持旧程序。
 
@@ -28,6 +29,20 @@ P0 指普遍无法启动、大面积不可恢复数据丢失等灾难性影响�
 - 若发行决策要求**所有以 v14 命名的功能均不可达**，当前版本不满足。发版前须同时关闭 App 安装、键位占用和主窗导航注入，保留文件拖入需要的同源计算。复测键盘录制、文件夹移动、查看器后退、登录窗、恢复重载和拖入。只删翻译或只藏入口仍会消费输入。历史在视角、代次、分级范围或账号改变时重建（`src/shell/useNavigationHistory.ts:115–123`），文件夹键先经 `src/library/folderRowKeys.ts:19–28`。
 
 ## 必修与放行条件
+
+### P1-H · Pixiv 跨页撤销可能把非公开收藏改成公开请求
+
+**存量，影响可见性，建议最先修。** #1659 处理一次性读取，#1643 防止跨入口重复写，但图库详情和订阅页仍各用一个读序号。用 `src/App.artist-jump.test.tsx:41–82,221–239` 的真实 App、模拟 IPC 和受控响应顺序验证。v1.3.1、`86a5b5cf`、`82152d2e` 都复现，末版重复两轮。没有向 Pixiv 发请求，未断言真实账号内容已经公开。
+
+1. 同一账号，作品 42，未分级为成人内容。图库详情查到已收藏，尚不知是否公开。点取消收藏，挂起写响应。切到订阅页“我的收藏”，等公开页开始读取，暂不返回其网络结果。
+2. 让取消成功，点撤销。界面说明已非公开收藏，写入参数也为 `private=true`。再让较早开始的公开页返回包含作品 42 的旧快照。
+3. 从这张卡片再次取消收藏并撤销。四个 `subscription_set_bookmark` 请求依次为取消、非公开恢复、取消、**公开恢复**。最后一次实得 `{illustId:"42",on:true,private:false}`，应保持 `private:true`。单入口和无迟到读取的对照都保持非公开。另一个顺序下，公开页在首次取消完成前返回，连撤销机会也会被清掉。
+
+**原因**　`src/App.tsx:490–506` 和 `src/subscriptions/artistJump.tsx:97–102,159–165` 保留会话。`src/subscriptions/PixivSource.tsx:70–83,137–145` 和 `src/pixiv/PixivHome.tsx:93–98,428–442` 各自调用 `useFeedback`。`src/pixiv/usePixivFeed.ts:58–60,100–116` 接纳列表的公开状态。`src/pixiv/useFeedback.ts:45–51,80–100,143–168,260–285` 共享可见性和撤销凭据，但读取、最近一次变动和写入中的判断仍有局部状态。`src/subscriptions/bookmarkMemory.ts:19–32,81–104` 的单件查图保护没有覆盖列表。已有 `src/pixiv/PixivCollect.hearts.test.tsx:288–306,452–474` 分别验同一入口的晚读和两个入口重复写，漏掉两者组合。
+
+**影响边界**　`src-tauri/src/subscription/browse.rs:57–82,147–159`、`src-tauri/src/subscription/roster.rs:36–78` 检查账号和许可。`subscription/pace.rs:88–102,111–126,243–246` 约束请求开始的间隔，`subscription/pixiv/requests.rs:84–110` 没有按作品锁住整次请求直到交付。`subscription/pixiv/api.rs:136–144` 和 `subscription/pixiv/browse.rs:331–339,347–365` 把该参数转成 `restrict=public`。模拟实验说明给定时序会发出错误的可见性请求，无法测出真实网络的发生率。
+
+**改法**　将读取序号、在途读取与最近变动放进同一账号会话，按作品比较。读响应先核对共享的待写集合及版本，再更新可见性、撤销凭据和已知状态。换账号或结束会话时释放。单独加内存对照，共享上述状态且读时查待写集合后，完整 App 的两次恢复都保持非公开。另跑六项跨入口撤销和原文件用例共 31/31 通过，拆开挂载、旧读、真有较新公开读等九例 9/9 通过。保留较新的公开读可以改写状态的对照，不可一律强制非公开。
 
 ### P1-A · 旧库升级可能整组清掉普通 Pixiv 标签事实
 
@@ -66,7 +81,7 @@ WHERE f.source='pixiv:42' AND n.name='白';
 2. `workspace_edit_sources` 的 `targets` 为 `[{libraryId:"L1",imageId:"a",contentId:"a"}]`，编辑为 `delete`。再用 `src/wall/Wall.contextmenu.test.tsx` 的双选 1、2 夹具，取消 1 后分别按 Delete、P、Ctrl+C，三个回调都只拿到 1。
 3. 用 Vitest 在内存向这两个测试文件加上述断言，v1.3.1 和本轮各 4/4 失败。保留刻意将焦点移动到未选图的原测试，只在勾选操作移除当前项后改焦点，原测试和新增测试合计 **43/43 通过**。没有把实验修改写入仓库。交叉线索见 #1654。
 
-`src/ui/CardMarks.tsx:89–103` 进入 `src/wall/core/useWallInteractions.ts:445–449`，勾掉后仍把焦点给原卡。`:321–331` 将未选中的焦点卡视为显式单图目标，`src/wall/wallInteractions.ts:47–62,73–80` 和 `src/workspace/LibraryWorkspace.tsx:534–542` 因而收到旧目标。#1574 触及共享墙，未改变这一规则。
+`src/ui/CardMarks.tsx:89–103` 进入 `src/wall/core/useWallInteractions.ts:445–449`，勾掉后仍把焦点给原卡。`:321–331` 将未选中的焦点卡视为显式单图目标，`src/wall/wallInteractions.ts:47–62,73–80` 和 `src/workspace/LibraryWorkspace.tsx:534–542` 因而收到旧目标。#1574 触及共享墙，#1667 在 `src/wall/core/useWallInteractions.ts:508–514` 加输入法守卫，均未改变上述规则。`82152d2e` 复跑仍为 App 和三种墙命令全部指向刚取消的图。
 
 **改法**　仅在取消勾选时，优先聚焦仍选中且挂载的可见卡，避开正在关闭的托盘。其余情况把焦点交还 `src/wall/core/MasonryWall.tsx:546–553` 的墙容器。保留 `src/wall/Wall.contextmenu.test.tsx:106–130` 中显式聚焦未选卡的单图行为。补图墙、订阅墙、折叠托盘、虚拟项卸载和最后一项取消的目标断言。
 
@@ -182,7 +197,7 @@ WHERE f.source='pixiv:42' AND n.name='白';
 
 ### 预览探测 · #1659 已修复本轮 #1579 引入的排队问题
 
-#1579 共用六个探测槽，#1602 的 Rust 合并请求要等 JS 派发后才生效。用真实 `measurePageSizes`，替换 URL 转换和读图，A、B 各为 1×1 封面加六页。先让 B 六页返回空，下一次预算为 500 ms。再让 A 六次读取挂起并取消 A，令 B 立即可读 4×3。合入前第二次 B 在 500 ms 内**没有新读取**，仍为 1×1，过 4 秒重开才正确。#1643、#1659 两份候选代码分别复验，第二次均派发六次并取得 4×3。当前主线的 `src/pixiv/pageSizes.ts:76–128,136–188`、`src/pixiv/imageSize.ts:2–21` 在最后一个消费者退出时释放探测，保留仍有人使用的请求。两份补丁覆盖相同逻辑，勿重复套用。这里验证调度和尺寸，没有测真实带宽。
+#1579 共用六个探测槽，#1602 的 Rust 合并请求要等 JS 派发后才生效。用真实 `measurePageSizes`，替换 URL 转换和读图，A、B 各为 1×1 封面加六页。先让 B 六页返回空，下一次预算为 500 ms。再让 A 六次读取挂起并取消 A，令 B 立即可读 4×3。合入前第二次 B 在 500 ms 内**没有新读取**，仍为 1×1，过 4 秒重开才正确。#1643、#1659 两份候选代码分别复验，第二次均派发六次并取得 4×3。当前主线的 `src/pixiv/pageSizes.ts:76–128,136–188`、`src/pixiv/imageSize.ts:2–21` 在最后一个消费者退出时释放探测，保留仍有人使用的请求。两份补丁覆盖相同逻辑。#1643 最终合入时只给该路径补了测试，未改回 #1659 的实现。这里验证调度和尺寸，没有测真实带宽。收藏的可见性是另一条路径，见 P1-H。
 
 ### 内容恢复 · #1634 已移除后台清点竞争，保留 Windows 复验
 
@@ -256,13 +271,13 @@ WHERE f.source='pixiv:42' AND n.name='白';
 
 以上各类主要依据控制流。文件名、目录存在或一次故障返回本身都不能证明文件可以安全删除。
 
-### P2-F · 有效但不可见的滚动位置仍会读到末页，墙变空时仍在解码旧图
+### P2-F · 有效但不可见的滚动位置仍会读到末页
 
-**#1675 修复了坏记录。** 用 `src/wall/Wall.workspace-anchor.test.tsx:19–26,107–178` 的模拟后端，每页固定 500 张，共 20 页。分组写入 `wallAnchorKey`，渲染真实 Wall，逐次放行已有请求。v1.3.1 和 `1b979e39` 未存位置或 JSON 截断成 `{` 时只取 1 页，`{}`、缺少 delta 或 delta 为 `1e400` 都取到第 20 页。`src/wall/core/useWallViewport.ts:34–47` 现在验证非空字符串 ID 和有限数值偏移。`86a5b5cf` 复跑，五组都只取 1 页。安全模式下保存 `{}` 再连续挂载两次也只取 1、1 页。
+**#1675 修复了坏记录。** 用 `src/wall/Wall.workspace-anchor.test.tsx:19–26,107–178` 的模拟后端，每页固定 500 张，共 20 页。分组写入 `wallAnchorKey`，渲染真实 Wall，逐次放行已有请求。v1.3.1 和 `1b979e39` 未存位置或 JSON 截断成 `{` 时只取 1 页，`{}`、缺少 delta 或 delta 为 `1e400` 都取到第 20 页。`src/wall/core/useWallViewport.ts:34–47` 现在验证非空字符串 ID 和有限数值偏移。`86a5b5cf` 与 `82152d2e` 复跑，五组都只取 1 页。安全模式下保存 `{}` 再连续挂载两次也只取 1、1 页。
 
 - **存量。** 找不到 `{"id":"m-120","delta":0}` 的对照组在两版仍取满 20 页。普通模式读完清理，候选开安全模式再挂载两次都读 20 页且原值保留。这里是夹具响应次数，实际程序会根据进度改用每页 1,000 张。未见读取超出安全范围。`src/wall/useWallPages.ts:180–208,231–245` 追到命中或游标结束。`src/wall/Wall.tsx:106,118–120` 主动保护暂不可见的目标。按可见范围、工作区修订记住完整查无的结果，修订或范围变化再试。不得删除暂被隐藏的位置，保留 `src/wall/Wall.workspace-anchor.test.tsx:315–353` 的保护断言。另测 5 万张有效远端目标和图集页。
-- `src/wall/usePrefetchThumbnails.ts:17–35` 在空墙提前返回，没有替换队列。复用 `src/wall/Wall.scroll.test.tsx`，先挂起四次解码，刷新为空并确认无挂载卡，再放行。两版累计都解了 14 张。空窗口时调用 `src/wall/prefetch.ts:63` 的 `want([])` 并使过期布局失效，验收只允许四个在途任务完成。未证实旧图显示在屏幕上。
-- **排除一条主入口误报。** 仅更换 `anchorStorageKey` 并复用同一个 MasonryWall 时，滚动 1,200 px 后立刻改键，等待 300 ms，A 的 `m-9` 被 B 的 `m-120` 覆盖。`src/wall/core/useWallViewport.ts:158–161,187–194,271–275` 保存了旧键，回调才取当前锚点。`src/workspace/LibraryWorkspace.tsx:195,481–492` 已按视角换 React key。加上相同重挂条件后，旧位置正确，滚轮惯性也未跨墙。组件层可把映射后的位置与键一同快照，不能据此判定正常切库会串位。
+- **#1667 已修复空墙预取。** `src/wall/Wall.scroll.test.tsx:233–243` 先挂起四次解码，刷新为空并确认无挂载卡，再放行。v1.3.1 和修复前累计都解了 14 张。`src/wall/usePrefetchThumbnails.ts:26–38` 现在在空窗口、空墙和布局数量不符时调用 `want([])`。实测只完成四个在途任务。未证实旧图曾显示在屏幕上。
+- **#1667 已修复复用墙切换时的串位。** 仅更换 `anchorStorageKey` 并复用同一个 MasonryWall，滚动 1,200 px 后立刻改键，等待 300 ms，修复前 A 的 `m-9` 被 B 的 `m-120` 覆盖。`src/workspace/LibraryWorkspace.tsx:195,481–492` 主入口已按视角重挂，本来就不触发。`src/wall/core/useWallViewport.ts:182–214,288–298` 改为同时保存键和映射后的锚点，切换时停滚并保存旧值。`src/wall/core/MasonryWall.viewport.test.tsx:486–527` 两例通过，复用也保留原位置，惯性未串墙。
 
 ### P2-G · 视觉检索的两种误差，V1.4 接线前处理
 
@@ -276,7 +291,7 @@ WHERE f.source='pixiv:42' AND n.name='白';
 对照 #1676 [W21、W04、W01](./p5-windows-ux-edge-cases.md)。#1596、#1600、#1623 改动了命令、通知和桌面处理。以下三处行为在 v1.3.1 源码已有相同条件。
 
 1. **迟到的失败挤掉新撤销。** 在 `src/desktop/DeskGroupsPanel.page.test.tsx:208–225` 的真实组件和模拟 IPC 中，移出 A、点撤销、挂起响应、移出 B。此时有一个撤销按钮，未发释放命令。再拒绝 A 的请求，即调用 `forgetPrune("B")`，原撤销按钮消失。`src/desktop/useDeskGroupActions.ts:76–106,115–125` 对迟到失败再次放提示，顺带触发 B 的关闭处理。`src-tauri/src/desktop/desk_commands.rs:294–327` 和 `src-tauri/src/desktop/desk_commands/undo_records.rs:8–29` 只保留最近一次记录，可能带着截图字节。实测到前端发出释放请求，未证实真机数据丢失。建议在失败回调里比较 `undoToasts.current.get(slot) === id`，旧请求单独报错，不替换新的撤销。覆盖单张、批量、拆分三个入口，确认 B 仍能撤销。
-2. **输入法中按下方向键会离开搜索框。** 按 `src/pixiv/compass/ArtistQuickTray.test.tsx:81–93` 挂载托盘，在搜索框派发 `ArrowDown`，令 `isComposing=true`、`keyCode=229`。事件被阻止，焦点到了第一行。`src/pixiv/compass/ArtistQuickTray.tsx:118–123` 处理前用 `src/ui/composing.ts:5` 的 `isComposingKey` 返回，普通方向键仍可进列表。以上两项在 `86a5b5cf` 新加的内存断言均先失败。只加两处守卫后，B 未被释放、仍有一个撤销按钮，输入焦点也正确。与滚动位置等对照合跑 12 项通过。未模拟实际输入法候选窗。
+2. **#1643 已解决输入法焦点问题。** 按 `src/pixiv/compass/ArtistQuickTray.test.tsx:81–97` 挂载托盘，在搜索框派发 `ArrowDown`，令 `isComposing=true`、`keyCode=229`。`86a5b5cf` 事件被阻止，焦点到了第一行。`82152d2e` 的 `src/pixiv/compass/ArtistQuickTray.tsx:84–92,119–124` 已复用 `src/ui/composing.ts:5`，重跑事件不再被阻止，焦点仍在输入框，普通方向键仍可进列表。画师卡和名录也加了保护。未模拟实际输入法候选窗。上一项桌面撤销在本轮重跑仍失败，单独比对提示 ID 后 B 没有被释放，仍有一个撤销按钮。
 3. **收集目录可能漏报单项读取失败。** #1593 的 `library/import/collect.rs:52–64,131–147` 用 `entries.flatten()`，丢掉已经打开目录后迭代返回的 Err。v1.3.1 同文件 111–119 行也过滤掉失败。收集时逐项匹配，错误交给 `read_error`，成功项仍排序处理。给目录迭代器注入成功、失败、成功，确认回执有一次失败且后图仍能导入。这里只做了源码核对。
 
 ### P3-A · 同批版本链多写变更日志
@@ -287,7 +302,7 @@ WHERE f.source='pixiv:42' AND n.name='白';
 
 ### P3-B · 清理无调用的导出和 IPC 外壳
 
-- 对 `git diff --diff-filter=AM v1.3.1 HEAD -- src` 内 186 个非测试 TS/TSX 文件用 Rolldown 解析具名声明，781 项导出中，`PeekTip`、`WorkspaceColors` 只见声明。扩大到未改文件后，用 `git grep -n -w -e PeekTip -e bandOf -e ViewerGeometry -e WorkspaceColors -- src scripts e2e design` 复查。`src/colors/Ruler.tsx:144–151`、`src/colors/reach.ts:24`、`src/viewer/useViewerGeometry.ts:121`、`src/workspace/useWorkspaceColors.ts:201` 四个声明在 v1.3.1 和本轮都未找到消费者。先移除三种类型和一个函数，再跑类型、打包与颜色测试。类型会被擦除，不能据此声称能明显缩小安装包。
+- 对 `git diff --diff-filter=AM v1.3.1 origin/main -- src` 内 194 个非测试 TS/TSX 文件用 Rolldown 解析具名声明，814 项导出中，`PeekTip`、`ViewerGeometry`、`WorkspaceColors` 只见声明。扩大到未改文件后，用 `git grep -n -w -e PeekTip -e bandOf -e ViewerGeometry -e WorkspaceColors -- src scripts e2e design` 复查。`src/colors/Ruler.tsx:144–151`、`src/colors/reach.ts:24`、`src/viewer/useViewerGeometry.ts:127`、`src/workspace/useWorkspaceColors.ts:201` 四个声明在 v1.3.1 和本轮都未找到消费者。先移除三种类型和一个函数，再跑类型、打包与颜色测试。类型会被擦除，不能据此声称能明显缩小安装包。
 - 以 `src/main.tsx`、`src/entries/capture.tsx`、`src/entries/desktop-menu.tsx` 为入口，让生成命令模块保持外部引用，检查摇树后的方法调用。278 个命令有 10 个未出现。去掉 `src/ipc/invoke.ts:35`、`src/startupTiming.ts:17` 的两个直接日志调用，以及 `scripts/check-command-names.mjs:20–31` 列出的初始化、性能和端到端专用五项，余下三项见表。命令名对照通过只保证名称有效。删除前查外部契约、动态调用与测试，同一个 PR 同步改注册、绑定、包装和对应测试，不把无调用当成功能可删。
 - `src/backup/kinshokoFile.ts:99–103` 的 `closeAllPackages` 有测试消费者。#1672 后 `src/i18n/format.ts:30–32` 的 `formatPercent` 也只见于测试，实际入口用 `percentOf`。一并区分 `src/pixiv/pageSizes.ts:197`、`src/runLog.ts:70`、`src/startupGate.ts:89` 的测试复位函数。`crates/pin-shell/src/lib.rs:17–26` 的三处 `expect(dead_code)` 只适用于非 Windows 且非测试的构建。两类均不建议照上面删除。`PaletteNotice` 旧入口已移除。未在发布入口发现引用 `design/prototype`、测试数据或临时调试二进制。该检查不能证明所有动态路径都无死代码。
 
@@ -318,13 +333,18 @@ WHERE f.source='pixiv:42' AND n.name='白';
 
 | 环境与范围 | 实际结果 |
 | --- | --- |
-| 合并记录 | 按 GitHub 返回的 `mergeCommit.oid` 与主线逐个对齐。101 个 PR 的 `CI 汇总` 全绿，其中 87 个有前端和 Windows 应用检查，65 个有 Rust 三分片，14 个走文档检查。采用各 PR 最后的检查结果，跳过项不算通过。 |
+| 合并记录 | 按 GitHub 返回的 `mergeCommit.oid` 与主线逐个对齐。105 个 PR 的 `CI 汇总` 全绿，其中 91 个有前端和 Windows 应用检查，65 个有 Rust 三分片，14 个走文档检查。采用各 PR 最后的检查结果，跳过项不算通过。 |
 | [主线 bfa0f26d，运行 52872097762](https://github.com/Yukk1No/kinshoko/actions/runs/52872097762) | **成功**。前端三个分片分别过 1,922、1,958、1,981 项，共 5,861 项、590 个文件。Windows Rust 三分片分别过 1,105、1,134、1,120 项，共 3,359 项。Windows 应用构建通过。较早的主线运行多次因后续合入被取消，未计为绿。 |
-| [审计基线 86a5b5cf，运行 52874624851](https://github.com/Yukk1No/kinshoko/actions/runs/52874624851) | **2026-12-31 01:11 UTC 全部必需检查通过**。逐份读取作业日志。Ubuntu 前端三分片分别通过 1,922、1,962、1,998 项，合计 **5,882** 项、591 个文件，含[两组详情栏测试](https://github.com/Yukk1No/kinshoko/actions/runs/52874624851/job/163688469739)。Windows Server 2022 Rust 三分片分别通过 [1,105](https://github.com/Yukk1No/kinshoko/actions/runs/52874624851/job/163688469942)、[1,134](https://github.com/Yukk1No/kinshoko/actions/runs/52874624851/job/163688469830)、[1,120](https://github.com/Yukk1No/kinshoko/actions/runs/52874624851/job/163688469947) 项，合计 **3,359** 项。第二片恢复中断与重试用例通过，耗时 19.491 秒。[Windows 应用构建](https://github.com/Yukk1No/kinshoko/actions/runs/52874624851/job/163688470028) 通过。上文独立实验的失败场景没有全部进入默认 CI。 |
+| [首轮报告基线 86a5b5cf，运行 52874624851](https://github.com/Yukk1No/kinshoko/actions/runs/52874624851) | **2026-12-31 01:11 UTC 全部必需检查通过**。逐份读取作业日志。Ubuntu 前端三分片分别通过 1,922、1,962、1,998 项，合计 **5,882** 项、591 个文件，含[两组详情栏测试](https://github.com/Yukk1No/kinshoko/actions/runs/52874624851/job/163688469739)。Windows Server 2022 Rust 三分片分别通过 [1,105](https://github.com/Yukk1No/kinshoko/actions/runs/52874624851/job/163688469942)、[1,134](https://github.com/Yukk1No/kinshoko/actions/runs/52874624851/job/163688469830)、[1,120](https://github.com/Yukk1No/kinshoko/actions/runs/52874624851/job/163688469947) 项，合计 **3,359** 项。第二片恢复中断与重试用例通过，耗时 19.491 秒。[Windows 应用构建](https://github.com/Yukk1No/kinshoko/actions/runs/52874624851/job/163688470028) 通过。上文独立实验的失败场景没有全部进入默认 CI。 |
+| [最终审计基线 82152d2e，运行 52876879115](https://github.com/Yukk1No/kinshoko/actions/runs/52876879115) | **2026-12-31 01:28 UTC 通过**。Ubuntu 前端三分片 [1,943](https://github.com/Yukk1No/kinshoko/actions/runs/52876879115/job/163695987450)、[1,962](https://github.com/Yukk1No/kinshoko/actions/runs/52876879115/job/163695987515)、[2,000](https://github.com/Yukk1No/kinshoko/actions/runs/52876879115/job/163695987466) 项，合计 **5,905** 项、592 个文件。Windows Rust 三分片 [1,105](https://github.com/Yukk1No/kinshoko/actions/runs/52876879115/job/163695987459)、[1,134](https://github.com/Yukk1No/kinshoko/actions/runs/52876879115/job/163695987412)、[1,120](https://github.com/Yukk1No/kinshoko/actions/runs/52876879115/job/163695987497) 项，合计 **3,359** 项。恢复中断与重试用例 36.067 秒通过。[Windows 应用构建](https://github.com/Yukk1No/kinshoko/actions/runs/52876879115/job/163695987535) 通过。 |
 | 本地全量 `npm run check` | `0ca9253f` 系统 Chromium 156，退出 1。类型、命令名和 Biome 通过，Vitest 5,446 过、65 败、284 跳过，含本地页面未产出测量值及超时。`1fd1dbe1` 用 Chromium 131.0.6778.0 重跑，退出 1。前三项通过，Vitest 5,564 过、1 败、237 跳过，另一个套件初始化超时。131 无原生 `--dump-dom`，临时启动器用同一浏览器加载页面、等字体和虚拟时间后取 DOM，CDP 直接启动。未改仓库测试和断言。详情见 P3-D。 |
 | 合入后定向复验 | `1b979e39` 的新增和交叉测试通过 439 项。`bfa0f26d` 复跑 `npm run check -- src/Update scripts/release/installer-credentials.test.mjs scripts/agent-doc-paths.test.mjs scripts/runtime-baseline.test.mjs src/ui/l1-primitives.styles.test.ts`，87 项通过。`86a5b5cf` 追加 i18n、弹窗守卫、墙位置与视口、文字扫描、脚本 CLI、更新通道及文档路径，`npm run check -- src/i18n/ src/ui/popupWizard.guard.test.ts src/wall/Wall.workspace-anchor.test.tsx src/wall/core/MasonryWall.viewport.test.tsx scripts/check-hardcoded-text.test.mjs scripts/script-cli.test.mjs src/Update.channel-switch.test.tsx scripts/agent-doc-paths.test.mjs --maxWorkers=2 --testTimeout=90000` 227 过。`node --test tools/pin-frame-check/scripts/edge-frames.test.mjs` 四项过。后两版 `npm run vite:build` 通过，各扫描 22 份 JS。保留 Vite 原生配置加载提示及大于 500 kB 的分块警告。 |
 | Linux Rust 1.100.1 | `c4b4cb0b` 的 `cargo test --locked -p kinshoko-core --no-fail-fast` 退出 101。主测试汇总 2,588 过、48 败、22 忽略。40 项涉及不支持的 Windows 凭据存储，7 项依赖 `tasklist`，另 1 项见 P3-C。定位见 `crates/kinshoko-dpapi/src/lib.rs:121–136`、`tests/tagger_process.rs:384–388`。`188255a0` 定向 core 730 过、2 忽略，另跑 pin-shell 62 过、tagger 11 过。后者借用临时目录内核对过发行包摘要的 ONNX Runtime 1.31.0 Linux 动态库，未更改工程依赖。 |
-| 合入后的 core | `1b979e39` 覆盖查找、视觉、订阅、还原、图库维护等 188 过、3 忽略。`3bd71550` 与 `86a5b5cf` 的 core 一致。`cargo test --locked --offline --no-fail-fast -p kinshoko-core` 选 `backup_content_restore`、`sqlite_materialized_fts` 及 #1639、#1648、#1649、#1650 四个独立目标，29 过、2 忽略。再选 `--lib --test integration` 过滤备份、恢复、分享、AI、缩略图、订阅及图库维护，148 过、1 忽略。单独确认两次命令退出码均为 0。数字不含父测试拉起的子进程，不跨版本相加。 |
+| 合入后的 core | `1b979e39` 覆盖查找、视觉、订阅、还原、图库维护等 188 过、3 忽略。`3bd71550` 到 `82152d2e` 的 core 一致。`cargo test --locked --offline --no-fail-fast -p kinshoko-core` 选 `backup_content_restore`、`sqlite_materialized_fts` 及 #1639、#1648、#1649、#1650 四个独立目标，29 过、2 忽略。再选 `--lib --test integration` 过滤备份、恢复、分享、AI、缩略图、订阅及图库维护，148 过、1 忽略。单独确认两次命令退出码均为 0。数字不含父测试拉起的子进程，不跨版本相加。 |
+
+最后四个 PR 的增量定向检查从 `git diff --name-only 86a5b5cf..82152d2e` 中选出全部 13 份测试，另加 `src/wall/Wall.workspace-anchor.test.tsx`、`src/App.organize.test.tsx` 和 `src/wall/Wall.contextmenu.test.tsx`，用 `npm run check -- <文件列表> --maxWorkers=2 --testTimeout=90000` 跑过 226 项，前端生产构建和 22 份 JS 的隔离检查均复跑通过。#1671 的 `src/pixiv/compass/searchHistory.ts:55–67,85–90` 向 `src/pixiv/compass/CompassSearch.tsx:83–91` 返回清空是否实际发生，#1674 的 `src/ipc/stateEvents.ts:73–81,92–124` 同时接住退订时抛错与拒绝。#1667 的 `src/viewer/stagePointer.ts:42–51,70–85`、`src/viewer/useViewerGeometry.ts:14–20,61–66` 将拖动增量叠在最新缩放位置上，其他指针取消不会打断当前拖动。
+
+**修法联合对照**　在 `82152d2e` 的 13 份测试里用 Vitest 转换钩子加入 30 项临时探针，先保留产品代码原样，实得 **252 过、11 败**。11 项均为新增断言，跨页收藏 6 项、勾选目标 4 项、桌面撤销 1 项。仅在内存里改三处行为，分别是共享收藏的读取顺序（P1-H）、取消勾选后将焦点交给剩余可见项（P1-C）、桌面撤销失败先比较当前提示（P2-H）。相同用例全部通过，**263/263**。删除、钉图、复制均改为对剩余项生效，早先的失败没有撤掉新提示，第二次撤销仍发非公开参数。用于验证改法，不计入未改代码的通过数。
 
 复现用的合成库、内存测试、探针和编译输出均在隔离目录。就地核对可先跑上表中的已注册目标，独立实验需另行收集。主线 CI 成功和本地失败同时保留。此次文档 PR 自身不包含任何修复。
 
@@ -336,7 +356,7 @@ WHERE f.source='pixiv:42' AND n.name='白';
 
 ## 合并覆盖矩阵
 
-按 PR 号排列，提交列是主线合并提交。用 `git log v1.3.1..origin/main` 取全量，`git log --first-parent --reverse --format='%h %s' v1.3.1..origin/main` 归属到 PR。区间 102 个合并提交，多出的 `e12a2145` 是 #1571 内部同步主线。逐项按 `git diff M^1 M` 统计路径和检查实际结果，再以区间末态核对共享调用。文件列是相对第一父提交的路径数，同一路径可出现多次。编号空档没有计入。表中“文档”和“测试”描述贡献范围，不能据此认为其中的发现都已修复。
+按 PR 号排列，提交列是主线合并提交。用 `git log v1.3.1..origin/main` 取全量，`git log --first-parent --reverse --format='%h %s' v1.3.1..origin/main` 归属到 PR。区间 107 个合并提交，多出的 `e12a2145` 和 `7c26ae0f` 分别是 #1571、#1643 内部同步主线。逐项按 `git diff M^1 M` 统计路径和检查实际结果，再以区间末态核对共享调用。文件列是相对第一父提交的路径数，同一路径可出现多次。编号空档没有计入。表中“文档”和“测试”描述贡献范围，不能据此认为其中的发现都已修复。
 
 | PR | 提交 | 文件 | 范围 | 合入后的核对结果 |
 | ---: | --- | ---: | --- | --- |
@@ -412,6 +432,7 @@ WHERE f.source='pixiv:42' AND n.name='白';
 | #1640 | `f088d0fc` | 1 | 安装、更新审计 | 只增加分析。下载归属已在两代代码各复现一次，另核对钉图交接和安装器临时文件。 |
 | #1641 | `48202e9b` | 11 | 多选、截图和视觉缓存 | 过期快照重查，索引异常保全截图、成功提交才删孤儿。视觉查询与索引器共用目录所有权，仍无 UI 入口。 |
 | #1642 | `17beb332` | 9 | 导入、Eagle 和撤销 | 区分已有、删除记忆和缺失内容。取消只收已提交前缀。撤回时仍可能创建分享清理不识别的锁，见 P2-D。 |
+| #1643 | `012d8022` | 10 | Pixiv 收藏与画师键盘 | 同账号待写集合挡住重复写，输入法、重复按键已有保护。和 #1659 叠加仍有列表可见性乱序，见 P1-H。 |
 | #1644 | `eb2033af` | 1 | 日志审计 | 只有文档，核对恢复失败和警告记录的处理位置。日志线索不能替代恢复后读库。 |
 | #1645 | `5f0fc84e` | 1 | 死代码审计 | 只有文档，独立复查导出、摇树后命令和平台例外，见 P3-B。 |
 | #1646 | `3636dad2` | 1 | 视觉精度实验 | 没有默认测试目标。额外编译离线实验，保留误匹配及亮度排序问题作为接线前检查。 |
@@ -427,17 +448,20 @@ WHERE f.source='pixiv:42' AND n.name='白';
 | #1656 | `8922da0f` | 4 | Pixiv 退避与取消 | 下载后复核账号、取消与订阅。#1635 原有三条忽略项单跑已经通过，测试文件的注册问题仍在。 |
 | #1657 | `9ad35b75` | 1 | 升级与残缺库审计 | 只有文档。对普通旧库、手工残缺数据库、跨卷迁移分别复现，见 P1-A、E 和残缺库表。 |
 | #1658 | `bfa0f26d` | 1 | 时序与测试审计 | 只有文档。重点复核恢复错误断言和 Windows 共享冲突，不把所有本地超时归给产品。 |
-| #1659 | `ff766b5d` | 11 | Pixiv 流、收藏和探测 | 追加账本按页串接、消费结束清读序号。取消预览后立即重开已复测，旧探测不再占完六个槽。 |
+| #1659 | `ff766b5d` | 11 | Pixiv 流、收藏和探测 | 追加账本按页串接、消费结束清读序号。跨入口晚读见 P1-H。取消预览后立即重开已复测，旧探测不再占完六个槽。 |
 | #1660 | `a925b25c` | 20 | 键盘与单选 | 输入法和重复按键受限，单选快速路径和完整列表计数接入。勾掉 A 后误操作 A 仍见 P1-C。 |
 | #1661 | `a73b42c1` | 2 | 警告记录 | 取错误字段、原型检查和转字符串异常时返回固定退路。诊断失败不应阻止原任务恢复。 |
 | #1662 | `b51e41d4` | 31 | Windows 更新、自启 | 修复通道切换进度、关窗备份和安装暂存。对照锁定的依赖和有效安装模式，待真机交接验证。 |
 | #1663 | `dddbcdcf` | 8 | 二字查找与分组 | 写库同步建立二字索引，候选再精确复核。条件到标签的索引按对象缓存首项，和 #1637 的首次匹配规则一致。 |
 | #1664 | `4ef4ff5f` | 6 | 订阅缓存与移图 | 缓存跨版本可回读。覆盖索引通过第 12 步写入订阅账本，回退故障见 P1-D。 |
 | #1666 | `1b979e39` | 14 | 恢复、分享和拖动 | 同步锁挡重复提交、旧取消失败不覆盖新任务。壳层改名后的取消与清理顺序未变。 |
+| #1667 | `3f7026bd` | 12 | 双墙与查看器 | 空墙预取、切墙保存、惯性与卸载后焦点已复验。拖动按指针增量更新最新偏移，原图重试成功清除同源错误。P1-C 仍在。 |
 | #1668 | `213bb80d` | 6 | 界面文字 | 中英文表述及 Windows 迁移提示变化。旧盘不可用时无法保证重启就能移回，见 P1-E。 |
 | #1669 | `510b6197` | 1 | 基础样式 | 删除被覆盖的行高，将背景和文字颜色移到后一条 body。最终 13px 字号和 20px 行高未变。 |
 | #1670 | `87d68288` | 6 | 脚本与探针 | 检查目录和差分路径，收拢性能脚本的临时目录清理。钉图探针区分取帧错误和未显示，四例通过，不进入生产入口。 |
+| #1671 | `cb79e6fe` | 3 | 最近搜索 | 清空失败返回空数组，调用方不再给成功提示。指针与 Delete 路径均有失败、重试及撤销测试。 |
 | #1672 | `5db8ce2b` | 2 | 进度百分比 | 无效或非正总量返回 0，未完成上限 99。大文件、最大安全整数都受测。实际进度条仍用 percentOf。 |
 | #1673 | `3bd71550` | 10 | AI 解析与会话 | 多语言切分、偏好去重、取消和分块读取均在 core。未接入壳层，方向缺少原句的情况仍能复现。 |
+| #1674 | `82152d2e` | 2 | 监听清理 | 异步退订拒绝和同步异常都不会打断后续清理。先停交付，再释放每条监听。没有改变镜像话题或重试上限。 |
 | #1675 | `3f3d3360` | 2 | 滚动位置 | 非对象、缺字段与非法偏移不再引发追页，已用坏记录复验。有效但不可见的 ID 单列 P2-F。 |
-| #1676 | `86a5b5cf` | 1 | Windows 工作流审计 | 只有文档。撤销失败乱序和输入法事件有组件复现，导入的目录遍历仍会漏报，见 P2-H。 |
+| #1676 | `86a5b5cf` | 1 | Windows 工作流审计 | 只有文档。撤销失败乱序已复现。输入法问题经 #1643 修正，导入的目录遍历仍会漏报，见 P2-H。 |
