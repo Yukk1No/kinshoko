@@ -32,16 +32,31 @@ const PATH_LIKE =
 function withoutPaths(text: string, reason: unknown): string {
   if (!PATH_LIKE.test(text)) return text;
   const react = /^(?:Uncaught Error: )?(Minified React error #\d+)/.exec(text);
-  return react?.[1] ?? `${reason instanceof Error ? reason.name : typeof reason} [redacted]`;
+  if (react) return react[1];
+  if (!(reason instanceof Error)) return `${typeof reason} [redacted]`;
+  // 自定义 name 也可能含文件名，只从内置错误类型取名。
+  const types = [TypeError, RangeError, ReferenceError, SyntaxError, URIError, EvalError, AggregateError];
+  const type = types.find((ctor) => reason instanceof ctor);
+  return `${type?.name ?? "Error"} [redacted]`;
 }
 
 /** 兼容警告的 IPC 消息。落盘由后端只提取固定事件和错误代码。 */
 function describe(reason: unknown): string {
-  if (reason instanceof CommandFailure) return reason.code;
-  const text = reason instanceof Error ? reason.message : String(reason);
-  const line = text.trim().split(/\r?\n/, 1)[0].replace(/\s+/g, " ");
-  const safe = withoutPaths(line, reason) || "unknown error";
-  return safe.length > MAX_DETAIL ? `${safe.slice(0, MAX_DETAIL)}...` : safe;
+  const fallback = "unknown error";
+  try {
+    if (reason instanceof CommandFailure) {
+      const code = reason.code;
+      return typeof code === "string" ? code : fallback;
+    }
+    const text = reason instanceof Error ? reason.message : String(reason);
+    if (typeof text !== "string") return fallback;
+    const line = text.trim().split(/\r?\n/, 1)[0].replace(/\s+/g, " ");
+    const safe = withoutPaths(line, reason) || fallback;
+    return safe.length > MAX_DETAIL ? `${safe.slice(0, MAX_DETAIL)}...` : safe;
+  } catch {
+    // 原型检查、属性读取和字符串转换都可能抛错，不能打断调用方的恢复流程。
+    return fallback;
+  }
 }
 
 export type { RenderSurface };
