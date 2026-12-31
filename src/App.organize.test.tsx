@@ -251,6 +251,24 @@ describe("整理", () => {
     );
   });
 
+  it("取消勾选后按 Delete 只删除仍选中的来源", async () => {
+    backend(library);
+    render(<App />);
+    await screen.findAllByRole("img");
+    fireEvent.keyDown(card("a"), { key: " " });
+    fireEvent.click(card("b"), { ctrlKey: true });
+    fireEvent.click(document.querySelector('[role="checkbox"][data-wall-control="a"]')!);
+    expect(card("a").getAttribute("aria-selected")).toBe("false");
+    expect(card("b").getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.keyDown(document.activeElement!, { key: "Delete" });
+    await waitFor(() => expect(sent("workspace_edit_sources")).toHaveLength(1));
+    expect(sent("workspace_edit_sources")[0]).toMatchObject({
+      targets: [{ libraryId: "L1", imageId: "b", contentId: "b" }],
+      edits: [{ kind: "delete" }],
+    });
+  });
+
   it("选中多张图后批量放入文件夹、删除；回收站里只选一张时走右键菜单还原（#180）", async () => {
     backend(library);
     render(<App />);

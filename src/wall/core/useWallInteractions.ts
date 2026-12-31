@@ -372,6 +372,33 @@ export function useWallInteractions<T extends WallItem>({
     return true;
   };
 
+  const closingAfterUncheck = useRef<{ id: string; pages: ReadonlySet<string> } | null>(null);
+
+  // An unselected focused item is an explicit single-item shortcut target.
+  const focusRemainingSelection = (unchecked: string, closingPages?: ReadonlySet<string>) => {
+    const el = scrollerRef.current;
+    if (!el || !selected) return;
+    const top = el.scrollTop;
+    const bottom = top + el.clientHeight;
+    for (const node of el.querySelectorAll<HTMLElement>("[data-wall-item]")) {
+      const id = node.dataset.wallItem!;
+      if (id === unchecked || !selected.has(id) || closingPages?.has(id)) continue;
+      const index = position.get(id);
+      const box = index === undefined ? undefined : layout.boxes[index];
+      if (!box || box.y + box.h <= top || box.y >= bottom) continue;
+      node.focus({ preventScroll: true });
+      if (el.ownerDocument.activeElement === node) return;
+    }
+    el.focus({ preventScroll: true });
+  };
+
+  const finishTrayUncheck = () => {
+    const pending = closingAfterUncheck.current;
+    if (!pending || tray) return;
+    closingAfterUncheck.current = null;
+    focusRemainingSelection(pending.id, pending.pages);
+  };
+
   const handlersRef = useRef<ItemInteractionHandlers>(null!);
   handlersRef.current = {
     click(id, e) {
@@ -443,10 +470,20 @@ export function useWallInteractions<T extends WallItem>({
       sel.onDragItems(draggedItems, e);
     },
     toggle(id) {
+      if (!selected) return;
       const keys = { ctrlKey: true, shiftKey: false, metaKey: false };
-      if (!selectOutsideTray(id, keys)) selectById(id, keys);
-      // The check takes no Tab stop: hand focus to its item so arrows, Space and Delete work from there.
-      findWallItem(scrollerRef.current, id)?.focus({ preventScroll: true });
+      const unchecking = selected.has(id);
+      const closingTray = selectOutsideTray(id, keys);
+      if (!closingTray) selectById(id, keys);
+      if (!unchecking) {
+        findWallItem(scrollerRef.current, id)?.focus({ preventScroll: true });
+      } else if (closingTray) {
+        // Wait for the new layout and scroll anchor. Skip even the first page, which shares the host id.
+        interactionRef.current.focusAfterTray = null;
+        closingAfterUncheck.current = { id, pages: trayIds };
+      } else {
+        focusRemainingSelection(id);
+      }
     },
   };
 
@@ -547,6 +584,7 @@ export function useWallInteractions<T extends WallItem>({
 
   return {
     handlersRef,
+    finishTrayUncheck,
     selectAll,
     prepareTrayOpen,
     prepareTrayClose,
