@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   RECENT_LIMIT,
   clearSearches,
@@ -11,6 +11,7 @@ import {
 const KEY = "kinshoko.pixiv.recentSearches";
 
 beforeEach(() => localStorage.clear());
+afterEach(() => vi.restoreAllMocks());
 
 describe("最近搜索的存取", () => {
   it("记下的词存进 localStorage，最近的在前，连同作品或画师", () => {
@@ -63,6 +64,20 @@ describe("最近搜索的存取", () => {
     expect(recentSearches()).toEqual([{ word: "a", kind: "artists" }]);
   });
 
+  it("清空写入失败时保留原记录，不返回可撤销的记录", () => {
+    const entry = { word: "背景", kind: "works" } as const;
+    rememberSearch(entry);
+    const removeItem = Storage.prototype.removeItem;
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function (this: Storage, key) {
+      if (key === KEY) throw new Error("storage unavailable");
+      removeItem.call(this, key);
+    });
+
+    const cleared = clearSearches();
+    expect(recentSearches()).toEqual([entry]);
+    expect(cleared).toEqual([]);
+  });
+
   it("清空后能撤销；清空后新搜的词排在放回的前面", () => {
     rememberSearch({ word: "a", kind: "works" });
     rememberSearch({ word: "b", kind: "artists" });
@@ -72,6 +87,21 @@ describe("最近搜索的存取", () => {
     rememberSearch({ word: "c", kind: "works" });
     restoreSearches(cleared);
     expect(recentSearches().map((entry) => entry.word)).toEqual(["c", "b", "a"]);
+  });
+
+  it("撤销时同词的作品和画师分开保留，重复项只算一次，超限丢最旧的", () => {
+    for (let i = 0; i < RECENT_LIMIT - 2; i++) rememberSearch({ word: String(i), kind: "works" });
+    const works = { word: "青野", kind: "works" } as const;
+    const artists = { word: "青野", kind: "artists" } as const;
+    rememberSearch(works);
+    rememberSearch(artists);
+    const cleared = clearSearches();
+    const latest = { word: "背景", kind: "works" } as const;
+    rememberSearch(works);
+    rememberSearch(latest);
+    restoreSearches(cleared);
+    expect(recentSearches()).toHaveLength(RECENT_LIMIT);
+    expect(recentSearches()).toEqual([latest, works, artists, ...cleared.slice(2, -1)]);
   });
 
   it("存的内容坏了或格式不对时当没有记录，搜索照常可记", () => {

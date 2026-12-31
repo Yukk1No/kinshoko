@@ -52,14 +52,17 @@ export function recentSearches(): readonly RecentSearch[] {
   return cache.list;
 }
 
-function save(list: readonly RecentSearch[]) {
+function save(list: readonly RecentSearch[]): boolean {
+  let saved = false;
   try {
     if (list.length > 0) localStorage.setItem(KEY, JSON.stringify(list));
     else localStorage.removeItem(KEY);
+    saved = true;
   } catch {
-    // 忽略失败：存不下只是这次不记，搜索本身照常。
+    // 存储不可用时搜索本身照常。
   }
   for (const listener of listeners) listener();
+  return saved;
 }
 
 /**
@@ -82,7 +85,7 @@ export function forgetSearch(entry: RecentSearch) {
 /** 清空全部，返回清掉的记录，好让“撤销”放回去。 */
 export function clearSearches(): readonly RecentSearch[] {
   const list = recentSearches();
-  if (list.length > 0) save([]);
+  if (list.length > 0 && !save([])) return [];
   return list;
 }
 
