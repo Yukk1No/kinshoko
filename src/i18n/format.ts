@@ -21,7 +21,9 @@ export function clampRatio(ratio: number): number {
  * `total` 为 0 或数值非法时为 0。进度条的宽度与文字都用它，不会超过 100。
  */
 export function percentOf(part: number, total: number): number {
-  return Math.floor(clampRatio(total > 0 ? part / total : 0) * 100 + 1e-6);
+  if (!Number.isFinite(part) || !Number.isFinite(total) || total <= 0) return 0;
+  if (part >= total) return 100;
+  return Math.min(99, Math.floor(clampRatio(part / total) * 100 + 1e-6));
 }
 
 /** 0–1 的比例显示为整数百分比，例如 0.87 → “87%”；规则同 `percentOf`。 */

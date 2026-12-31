@@ -15,6 +15,27 @@ describe("字节数", () => {
 });
 
 describe("百分比", () => {
+  it.each([1024 ** 3, Number.MAX_SAFE_INTEGER])("总数为 %s 时，差一个字节仍未完成", (total) => {
+    expect(percentOf(total - 1, total)).toBe(99);
+    expect(percentOf(total, total)).toBe(100);
+  });
+
+  it("浮点纠偏保留整数百分点，但不提前显示完成", () => {
+    expect(percentOf(29, 100)).toBe(29);
+    expect(percentOf(2, 3)).toBe(66);
+    expect(formatPercent(1 - Number.EPSILON)).toBe("99%");
+    expect(formatPercent(1)).toBe("100%");
+  });
+
+  it("负数或非有限值显示为 0", () => {
+    expect(percentOf(-1, 10)).toBe(0);
+    expect(percentOf(1, -10)).toBe(0);
+    for (const invalid of [NaN, Infinity, -Infinity]) {
+      expect(percentOf(invalid, 10)).toBe(0);
+      expect(percentOf(1, invalid)).toBe(0);
+    }
+  });
+
   it("夹在 0–100，总数为 0 时为 0", () => {
     expect(percentOf(5, 0)).toBe(0);
     expect(percentOf(12, 10)).toBe(100);
