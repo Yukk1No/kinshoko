@@ -143,3 +143,7 @@ workspace = true
 [[test]]
 name = "sqlite_materialized_fts"
 path = "tests/sqlite_materialized_fts.rs"
+
+[[test]]
+name = "swarm_scale_perf_guard"
+path = "tests/swarm_scale_perf_guard.rs"
