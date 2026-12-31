@@ -440,3 +440,11 @@ describe("截图侧栏：单列画廊", () => {
     expect(ipc.undo).toHaveBeenCalledExactlyOnceWith("tok-s2");
   });
 });
+
+it("tile action buttons keep native Enter and Space", async () => {
+  await show([entry("s1", 3)]);
+  const action = tile("s1").querySelector<HTMLButtonElement>("button.k-mark-act")!;
+  action.focus();
+  for (const key of ["Enter", " "]) expect(fireEvent.keyDown(action, { key })).toBe(true);
+  expect(ipc.pin).not.toHaveBeenCalled();
+});

@@ -157,3 +157,23 @@ it("减弱动效时直接到新位置，焦点照样落在挪过去的那一行"
   expect(animations(rowOf(nav, "a"))).toEqual([]);
   await waitFor(() => expect(document.activeElement).toBe(nav.querySelector('[data-folder-id="a"]')));
 });
+
+it("drag lifetime follows the initiating pointer and ends on unmount", () => {
+  setMedia("(prefers-reduced-motion: reduce)", true);
+  const { nav } = sidebar(["a", "b"]);
+  nav.className = "sidebar";
+  const dispose = armFolderDrag(nav.querySelector("button")!, new PointerEvent("pointerdown", { pointerId: 1 }), {
+    move: vi.fn(),
+  });
+  const dragging = () => document.documentElement.hasAttribute("data-folder-dragging");
+  try {
+    window.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, clientY: 31 }));
+    expect(dragging()).toBe(true);
+    window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 2 }));
+    expect(dragging()).toBe(true);
+    dispose();
+    expect(dragging()).toBe(false);
+  } finally {
+    window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1 }));
+  }
+});

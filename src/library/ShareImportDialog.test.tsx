@@ -234,3 +234,21 @@ it("上次取消请求的失败晚于下一次导入，不干扰新任务", asyn
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "取消导入" }).disabled).toBe(false);
   await act(async () => second.writing.reject({ code: "fileExportCancelled" }));
 });
+
+it("coalesces same-turn import and cancel clicks", async () => {
+  await open();
+  const writing = Promise.withResolvers<{ id: string; name: string; root: string }>();
+  fake.on("import_share_package", () => writing.promise);
+  const twice = async (button: HTMLElement) => {
+    await act(async () => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+  };
+  await twice(start());
+  await twice(screen.getByRole("button", { name: "取消导入" }));
+  await act(async () => writing.reject({ code: "fileExportCancelled" }));
+  expect(fake.calls("import_share_package")).toHaveLength(1);
+  expect(fake.calls("cancel_share_package")).toHaveLength(1);
+  expect(start().disabled).toBe(false);
+});

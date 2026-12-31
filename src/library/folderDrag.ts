@@ -41,12 +41,16 @@ const DRAGGING = "folderDragging";
  */
 export function armFolderDrag(button: HTMLButtonElement, down: PointerEvent, host: FolderDragHost): () => void {
   if (down.button !== 0 || DRAGGING in document.documentElement.dataset) return () => {};
+  const controller = new AbortController();
   const move = (event: PointerEvent) => {
+    if (event.pointerId !== down.pointerId) return;
     if (Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) < START_PX) return;
     done();
-    startDrag(button, down, event, host);
+    startDrag(button, down, event, host, controller.signal);
   };
-  const done = () => {
+  const done = (event?: Event) => {
+    if (event instanceof PointerEvent && event.pointerId !== down.pointerId) return;
+    window.removeEventListener("blur", done);
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", done);
     window.removeEventListener("pointercancel", done);
@@ -54,10 +58,20 @@ export function armFolderDrag(button: HTMLButtonElement, down: PointerEvent, hos
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", done);
   window.addEventListener("pointercancel", done);
-  return done;
+  window.addEventListener("blur", done);
+  return () => {
+    done();
+    controller.abort();
+  };
 }
 
-function startDrag(button: HTMLButtonElement, down: PointerEvent, first: PointerEvent, host: FolderDragHost) {
+function startDrag(
+  button: HTMLButtonElement,
+  down: PointerEvent,
+  first: PointerEvent,
+  host: FolderDragHost,
+  signal: AbortSignal,
+) {
   const nav = button.closest("nav.sidebar") as HTMLElement | null;
   if (!nav) return;
   const section = nav.closest<HTMLElement>("[data-library-id]");
@@ -326,7 +340,8 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
     line.remove();
     delete document.documentElement.dataset[DRAGGING];
   };
-  const stop = () => {
+  const stop = (swallowClick = true) => {
+    signal.removeEventListener("abort", dispose);
     cancelAnimationFrame(frame);
     if (dwell) clearTimeout(dwell.timer);
     window.removeEventListener("pointermove", move, true);
@@ -335,6 +350,7 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
     window.removeEventListener("keydown", key, true);
     window.removeEventListener("blur", cancel);
     // 松手后浏览器还会补一次点击：这一次不算选中。
+    if (!swallowClick) return;
     const swallow = (event: Event) => {
       event.stopPropagation();
       event.preventDefault();
@@ -343,7 +359,8 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
     setTimeout(() => window.removeEventListener("click", swallow, true), 60);
   };
   /** 取消：各行弹回，手里的那张飞回原位。 */
-  const cancel = () => {
+  const cancel = (event?: Event) => {
+    if (event instanceof PointerEvent && event.pointerId !== down.pointerId) return;
     stop();
     target = null;
     line.removeAttribute("data-on");
@@ -375,11 +392,13 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
       .finished.then(clear, clear);
   };
   const move = (event: PointerEvent) => {
+    if (event.pointerId !== down.pointerId) return;
     pointer.x = event.clientX;
     pointer.y = event.clientY;
     retarget();
   };
-  const up = () => {
+  const up = (event: PointerEvent) => {
+    if (event.pointerId !== down.pointerId) return;
     const chosen = target;
     if (chosen === null) {
       cancel();
@@ -412,4 +431,9 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
   window.addEventListener("pointercancel", cancel, true);
   window.addEventListener("keydown", key, true);
   window.addEventListener("blur", cancel);
+  function dispose() {
+    stop(false);
+    clear();
+  }
+  signal.addEventListener("abort", dispose);
 }
