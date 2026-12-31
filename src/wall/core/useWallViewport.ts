@@ -34,7 +34,13 @@ export type ViewportState = {
 export function loadStoredAnchor(key: string): Anchor | null {
   try {
     const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as Anchor) : null;
+    if (!raw) return null;
+    const value: unknown = JSON.parse(raw);
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    if (!("id" in value) || !("delta" in value)) return null;
+    const { id, delta } = value;
+    if (typeof id !== "string" || id.length === 0 || typeof delta !== "number" || !Number.isFinite(delta)) return null;
+    return { id, delta };
   } catch {
     return null;
   }

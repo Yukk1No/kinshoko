@@ -10,6 +10,7 @@ import type { WorkspaceQuery } from "../bindings/WorkspaceQuery";
 import { ObservedWall } from "./Wall.results.fixtures";
 import { api, Harness } from "./useWallActions.fixtures";
 import type { WorkspacePage } from "../bindings/WorkspacePage";
+import { loadStoredAnchor } from "./core";
 import { Wall, type WallHandle } from "./Wall";
 import { fakeBackend } from "../test/backend";
 import { workspaceCard } from "../test/workspacePage";
@@ -126,6 +127,54 @@ const batch = (index: number): WorkspacePage => ({
   total: 10000,
   nextCursor: index === 19 ? null : String(index + 1),
   status,
+});
+
+it.each([
+  null,
+  "{}",
+  "{",
+  "null",
+  "[]",
+  '"missing"',
+  '{"id":0,"delta":0}',
+  '{"id":"","delta":0}',
+  '{"delta":0}',
+  '{"id":"missing"}',
+  '{"id":"missing","delta":"20"}',
+  '{"id":"missing","delta":1e400}',
+])("万图文件夹没有可用的滚动位置时只读首屏（%s）", async (raw) => {
+  if (raw !== null) localStorage.setItem(key, raw);
+  render(<Wall {...props} />);
+  await act(async () => replies[0](batch(0)));
+  expect(replies).toHaveLength(1);
+  expect(document.querySelector(".wall")?.getAttribute("data-total")).toBe("10000");
+  expect(localStorage.getItem(key)).toBe(raw);
+});
+
+it("读取滚动位置时存储不可用，视作没有位置", () => {
+  const read = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    throw new DOMException("Denied", "SecurityError");
+  });
+  try {
+    expect(loadStoredAnchor(key)).toBeNull();
+  } finally {
+    read.mockRestore();
+  }
+});
+
+it("深层位置按原始 ID 追到目标页并保留负小数偏移", async () => {
+  const id = " 550 ";
+  localStorage.setItem(key, JSON.stringify({ id, delta: -12.5 }));
+  render(<Wall {...props} />);
+  await act(async () => replies[0](batch(0)));
+  expect(replies).toHaveLength(2);
+  const page = batch(1);
+  page.cards[50] = makeCard(id);
+  await act(async () => replies[1](page));
+  expect(replies).toHaveLength(2);
+  const wall = document.querySelector<HTMLElement>(".wall")!;
+  const card = wall.querySelector<HTMLElement>(`[data-id="${id}"]`)!;
+  expect(wall.scrollTop - parseFloat(card.style.top)).toBeCloseTo(-12.5);
 });
 
 it("追到第 5 万张时首屏仍轻量，其后每页 1000 张", async () => {
