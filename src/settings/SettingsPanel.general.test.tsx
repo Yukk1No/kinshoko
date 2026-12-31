@@ -249,6 +249,21 @@ describe("设置：界面语言", () => {
     });
   });
 
+  it("serializes language writes while the first choice is still pending", async () => {
+    const first = Promise.withResolvers<string>();
+    const fake = backend({ set_interface_language: ({ lang }) => (lang === "en" ? first.promise : lang) });
+    render(<SettingsPanel />);
+    const select = await screen.findByRole("combobox", { name: i18n.t("settings:general.language") });
+    await chooseValue(select, "en");
+    await chooseValue(select, "zh-CN");
+    const pending = fake.calls("set_interface_language").length;
+    await act(async () => first.resolve("en"));
+    expect(pending).toBe(1);
+    expect(fake.calls("set_interface_language").map((call) => call.args.lang)).toEqual(["en", "zh-CN"]);
+    expect(i18n.language).toBe("zh-CN");
+    expect(select.dataset.value).toBe("zh-CN");
+  });
+
   it("通用分页列出三档，默认跟随系统；选 English 后保存并立即换成英文", async () => {
     const fake = backend({
       set_interface_language: ({ lang }) => (lang === "system" ? "zh-CN" : lang),

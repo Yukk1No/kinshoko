@@ -149,10 +149,12 @@ export function createStateTopicBus(source: EventSource): StateTopicBus & { publ
     let missed = failures > 0;
     const catchUp = () => {
       missed = false;
-      for (const onMissed of [...listeners.values()]) onMissed?.();
+      for (const listener of [...listeners.keys()]) listeners.get(listener)?.();
     };
     const failed = () => {
-      if (round !== generation || failures >= MAX_RETRIES) return;
+      if (round !== generation) return;
+      generation++;
+      if (failures >= MAX_RETRIES) return;
       retry = setTimeout(() => attach(failures + 1), RETRY_MS * 2 ** failures);
     };
     let started: Promise<Unlisten> | Unlisten;
@@ -194,7 +196,9 @@ export function createStateTopicBus(source: EventSource): StateTopicBus & { publ
   return {
     publishLocal: deliver,
     subscribe(listener, onMissed) {
-      const wrapped: StateTopicListener = (topics) => listener(topics);
+      const wrapped: StateTopicListener = (topics) => {
+        if (listeners.has(wrapped)) listener(topics);
+      };
       listeners.set(wrapped, onMissed);
       if (listeners.size === 1) attach(0);
       return () => {

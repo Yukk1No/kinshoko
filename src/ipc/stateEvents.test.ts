@@ -438,3 +438,24 @@ describe("全应用的主题总线", () => {
     stop();
   });
 });
+
+it("ignores callbacks from a rejected registration even before retry", async () => {
+  const source = vi.fn<EventSource>(() => Promise.reject(new Error("offline")));
+  const bus = createStateTopicBus(source);
+  const received = vi.fn();
+  const stop = bus.subscribe(received);
+  await Promise.resolve();
+  source.mock.calls[0]![1]({ topics: ["workspace"] });
+  stop();
+  expect(received).not.toHaveBeenCalled();
+});
+
+it("skips subscriptions removed during the same delivery", () => {
+  const bus = createStateTopicBus(fakeSource().source);
+  const received = vi.fn();
+  const stop = bus.subscribe(() => remove());
+  const remove = bus.subscribe(received);
+  bus.publishLocal(["workspace"]);
+  stop();
+  expect(received).not.toHaveBeenCalled();
+});

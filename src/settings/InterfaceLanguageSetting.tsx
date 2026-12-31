@@ -1,14 +1,22 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Languages } from "kubai-icons-react/line";
 import { errorText, setInterfaceLanguage, type InterfaceLanguageChoice } from "../ipc";
 import { applyInterfaceLanguage } from "../i18n";
 import { useBackendMirror } from "../ipc/useBackendMirror";
 import { INTERFACE_LANGUAGE_CHOICE_KEY, interfaceLanguageChoiceMirror } from "../state/settings";
+import { createSettingsSubmitter } from "../shell/settingsSubmitter";
 import { SettingsRow } from "../ui/SettingsList";
 import { Select } from "../ui/Select";
 
 const CHOICES: InterfaceLanguageChoice[] = ["system", "zh-CN", "en"];
+
+const languageWrites = createSettingsSubmitter<{ choice: InterfaceLanguageChoice; lang: string }>({
+  onAccepted({ choice, lang }) {
+    interfaceLanguageChoiceMirror.accept(INTERFACE_LANGUAGE_CHOICE_KEY, choice);
+    applyInterfaceLanguage(lang);
+  },
+});
 
 function useInterfaceLanguageChoice() {
   return useBackendMirror(interfaceLanguageChoiceMirror, INTERFACE_LANGUAGE_CHOICE_KEY);
@@ -23,21 +31,23 @@ export function InterfaceLanguageSetting({ onError }: { onError: (message: strin
   const saved = useInterfaceLanguageChoice().value;
   const [draft, setDraft] = useState<InterfaceLanguageChoice | null>(null);
 
+  const latest = useRef<Promise<unknown> | null>(null);
   if (saved === null) return null;
   const choice = draft ?? saved;
   const change = (next: InterfaceLanguageChoice) => {
     setDraft(next);
-    setInterfaceLanguage(next).then(
-      (lang) => {
-        interfaceLanguageChoiceMirror.accept(INTERFACE_LANGUAGE_CHOICE_KEY, next);
-        setDraft((current) => (current === next ? null : current));
-        applyInterfaceLanguage(lang);
-      },
-      (e) => {
-        setDraft((current) => (current === next ? null : current));
-        onError(errorText(e));
-      },
-    );
+    const write = languageWrites.submit({
+      key: INTERFACE_LANGUAGE_CHOICE_KEY,
+      merge: "latest",
+      quiet: true,
+      run: async () => ({ choice: next, lang: await setInterfaceLanguage(next) }),
+    });
+    latest.current = write;
+    void write.then((result) => {
+      if (latest.current !== write) return;
+      setDraft(null);
+      if (!result.ok) onError(errorText(result.reason));
+    });
   };
   return (
     <SettingsRow

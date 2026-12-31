@@ -3,6 +3,7 @@ import { AlertDialog as BaseAlertDialog } from "@base-ui/react/alert-dialog";
 import { XSmall } from "kubai-icons-react/line";
 import { useCallback, useRef, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { isImeComposing } from "../keymap/KeymapRegistry";
 import { DialogHeight } from "./DialogHeight";
 import { registerDialog } from "./dialogOrigin";
 import { ScrollArea } from "./ScrollArea";
@@ -31,8 +32,11 @@ function DialogBody({ autoHeight = false, children }: { autoHeight?: boolean; ch
 }
 
 function guardClose(onChange: (open: boolean) => void, busy: boolean, required = false) {
-  return (next: boolean, details: { reason: string; cancel: () => void }) => {
-    if (!next && (busy || (required && details.reason === "escape-key"))) details.cancel();
+  return (next: boolean, details: { reason: string; event: Event; cancel: () => void }) => {
+    const blockEscape =
+      details.reason === "escape-key" &&
+      (required || (details.event instanceof KeyboardEvent && isImeComposing(details.event)));
+    if (!next && (busy || blockEscape)) details.cancel();
     else onChange(next);
   };
 }

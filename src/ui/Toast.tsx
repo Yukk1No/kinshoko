@@ -11,6 +11,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Toast } from "@base-ui/react/toast";
 import { CircleAlert, CircleCheck, Info, Undo, XSmall } from "kubai-icons-react/line";
+import { escapeKey } from "../keymap/escape";
 import { Tip } from "./Tip";
 
 export type ToastTone = "success" | "info" | "alert" | "error";
@@ -177,6 +178,9 @@ function Stack() {
         key={toast.id}
         toast={toast}
         className="k-toast"
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && !escapeKey(event)) event.preventBaseUIHandler();
+        }}
         data-tone={toast.type}
         data-front={toast === front || undefined}
       >

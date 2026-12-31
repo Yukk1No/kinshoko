@@ -31,7 +31,7 @@ function update() {
   // 只有挂上墙的卡片会加载缩略图：窗口小、图很竖时首屏不到 20 张，按挂上的张数等。
   const goal = Math.min(target, mounted ?? target);
   if (shown >= goal) return releaseStartup();
-  publish({ progress: 0.5 + (0.5 * shown) / goal, released: false });
+  publish({ progress: Math.max(state.progress, 0.5 + (0.5 * shown) / goal), released: false });
 }
 
 /** 上次的资料库打开了（加载页的第一段）。 */
