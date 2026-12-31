@@ -3,7 +3,7 @@
 //! 只在 Kinshoko 运行时（含托盘）检查，所以按“上次检查到现在隔了多久”判断：退出期间错过的检查，
 //! 重新打开后立即补上，不会一次补多轮。遇到频率限制时，整个订阅来源退避到约定时间。
 
-use super::{SourceId, Subscription};
+use super::{SourceError, SourceId, Subscription};
 
 /// 第一次退避 15 分钟，连续再遇到时翻倍，最多 24 小时。
 const FIRST_BACKOFF_MS: i64 = 15 * 60 * 1000;
@@ -19,13 +19,15 @@ fn due_at(s: &Subscription, now: i64) -> i64 {
         Some(at) => at + s.target.check_interval_ms(),
     };
     match s.last_failed_at {
-        Some(at) if at <= now => regular.max(at + RETRY_MS),
+        Some(at) if at <= now && s.last_error != Some(SourceError::RateLimited) => {
+            regular.max(at + RETRY_MS)
+        }
         _ => regular,
     }
 }
 
-/// `now` 时到期的订阅（检查没完成的，过了 [`RETRY_MS`] 才再到期），按上次检查从早到晚（从没检查过的最先）。`backed_off` 返回某个来源
-/// 此刻是否在退避中；退避中的来源一条都不查。
+/// Due subscriptions, oldest check first (never checked comes first).
+/// Source backoff gates rate limits. Other failures also wait for [`RETRY_MS`].
 pub fn due(
     subscriptions: &[Subscription],
     now: i64,
