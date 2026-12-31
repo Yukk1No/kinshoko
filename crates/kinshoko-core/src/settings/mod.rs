@@ -195,7 +195,10 @@ impl SettingsSnapshot {
         self.safe_mode
     }
     /// 程序设置备份里的设置能否恢复（#873）。
-    pub(crate) fn validate(&self) -> Result<(), SettingsBackupError> {
+    pub(crate) fn validate(
+        &self,
+        mut shared_shortcut: impl FnMut() -> Result<(), SettingsBackupError>,
+    ) -> Result<(), SettingsBackupError> {
         if self.version != FORMAT_VERSION {
             return Err(SettingsBackupError::PackageIncompatible);
         }
@@ -208,7 +211,7 @@ impl SettingsSnapshot {
             if let Some(accelerator) = accelerator {
                 let normalized = crate::shortcuts::normalize(accelerator)?;
                 if !used.insert(normalized) {
-                    return Err(SettingsBackupError::PackageSharedShortcut);
+                    shared_shortcut()?;
                 }
             }
         }
