@@ -1,6 +1,6 @@
 import { noOverlayOpen } from "../keymap/overlay";
 import { usePageKeymap } from "../keymap/usePageKeymap";
-import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import type { Condition } from "../bindings/Condition";
 import type { ConditionTree } from "../bindings/ConditionTree";
@@ -153,11 +153,21 @@ export const SearchBox = memo(function SearchBox({
 
   // 放不下的条件标签收进“+n”（#222）：只在条件、条件树、附加区或查找框宽度变化时量一次，空条件时直接跳过 DOM 读取。
   const root = useRef<HTMLDivElement>(null);
+  const termsByCondition = useMemo(
+    () =>
+      input.conditions.map((condition, i) => {
+        const resolved = tree?.conditions[i];
+        return condition.any.map((item, place) => ({
+          input: item,
+          place,
+          term: resolved && resolvedTerm(resolved, item),
+        }));
+      }),
+    [input.conditions, tree],
+  );
   /** 条件里能写出名字的各项（已删除的标签不算）。 */
   const termNames = (i: number) =>
-    input.conditions[i].any.flatMap((item) => {
-      const condition = tree?.conditions[i];
-      const term = condition && resolvedTerm(condition, item);
+    termsByCondition[i].flatMap(({ term }) => {
       if (!term) return [];
       if (term.kind === "tag") return [tagName(term.tag)];
       if (term.kind === "rating") return [ratingName(term.rating)];
@@ -289,7 +299,7 @@ export const SearchBox = memo(function SearchBox({
    */
   const chip = (c: SearchInput["conditions"][number], i: number, collapsed = false, last = false, overflow = false) => {
     const resolved: Condition | undefined = tree?.conditions[i];
-    const terms = c.any.map((input, j) => ({ input, place: j, term: resolved && resolvedTerm(resolved, input) }));
+    const terms = termsByCondition[i];
     const visible = resolved ? terms.filter((x) => x.term) : terms;
     // 几个标签任一（比如按分组的“任一成员”）时只列标签名：相近标签照样参与查找，但列出来太长，读不过来。
     const brief = visible.length > 1;

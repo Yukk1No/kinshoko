@@ -10,12 +10,29 @@ export function inputLabel(term: TermInput) {
   return term.kind === "text" ? `“${term.text}”` : "…";
 }
 
+// A refreshed tree supplies new condition objects. Keep the first occurrence,
+// including its own similar tags, just as Array.find did.
+const tagsByCondition = new WeakMap<Condition, Map<string, Term>>();
+
+function resolveTag(condition: Condition, id: string) {
+  let tags = tagsByCondition.get(condition);
+  if (!tags) {
+    tags = new Map<string, Term>();
+    for (const item of condition.any) {
+      if (item.kind !== "tag") continue;
+      const key = item.tag.id;
+      if (!tags.has(key)) tags.set(key, item);
+    }
+    tagsByCondition.set(condition, tags);
+  }
+  return tags.get(id);
+}
+
 /** 条件树里与搜索框中这一项对应的项；点选的标签已被删除时没有。 */
 export function resolvedTerm(condition: Condition, term: TermInput): Term | undefined {
+  if (term.kind === "tag") return resolveTag(condition, term.id);
   return condition.any.find((t) => {
     switch (term.kind) {
-      case "tag":
-        return t.kind === "tag" && t.tag.id === term.id;
       case "text":
         return t.kind === "text" && t.text === term.text;
       case "rating":

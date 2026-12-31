@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Condition } from "../bindings/Condition";
-import { resolvedTerm } from "./termResolution";
+import { resolvedTerm, tagInput } from "./termResolution";
 
 describe("resolvedTerm 对上智能文件夹带进来的项", () => {
   // 两段收进时间任一：各自对上自己的上下界，不都对上第一段。
@@ -33,5 +33,49 @@ describe("resolvedTerm 对上智能文件夹带进来的项", () => {
     expect(resolvedTerm(condition, { kind: "folder", id: "P" })).toBe(condition.any[2]);
     expect(resolvedTerm(condition, { kind: "sourceLink", text: "pixiv" })).toBe(condition.any[3]);
     expect(resolvedTerm(condition, { kind: "folder", id: "Q" })).toBeUndefined();
+  });
+});
+
+describe("tag alternatives", () => {
+  const tag = (id: string, name = id) => ({
+    kind: "tag" as const,
+    tag: { id, name, namespace: "general" as const, untranslated: false, hasExternal: false },
+    similar: [],
+  });
+
+  it("keeps the first matching tag, isolates refreshed trees and ignores missing IDs", () => {
+    const first = tag("a");
+    const condition: Condition = {
+      negate: true,
+      any: [{ kind: "folder", id: "a" }, first, tag("a", "duplicate"), tag("b")],
+    };
+    expect(resolvedTerm(condition, tagInput("a"))).toBe(first);
+    expect(resolvedTerm(condition, tagInput("missing"))).toBeUndefined();
+    expect(resolvedTerm(condition, { kind: "folder", id: "a" })).toBe(condition.any[0]);
+    const updated = tag("a", "renamed");
+    const refreshed = { ...condition, any: [updated] };
+    expect(resolvedTerm(refreshed, tagInput("a"))).toBe(updated);
+    expect(resolvedTerm(refreshed, tagInput("b"))).toBeUndefined();
+    expect(resolvedTerm(condition, tagInput("a"))).toBe(first);
+  });
+
+  it("reads tag IDs linearly across the summary and chips of a large group", () => {
+    let reads = 0;
+    const any = Array.from({ length: 5000 }, (_, i) => {
+      const item = tag(String(i));
+      Object.defineProperty(item.tag, "id", {
+        get() {
+          reads++;
+          return String(i);
+        },
+      });
+      return item;
+    });
+    const condition = { any, negate: false };
+    const inputs = any.map((_, i) => tagInput(String(i)));
+    for (let pass = 0; pass < 2; pass++) {
+      expect(inputs.every((input, i) => resolvedTerm(condition, input) === any[i])).toBe(true);
+    }
+    expect(reads).toBeLessThanOrEqual(any.length * 2);
   });
 });

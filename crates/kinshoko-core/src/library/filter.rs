@@ -351,12 +351,39 @@ pub(super) fn whole_library_text(
     needle: String,
     args: &mut Vec<Value>,
 ) -> rusqlite::Result<String> {
+    if let Some(token) = super::provider_text::bigram_token(&needle)
+        && store::has_bigram_index(conn)?
+        && selective_pair(conn, &token)?
+    {
+        let pair = param(args, Value::Text(token));
+        let exact = candidate_text(needle, args);
+        return Ok(format!(
+            "(image.seq IN (SELECT rowid FROM image_bigram({pair})
+                            UNION ALL SELECT seq FROM image_bigram_dirty) AND {exact})"
+        ));
+    }
     Ok(if store::has_search_index(conn)? {
         text_predicate(needle, args, true)
     } else {
         let needle = param(args, Value::Text(needle));
         image_text(&needle, true)
     })
+}
+
+// In search_pair_costs the index still wins clearly at 50% but is close to
+// a scan at 75% and loses at 100%. Stop probing past half. The sequence
+// high water mark estimates library size without counting the image table.
+// Gaps can change the plan, never the set of images we check.
+fn selective_pair(conn: &Connection, token: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT NOT EXISTS (
+            SELECT seq FROM image_bigram_dirty
+            UNION ALL SELECT rowid FROM image_bigram(?1)
+            LIMIT 1 OFFSET (SELECT max(0,coalesce(max(seq),0)/2) FROM image)
+         )",
+        [token],
+        |row| row.get(0),
+    )
 }
 
 fn text_predicate(needle: String, args: &mut Vec<Value>, scan_sources: bool) -> String {
