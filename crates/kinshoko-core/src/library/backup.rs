@@ -465,7 +465,7 @@ fn originals(conn: &Connection, root: &Path) -> Result<Vec<Dependency>, Error> {
     let mut dependencies = Vec::new();
     for row in rows {
         let dep = row?;
-        if !safe_key(&dep.file.key) {
+        if !snapshot_key(&dep.file.key) {
             return Err(Error::NotALibrary(root.to_owned()));
         }
         dependencies.push(dep);
@@ -474,6 +474,19 @@ fn originals(conn: &Connection, root: &Path) -> Result<Vec<Dependency>, Error> {
 }
 
 /// 备份里读出的位置只能落在资料库目录里。
+fn snapshot_key(key: &str) -> bool {
+    // Snapshot callers can also supply a single file at the library root.
+    // Keep database files, private locks and managed directories off limits.
+    if key.contains('/') {
+        return safe_key(key);
+    }
+    safe_component(key)
+        && !key.starts_with('.')
+        && !key.eq_ignore_ascii_case(ORIGINALS_DIR)
+        && !key.eq_ignore_ascii_case(super::CACHE_DIR)
+        && !key.to_ascii_lowercase().starts_with("library.")
+}
+
 pub(super) fn safe_key(key: &str) -> bool {
     let Some((ORIGINALS_DIR, relative)) = key.split_once('/') else {
         return false;
@@ -583,9 +596,18 @@ mod restore_tests {
 
     #[test]
     fn backup_keys_are_portable_original_paths() {
-        assert!(safe_key("originals/ab/file.png"));
+        assert!(snapshot_key("a"));
+        assert!(snapshot_key("file.png"));
+        assert!(!safe_key("a"));
+        assert!(snapshot_key("originals/ab/file.png"));
         for key in [
             "library.sqlite",
+            "LIBRARY.SQLITE-wal",
+            ".import.lock",
+            "CACHE",
+            "other/file.png",
+            "NUL",
+            "../a",
             "originals",
             "originals/../library.sqlite",
             r"originals/..\file",
@@ -598,7 +620,7 @@ mod restore_tests {
             "originals//file",
             "originals/file ",
         ] {
-            assert!(!safe_key(key), "{key}");
+            assert!(!snapshot_key(key), "{key}");
         }
     }
 }
