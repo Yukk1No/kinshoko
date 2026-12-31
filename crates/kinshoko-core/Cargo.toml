@@ -40,6 +40,10 @@ name = "backup_crash"
 path = "tests/backup_crash.rs"
 
 [[test]]
+name = "swarm_backup_chaos"
+path = "tests/swarm_backup_chaos.rs"
+
+[[test]]
 name = "eagle_crash"
 path = "tests/eagle_crash.rs"
 
