@@ -99,12 +99,6 @@ body,
   margin: 0;
 }
 
-body {
-  background: var(--bg);
-  color: var(--ink);
-  line-height: 1.5;
-}
-
 /* 按钮的外观由 .k-btn、.k-icon-btn 和各组件自己的类决定；这里只留手形光标。 */
 button {
   cursor: pointer;
@@ -133,6 +127,8 @@ button:disabled {
 }
 
 body {
+  background: var(--bg);
+  color: var(--ink);
   font-size: 13px;
   line-height: 20px;
   overflow: hidden;
