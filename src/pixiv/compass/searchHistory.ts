@@ -59,7 +59,7 @@ function save(list: readonly RecentSearch[]): boolean {
     else localStorage.removeItem(KEY);
     saved = true;
   } catch {
-    // 存储不可用时搜索本身照常。
+    // 忽略失败：最近搜索写入失败不应阻断搜索，清空时由调用方根据返回值决定是否提供撤销。
   }
   for (const listener of listeners) listener();
   return saved;
