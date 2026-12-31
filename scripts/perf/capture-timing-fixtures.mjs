@@ -34,6 +34,7 @@ for spec in sys.argv[2:]:
     ],
     { encoding: "utf8", windowsHide: true },
   );
+  if (generated.error) throw generated.error;
   if (generated.status !== 0) throw new Error(generated.stderr);
 
   return FIXTURES;

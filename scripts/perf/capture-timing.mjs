@@ -47,11 +47,6 @@ const data = join(work, "app-data");
 const parent = join(work, "libraries");
 const source = join(work, "source");
 const repeats = Number(process.env.KINSHOKO_CAPTURE_REPEATS ?? 3);
-for (const dir of [output, parent, source, join(work, "roaming"), join(work, "local")])
-  mkdirSync(dir, { recursive: true });
-copyFileSync(resolve(appArg), application);
-
-const FIXTURES = generateFixtures(python, source);
 const port = Number(process.env.KINSHOKO_WEBDRIVER_PORT ?? 4467);
 const endpoint = `http://127.0.0.1:${port}`;
 const elementKey = "element-6066-11e4-a52e-4f735466cecf";
@@ -176,26 +171,37 @@ const capture = createCapture({
   round,
 });
 
-const driver = spawn(
-  driverArg,
-  ["--port", String(port), "--native-port", String(port + 1), "--native-driver", resolve(edgeArg)],
-  {
-    windowsHide: true,
-    env: {
-      ...process.env,
-      APPDATA: join(work, "roaming"),
-      LOCALAPPDATA: join(work, "local"),
-      KINSHOKO_DATA_DIR: data,
-      // 测试按中文界面写；没有这项时界面跟随系统，CI 的英文 Windows 上会是英文（#358）。
-      KINSHOKO_INTERFACE_LANG: "zh-CN",
-      KINSHOKO_SKIP_AUTOSTART: "1",
-      KINSHOKO_CAPTURE_TIMING_LOG: marksFile,
-    },
-    stdio: ["ignore", "inherit", "inherit"],
-  },
-);
-const stopped = new Promise((done) => driver.once("exit", done));
+let driver;
+let stopped;
 try {
+  for (const dir of [output, parent, source, join(work, "roaming"), join(work, "local")])
+    mkdirSync(dir, { recursive: true });
+  copyFileSync(resolve(appArg), application);
+
+  const FIXTURES = generateFixtures(python, source);
+  driver = spawn(
+    driverArg,
+    ["--port", String(port), "--native-port", String(port + 1), "--native-driver", resolve(edgeArg)],
+    {
+      windowsHide: true,
+      env: {
+        ...process.env,
+        APPDATA: join(work, "roaming"),
+        LOCALAPPDATA: join(work, "local"),
+        KINSHOKO_DATA_DIR: data,
+        // 测试按中文界面写；没有这项时界面跟随系统，CI 的英文 Windows 上会是英文（#358）。
+        KINSHOKO_INTERFACE_LANG: "zh-CN",
+        KINSHOKO_SKIP_AUTOSTART: "1",
+        KINSHOKO_CAPTURE_TIMING_LOG: marksFile,
+      },
+      stdio: ["ignore", "inherit", "inherit"],
+    },
+  );
+  stopped = new Promise((done) => driver.once("close", done));
+  await new Promise((resolve, reject) => {
+    driver.once("error", reject);
+    driver.once("spawn", resolve);
+  });
   await until("WebDriver", () => fetch(`${endpoint}/status`).then((r) => r.ok));
   const session = await wd("POST", "/session", {
     capabilities: {
@@ -387,19 +393,30 @@ try {
   console.error(error);
   process.exitCode = 1;
 } finally {
-  report.finishedAt = new Date().toISOString();
-  report.summary = summarize(report);
-  console.log(JSON.stringify(report.summary, null, 2));
-  writeFileSync(join(output, `report${report.label ? `-${report.label}` : ""}.json`), JSON.stringify(report, null, 2));
-  if (base) {
+  try {
+    report.finishedAt = new Date().toISOString();
+    report.summary = summarize(report);
+    console.log(JSON.stringify(report.summary, null, 2));
+    writeFileSync(
+      join(output, `report${report.label ? `-${report.label}` : ""}.json`),
+      JSON.stringify(report, null, 2),
+    );
+  } finally {
     try {
-      await wd("DELETE", base);
-    } catch {}
+      if (base) {
+        try {
+          await wd("DELETE", base);
+        } catch {}
+      }
+      if (driver?.pid) {
+        driver.kill();
+        await Promise.race([stopped, sleep(3000)]);
+      }
+    } finally {
+      const actual = realpathSync(work);
+      const tempRoot = realpathSync(tmpdir());
+      if (dirname(actual) === tempRoot && basename(actual).startsWith("kinshoko-capture-timing-"))
+        rmSync(actual, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    }
   }
-  driver.kill();
-  await Promise.race([stopped, sleep(3000)]);
-  const actual = realpathSync(work);
-  const tempRoot = realpathSync(tmpdir());
-  if (dirname(actual) === tempRoot && basename(actual).startsWith("kinshoko-capture-timing-"))
-    rmSync(actual, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 }
