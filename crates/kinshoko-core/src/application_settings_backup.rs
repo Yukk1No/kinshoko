@@ -129,10 +129,17 @@ struct Package {
 }
 impl Package {
     fn validate(&self) -> Result<(), SettingsBackupError> {
+        self.validate_with(|| Err(SettingsBackupError::PackageSharedShortcut))
+    }
+
+    fn validate_with(
+        &self,
+        shared_shortcut: impl FnMut() -> Result<(), SettingsBackupError>,
+    ) -> Result<(), SettingsBackupError> {
         if self.format != FORMAT || self.version != 1 {
             return Err(SettingsBackupError::Incompatible);
         }
-        self.settings.validate()?;
+        self.settings.validate(shared_shortcut)?;
         Ok(self.catalog.validate()?)
     }
 }
@@ -145,9 +152,26 @@ fn parse(bytes: &[u8]) -> Result<Package, SettingsBackupError> {
     package.validate()?;
     Ok(package)
 }
-fn read(path: &Path) -> Result<Package, SettingsBackupError> {
-    parse(&ApplicationSettingsBackup::read_file(path)?)
+
+fn parse_journal(bytes: &[u8]) -> Result<(Package, bool), SettingsBackupError> {
+    let previous: Package = serde_json::from_slice(bytes).map_err(SettingsBackupError::Invalid)?;
+    // Roll back the user's exact bindings. Registration reports the occupied key
+    // in Settings. Still check every remaining key and the entire catalog.
+    let mut conflict = false;
+    previous.validate_with(|| {
+        conflict = true;
+        Ok(())
+    })?;
+    Ok((previous, conflict))
 }
+
+fn write_journal(path: &Path, previous: &Package) -> Result<(), SettingsBackupError> {
+    let bytes = serde_json::to_vec_pretty(previous).map_err(SettingsBackupError::Encode)?;
+    // Check the exact bytes startup will replay, including nested unknown settings.
+    parse_journal(&bytes)?;
+    Ok(crate::atomic_file::replace_shared(path, &bytes)?)
+}
+
 fn write(path: &Path, package: &Package) -> Result<(), SettingsBackupError> {
     let parent = path.parent().ok_or(SettingsBackupError::NoLocation)?;
     fs::create_dir_all(parent)?;
@@ -162,11 +186,23 @@ fn recover_in_place(
     if !path.try_exists()? {
         return Ok(false);
     }
-    let mut previous = read(&path).map_err(|e| SettingsBackupError::RestorePending(Box::new(e)))?;
+    let (mut previous, conflict) = ApplicationSettingsBackup::read_file(&path)
+        .and_then(|bytes| parse_journal(&bytes))
+        .map_err(|e| SettingsBackupError::RestorePending(Box::new(e)))?;
     settings.preserve_tagging_choice(&mut previous.settings);
     catalog.replace_settings_snapshot(&previous.catalog)?;
     settings.replace(&previous.settings)?;
-    fs::remove_file(&path)?;
+    if conflict {
+        // Consume the journal only after both writes, retaining the original bytes.
+        let id = uuid::Uuid::new_v4();
+        fs::rename(&path, path.with_extension(format!("conflict-{id}.json")))?;
+        crate::diagnostics::warn(
+            "settings restore",
+            "Reassign the conflicting shortcut in Settings",
+        );
+    } else {
+        fs::remove_file(&path)?;
+    }
     Ok(true)
 }
 /// 偏好设置包的来历：单独导出的文件，或备份文件里的偏好设置段（同一格式，ADR 0019）。
@@ -312,7 +348,7 @@ impl ApplicationSettingsBackup {
             catalog: catalog.settings_snapshot()?,
         };
         let journal = catalog.directory().join(JOURNAL);
-        write(&journal, &previous)?;
+        write_journal(&journal, &previous)?;
         let mut settings_published = false;
         let result = (|| -> Result<(), SettingsBackupError> {
             crate::library::fault::storage("settings_restore_after_journal")?;

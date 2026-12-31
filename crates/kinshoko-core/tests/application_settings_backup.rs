@@ -5,9 +5,11 @@ use kinshoko_core::library::{
     FactSource, ImportSource, LocalizedName, SourceTag, TagNamespace, TagRef,
 };
 use kinshoko_core::{
-    AppSettings, Library, application_settings_backup::ApplicationSettingsBackup,
+    AppSettings, Library, ShortcutAction,
+    application_settings_backup::{ApplicationSettingsBackup, SettingsBackupError},
     tag_catalog::TagCatalog,
 };
+use std::fs;
 use std::path::Path;
 
 #[path = "application_settings_backup_failures.rs"]
@@ -455,6 +457,22 @@ fn child_restores_until_configuration_fault() {
         result.unwrap();
     }
 }
+
+fn interrupt_restore(root: &Path, point: &str, action: &str) {
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([RESTORE_CHILD, "--exact", "--ignored", "--nocapture"])
+        .env("KINSHOKO_TEST_SETTINGS_RESTORE_DIR", root)
+        .env("KINSHOKO_FAULT", point)
+        .env("KINSHOKO_FAULT_ACTION", action)
+        .status()
+        .unwrap();
+    assert_eq!(
+        status.code(),
+        Some(if action == "error" { 0 } else { 99 }),
+        "{point} {action}"
+    );
+}
+
 #[test]
 fn restart_recovers_one_complete_configuration_after_catalog_publication_is_interrupted() {
     for point in [
@@ -480,25 +498,16 @@ fn restart_recovers_one_complete_configuration_after_catalog_publication_is_inte
             target_settings.set_show_approx_source(false).unwrap();
             drop(target);
             drop(target_settings);
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args([RESTORE_CHILD, "--exact", "--ignored", "--nocapture"])
-                .env("KINSHOKO_TEST_SETTINGS_RESTORE_DIR", dir.path())
-                .env("KINSHOKO_FAULT", point)
-                .env("KINSHOKO_FAULT_ACTION", action)
-                .status()
-                .unwrap();
+            interrupt_restore(dir.path(), point, action);
+            let data = dir.path().join("target");
+            let config = dir.path().join("target-config");
             assert_eq!(
-                status.code(),
-                Some(if action == "error" { 0 } else { 99 }),
-                "{point} {action}"
+                ApplicationSettingsBackup::recover(&data, &config).unwrap(),
+                action == "crash"
             );
-            ApplicationSettingsBackup::recover(
-                &dir.path().join("target"),
-                &dir.path().join("target-config"),
-            )
-            .unwrap();
-            let mut recovered = TagCatalog::open(&dir.path().join("target")).unwrap();
-            let mut settings = AppSettings::open(&dir.path().join("target-config")).unwrap();
+            assert!(!ApplicationSettingsBackup::recover(&data, &config).unwrap());
+            let mut recovered = TagCatalog::open(&data).unwrap();
+            let mut settings = AppSettings::open(&config).unwrap();
             assert_eq!(recovered.group_definitions().unwrap()[0].name, "现有配置");
             assert!(!settings.show_approx_source(), "{point} {action}");
             let package = dir.path().join("backup.kinshoko-settings");
@@ -516,4 +525,145 @@ fn restart_recovers_one_complete_configuration_after_catalog_publication_is_inte
             assert!(settings.show_approx_source());
         }
     }
+}
+
+const JOURNAL: &str = "application-settings-restore.json";
+
+fn assert_only_group(data: &Path, expected: &str) {
+    let catalog = TagCatalog::open(data).unwrap();
+    let groups = catalog.group_definitions().unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].name, expected);
+}
+
+fn assert_conflict_recovered_once(data: &Path, config: &Path, original: &[u8]) {
+    for expected in [true, false] {
+        assert_eq!(
+            ApplicationSettingsBackup::recover(data, config).unwrap(),
+            expected
+        );
+        assert!(!data.join(JOURNAL).exists());
+        assert_only_group(data, "before");
+        let settings = AppSettings::open(config).unwrap();
+        assert!(!settings.show_approx_source());
+        assert_eq!(settings.shortcut(ShortcutAction::Capture), Some("F3"));
+        assert_eq!(settings.shortcut(ShortcutAction::PinClipboard), Some("F3"));
+    }
+    assert!(fs::read_dir(data).unwrap().any(|entry| {
+        let path = entry.unwrap().path();
+        path.extension().is_some_and(|ext| ext == "json") && read(&path) == original
+    }));
+}
+
+#[test]
+fn settings_restore_crash_with_capture_on_default_pin_key_recovers_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut source = TagCatalog::open(&root.join("source")).unwrap();
+    source.create_group("after", None).unwrap();
+    let mut settings = AppSettings::open(&root.join("source-config")).unwrap();
+    settings.set_show_approx_source(true).unwrap();
+    ApplicationSettingsBackup::export(&settings, &source, &root.join("backup.kinshoko-settings"))
+        .unwrap();
+
+    let data = root.join("target");
+    let config = root.join("target-config");
+    TagCatalog::open(&data)
+        .unwrap()
+        .create_group("before", None)
+        .unwrap();
+    fs::create_dir(&config).unwrap();
+    fs::write(
+        config.join("settings.json"),
+        r#"{"version":1,"shortcuts":{"capture":"F3"}}"#,
+    )
+    .unwrap();
+    interrupt_restore(root, "settings_restore_after_catalog", "crash");
+    let journal = read(&data.join(JOURNAL));
+    assert_only_group(&data, "after");
+    assert_conflict_recovered_once(&data, &config, &journal);
+}
+
+#[test]
+fn legacy_settings_journal_is_preserved_and_replayed_only_internally() {
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("target");
+    let config = dir.path().join("config");
+    let mut before = TagCatalog::open(&dir.path().join("before")).unwrap();
+    before.create_group("before", None).unwrap();
+    let mut settings = AppSettings::open(&config).unwrap();
+    let bytes = ApplicationSettingsBackup::export_bytes(&settings, &before).unwrap();
+    let mut old: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    old["settings"]["shortcuts"] = serde_json::json!({"capture":"F3"});
+    let original = serde_json::to_vec(&old).unwrap();
+
+    let mut target = TagCatalog::open(&data).unwrap();
+    target.create_group("after", None).unwrap();
+    settings.set_show_approx_source(true).unwrap();
+    assert!(matches!(
+        ApplicationSettingsBackup::inspect(&original),
+        Err(SettingsBackupError::PackageSharedShortcut)
+    ));
+    assert!(matches!(
+        ApplicationSettingsBackup::restore_checked(
+            &mut settings,
+            &mut target,
+            &original,
+            &format!("{:x}", Sha256::digest(&original)),
+        ),
+        Err(SettingsBackupError::PackageSharedShortcut)
+    ));
+    drop(target);
+    let journal = data.join(JOURNAL);
+    old["catalog"]["groups"][0]["name"] = "".into();
+    let invalid = serde_json::to_vec(&old).unwrap();
+    fs::write(&journal, &invalid).unwrap();
+    assert!(matches!(
+        ApplicationSettingsBackup::recover(&data, &config),
+        Err(SettingsBackupError::RestorePending(cause))
+            if matches!(*cause, SettingsBackupError::Catalog(_))
+    ));
+    assert_eq!(read(&journal), invalid);
+    assert_only_group(&data, "after");
+    assert!(AppSettings::open(&config).unwrap().show_approx_source());
+
+    fs::write(&journal, &original).unwrap();
+    let blocked = config.join("settings.json.tmp");
+    fs::create_dir(&blocked).unwrap();
+    assert!(matches!(
+        ApplicationSettingsBackup::recover(&data, &config),
+        Err(SettingsBackupError::Settings(_))
+    ));
+    assert_eq!(read(&journal), original);
+    fs::remove_dir(blocked).unwrap();
+    assert_conflict_recovered_once(&data, &config, &original);
+}
+
+#[test]
+fn an_invalid_key_after_a_conflict_blocks_settings_restore_before_publication() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("target");
+    let mut target = TagCatalog::open(&data).unwrap();
+    target.create_group("before", None).unwrap();
+    let source = TagCatalog::open(&dir.path().join("source")).unwrap();
+    let mut settings = AppSettings::open(&data).unwrap();
+    settings.set_show_approx_source(true).unwrap();
+    let bytes = ApplicationSettingsBackup::export_bytes(&settings, &source).unwrap();
+    let preview = ApplicationSettingsBackup::inspect(&bytes).unwrap();
+    let invalid = r#"{"version":1,"shortcuts":{"capture":"F3","hideAllPins":"Ctrl+A+B"}}"#;
+    fs::write(data.join("settings.json"), invalid).unwrap();
+    let mut settings = AppSettings::open(&data).unwrap();
+    assert!(matches!(
+        ApplicationSettingsBackup::restore_checked(
+            &mut settings,
+            &mut target,
+            &bytes,
+            &preview.fingerprint
+        ),
+        Err(SettingsBackupError::Shortcut(_))
+    ));
+    assert!(!data.join(JOURNAL).exists());
+    assert_eq!(target.group_definitions().unwrap()[0].name, "before");
+    assert_eq!(read(&data.join("settings.json")), invalid.as_bytes());
 }
