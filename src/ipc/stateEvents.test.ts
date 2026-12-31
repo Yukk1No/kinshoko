@@ -13,7 +13,7 @@ import {
 } from "./stateEvents";
 
 /** 假的后端事件源：记下挂着的处理函数，`send` 按事件名派发；`hold` 让 listen 先不 resolve。 */
-function fakeSource() {
+function fakeSource(failingStop?: () => void) {
   const handlers = new Map<string, Set<(payload: unknown) => void>>();
   const held: (() => void)[] = [];
   let holding = false;
@@ -22,6 +22,7 @@ function fakeSource() {
       const set = handlers.get(name) ?? new Set();
       set.add(handler);
       handlers.set(name, set);
+      if (failingStop) return failingStop;
       return () => {
         set.delete(handler);
       };
@@ -46,7 +47,68 @@ function fakeSource() {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+// vi.fn 会为返回的 Promise 登记拒绝处理器，掩盖退订时的未处理拒绝。
+function rejectingStop() {
+  let calls = 0;
+  return {
+    stop: async () => {
+      calls++;
+      throw new Error("unlisten failed");
+    },
+    calls: () => calls,
+  };
+}
+
 describe("listenGroup", () => {
+  it("退订异步失败也立即释放其余监听，同步抛错同样不影响后续清理", async () => {
+    const first = rejectingStop();
+    const fail = vi.fn(() => {
+      throw new Error("unlisten threw");
+    });
+    const last = vi.fn();
+    const received = vi.fn();
+    const missed = vi.fn();
+    let send!: () => void;
+    const release = listenGroup((add) => {
+      add<void>((handler) => {
+        send = handler;
+        return first.stop;
+      }, received);
+      add(() => fail, received);
+      add(() => last, received);
+    }, missed);
+
+    release();
+    expect(last).toHaveBeenCalledTimes(1);
+    await flush();
+    release();
+    send();
+    expect(first.calls()).toBe(1);
+    expect(fail).toHaveBeenCalledTimes(1);
+    expect(last).toHaveBeenCalledTimes(1);
+    expect(received).not.toHaveBeenCalled();
+    expect(missed).not.toHaveBeenCalled();
+  });
+
+  it("释放后才挂上的监听退订被拒绝，仍然静默且不补读", async () => {
+    const late = rejectingStop();
+    const events = fakeSource(late.stop);
+    events.hold();
+    const received = vi.fn();
+    const missed = vi.fn();
+    const release = listenGroup((add) => {
+      add((handler) => events.source("late", handler), received);
+    }, missed);
+    release();
+    events.release();
+    await flush();
+    events.send("late");
+    release();
+    expect(late.calls()).toBe(1);
+    expect(received).not.toHaveBeenCalled();
+    expect(missed).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])("部分失败只补读一次，成功的监听先返回：%s", async (early) => {
     const backend = fakeBackend.typed({});
     const success = Promise.withResolvers<() => void>();
@@ -105,6 +167,35 @@ describe("listenGroup", () => {
 });
 
 describe("状态主题总线", () => {
+  it("旧代迟到和最后一人离开时退订都被拒绝，只有当前订阅者收到一次主题", async () => {
+    const oldStop = rejectingStop();
+    const nextStop = rejectingStop();
+    const stale = fakeSource(oldStop.stop);
+    const current = fakeSource(nextStop.stop);
+    stale.hold();
+    const bus = createStateTopicBus(vi.fn<EventSource>(current.source).mockImplementationOnce(stale.source));
+    const old = vi.fn();
+    const next = vi.fn();
+    const missed = vi.fn();
+    bus.subscribe(old, missed)();
+    const release = bus.subscribe(next, missed);
+    stale.release();
+    await flush();
+    expect(oldStop.calls()).toBe(1);
+    expect(nextStop.calls()).toBe(0);
+    stale.send(STATE_CHANGED_EVENT, { topics: ["workspace"] });
+    current.send(STATE_CHANGED_EVENT, { topics: ["desk"] });
+    release();
+    release();
+    await flush();
+    current.send(STATE_CHANGED_EVENT, { topics: ["workspace"] });
+    expect(oldStop.calls()).toBe(1);
+    expect(nextStop.calls()).toBe(1);
+    expect(old).not.toHaveBeenCalled();
+    expect(next.mock.calls).toEqual([[["desk"]]]);
+    expect(missed).not.toHaveBeenCalled();
+  });
+
   it("state-changed 的主题原样交给每个订阅者", async () => {
     const events = fakeSource();
     const bus = createStateTopicBus(events.source);

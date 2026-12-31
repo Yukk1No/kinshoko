@@ -72,7 +72,9 @@ function topicsOf(payload: unknown): readonly StateTopic[] {
 
 function stopQuietly(stop: Unlisten) {
   try {
-    stop();
+    // Tauri 声明退订返回 void，实际返回 Promise。
+    // 忽略失败：旧回调已被屏蔽，退订失败也要继续清理其余监听。
+    void Promise.resolve(stop()).catch(() => {});
   } catch {
     // 忽略失败：测试撤掉 Tauri 模拟后退订会抛错，这时监听本来就不在了。
   }
