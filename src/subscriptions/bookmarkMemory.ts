@@ -2,6 +2,7 @@ import { createContext, useCallback, useLayoutEffect, useMemo, useRef, useState 
 import type { PixivWork } from "../bindings/PixivWork";
 
 type Memory = {
+  pendingBookmarks?: Set<string>;
   writeSession: { ownerUserId: string; current: () => boolean; onInvalidate: Set<() => void> };
   /** 这次打开程序以来查过或改过的作品，`bookmarked` 是最后知道的样子；没查过时为 null。 */
   recall: (workId: string) => PixivWork | null;
@@ -19,7 +20,8 @@ export function useBookmarkSession(account = "") {
   // biome-ignore lint/correctness/useExhaustiveDependencies: 换了账号就换一份空的。
   const session = useMemo(
     () => ({
-      written: new Map<string, { at: number; bookmarked: boolean }>(),
+      pendingBookmarks: new Set<string>(),
+      latest: new Map<string, { at: number; bookmarked: boolean }>(),
       visibility: { current: new Map<string, boolean>() },
       undo: new Map<string, symbol>(),
     }),
@@ -63,7 +65,7 @@ export function useBookmarkMemory(account: string, ownerUserId: string, safe: bo
       writeSession.onInvalidate.clear();
     };
   }, [writeSession]);
-  const { visibility, undo, written } = accountSession;
+  const { visibility, undo, latest, pendingBookmarks } = accountSession;
   const [known, setKnown] = useState<{ account: string; works: ReadonlyMap<string, PixivWork> }>({
     account,
     works: new Map(),
@@ -83,24 +85,25 @@ export function useBookmarkMemory(account: string, ownerUserId: string, safe: bo
     (work: PixivWork, bookmarked: boolean) => {
       // 安全模式变化只阻止后续写入；已成功的回执仍属于原账号。退出后再登同一账号也已换了会话。
       if (active.current?.accountSession !== accountSession) return;
-      written.set(work.id, { at: ++sequence.current, bookmarked });
+      latest.set(work.id, { at: ++sequence.current, bookmarked });
       keep({ ...work, bookmarked });
     },
-    [accountSession, keep, written],
+    [accountSession, keep, latest],
   );
   const beginRead = useCallback(() => {
     const at = ++sequence.current;
     return (work: PixivWork) => {
       if (active.current?.accountSession !== accountSession) return work;
-      const write = written.get(work.id);
-      const now = write && write.at > at ? { ...work, bookmarked: write.bookmarked } : work;
-      if (write?.bookmarked === false && now.bookmarked) undo.delete(work.id);
-      keep(now);
-      return now;
+      const previous = latest.get(work.id);
+      if (previous && previous.at > at) return { ...work, bookmarked: previous.bookmarked };
+      if (previous?.bookmarked === false && work.bookmarked && !pendingBookmarks.has(work.id)) undo.delete(work.id);
+      latest.set(work.id, { at, bookmarked: work.bookmarked });
+      keep(work);
+      return work;
     };
-  }, [accountSession, keep, undo, written]);
+  }, [accountSession, keep, latest, pendingBookmarks, undo]);
   return useMemo(
-    () => ({ recall, remember, beginRead, visibility, undo, writeSession }),
-    [recall, remember, beginRead, visibility, undo, writeSession],
+    () => ({ recall, remember, beginRead, visibility, undo, pendingBookmarks, writeSession }),
+    [recall, remember, beginRead, visibility, undo, pendingBookmarks, writeSession],
   );
 }

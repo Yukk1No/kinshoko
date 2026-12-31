@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { motion } from "motion/react";
 import { LayoutGrid, Search as SearchIcon, XSmall } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { escapeKey } from "../../keymap/escape";
+import { isComposingKey } from "../../ui/composing";
 import { arcSpring } from "../../ui/motion";
 import { useReducedMotion } from "../../ui/reducedMotion";
 import { ScrollArea } from "../../ui/ScrollArea";
@@ -74,20 +75,20 @@ export function ArtistQuickTray({
   const [filter, setFilter] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  const rows = trayRows(artists, filter, current);
+  const rows = useMemo(() => trayRows(artists, filter, current), [artists, filter, current]);
 
   useEffect(() => {
     input.current?.focus();
   }, []);
 
-  const rowButtons = () => [...(list.current?.querySelectorAll<HTMLButtonElement>(".pw-dock-tray-row") ?? [])];
   const onListKey = (e: KeyboardEvent) => {
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    const buttons = rowButtons();
-    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (isComposingKey(e) || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+    const row = e.target instanceof Element ? e.target.closest("li") : null;
+    if (!row || row.parentElement !== list.current) return;
     e.preventDefault();
-    if (e.key === "ArrowUp" && at <= 0) input.current?.focus();
-    else buttons[Math.min(buttons.length - 1, at + (e.key === "ArrowDown" ? 1 : -1))]?.focus();
+    const next = e.key === "ArrowDown" ? row.nextElementSibling : row.previousElementSibling;
+    if (next) next.querySelector("button")?.focus();
+    else if (e.key === "ArrowUp") input.current?.focus();
   };
 
   return (
@@ -116,9 +117,9 @@ export function ArtistQuickTray({
               autoComplete="off"
               onChange={(e) => setFilter(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "ArrowDown" && rows.length > 0) {
+                if (!isComposingKey(e) && e.key === "ArrowDown" && rows.length > 0) {
                   e.preventDefault();
-                  rowButtons()[0]?.focus();
+                  list.current?.querySelector("button")?.focus();
                 }
               }}
             />

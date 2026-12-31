@@ -2,6 +2,7 @@ import { FolderInput, InboxArrowDown, MoreHorizontal, Sliders, UserMinus } from 
 import { ArtistCard } from "./ArtistCard";
 import { useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { isComposingKey } from "../ui/composing";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
 import { useCurrentLibrary } from "./compass/libraries";
@@ -134,9 +135,10 @@ export function ArtistDirectoryCard({
       onToggleSelect({ ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey });
   };
   const keyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.target !== event.currentTarget) return;
+    if (event.target !== event.currentTarget || isComposingKey(event)) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
+      if (event.repeat) return;
       activate({ ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey });
     }
   };

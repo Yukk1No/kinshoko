@@ -1,3 +1,4 @@
+import { BookmarkMemory, useBookmarkMemory } from "../subscriptions/bookmarkMemory";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, renderHook, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { PixivHome } from "./PixivHome";
@@ -445,6 +446,30 @@ describe("取消收藏", () => {
     await waitFor(() => expect(within(band).getByRole("button", { name: "取消 pixiv 收藏" })).toBeTruthy());
     fireEvent.click(within(band).getByRole("button", { name: "取消 pixiv 收藏" }));
     expect(within(band).getByRole("button", { name: "在 pixiv 收藏", busy: true })).toHaveProperty("disabled", true);
+  });
+});
+
+it("serializes duplicate bookmark clicks across sources and unlocks after failure", async () => {
+  setup(null);
+  const gate = Promise.withResolvers<null>();
+  db.fake.on("subscription_set_bookmark", () => gate.promise);
+  const { result } = renderHook(() => [useFeedback(), useFeedback()], {
+    wrapper: ({ children }) => (
+      <BookmarkMemory value={useBookmarkMemory("1", "1", false, 1)}>{children}</BookmarkMemory>
+    ),
+  });
+  const item = work("1");
+  await act(async () => {
+    const first = result.current[0].setBookmark(item, true);
+    const duplicate = result.current[1].setBookmark(item, true);
+    gate.reject(new Error("offline"));
+    expect(await Promise.all([first, duplicate])).toEqual([false, false]);
+  });
+  expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1);
+  expect(result.current[0].bookmarked(item)).toBe(false);
+  db.fake.on("subscription_set_bookmark", null);
+  await act(async () => {
+    expect(await result.current[1].setBookmark(item, true)).toBe(true);
   });
 });
 
