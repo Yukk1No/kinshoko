@@ -453,3 +453,36 @@ describe("共用图片墙契约：选择、键盘、双击、右键与托盘", (
     expect(parseFloat(itemEl("9").style.top) - scroller.scrollTop).toBeCloseTo(before, 0);
   });
 });
+
+it("restores focus to a virtualized replacement after closing the viewer", () => {
+  const items = makeItems(400);
+  const wall = (suspended: boolean) => (
+    <MasonryWall
+      items={items}
+      suspended={suspended}
+      selection={{
+        selected: new Set(["page"]),
+        onSelectionChange: vi.fn(),
+        onActivate: vi.fn(),
+        resolveReturnTarget: () => "380",
+      }}
+      cardAdapter={{ renderCard: ({ item, itemProps }) => <div key={item.id} tabIndex={0} {...itemProps} /> }}
+    />
+  );
+  const { rerender } = render(wall(true));
+  expect(itemEl("380")).toBeNull();
+  rerender(wall(false));
+  expect(focusedId()).toBe("380");
+  fireEvent.keyDown(itemEl("380"), { key: "ArrowRight", shiftKey: true });
+  expect(focusedId()).toBe("381");
+});
+
+it("leaves composition keys to the IME", () => {
+  const activate = vi.fn();
+  render(<MemoryHarness onActivate={activate} />);
+  itemEl("0").focus();
+  fireEvent.keyDown(itemEl("0"), { key: "Enter", isComposing: true });
+  fireEvent.keyDown(itemEl("0"), { key: "ArrowRight", keyCode: 229 });
+  expect(activate).not.toHaveBeenCalled();
+  expect(focusedId()).toBe("0");
+});

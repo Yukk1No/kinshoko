@@ -84,3 +84,10 @@ describe("viewerSource", () => {
     expect(stepSource(state, { kind: "requested", key: "L1/a", px: 1500 })).toBe(state);
   });
 });
+
+it("clears the error when a previously failed source decodes on a later visit", () => {
+  const state = busy();
+  const recovered = stepSource(state, { kind: "decoded", key: state.key, src: FULL, original: true });
+  expect(recovered.failed).toBeNull();
+  expect(recovered.loaded).toBe(FULL);
+});

@@ -508,7 +508,7 @@ export function useWallInteractions<T extends WallItem>({
         ids: curIds,
         onContainerKeyDown: onKey,
       } = liveRef.current;
-      if (leftToChrome(e)) return;
+      if (leftToChrome(e) || isImeComposing(e.nativeEvent)) return;
       if (!sel) {
         onKey?.(e);
         return;

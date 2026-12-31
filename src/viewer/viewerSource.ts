@@ -47,6 +47,7 @@ export function stepSource(state: SourceState, event: SourceEvent): SourceState 
       return {
         ...state,
         loaded: event.src,
+        failed: state.failed === event.src ? null : state.failed,
         derived: event.original ? state.derived : { src: event.src, ready: false },
       };
     case "standInLoaded":

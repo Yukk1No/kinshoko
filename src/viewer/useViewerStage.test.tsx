@@ -27,6 +27,7 @@ function Stage({
       ref={stage.ref}
       data-testid="stage"
       data-mode={stage.geometry.mode}
+      data-x={stage.geometry.offset.x}
       data-flipped={stage.geometry.flipped}
       {...stage.stageProps}
     >
@@ -77,4 +78,33 @@ describe("双击", () => {
     fireEvent.doubleClick(screen.getByTestId("stage"), { clientX: 10, clientY: 10 });
     expect(mode()).toBe("fit");
   });
+});
+
+it("keeps fit mode on horizontal wheel input", () => {
+  render(<Stage itemKey="a" />);
+  fireEvent.wheel(screen.getByTestId("stage"), { deltaX: 100, deltaY: 0 });
+  expect(mode()).toBe("fit");
+});
+
+it.each(["pointercancel", "lostpointercapture"])("ignores %s from another pointer while panning", (type) => {
+  render(<Stage itemKey="a" />);
+  const stage = screen.getByTestId("stage");
+  fireEvent.pointerDown(stage, { pointerId: 1, button: 0, clientX: 10 });
+  fireEvent(stage, new PointerEvent(type, { pointerId: 2, bubbles: true }));
+  fireEvent.pointerMove(stage, { pointerId: 1, clientX: 35 });
+  expect(Number(stage.dataset.x)).toBe(25);
+  fireEvent(stage, new PointerEvent(type, { pointerId: 1, bubbles: true }));
+  fireEvent.pointerMove(stage, { pointerId: 1, clientX: 50 });
+  expect(Number(stage.dataset.x)).toBe(25);
+});
+
+it("continues a pan from the zoomed offset", () => {
+  render(<Stage itemKey="a" />);
+  const stage = screen.getByTestId("stage");
+  fireEvent.pointerDown(stage, { pointerId: 1, button: 0, clientX: 10 });
+  zoom();
+  const anchored = Number(stage.dataset.x);
+  expect(anchored).toBeGreaterThan(0);
+  fireEvent.pointerMove(stage, { pointerId: 1, clientX: 35 });
+  expect(Number(stage.dataset.x)).toBeCloseTo(anchored + 25);
 });

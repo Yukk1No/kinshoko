@@ -44,7 +44,7 @@ export function useViewerStage({
   const stage = useRef<HTMLDivElement>(null);
   const geometry = useViewerGeometry(stage, natural);
   const [background, setBackground] = useViewerBackground();
-  const drag = useRef<{ id: number; x: number; y: number; offset: { x: number; y: number } } | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
   const noSelect = useRef<{ id: number; start: Point } | null>(null);
   const select = crop?.select ?? noSelect;
   const transition = useViewerTransition();
@@ -81,8 +81,7 @@ export function useViewerStage({
     shown: geometry.shown,
     natural,
     setCrop: crop?.setCrop ?? ignore,
-    offset: geometry.offset,
-    setOffset: geometry.setOffset,
+    panBy: geometry.panBy,
     onDoubleClick: (point) => {
       if (!crop?.holdsDoubleClick) geometry.toggleFitPixelsAt(point);
     },
