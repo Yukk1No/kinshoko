@@ -169,21 +169,28 @@ fn fill_advances_past_failures_and_rechecks_the_next_page_after_writing() {
     let dir = tempfile::tempdir().unwrap();
     let library = crate::Library::create(dir.path(), "test").unwrap();
     let db = rusqlite::Connection::open(dir.path().join("library.sqlite")).unwrap();
-    image::RgbImage::new(2, 2)
-        .save(dir.path().join("ok.png"))
-        .unwrap();
-    db.execute_batch(
+    // Each readable original must match its own unique SHA, including the late import.
+    let [old, concurrent, newest, imported] = [1, 2, 34, 35].map(|seq| {
+        let path = dir.path().join(format!("{seq}.png"));
+        image::RgbImage::from_pixel(2, 2, image::Rgb([seq, 0, 0]))
+            .save(&path)
+            .unwrap();
+        crate::library::hash_file(&path).unwrap()
+    });
+    db.execute_batch(&format!(
         "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<34)
          INSERT INTO image(seq,id,sha256,size,format,rel_path,width,height,orientation,original_name,imported_at)
-         SELECT x,x,x,1,'png',CASE WHEN x IN (1,2,34) THEN 'ok.png' ELSE 'missing' END,2,2,1,x,0 FROM n;
-         INSERT INTO placeholder VALUES('1','old','image/png',X'00');
-         CREATE TRIGGER concurrent_fill AFTER INSERT ON placeholder WHEN NEW.sha256='34'
+         SELECT x,x,CASE x WHEN 1 THEN '{old}' WHEN 2 THEN '{concurrent}'
+                   WHEN 34 THEN '{newest}' ELSE printf('%064x', x) END,
+                1,'png',x || '.png',2,2,1,x,0 FROM n;
+         INSERT INTO placeholder VALUES('{old}','old','image/png',X'00');
+         CREATE TRIGGER concurrent_fill AFTER INSERT ON placeholder WHEN NEW.sha256='{newest}'
          BEGIN
-            INSERT INTO placeholder VALUES('2',NEW.pipeline,'image/png',X'42');
+            INSERT INTO placeholder VALUES('{concurrent}',NEW.pipeline,'image/png',X'42');
             INSERT INTO image(id,sha256,size,format,rel_path,width,height,orientation,original_name,imported_at)
-            VALUES('new','new',1,'png','ok.png',2,2,1,'new',0);
+            VALUES('new','{imported}',1,'png','35.png',2,2,1,'new',0);
          END;",
-    ).unwrap();
+    )).unwrap();
     let weak = std::sync::Arc::downgrade(&library.inner);
     fill_placeholders(weak.clone());
     let current = || {
@@ -197,8 +204,8 @@ fn fill_advances_past_failures_and_rechecks_the_next_page_after_writing() {
     assert_eq!(current(), 3);
     assert!(
         db.query_row(
-            "SELECT bytes=X'42' FROM placeholder WHERE sha256='2'",
-            [],
+            "SELECT bytes=X'42' FROM placeholder WHERE sha256=?1",
+            [&concurrent],
             |r| r.get::<_, bool>(0)
         )
         .unwrap()
