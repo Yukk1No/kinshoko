@@ -13,6 +13,10 @@ autotests = false
 name = "integration"
 path = "tests/integration.rs"
 
+[[test]]
+name = "swarm_filter_palette_fuzz"
+path = "tests/swarm_filter_palette_fuzz.rs"
+
 # 以子进程重跑自身某个测试的，依赖全进程状态初始值的（thumbnail_memory、import_pipeline），
 # 以及验收文档按目标名引用的 fidelity，仍各自独立。
 [[test]]
