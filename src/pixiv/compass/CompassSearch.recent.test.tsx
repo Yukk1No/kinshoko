@@ -31,7 +31,10 @@ const input = () => screen.getByRole("searchbox", { name: "搜索" });
 const advance = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
 
 beforeEach(() => localStorage.clear());
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 describe("订阅页搜索条的最近搜索", () => {
   it("框空着、有记录时在搜索条上方列出，最近的在上面；作品与画师一起列并标出类型", () => {
@@ -116,6 +119,45 @@ describe("订阅页搜索条的最近搜索", () => {
     fireEvent.click(screen.getByRole("button", { name: "撤销" }));
     expect(recentSearches().map((entry) => entry.word)).toEqual(["青野", "背景", "夕焼け 海"]);
     expect(rows()).toHaveLength(3);
+  });
+
+  it.each(["×", "Delete"])("长按 %s 清空失败时保留列表且不提示，重试成功后能撤销", (trigger) => {
+    seed();
+    const previous = recentSearches();
+    vi.useFakeTimers();
+    render(<CompassSearch search={controls()} compact={false} />);
+    const removeItem = Storage.prototype.removeItem;
+    const storage = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function (this: Storage, key) {
+      if (key === "kinshoko.pixiv.recentSearches") throw new Error("storage unavailable");
+      removeItem.call(this, key);
+    });
+    if (trigger === "Delete") fireEvent.keyDown(input(), { key: "ArrowDown" });
+    const hold = () => {
+      const remove = within(rows()[0]!).getByRole("button", { name: "删除“青野”" });
+      if (trigger === "Delete") fireEvent.keyDown(input(), { key: "Delete" });
+      else fireEvent.pointerDown(remove, { button: 0 });
+      advance(HOLD_DELAY + SWEEP);
+      if (trigger === "Delete") fireEvent.keyUp(input(), { key: "Delete" });
+      else fireEvent.pointerUp(remove);
+    };
+
+    hold();
+    expect(recentSearches()).toEqual(previous);
+    expect(rows().map((row) => row.getAttribute("aria-label"))).toEqual([
+      "青野，画师",
+      "背景，作品",
+      "夕焼け 海，作品",
+    ]);
+    expect(screen.queryByText("已清空最近搜索")).toBeNull();
+    expect(screen.queryByRole("button", { name: "撤销" })).toBeNull();
+
+    storage.mockRestore();
+    hold();
+    expect(recentSearches()).toEqual([]);
+    expect(screen.getByText("已清空最近搜索")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    expect(recentSearches()).toEqual(previous);
+    expect(rows()).toHaveLength(previous.length);
   });
 
   it("按住到一半松手就取消，一条都不删", () => {
