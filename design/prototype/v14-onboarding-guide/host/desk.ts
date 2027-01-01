@@ -1,0 +1,353 @@
+// 替身外壳：真实产品里由 Tauri 外壳、钉图进程和 Windows 做的事。窗口页面的命令从这里进来。
+import type { PinMenu } from "../../../../src/bindings/PinMenu";
+import { createBackend, type Desk } from "../world/backend";
+import type { Attached, HostBridge, WindowKind } from "../world/bridge";
+import { putOnDisk, savePicture } from "../world/files";
+import * as store from "../world/store";
+import { change, type Picture, type Pin, type Shot, uid, USER, world } from "../world/store";
+import { freeze } from "./snapshot";
+import { frameOf, pointer, setUi, TASKBAR, ui } from "./ui";
+
+const pages = new Map<WindowKind, Attached>();
+export const appWindow = () => pages.get("window")?.window ?? null;
+const broadcast = (event: string, payload: unknown) => {
+  for (const page of pages.values()) page.emit(event, JSON.parse(JSON.stringify(payload ?? null)));
+};
+/** 教程的“画师做了什么”，由 guide/flow.ts 接上。 */
+export const signals = {
+  saw: (_what: Parameters<Desk["saw"]>[0] | "pinned" | "moved" | "closedPin" | "shot" | "copied" | "captureStarted" | "captureCancelled", _id?: string) => {},
+};
+let openRequest: ReturnType<Desk["takeOpen"]> = null;
+
+const screen = () => ({ w: innerWidth, h: innerHeight - TASKBAR });
+/** 新钉图放在哪里：crates/kinshoko-core/src/desktop/placement.rs 的规则，向右下错开一步，整张留在屏幕里，不和旧钉图重叠。 */
+function placeNew(x: number, y: number, w: number, h: number) {
+  const step = 24;
+  const area = screen();
+  const fit = (px: number, py: number) => ({
+    x: Math.max(0, Math.min(px, area.w - w)),
+    y: Math.max(0, Math.min(py, area.h - h)),
+  });
+  for (let k = 1; k <= 32; k++) {
+    const at = fit(x + k * step, y + k * step);
+    if (!world.pins.some((pin) => Math.abs(pin.x - at.x) < step && Math.abs(pin.y - at.y) < step)) return at;
+  }
+  return fit(x + step, y + step);
+}
+function addPin(pin: Omit<Pin, "x" | "y" | "scale" | "id" | "opacity" | "flipH" | "flipV" | "rotation" | "locked">, at: { x: number; y: number }, scale: number) {
+  const id = `p${uid()}`;
+  const spot = placeNew(at.x, at.y, pin.w * scale, pin.h * scale);
+  change((draft) => {
+    draft.pinsHidden = false;
+    draft.pins = [...draft.pins, { ...pin, id, ...spot, scale, opacity: 1, flipH: false, flipV: false, rotation: 0, locked: false }];
+  });
+  setUi({ focusPin: id });
+  signals.saw("pinned", id);
+  return id;
+}
+
+export const backend = createBackend({
+  send: broadcast,
+  pickFiles: () => new Promise((resolve) => setUi({ picker: { mode: "files", done: (paths) => resolve(paths ?? []) } })),
+  pickFolder: () => new Promise((resolve) => setUi({ picker: { mode: "folder", done: (paths) => resolve(paths?.[0] ?? null) } })),
+  pinPicture(picture: Picture, crop) {
+    const w = crop?.width ?? picture.w;
+    const h = crop?.height ?? picture.h;
+    const area = screen();
+    // 放得下时按原始像素，否则每边不超过屏幕的五分之三（crates/kinshoko-core/src/desktop/pin.rs）。
+    const scale = Math.min(1, (area.w * 3) / 5 / w, (area.h * 3) / 5 / h);
+    addPin({ kind: "reference", libraryId: picture.libraryId, imageId: picture.id, w, h, crop }, pointer, scale);
+  },
+  pinShot(shot: Shot) {
+    addPin({ kind: "capture", libraryId: null, imageId: shot.id, w: shot.w, h: shot.h, crop: null }, pointer, 1 / devicePixelRatio);
+  },
+  startCapture,
+  async captureReply(command, args) {
+    const session = ui.capture;
+    if (command === "frozen_screen") {
+      const dpr = devicePixelRatio;
+      return (session && {
+        width: Math.round(innerWidth * dpr), height: Math.round(innerHeight * dpr), image: `screen/${session.token}`,
+      }) as never;
+    }
+    if (command === "cancel_capture") {
+      endCapture();
+      signals.saw("captureCancelled");
+    }
+    if (command === "finish_capture" && session) {
+      const { region, action } = args as { region: { x: number; y: number; width: number; height: number }; action: "pin" | "copy" };
+      const whole = await session.frozen;
+      const cut = document.createElement("canvas");
+      cut.width = Math.round(region.width);
+      cut.height = Math.round(region.height);
+      cut.getContext("2d")!.drawImage(whole, -Math.round(region.x), -Math.round(region.y));
+      const blob = await new Promise<Blob>((resolve) => cut.toBlob((made) => resolve(made!), "image/png"));
+      const shot: Shot = { id: `s${uid()}`, w: cut.width, h: cut.height, createdAt: Date.now(), collected: [] };
+      await savePicture(shot.id, blob);
+      change((draft) => void (draft.shots = [...draft.shots, shot]));
+      endCapture();
+      if (action === "pin") {
+        addPin(
+          { kind: "capture", libraryId: null, imageId: shot.id, w: shot.w, h: shot.h, crop: null },
+          { x: region.x / devicePixelRatio, y: region.y / devicePixelRatio },
+          1 / devicePixelRatio,
+        );
+        signals.saw("shot", shot.id);
+      } else {
+        void navigator.clipboard?.write([new ClipboardItem({ "image/png": blob })]).catch(() => {});
+        signals.saw("copied");
+      }
+    }
+    return null as never;
+  },
+  menuReply(command, args) {
+    if (command === "desktop_menu") return ui.menu as never;
+    if (command === "close_desktop_menu") {
+      if ((args as { generation: number }).generation === ui.menu?.generation) setUi({ menu: null });
+      return null as never;
+    }
+    const { pin: id } = args as { pin: string };
+    if (command === "show_pin_notice") {
+      tellPin(id, (args as { text: string }).text);
+      return null as never;
+    }
+    return pinAction(id, (args as { action: string }).action) as never;
+  },
+  saw: (what) => signals.saw(what),
+  async stageFile(bytes, name) {
+    const row = await putOnDisk(new File([bytes as BlobPart], name), `${USER}\\拖进来的图`);
+    if (!row) throw { code: "droppedImageUnsupported" };
+    return row.path;
+  },
+  takeOpen() {
+    const request = openRequest;
+    openRequest = null;
+    return request;
+  },
+});
+
+export function tellPin(id: string, text: string) {
+  setUi({ notes: { ...ui.notes, [id]: text } });
+  setTimeout(() => {
+    if (ui.notes[id] !== text) return;
+    const { [id]: _gone, ...rest } = ui.notes;
+    setUi({ notes: rest });
+  }, 2200);
+}
+export const editPin = (id: string, edit: (pin: Pin) => Partial<Pin>) =>
+  change((draft) => void (draft.pins = draft.pins.map((pin) => (pin.id === id ? { ...pin, ...edit(pin) } : pin))));
+export function closePin(id: string) {
+  change((draft) => void (draft.pins = draft.pins.filter((pin) => pin.id !== id)));
+  setUi({ focusPin: null });
+  backend.pinsChanged();
+  signals.saw("closedPin", id);
+}
+function pinAction(id: string, action: string) {
+  const pin = world.pins.find((one) => one.id === id);
+  if (!pin) throw { code: "pinClosed" };
+  if (action === "flipH") editPin(id, (one) => ({ flipH: !one.flipH }));
+  else if (action === "flipV") editPin(id, (one) => ({ flipV: !one.flipV }));
+  else if (action === "rotateCw") editPin(id, (one) => ({ rotation: (one.rotation + 90) % 360 }));
+  else if (action === "rotateCcw") editPin(id, (one) => ({ rotation: (one.rotation + 270) % 360 }));
+  else if (action.startsWith("opacity:")) editPin(id, () => ({ opacity: Math.min(1, Math.max(0.1, Number(action.slice(8)) / 100)) }));
+  else {
+    setUi({ menu: null });
+    if (action === "close") closePin(id);
+    else if (action === "lock") {
+      editPin(id, (one) => ({ locked: !one.locked }));
+      return { kind: pin.locked ? "unlocked" : "locked" };
+    } else if (action === "actualSize") editPin(id, () => ({ scale: 1 / devicePixelRatio }));
+    else if (action === "copy") return { kind: "copied" };
+    else if (action === "edgeHide") change((draft) => void (draft.pinsHidden = true));
+    else if (action === "openInKinshoko" || action === "collect") {
+      openRequest =
+        pin.kind === "capture"
+          ? { kind: "capture", captureId: pin.imageId }
+          : { kind: "reference", libraryId: pin.libraryId!, imageId: pin.imageId };
+      const closed = world.window === "closed";
+      openApp();
+      if (!closed) broadcast("open-in-kinshoko", null);
+    }
+    return null;
+  }
+  // 翻转、旋转、透明度做完菜单留着，把新状态再发一次。
+  const open = ui.menu;
+  if (open) {
+    const next = { ...open, menu: menuOf(world.pins.find((one) => one.id === id)!) };
+    setUi({ menu: next });
+    pages.get("desktop-menu")?.emit("desktop-menu", next);
+  }
+  return null;
+}
+const menuOf = (pin: Pin): PinMenu => ({
+  pin: pin.id, capture: pin.kind === "capture", opacity: Math.round(pin.opacity * 100), locked: pin.locked,
+  actualSize: Math.abs(pin.scale * devicePixelRatio - 1) < 0.01, veiled: false, copyBlocked: false,
+  canCollect: world.libraries.length > 0, confirmReveal: false,
+});
+let generation = 0;
+export function openPinMenu(pin: Pin, x: number, y: number) {
+  const dpr = devicePixelRatio;
+  const open = {
+    generation: ++generation,
+    surface: { window: { x: 0, y: 0, width: innerWidth * dpr, height: innerHeight * dpr }, x: x * dpr, y: y * dpr },
+    menu: menuOf(pin),
+  };
+  setUi({ menu: open });
+  pages.get("desktop-menu")?.emit("desktop-menu", open);
+}
+
+export function startCapture() {
+  if (ui.capture || !world.running || ui.picker) return;
+  setUi({ capture: { token: uid(), frozen: freeze() }, focusPin: null, tray: false, start: false, trayMenu: false, menu: null });
+  signals.saw("captureStarted");
+  pages.get("capture")?.emit("capture-session", null);
+  setTimeout(() => pages.get("capture")?.window.focus(), 0);
+}
+function endCapture() {
+  setUi({ capture: null });
+  pages.get("capture")?.emit("capture-session", null);
+  focusApp();
+}
+
+/** 打开主窗口；没在运行就先启动。 */
+export function openApp() {
+  setUi({ front: "app", tray: false, trayMenu: false, start: false, toast: null, ...(world.window === "closed" && { session: ui.session + 1, appReady: false }) });
+  const wasClosed = world.window === "closed";
+  change((draft) => {
+    draft.running = true;
+    draft.window = "open";
+    // 关过窗又自己打开回来，教程记一笔。
+    if (wasClosed && draft.guide.facts.closed) draft.guide = { ...draft.guide, facts: { ...draft.guide.facts, reopened: true } };
+  });
+  setTimeout(focusApp, 0);
+}
+export const focusApp = () => {
+  if (world.window === "open") appWindow()?.focus();
+};
+export function closeApp() {
+  pages.delete("window");
+  const learning = world.guide.status === "on" && !world.guide.finale;
+  const first = !world.toldStay;
+  change((draft) => {
+    draft.window = "closed";
+    draft.guide = { ...draft.guide, facts: { ...draft.guide.facts, closed: true } };
+    if (!draft.stay) {
+      draft.running = false;
+      draft.pinsHidden = true;
+    } else draft.toldStay = true;
+  });
+  setUi({ toast: !world.stay ? "quit" : learning ? "resume" : first ? "stay" : null, appReady: false });
+  backend.pinsChanged();
+}
+export function quitApp() {
+  pages.delete("window");
+  change((draft) => {
+    draft.window = "closed";
+    draft.running = false;
+    draft.pinsHidden = true;
+  });
+  setUi({ tray: false, trayMenu: false, toast: null, appReady: false });
+}
+
+const plugins: Record<string, () => unknown> = {
+  is_maximized: () => world.maximized,
+  is_minimized: () => world.window === "minimized",
+  is_visible: () => world.window === "open",
+  is_focused: () => true,
+  scale_factor: () => devicePixelRatio,
+  theme: () => world.theme,
+};
+const resized = () => setTimeout(() => pages.get("window")?.emit("tauri://resize", { width: frameOf().w, height: frameOf().h }), 0);
+function windowAction(action: string) {
+  if (action === "toggle_maximize" || action === "internal_toggle_maximize") change((draft) => void (draft.maximized = !draft.maximized));
+  else if (action === "minimize") {
+    change((draft) => void (draft.window = "minimized"));
+    setUi({ front: "paint" });
+  } else if (action === "close" || action === "destroy") setTimeout(closeApp, 0);
+  resized();
+}
+
+export const missing = new Set<string>();
+let dragFrom: { x: number; y: number; w: number; h: number } | null = null;
+export function globalKey(event: KeyboardEvent) {
+  const key = event.key;
+  if (!["F1", "F3", "F4"].includes(key) || event.ctrlKey || event.altKey || event.metaKey) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  const bound = world.settings.shortcuts.find((one) => one.accelerator === key)?.action;
+  if (!bound || !world.running) return;
+  event.stopPropagation();
+  if (bound === "capture") startCapture();
+  if (bound === "hideAllPins") change((draft) => void (draft.pinsHidden = !draft.pinsHidden));
+}
+
+export const bridge: HostBridge = {
+  theme: () => world.theme,
+  async invoke(_kind, command, args) {
+    const name = command.replace(/^plugin:[^|]+\|/, "");
+    if (command.startsWith("plugin:window|") || command.startsWith("plugin:webview|")) {
+      if (name in plugins) return plugins[name]();
+      windowAction(name);
+      return null;
+    }
+    const reply = backend.replies[name];
+    if (reply) {
+      const answer = await reply(args ?? {});
+      return answer === undefined ? null : JSON.parse(JSON.stringify(answer));
+    }
+    if (command.startsWith("plugin:") && !/^plugin:(library|desktop)\|/.test(command)) return null;
+    if (!missing.has(name)) {
+      missing.add(name);
+      console.warn("[原型] 没有回答这条命令：", name, args);
+    }
+    throw { code: "message", message: "原型里没有做这一项" };
+  },
+  attach(kind, page) {
+    pages.set(kind, page);
+  },
+  globalKey,
+  windowAction,
+  dragWindow(dx, dy, end) {
+    dragFrom ??= frameOf();
+    const from = dragFrom;
+    if (world.maximized) {
+      // 最大化时往下拖：先还原，再跟着指针。
+      if (Math.abs(dx) + Math.abs(dy) < 8) return void (end && (dragFrom = null));
+      change((draft) => void (draft.maximized = false));
+      const size = frameOf();
+      dragFrom = { ...size, x: Math.max(0, pointer.x - size.w / 2) - dx, y: -dy };
+      return;
+    }
+    const spot = {
+      w: from.w,
+      h: from.h,
+      x: Math.min(Math.max(from.x + dx, 80 - from.w), innerWidth - 80),
+      y: Math.min(Math.max(from.y + dy, 0), innerHeight - TASKBAR - 40),
+    };
+    change((draft) => void (draft.frame = spot));
+    if (end) dragFrom = null;
+  },
+  pointer(x, y) {
+    const frame = frameOf();
+    pointer.x = frame.x + x;
+    pointer.y = frame.y + y;
+  },
+  raise: () => {
+    if (ui.front !== "app" || ui.start || ui.tray || ui.trayMenu || ui.focusPin) setUi({ front: "app", start: false, tray: false, trayMenu: false, focusPin: null });
+  },
+  async dropFiles(files, request) {
+    const rows = await Promise.all(files.map((file) => putOnDisk(file, `${USER}\\拖进来的图`)));
+    const paths = rows.flatMap((row) => (row ? [row.path] : []));
+    pages
+      .get("window")
+      ?.emit("kinshoko-file-drop", paths.length ? { request, paths } : { request, error: { code: "droppedImageUnsupported" } });
+  },
+  world: store,
+  reopenGuide: () => {},
+};
+window.__guideHost = bridge;
+declare global {
+  interface Window {
+    __guideHost?: HostBridge;
+  }
+}

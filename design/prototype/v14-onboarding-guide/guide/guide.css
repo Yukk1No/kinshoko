@@ -1,0 +1,682 @@
+/* 教程只有两样东西：深墨色的小卡，和红铅笔。夜间反过来，奶油色的卡。 */
+.g-layer {
+  --g-face: light-dark(#2b2747, #f4ecdc);
+  --g-text: light-dark(#fbf6ec, #2b2747);
+  --g-soft: light-dark(#cfc8dd, #5b5773);
+  --g-rule: light-dark(rgba(251, 246, 236, 0.16), rgba(43, 39, 71, 0.15));
+  --g-hover: light-dark(rgba(251, 246, 236, 0.12), rgba(43, 39, 71, 0.08));
+  --g-main: light-dark(#fbf6ec, #2b2747);
+  --g-on-main: light-dark(#2b2747, #f4ecdc);
+  --g-red: light-dark(#d8392b, #ff7361);
+  --g-red-on: light-dark(#ff8d7c, #c2331f);
+  --g-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  position: absolute;
+  z-index: 21;
+  overflow: hidden;
+  border-radius: 8px;
+  pointer-events: none;
+  line-height: 1.5;
+}
+.g-layer[data-max] {
+  border-radius: 0;
+}
+.g-layer[data-capturing] {
+  visibility: hidden;
+}
+.g-layer button {
+  cursor: pointer;
+}
+.g-layer :focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* 红铅笔 */
+.g-pencil {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.g-stroke {
+  fill: none;
+  stroke: var(--g-red);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: g-draw 420ms cubic-bezier(0.45, 0.05, 0.3, 1) forwards;
+}
+.g-stroke.is-line {
+  animation-duration: 240ms;
+  animation-delay: 120ms;
+}
+.g-stroke.is-head {
+  animation-duration: 120ms;
+  animation-delay: 340ms;
+}
+.g-stroke.is-ring {
+  animation-delay: 420ms;
+}
+@keyframes g-draw {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* 卡片 */
+.g-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: min(304px, calc(100% - 32px));
+  translate: var(--x) var(--y);
+  padding: 12px 16px 14px;
+  border-radius: 14px;
+  color: var(--g-text);
+  background: var(--g-face);
+  box-shadow:
+    0 14px 34px rgba(20, 14, 34, 0.3),
+    0 2px 6px rgba(20, 14, 34, 0.2);
+  pointer-events: auto;
+  transition: translate 320ms var(--g-out);
+  animation: g-in 260ms var(--g-out);
+}
+@keyframes g-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.g-card header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 24px;
+  margin: 0 -6px 8px 0;
+  color: var(--g-soft);
+  font-size: 12px;
+}
+.g-card header > span:nth-child(2) {
+  flex: 1;
+}
+.g-card header button {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+}
+.g-card header button:hover,
+.g-card footer button:hover {
+  color: var(--g-text);
+  background: var(--g-hover);
+}
+.g-progress {
+  display: flex;
+  gap: 4px;
+}
+.g-progress svg {
+  overflow: visible;
+  transition: translate 300ms var(--g-out);
+}
+.g-progress path {
+  fill: transparent;
+  stroke: currentColor;
+  stroke-width: 1;
+  opacity: 0.55;
+}
+.g-progress [data-state="now"] path {
+  fill: var(--g-text);
+  stroke: var(--g-text);
+  opacity: 1;
+}
+.g-progress [data-state="done"] path {
+  fill: var(--g-red-on);
+  stroke: var(--g-red-on);
+  opacity: 1;
+}
+.g-body {
+  animation: g-say 240ms var(--g-out);
+}
+@keyframes g-say {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.g-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.g-card h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  text-wrap: balance;
+}
+.g-more {
+  margin: 4px 0 0;
+  color: var(--g-soft);
+  text-wrap: pretty;
+}
+.g-oops {
+  display: table;
+  margin: 0 0 8px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  color: var(--g-face);
+  background: var(--g-red-on);
+  font-size: 12px;
+  font-weight: 600;
+  animation: g-shake 320ms;
+}
+@keyframes g-shake {
+  25% {
+    transform: translateX(-5px);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+  75% {
+    transform: translateX(-2px);
+  }
+}
+.g-swatch {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  margin-right: 8px;
+  vertical-align: -3px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+.g-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.g-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  color: inherit;
+  box-shadow: inset 0 0 0 1px var(--g-rule);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background 120ms,
+    scale 120ms;
+}
+.g-btn:hover {
+  background: var(--g-hover);
+}
+.g-btn:active {
+  scale: 0.97;
+}
+.g-btn.is-main {
+  color: var(--g-on-main);
+  background: var(--g-main);
+  box-shadow: none;
+}
+.g-btn.is-main:hover {
+  filter: brightness(0.94);
+}
+.g-btn.is-plain {
+  box-shadow: none;
+}
+.g-card footer {
+  display: flex;
+  margin: 10px 0 -6px -10px;
+}
+.g-card footer button {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  color: var(--g-soft);
+  font-size: 12px;
+}
+.g-card[data-good] {
+  cursor: pointer;
+}
+
+/* 键帽 */
+.g-key {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 46px;
+  height: 46px;
+  padding: 0 10px;
+  border-radius: 9px;
+  color: #2b2747;
+  background: #fffdf8;
+  box-shadow:
+    inset 0 0 0 1px rgba(43, 39, 71, 0.18),
+    0 4px 0 #cbbfa9,
+    0 5px 0 rgba(0, 0, 0, 0.2);
+  font: 600 20px/1 var(--font);
+  animation: g-press 2.6s 600ms infinite;
+}
+.g-key.is-small {
+  min-width: 26px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 12px;
+  box-shadow:
+    inset 0 0 0 1px rgba(43, 39, 71, 0.2),
+    0 2px 0 #cbbfa9;
+  animation: none;
+}
+@keyframes g-press {
+  0%,
+  12%,
+  100% {
+    transform: none;
+  }
+  5% {
+    transform: translateY(3px);
+  }
+}
+.g-key[data-wrong] {
+  animation: g-shake 320ms;
+}
+
+/* 截图三下 */
+.g-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0 10px;
+  padding: 12px 10px 10px;
+  border-radius: 10px;
+  list-style: none;
+  color: var(--g-soft);
+  background: var(--g-hover);
+  font-size: 12px;
+}
+.g-strip li {
+  display: grid;
+  justify-items: center;
+  align-content: space-between;
+  gap: 6px;
+  height: 56px;
+  white-space: nowrap;
+}
+.g-strip .g-key {
+  height: 28px;
+  min-width: 34px;
+}
+.g-box {
+  position: relative;
+  width: 42px;
+  height: 28px;
+  border: 1.5px dashed var(--g-text);
+  border-radius: 2px;
+}
+.g-box i {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 7px;
+  height: 7px;
+  background: var(--g-text);
+}
+.g-pinbtn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: #fffdf8;
+  background: #2b2747;
+  box-shadow: 0 0 0 1.5px light-dark(rgba(251, 246, 236, 0.5), transparent);
+}
+
+/* 开场 */
+.g-open {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(300px, 46fr) 54fr;
+  color: var(--ink);
+  background: var(--bg);
+  pointer-events: auto;
+  transition: opacity 200ms;
+}
+.g-open[data-leaving] {
+  opacity: 0;
+}
+.g-open,
+.g-sheet,
+.g-veil {
+  --g-main: var(--ink);
+  --g-on-main: var(--bg);
+  --g-rule: var(--line-2);
+  --g-hover: var(--hover);
+}
+.g-open-x {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  z-index: 1;
+  width: 36px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+}
+.g-open-x:hover {
+  color: #fff;
+  background: #c42b1c;
+}
+.g-open-text {
+  align-self: center;
+  padding: 24px 32px 24px clamp(28px, 7%, 72px);
+  animation: g-in 420ms var(--g-out);
+}
+.g-open .brand-mark {
+  margin-left: -8px;
+}
+.g-open h1 {
+  margin: 16px 0 8px;
+  font-size: 26px;
+  line-height: 36px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+.g-open p {
+  margin: 0;
+  color: var(--ink-2);
+  max-width: 24em;
+  text-wrap: pretty;
+}
+.g-open-place {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 400px;
+  margin: 28px 0 16px;
+  padding: 8px 4px 8px 14px;
+  border-radius: 12px;
+  background: var(--paper-1);
+}
+.g-open-place > svg {
+  flex: none;
+  color: var(--ink-3);
+}
+.g-open-place span {
+  flex: 1;
+  min-width: 0;
+}
+.g-open-place small {
+  display: block;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.g-open-place b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.g-open-go {
+  display: flex;
+  gap: 8px;
+}
+.g-btn.is-big {
+  min-height: 40px;
+  padding: 0 20px;
+  border-radius: 10px;
+}
+.g-open-go .is-main {
+  min-width: 132px;
+}
+.g-open-had {
+  margin: 28px 0 0 -8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 4px;
+}
+.g-open-had:hover {
+  color: var(--ink);
+}
+.g-open-view {
+  position: relative;
+  overflow: hidden;
+  background: #3c3c42;
+}
+.g-open-screen {
+  position: absolute;
+  inset: 0;
+}
+.g-open-canvas {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 38% 50%;
+}
+.g-open-pin {
+  position: absolute;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  animation: g-drop 480ms 260ms var(--g-out) backwards;
+}
+.g-open-pin.is-a {
+  right: 7%;
+  top: 10%;
+  width: 30%;
+}
+.g-open-pin.is-b {
+  right: 12%;
+  bottom: 8%;
+  width: 40%;
+  animation-delay: 380ms;
+}
+@keyframes g-drop {
+  from {
+    opacity: 0;
+    transform: translate(-30px, 12px) scale(0.94);
+  }
+}
+.g-open-ring {
+  position: absolute;
+  right: 7%;
+  top: 10%;
+  width: 30%;
+  overflow: visible;
+}
+.g-open-ring path {
+  stroke: #e2402f;
+  stroke-width: 3.4;
+  animation-delay: 900ms;
+  animation-duration: 700ms;
+}
+
+/* 五件事 */
+.g-veil {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: light-dark(rgba(43, 39, 71, 0.34), rgba(0, 0, 0, 0.5));
+  pointer-events: auto;
+  animation: g-fade 180ms;
+}
+@keyframes g-fade {
+  from {
+    opacity: 0;
+  }
+}
+.g-sheet {
+  position: relative;
+  width: min(560px, 100%);
+  padding: 24px 24px 20px;
+  border-radius: 18px;
+  outline: none;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 24px 60px rgba(20, 14, 34, 0.34);
+  animation: g-in 280ms var(--g-out);
+}
+.g-sheet h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+.g-sheet header p {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+}
+.g-x {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+}
+.g-x:hover {
+  background: var(--hover);
+}
+.g-sheet ul {
+  margin: 16px 0 18px;
+  padding: 0;
+  list-style: none;
+  border-radius: 14px;
+  background: var(--paper-1);
+}
+.g-sheet li {
+  display: grid;
+  grid-template-columns: 18px 124px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  padding: 8px 12px 8px 16px;
+  animation: g-say 320ms var(--g-out) backwards;
+}
+.g-sheet li + li {
+  box-shadow: inset 0 1px 0 var(--paper-rule);
+}
+.g-sheet li > svg path:first-child {
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 1;
+}
+.g-sheet li[data-done] > svg path:first-child {
+  fill: var(--g-red);
+  stroke: var(--g-red);
+}
+.g-tick {
+  fill: none;
+  stroke: light-dark(#fffdf8, #252336);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.g-sheet li b {
+  font-weight: 600;
+}
+.g-how {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-2);
+}
+.g-tool {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+.g-sheet footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.g-sheet footer i {
+  flex: 1;
+}
+.g-sheet footer .is-main {
+  min-width: 96px;
+}
+.g-sheet footer .is-plain {
+  margin-left: -10px;
+  color: var(--ink-2);
+}
+
+/* 窗口缩到最小也放得下（最小 640 × 480） */
+.g-layer {
+  container: g / size;
+}
+@container g (width < 820px) {
+  .g-open-text {
+    padding-inline: 28px 20px;
+  }
+  .g-open h1 {
+    font-size: 20px;
+    line-height: 28px;
+  }
+  .g-sheet li {
+    grid-template-columns: 18px 112px minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+}
+@container g (height < 560px) {
+  .g-open h1 {
+    margin-top: 8px;
+  }
+  .g-open-place {
+    margin: 16px 0 12px;
+  }
+  .g-open-had {
+    margin-top: 12px;
+  }
+  .g-sheet {
+    padding: 18px 20px 16px;
+  }
+  .g-sheet ul {
+    margin: 12px 0;
+  }
+  .g-sheet li {
+    min-height: 46px;
+    padding-block: 5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .g-layer *,
+  .g-layer {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition: none !important;
+  }
+}

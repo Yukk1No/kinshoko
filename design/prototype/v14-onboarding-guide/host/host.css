@@ -1,0 +1,755 @@
+/* 模拟桌面：Windows 11 的尺寸与样子，颜色只有日夜两套。Kinshoko 自己的颜色取正式令牌。 */
+@import "../../../../src/styles/tokens.css";
+@import "./fonts.css";
+
+:root {
+  --w-bar: light-dark(rgba(243, 243, 246, 0.92), rgba(32, 32, 38, 0.92));
+  --w-panel: light-dark(#f6f6f8, #2b2b32);
+  --w-face: light-dark(#ffffff, #1f1f25);
+  --w-hover: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08));
+  --w-press: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.13));
+  --w-line: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.1));
+  --w-text: light-dark(#1b1b1f, #f3f3f5);
+  --w-soft: light-dark(#5d5d66, #b9b9c4);
+  --w-blue: light-dark(#0f5fb5, #6cb8f6);
+  --w-pick: light-dark(rgba(15, 95, 181, 0.13), rgba(108, 184, 246, 0.2));
+  --w-shadow: 0 16px 40px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.14);
+  font: 13px/1.5 var(--font);
+  color: var(--w-text);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+  user-select: none;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: default;
+}
+:focus-visible {
+  outline: 2px solid var(--w-blue);
+  outline-offset: 1px;
+}
+.d-desktop {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+.d-wall {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(90% 120% at 84% 8%, light-dark(#f4d7cf, #4d3a55) 0, transparent 60%),
+    radial-gradient(80% 110% at 10% 100%, light-dark(#a9bfd4, #20304b) 0, transparent 62%),
+    light-dark(#d3cdd8, #2a2738);
+}
+
+/* 绘画软件 */
+.d-paint {
+  position: absolute;
+  inset: 0 0 48px;
+  z-index: 10;
+  display: grid;
+  grid-template: 36px minmax(0, 1fr) / 48px minmax(0, 1fr);
+  background: #3c3c42;
+  color: #d9d9de;
+}
+.d-paint[data-front] {
+  z-index: 25;
+}
+.d-paint[data-hidden],
+.d-app[data-hidden] {
+  visibility: hidden;
+}
+.d-paint header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-left: 16px;
+  background: #2f2f34;
+}
+.d-paint header b {
+  font-weight: 500;
+}
+.d-paint header span {
+  color: #a9a9b2;
+}
+.d-paint header i {
+  flex: 1;
+}
+.d-paint header button {
+  width: 46px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+}
+.d-paint header button:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.d-paint-tools {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-top: 8px;
+  background: #35353a;
+}
+.d-paint-tools span {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+}
+.d-paint-tools span[data-on] {
+  background: #55555e;
+}
+.d-paint-tools button {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  margin-top: 6px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.d-paint-tools button[data-on] {
+  box-shadow: 0 0 0 2px #35353a, 0 0 0 4px #e9e9ee;
+}
+.d-paint-board {
+  position: relative;
+  overflow: hidden;
+}
+.d-sheet {
+  position: absolute;
+  right: 2.5%;
+  top: 50%;
+  translate: 0 -50%;
+  height: min(88%, 62vw);
+  aspect-ratio: 1;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
+}
+.d-sheet img,
+.d-sheet canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.d-sheet canvas {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* Kinshoko 主窗口 */
+.d-app {
+  position: absolute;
+  z-index: 20;
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(0, 0, 0, 0.22);
+}
+.d-app[data-max] {
+  border-radius: 0;
+  box-shadow: none;
+}
+.d-app-page {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+}
+.d-edge {
+  position: absolute;
+  z-index: 1;
+}
+.d-edge[data-edge="n"],
+.d-edge[data-edge="s"] {
+  left: 8px;
+  right: 8px;
+  height: 8px;
+  cursor: ns-resize;
+}
+.d-edge[data-edge="e"],
+.d-edge[data-edge="w"] {
+  top: 8px;
+  bottom: 8px;
+  width: 8px;
+  cursor: ew-resize;
+}
+.d-edge[data-edge="n"] {
+  top: -6px;
+}
+.d-edge[data-edge="s"] {
+  bottom: -6px;
+}
+.d-edge[data-edge="e"] {
+  right: -6px;
+}
+.d-edge[data-edge="w"] {
+  left: -6px;
+}
+.d-edge:is([data-edge="ne"], [data-edge="se"], [data-edge="sw"], [data-edge="nw"]) {
+  width: 14px;
+  height: 14px;
+}
+.d-edge[data-edge="ne"] {
+  top: -6px;
+  right: -6px;
+  cursor: nesw-resize;
+}
+.d-edge[data-edge="sw"] {
+  bottom: -6px;
+  left: -6px;
+  cursor: nesw-resize;
+}
+.d-edge[data-edge="se"] {
+  bottom: -6px;
+  right: -6px;
+  cursor: nwse-resize;
+}
+.d-edge[data-edge="nw"] {
+  top: -6px;
+  left: -6px;
+  cursor: nwse-resize;
+}
+
+/* 任务栏 */
+.d-icon {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  flex: none;
+  color: #2b2747;
+  background: #f7f3ea;
+  box-shadow: 0 0 0 1px rgba(43, 39, 71, 0.14);
+}
+.d-icon .brand-mark {
+  fill: #2b2747;
+}
+.d-icon.is-paint {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: #fff;
+  background: #49617d;
+  box-shadow: none;
+}
+.d-taskbar {
+  position: absolute;
+  inset: auto 0 0;
+  height: 48px;
+  z-index: 60;
+  background: var(--w-bar);
+  box-shadow: 0 -1px 0 var(--w-line);
+  backdrop-filter: blur(24px);
+}
+.d-tasks {
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  translate: -50%;
+  display: flex;
+  gap: 4px;
+}
+.d-tasks button {
+  position: relative;
+  width: 44px;
+  height: 40px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+}
+.d-tasks button:hover,
+.d-traybtn:hover,
+.d-tasks button[data-on] {
+  background: var(--w-hover);
+}
+.d-tasks button[data-open]::after {
+  content: "";
+  position: absolute;
+  bottom: 2px;
+  width: 6px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--w-soft);
+}
+.d-tasks button[data-on]::after {
+  width: 16px;
+  background: var(--w-blue);
+}
+.d-startbtn svg {
+  color: #1c7fd6;
+}
+.d-tray {
+  position: absolute;
+  right: 12px;
+  top: 4px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.d-tray > span {
+  display: flex;
+  gap: 8px;
+}
+.d-traybtn {
+  width: 32px;
+  height: 40px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+}
+.d-tray time {
+  font-size: 12px;
+  line-height: 16px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.d-pop {
+  position: absolute;
+  z-index: 62;
+  border-radius: 8px;
+  background: var(--w-panel);
+  box-shadow: var(--w-shadow), 0 0 0 1px var(--w-line);
+  animation: d-rise 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes d-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.d-start {
+  left: 50%;
+  bottom: 60px;
+  width: 380px;
+  margin-left: -190px;
+  padding: 20px;
+}
+.d-start p {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+.d-start-apps {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+.d-start-apps button {
+  width: 96px;
+  padding: 12px 4px 10px;
+  border-radius: 6px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+.d-start-apps .is-paint {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+.d-start-proto button {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 6px;
+}
+.d-start button:hover,
+.d-traymenu button:hover,
+.d-flyout button:hover {
+  background: var(--w-hover);
+}
+.d-flyout {
+  right: 128px;
+  bottom: 56px;
+  min-width: 56px;
+  padding: 8px;
+}
+.d-flyout p {
+  margin: 4px 8px;
+}
+.d-trayicon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+}
+.d-traymenu {
+  right: 96px;
+  bottom: 108px;
+  width: 216px;
+  padding: 4px;
+}
+.d-traymenu button {
+  display: flex;
+  width: 100%;
+  height: 32px;
+  padding: 0 12px;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 5px;
+}
+.d-traymenu b {
+  font-weight: 600;
+}
+.d-traymenu kbd {
+  font: inherit;
+  color: var(--w-soft);
+}
+.d-traymenu hr,
+.d-picker nav hr {
+  border: 0;
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--w-line);
+}
+.d-toast {
+  right: 12px;
+  bottom: 60px;
+  width: 340px;
+  padding: 16px;
+  display: grid;
+  grid-template-columns: 32px 1fr 24px;
+  gap: 12px;
+}
+.d-toast b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.d-toast p {
+  margin: 2px 0 12px;
+  color: var(--w-soft);
+}
+.d-toast-open {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 6px;
+  background: var(--w-face);
+  box-shadow: 0 0 0 1px var(--w-line);
+}
+.d-toast-open:hover {
+  background: var(--w-hover);
+}
+.d-toast > button {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+}
+
+/* 钉图 */
+.d-pins {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+.d-pin {
+  position: absolute;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.36), 0 1px 4px rgba(0, 0, 0, 0.3);
+  animation: d-pin 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes d-pin {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+.d-pin:active {
+  cursor: grabbing;
+}
+.d-pin[data-locked] {
+  cursor: default;
+}
+.d-pin[data-focused] {
+  outline: 2px solid var(--accent);
+}
+.d-pin::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+}
+.d-pin-clip,
+.d-pin-turn {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.d-pin-turn {
+  inset: auto;
+  left: 50%;
+  top: 50%;
+}
+.d-pin img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.d-pin-note {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  translate: -50%;
+  padding: 4px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(30, 28, 44, 0.86);
+}
+.d-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  z-index: 90;
+  visibility: hidden;
+  color-scheme: normal;
+}
+.d-overlay[data-shown] {
+  visibility: visible;
+}
+
+/* 选择文件 */
+.d-picker-back {
+  position: absolute;
+  inset: 0 0 48px;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+}
+.d-picker {
+  width: min(860px, 92vw);
+  height: min(560px, 82vh);
+  display: grid;
+  grid-template: 36px 44px minmax(0, 1fr) 60px / 184px minmax(0, 1fr);
+  border-radius: 8px;
+  overflow: hidden;
+  outline: none;
+  background: var(--w-panel);
+  box-shadow: var(--w-shadow), 0 0 0 1px var(--w-line);
+  animation: d-rise 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.d-picker header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  padding-left: 14px;
+}
+.d-picker header span {
+  flex: 1;
+}
+.d-picker header button {
+  width: 46px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+}
+.d-picker header button:hover {
+  color: #fff;
+  background: #c42b1c;
+}
+.d-picker-path {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+  padding: 4px 14px 8px;
+}
+.d-picker-path button {
+  width: 32px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+}
+.d-picker-path button:disabled {
+  opacity: 0.35;
+}
+.d-picker-path button:not(:disabled):hover,
+.d-picker nav button:hover {
+  background: var(--w-hover);
+}
+.d-picker-path p {
+  flex: 1;
+  margin: 0;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 5px;
+  background: var(--w-face);
+  box-shadow: 0 0 0 1px var(--w-line);
+}
+.d-picker nav {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-top: 1px solid var(--w-line);
+}
+.d-picker nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.d-picker nav button[data-on] {
+  background: var(--w-press);
+}
+.d-picker-grid {
+  position: relative;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: 6px;
+  background: var(--w-face);
+  border-top: 1px solid var(--w-line);
+  border-left: 1px solid var(--w-line);
+}
+.d-file {
+  padding: 8px 4px 6px;
+  border-radius: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.d-file:hover {
+  background: var(--w-hover);
+}
+.d-file[data-on] {
+  background: var(--w-pick);
+  box-shadow: inset 0 0 0 1px var(--w-blue);
+}
+.d-file:disabled {
+  opacity: 0.4;
+}
+.d-file-look,
+.d-file-folder {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 84px;
+  margin-bottom: 6px;
+}
+.d-file-folder {
+  color: #d99b28;
+}
+.d-file-folder svg path:first-of-type {
+  fill: #f6cf73;
+}
+.d-file-look img {
+  max-width: 100%;
+  max-height: 84px;
+  object-fit: contain;
+  border-radius: 2px;
+}
+.d-file-check {
+  position: absolute;
+  left: 2px;
+  top: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+}
+.d-file:hover .d-file-check,
+.d-file[data-on] .d-file-check {
+  opacity: 1;
+}
+.d-file[data-on] .d-file-check {
+  background: var(--w-blue)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='m4.5 9 3 3 6-6.5' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E")
+    center / contain;
+}
+.d-band {
+  position: absolute;
+  background: var(--w-pick);
+  border: 1px solid var(--w-blue);
+  pointer-events: none;
+}
+.d-picker footer {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border-top: 1px solid var(--w-line);
+}
+.d-picker footer label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.d-picker footer input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--w-face);
+  box-shadow: 0 0 0 1px var(--w-line);
+}
+.d-picker footer button {
+  min-width: 96px;
+  height: 32px;
+  border-radius: 5px;
+  background: var(--w-face);
+  box-shadow: 0 0 0 1px var(--w-line);
+}
+.d-picker footer button:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+.d-picker footer .is-main {
+  color: light-dark(#fff, #0d1a26);
+  background: var(--w-blue);
+}
+.d-picker footer .is-main:disabled {
+  opacity: 0.45;
+}
+@media (prefers-reduced-motion: reduce) {
+  .d-pop,
+  .d-pin,
+  .d-picker {
+    animation: none;
+  }
+}

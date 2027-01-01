@@ -1,0 +1,37 @@
+/* 与正式界面相同的字体，取自 src/styles/base.css。 */
+@font-face {
+  font-family: "Kinshoko Inter";
+  src: url("/fonts/Inter-Regular-hinted.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Kinshoko Inter";
+  src: url("/fonts/Inter-Medium-hinted.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Kinshoko Inter";
+  src: url("/fonts/Inter-SemiBold-hinted.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Kinshoko Han";
+  src: url("/fonts/SourceHanSansSC-VF.ttf.woff2") format("woff2");
+  font-weight: 250 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Kinshoko Han Punct";
+  src: url("/fonts/SourceHanSansSC-VF.ttf.woff2") format("woff2");
+  font-weight: 250 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+2014, U+2018-2019, U+201C-201D, U+2026;
+}
