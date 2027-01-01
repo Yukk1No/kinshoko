@@ -192,7 +192,8 @@ pub(super) fn write_record(
             > 0;
         None
     };
-    let folder = r.destination.folder_id.as_deref();
+    let destination = r.subfolders.resolve(tx, &r.destination, &r.subfolder)?;
+    let folder = destination.folder_id.as_deref();
     let folder_before = match folder {
         Some(folder) if r.placement.is_some() => placement::in_folder(tx, folder, image_id)?,
         _ => false,
@@ -204,7 +205,7 @@ pub(super) fn write_record(
     {
         crate::library::import_undo::record(tx, task, folder, image_id, !was_duplicate)?;
     }
-    save::assign(tx, &r.destination, image_id)?;
+    save::assign(tx, &destination, image_id)?;
     if let Some(placed) = &r.placement
         && let Some(placement_id) = placed.slot(&r.location)
         && !(was_duplicate && in_trash(tx, image_id)?)

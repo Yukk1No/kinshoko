@@ -4,6 +4,8 @@ export default {
   owner: "{{library}} / {{folder}}",
   ownerLine: "放到 {{owner}}",
   unassigned: "未归类",
+  /** 导入文件夹后，图放进了保存位置下面与原来同名的子文件夹。 */
+  subfolders: "原来的子文件夹",
   folderUnavailable: "目标文件夹不可用",
   noLibraryChosen: "尚未选择的图库",
   busyClipboard: "正在导入，结束后再从剪贴板导入",

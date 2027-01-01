@@ -3,6 +3,7 @@ import { bind, type Command } from "./client";
 import type { Channel } from "@tauri-apps/api/core";
 import type { EagleLibraryCandidate } from "../EagleLibraryCandidate";
 import type { EagleLocationChoice } from "../EagleLocationChoice";
+import type { ImportFolder } from "../ImportFolder";
 import type { ImportOptions } from "../ImportOptions";
 import type { ImportPreviewSession } from "../ImportPreviewSession";
 import type { ImportSource } from "../ImportSource";
@@ -27,7 +28,7 @@ export type ImportsCommands = {
   pick_folder: Command<"library", NoArgs, string | null>;
   read_import_preview: Command<"library", { sessionId: string; itemId: string; targetPx: number; onChunk: Channel<ArrayBuffer | number[]> }, null>;
   recovery: Command<"library", { libraryId: string }, RecoveryReport>;
-  start_import: Command<"library", { libraryId: string; source: ImportSource; options?: ImportOptions | null; destination?: SaveDestination | null }, string>;
+  start_import: Command<"library", { libraryId: string; source: ImportSource; folders?: Array<ImportFolder> | null; options?: ImportOptions | null; destination?: SaveDestination | null }, string>;
   undo_import_batch: Command<"library", { libraryId: string; taskId: string }, ImportUndoResult>;
 };
 
