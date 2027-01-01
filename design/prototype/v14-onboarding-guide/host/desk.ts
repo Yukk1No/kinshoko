@@ -258,10 +258,9 @@ export function closeApp() {
   change((draft) => {
     draft.window = "closed";
     draft.guide = { ...draft.guide, facts: { ...draft.guide.facts, closed: true } };
-    if (!stay) {
-      draft.running = false;
-      draft.pinsHidden = true;
-    } else draft.toldStay = true;
+    // 退出时钉图跟着不见，下次打开照原样回来。
+    if (!stay) draft.running = false;
+    else draft.toldStay = true;
   });
   // 教程条自己会说去了哪里，不再叠一张通知。
   setUi({ toast: !stay ? "quit" : first && !learning ? "stay" : null });
@@ -277,7 +276,6 @@ export function quitApp() {
   change((draft) => {
     draft.window = "closed";
     draft.running = false;
-    draft.pinsHidden = true;
   });
   setUi({ tray: false, trayMenu: false, toast: null, appReady: false });
 }

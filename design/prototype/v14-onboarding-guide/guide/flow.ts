@@ -269,7 +269,7 @@ function add(): Scene {
   const confirm = seen("[role=dialog] button", says("开始导入"));
   if (confirm) return { id: "add-start", say: "点“开始导入”", more: "复制一份进图库，原来的不动", ring: ringOf(confirm) };
   const row = seen("[role=menuitem]", says("图片"));
-  if (row) return { id: "add-menu", say: "点“图片”，挑几张", more: "整个文件夹一起放，就点“文件夹”", ring: ringOf(row) };
+  if (row) return { id: "add-menu", say: "点“图片”，挑几张", more: "要放整个文件夹，就点“文件夹”", ring: ringOf(row) };
   if (busy()) return { id: "add-busy", say: "正在放进来" };
   return (
     elsewhere() ?? {
@@ -349,6 +349,8 @@ function pin(): Scene {
   if (mine && inView()) {
     const away = elsewhere();
     if (away) return away;
+    // 关掉了常驻的人点 × 会整个退出，钉图也没了：改叫他最小化。
+    if (!world.stay) return { id: "pin-mini", say: "图浮起来了，把图库最小化看看", more: "现在点 × 会退出，钉图也一起收起", ring: ringOf(seen(".k-win-btn[aria-label='最小化']")) };
     return { id: "pin-close", say: "图浮起来了，把图库关掉看看", more: "点 ×。钉图还在，图库收到右下角", ring: ringOf(seen(".k-win-btn[aria-label='关闭']")) };
   }
   if (mine && facts.moved) {
@@ -444,15 +446,20 @@ export function look(): Scene | null {
       changeGuide({ status: "off", farewell: true });
       return null;
     }
+    if (ui.picker) return { id: "welcome-pick", say: "点原来的图库，再点“选择文件夹”" };
     const open = seen(".welcome-card button, .welcome-card [role=button]", (node) => node.textContent?.includes("打开") ?? false);
-    return { id: "welcome", say: "点“打开 Kinshoko 图库”", more: "选原来的文件夹；只有备份就点“从备份恢复”", ring: ringOf(open), buttons: [{ text: "返回", run: () => setUi({ welcome: false }) }] };
+    return { id: "welcome", say: "点“打开 Kinshoko 图库”", more: "再选原来的图库文件夹", ring: ringOf(open), buttons: [{ text: "返回", run: () => setUi({ welcome: false }) }] };
   }
   // 已经做成的步骤不再停留。
   if (world.guide.done.includes(world.guide.step)) {
     goOn();
     if (!guideOn()) return null;
   }
-  if (ui.picker) return { id: "picking", say: ui.picker.mode === "files" ? "挑几张，再点“打开”" : "选好文件夹，再点下面的按钮" };
+  if (ui.picker) {
+    const own = document.querySelector(".d-mine button");
+    if (own) return { id: "picking-own", say: "点“选这台电脑里的图”，挑几张", ring: ringOf(own) };
+    return { id: "picking", say: ui.picker.mode === "files" ? "挑几张，再点“打开”" : "选好文件夹，再点下面的按钮" };
+  }
   const scene = flows[world.guide.step]();
   if (!guideOn()) return null;
   if (scene === HOLD) return HOLD;

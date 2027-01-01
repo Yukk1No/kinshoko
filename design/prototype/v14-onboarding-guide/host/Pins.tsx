@@ -119,7 +119,7 @@ export function Pins() {
     if (ui.capture || ui.menu || ui.picker || event.ctrlKey || event.altKey || event.metaKey) return;
     // 按键只归有粉边的那张：看得见粉边在哪里，就知道 Esc 会关掉哪张。点一下别处，粉边收走，按键还给底下的窗口。
     const pin = world.pins.find((one) => one.id === ui.focusPin);
-    if (!pin || world.pinsHidden || away(pin.id)) return;
+    if (!pin || world.pinsHidden || !world.running || away(pin.id)) return;
     const letter = event.key.toLowerCase();
     if (event.key === "Escape") closePin(pin.id);
     else if (letter === "h") editPin(pin.id, (one) => ({ flipH: !one.flipH }));
@@ -142,7 +142,7 @@ export function Pins() {
     page.addEventListener("keydown", theirs, { capture: true });
     return () => page.removeEventListener("keydown", theirs, { capture: true });
   }, [ui.appReady]);
-  if (world.pinsHidden) return null;
+  if (world.pinsHidden || !world.running) return null;
   return (
     <div className="d-pins">
       {world.pins.map((pin) => (

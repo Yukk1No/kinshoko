@@ -172,12 +172,6 @@ export function Guide() {
     };
     return () => clearInterval(timer);
   }, []);
-  // 离开一阵再看，红笔重画一遍，眼睛容易找回来。
-  useEffect(() => {
-    if (!scene?.ring) return;
-    const timer = setInterval(() => setSeed((n) => n + 1), 9000);
-    return () => clearInterval(timer);
-  }, [scene?.id, scene?.ring === null, scene]);
   const key = useEffectEvent((event: KeyboardEvent) => {
     if (event.key === "Escape" && world.guide.status === "new" && ui.welcome && !ui.picker && !dialogOpen()) setUi({ welcome: false });
     if (guideOn() && !ui.capture) wrongKey(event, latest.current);

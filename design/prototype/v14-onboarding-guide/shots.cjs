@@ -1,5 +1,6 @@
 // 拍 docs/prototypes/v14-onboarding-guide/shots/ 里的图。先在另一个终端开着原型（start.mjs），再运行：
-// node design/prototype/v14-onboarding-guide/shots.cjs [组名…]   组名：main wrong off night small；不写就全拍
+// node design/prototype/v14-onboarding-guide/shots.cjs [组名…]   组名：main wrong off night small；不写就全拍。
+// 要能找到 playwright；装在全局时先设 NODE_PATH=$(npm root -g)
 const { mkdirSync } = require("node:fs");
 const { join } = require("node:path");
 const { chromium } = require("playwright");
@@ -90,7 +91,7 @@ const groups = {
     await shot("06-find", 2600);
     await t.palette();
     await shot("07-find-palette", 1400);
-    await app.locator('.preset[aria-label^="蓝，"]').click();
+    await app.locator('.preset[aria-label^="樱粉，"]').click();
     await shot("08-pin-choose", 1700);
     await app.locator(".card").first().click();
     await shot("09-pin-key");
@@ -132,7 +133,7 @@ const groups = {
     await page.click('.d-tasks [aria-label="Kinshoko 窗口"]');
     await wait(500);
     await page.reload();
-    await shot("23-come-back-later", 4200);
+    await shot("23-come-back-later", 5600);
     await app.locator(".card").nth(1).click();
     await page.keyboard.press("p");
     await wait(700);

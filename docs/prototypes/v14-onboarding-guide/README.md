@@ -24,7 +24,7 @@ node design/prototype/v14-onboarding-guide/start.mjs
 
 ## 截图
 
-都在 [shots/](shots/)，2 倍像素。除 53、54 外屏幕都是 1280 × 800。重拍：先开着原型，再运行 `node design/prototype/v14-onboarding-guide/shots.cjs`。
+都在 [shots/](shots/)，2 倍像素。除 53、54 外屏幕都是 1280 × 800。重拍：先开着原型，再运行 `node design/prototype/v14-onboarding-guide/shots.cjs`（要能找到 playwright，全局安装时先设 `NODE_PATH=$(npm root -g)`）。
 
 | 编号 | 内容 |
 | --- | --- |
@@ -58,6 +58,7 @@ node design/prototype/v14-onboarding-guide/start.mjs
 | 截图 | 把网页重画一遍再裁，不是取屏幕像素，细小处可能差一点 |
 | 选图窗口 | 仿的。“选这台电脑里的图”会打开浏览器自己的选图窗口 |
 | 导入、按颜色找、按名字找 | 在浏览器里算，快慢和正式软件无关。自带图的颜色和标签是事先备好的 |
+| 原来的图库 | 只有“旧电脑的图库”能打开，里面是自带的图 |
 | 开机启动 | 只记下选了什么，没有写进 Windows |
 | 自动标签下载 | 假的进度，没有下载东西 |
 | 关窗后再打开 | 页面一直留着，所以马上出来。现在的正式软件要重新建窗口，见 REAL-APP.md |
@@ -71,6 +72,7 @@ node design/prototype/v14-onboarding-guide/start.mjs
 - 没有用数位笔试过，也没有试多显示器、125% 或 150% 的系统缩放。
 - 英文界面没有翻译，教程文字只有中文。
 - 没有用读屏软件走过。
+- 搜较长的图名时，查找框里的词仍会缩成“+1”，原型只解决了短词，见 REAL-APP.md 第 10 条。
 - 走查是写原型的人做的，没有新的试用者看过这一版。
 
 ## 需要 owner 决定的

@@ -13,7 +13,7 @@ import type { TaggingSnapshot } from "../../../../src/bindings/TaggingSnapshot";
 import type { WorkspaceCard } from "../../../../src/bindings/WorkspaceCard";
 import type { WorkspaceSourceTarget } from "../../../../src/bindings/WorkspaceSourceTarget";
 import { browse, byColor, folderTree, inScope, matching, spread } from "./find";
-import { change, type DiskFile, OLD_LIBRARY, PLACES, type Picture, type Pin, sampleDisk, sampleSet, type Shot, uid, USER, world } from "./store";
+import { change, type DiskFile, OLD_LIBRARY, type Picture, type Pin, sampleDisk, sampleSet, type Shot, uid, USER, world } from "./store";
 
 type Replies = {
   [K in keyof CommandMap]?: (args: CommandMap[K]["args"]) => CommandMap[K]["reply"] | Promise<CommandMap[K]["reply"]>;
@@ -379,7 +379,8 @@ export function createBackend(desk: Desk) {
     register_library: ({ root }) => {
       if (root !== OLD_LIBRARY || world.libraries.some((one) => one.root === root)) refuse({ code: "notALibrary", path: root });
       const library = createLibrary(root.slice(0, root.lastIndexOf("\\")), root.slice(root.lastIndexOf("\\") + 1));
-      addPictures(library.id, null, world.disk.filter((file) => file.path.startsWith(PLACES.ref)), false);
+      addPictures(library.id, null, sampleDisk.filter((file) => file.path.includes("参考图")), false);
+      desk.saw("imported");
       libraryChanged(library.id);
       return library;
     },
