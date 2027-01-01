@@ -820,6 +820,19 @@ fn share_cleanup_refuses_foreign_files_in_the_private_stage() {
     assert_eq!(std::fs::read(other).unwrap(), b"keep");
 }
 
+/// 撤回已写入的原图会留下一把空锁，它不该让整个暂存库留在导入位置旁边。
+#[test]
+fn share_cleanup_removes_the_lock_left_by_withdrawn_originals() {
+    let dir = tempfile::tempdir().unwrap();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let result = share_package::stage_import(&dir.path().join("new"), "new", &cancel, |library| {
+        std::fs::write(library.info().root.join(".originals.lock"), []).unwrap();
+        Err(CommandError::system("stop"))
+    });
+    assert!(result.is_err());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
 fn write_pending(
     device: &Path,
     locations: &[kinshoko_core::RestoredLocation],

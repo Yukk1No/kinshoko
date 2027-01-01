@@ -339,6 +339,7 @@ fn cleanup_stage(stage: &Path, id: Option<&str>) -> std::io::Result<()> {
                         | "library.sqlite-shm"
                         | ".import.lock"
                         | ".staging.lock"
+                        | ".originals.lock"
                 );
             let cache = rel.starts_with("cache/thumbs")
                 && dir.ends_with("pack")
