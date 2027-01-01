@@ -95,6 +95,9 @@ fn space(d: &ColourDescription) -> Space {
     }
 }
 
+/// WebP 编码器收的最长边。
+const WEBP_MAX_SIDE: u32 = 16_384;
+
 /// 只看色彩描述就能确定派生图的容器，因而缓存路径不必先解码。
 pub(crate) fn container(d: &ColourDescription) -> Container {
     if d.bit_depth > 8 || space(d) == Space::DisplayP3 {
@@ -275,7 +278,13 @@ fn render_linear(
     let transform = output_transform(space, &working, &output);
     let render = |upright: &Rgba32FImage, max_width: u32| -> Result<SdrDerivative, String> {
         let transform = transform.as_ref().map_err(Clone::clone)?;
-        let finish = |w, h, encoded: &[f32]| {
+        let finish = |w: u32, h: u32, encoded: &[f32]| {
+            // 无损 WebP 的边长上限是 16384；更长的条漫改存 PNG。
+            let container = if w.max(h) > WEBP_MAX_SIDE {
+                Container::Png16
+            } else {
+                container
+            };
             Ok(SdrDerivative {
                 bytes: encode(encoded, w, h, d.alpha, container, icc.clone())?,
                 mime: container.mime(),

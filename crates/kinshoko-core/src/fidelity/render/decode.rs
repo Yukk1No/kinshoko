@@ -248,13 +248,15 @@ pub(super) fn cmyk_linear(
     use zune_core::colorspace::ColorSpace;
     use zune_core::options::DecoderOptions;
 
-    let mut probe = zune_jpeg::JpegDecoder::new(ZCursor::new(bytes));
+    // 读头和解码都按已检查过的尺寸放行：zune-jpeg 默认只收 16384 以内的边。
+    let side = inspection.width.max(inspection.height) as usize;
+    let limits = DecoderOptions::default()
+        .set_max_width(side)
+        .set_max_height(side);
+    let mut probe = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(bytes), limits);
     probe.decode_headers().map_err(|e| e.to_string())?;
     let input = probe.input_colorspace().ok_or("JPEG 头缺少颜色空间")?;
-    let decoder_options = DecoderOptions::default()
-        .set_max_width(inspection.width.max(inspection.height) as usize)
-        .set_max_height(inspection.width.max(inspection.height) as usize)
-        .jpeg_set_out_colorspace(input);
+    let decoder_options = limits.jpeg_set_out_colorspace(input);
     let mut decoder =
         zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(bytes), decoder_options);
     let raw = decoder.decode().map_err(|e| e.to_string())?;

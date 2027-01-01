@@ -57,7 +57,7 @@ pub(crate) fn escape_reserved_name(name: &str) -> String {
     let numbered = |prefix: &str| {
         device
             .strip_prefix(prefix)
-            .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit() && n != "0")
+            .is_some_and(|n| n.chars().count() == 1 && "123456789¹²³".contains(n))
     };
     if matches!(device.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         || numbered("COM")
@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn reserved_device_names_are_escaped() {
-        for name in ["AUX", "con", "Nul.ksk", "COM1", "lpt9"] {
+        for name in ["AUX", "con", "Nul.ksk", "COM1", "lpt9", "COM¹", "lpt².稿"] {
             assert_eq!(escape_reserved_name(name), format!("_{name}"));
         }
         for name in ["AUXILIARY", "COM0", "COM10", "场景参考", "CONTE"] {
