@@ -15,7 +15,8 @@ const smooth = (points: [number, number][]) => {
 };
 /** 一圈多一点、头尾错开的手绘圈；越扁的目标越像圆角方框。 */
 export function loop({ x, y, w, h }: Rect, seed: number) {
-  const pad = Math.min(w, h) < 60 ? 7 : 9;
+  // 挨得很近的小目标圈得紧一点，不压到旁边的名字。
+  const pad = Math.min(w, h) < 30 ? 3 : Math.min(w, h) < 60 ? 7 : 9;
   const a = w / 2 + pad;
   const b = h / 2 + pad;
   const power = Math.max(w, h) > 90 ? 0.42 : 0.86;
@@ -62,7 +63,9 @@ function pointer(ring: Rect): [[number, number], [number, number]] | null {
   const up: typeof down = [[mid[0] - 34, ring.y - gap - reach], [mid[0] - 2, ring.y - gap]];
   const left: typeof down = [[ring.x - gap - reach, mid[1] + 26], [ring.x - gap, mid[1]]];
   const side: typeof down = [[right + gap + reach, mid[1] + 26], [right + gap, mid[1]]];
-  const order = ring.w > 220 && ring.h < 90 ? [left, side, down, up] : [down, up, left, side];
+  // 正上方是教程条时，从右上方指过来。
+  const aslant: typeof down = [[right + 30, ring.y - gap - reach], [mid[0] + 8, ring.y - gap]];
+  const order = ring.w > 220 && ring.h < 90 ? [left, side, down, up] : [down, up, aslant, left, side];
   return order.find(([tail]) => free(...tail)) ?? null;
 }
 

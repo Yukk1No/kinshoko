@@ -1,5 +1,5 @@
 // 拍 docs/prototypes/v14-onboarding-guide/shots/ 里的图。先在另一个终端开着原型（start.mjs），再运行：
-// node design/prototype/v14-onboarding-guide/shots.cjs [组名…]   组名：main wrong off night small；不写就全拍。
+// node design/prototype/v14-onboarding-guide/shots.cjs [组名…]   组名：main wrong off practice night small；不写就全拍。
 // 要能找到 playwright；装在全局时先设 NODE_PATH=$(npm root -g)
 const { mkdirSync } = require("node:fs");
 const { join } = require("node:path");
@@ -81,10 +81,8 @@ const groups = {
     await shot("02-add", 2400);
     await app.locator(".k-import").click();
     await shot("03-add-menu", 700);
-    await app.locator("[role=menuitem]", { hasText: "图片" }).first().click();
-    await shot("04-add-pick", 800);
     const files = await t.own();
-    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click(".d-mine button")]);
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), app.locator("[role=menuitem]", { hasText: "图片" }).first().click()]);
     await chooser.setFiles(files);
     await shot("05-add-confirm", 1500);
     await app.locator("button", { hasText: "开始导入" }).click();
@@ -110,10 +108,10 @@ const groups = {
     await page.click(".d-traybtn");
     await shot("15-call-back-icon");
     await page.click(".d-trayicon");
-    await shot("16-ask-startup", 1400);
-    await t.bar("不用");
+    await shot("16-all-done", 1400);
+    await t.bar("去画画");
     await shot("17-finish", 1700);
-    await page.click("text=去画画");
+    await page.locator(".g-end").getByText("好了", { exact: true }).click();
     await shot("18-drawing");
   },
   async wrong(browser) {
@@ -134,7 +132,6 @@ const groups = {
     await wait(500);
     await page.reload();
     await shot("23-come-back-later", 5600);
-    await app.locator(".card").nth(1).click();
     await page.keyboard.press("p");
     await wait(700);
     await t.close();
@@ -148,6 +145,20 @@ const groups = {
     await page.mouse.move(220, 180);
     await page.keyboard.press("Escape");
     await shot("25-pin-closed-undo", 700);
+    // 还没找图就先钉了一张：教程跟着走到钉图；刷新回来还在这一件。
+    const a = await open(browser, "?at=find");
+    await a.wait(3400);
+    await a.app.locator(".card").nth(1).click();
+    await a.shot("26-picked-before-finding", 800);
+    await a.page.keyboard.press("p");
+    await a.shot("27-pinned-before-finding", 900);
+    await a.page.reload();
+    await a.shot("28-pinned-come-back", 5600);
+    // 一张图都没放就跳过。
+    const n = await open(browser);
+    await n.begin();
+    await n.bar("跳过这件");
+    await n.shot("29-skipped-no-pictures", 900);
   },
   async off(browser) {
     const t = await open(browser);
@@ -156,7 +167,6 @@ const groups = {
     await wait(900);
     await page.click("text=跳过教程");
     await shot("30-skipped", 2600);
-    await t.bar("知道了");
     await app.locator('.rail-btn[aria-label="设置"]').click();
     await shot("31-settings", 1000);
     await app.locator("button", { hasText: "打开教程" }).click();
@@ -170,6 +180,21 @@ const groups = {
     await u.wait(500);
     await u.close();
     await u.shot("34-closed-quits", 1000);
+  },
+  async practice(browser) {
+    // 从清单里单独练一件：结果留在眼前，不出结束页。
+    const t = await open(browser, "?at=done");
+    await t.wait(3400);
+    await t.app.locator('.rail-btn[aria-label="设置"]').click();
+    await t.wait(900);
+    await t.app.locator("button", { hasText: "打开教程" }).click();
+    await t.wait(900);
+    await t.page.click("text=找一张图");
+    await t.wait(900);
+    await t.palette();
+    await t.wait(1200);
+    await t.app.locator('.preset[aria-label^="青，"]').click();
+    await t.shot("35-practice-find-result", 1500);
   },
   async night(browser) {
     const t = await open(browser, "?theme=dark");
@@ -202,7 +227,7 @@ const groups = {
     await wait(400);
     await page.click(".d-trayicon");
     await wait(900);
-    await t.bar("自动启动");
+    await t.bar("去画画");
     await shot("45-night-finish", 1700);
   },
   async small(browser) {

@@ -14,7 +14,7 @@ node design/prototype/v14-onboarding-guide/start.mjs
 
 打包完会打开 <http://127.0.0.1:1435/>，就是第一次打开 Kinshoko 的样子。浏览器窗口至少 1280 × 800，按 F11 全屏更像真实桌面。停下按 Ctrl+C。
 
-- 想从头再来：点模拟桌面任务栏上的开始按钮，选“从头开始，像第一次打开”。同一个菜单里还能换成老用户、换日夜间。
+- 想从头再来：点模拟桌面任务栏上的开始按钮，选“从头开始，像第一次打开”。同一个菜单里还能换成老用户、换日夜间。没换过的话，日夜间跟着电脑的设置走。
 - 进度存在浏览器里，刷新或关掉再开都接着上次的。自己放进去的图只留在本机。
 - 快捷键被浏览器或电脑拦住时（比如笔记本的 F1），先点一下页面再按，或按住 Fn 再按。
 
@@ -29,17 +29,20 @@ node design/prototype/v14-onboarding-guide/start.mjs
 | 编号 | 内容 |
 | --- | --- |
 | [01](shots/01-first-open.jpg) | 第一次打开 |
-| [02](shots/02-add.jpg)、[03](shots/03-add-menu.jpg)、[04](shots/04-add-pick.jpg)、[05](shots/05-add-confirm.jpg) | 放图：导入、菜单、选图、确认 |
+| [02](shots/02-add.jpg)、[03](shots/03-add-menu.jpg)、[05](shots/05-add-confirm.jpg) | 放图：导入、菜单、确认 |
 | [06](shots/06-find.jpg)、[07](shots/07-find-palette.jpg) | 找图：点调色盘、点颜色 |
 | [08](shots/08-pin-choose.jpg)、[09](shots/09-pin-key.jpg)、[10](shots/10-pin-floating.jpg)、[11](shots/11-pin-move.jpg) | 钉图：挑一张、按 P、关图库、拖到画旁边 |
 | [12](shots/12-shot.jpg)、[13](shots/13-shot-select.jpg) | 截图：按 F1、框一块、点图钉 |
-| [14](shots/14-call-back.jpg)、[15](shots/15-call-back-icon.jpg)、[16](shots/16-ask-startup.jpg) | 关了再开：点 ^、点图标、问开机启动 |
-| [17](shots/17-finish.jpg)、[18](shots/18-drawing.jpg) | 结束页、回去画画 |
+| [14](shots/14-call-back.jpg)、[15](shots/15-call-back-icon.jpg)、[16](shots/16-all-done.jpg) | 关了再开：点 ^、点图标，图库回来了 |
+| [17](shots/17-finish.jpg)、[18](shots/18-drawing.jpg) | 点“去画画”后定两项设置、回去画画 |
 | [20](shots/20-wrong-key.jpg)、[21](shots/21-wrong-page.jpg)、[22](shots/22-window-away.jpg) | 走错：按错键、跑到设置、图库收起来了 |
 | [23](shots/23-come-back-later.jpg) | 中途关掉再回来，还记得选过哪张 |
 | [24](shots/24-shot-cancelled.jpg)、[25](shots/25-pin-closed-undo.jpg) | 取消了截图；关错钉图可以放回原处 |
+| [26](shots/26-picked-before-finding.jpg)、[27](shots/27-pinned-before-finding.jpg)、[28](shots/28-pinned-come-back.jpg) | 还没找图就先选了一张、先钉了一张、刷新回来 |
+| [29](shots/29-skipped-no-pictures.jpg) | 一张图都没放就跳过 |
 | [30](shots/30-skipped.jpg)、[31](shots/31-settings.jpg)、[32](shots/32-tutorial-list.jpg) | 跳过之后、设置里的重看入口、打开教程 |
 | [33](shots/33-upgraded-no-popup.jpg)、[34](shots/34-closed-quits.jpg) | 老用户升级后不弹；关掉常驻后，关窗就退出 |
+| [35](shots/35-practice-find-result.jpg) | 单独练找图，结果留在眼前 |
 | [40](shots/40-night-first-open.jpg) 到 [45](shots/45-night-finish.jpg) | 夜间 |
 | [50](shots/50-min-window-find.jpg)、[51](shots/51-min-window-pin.jpg)、[52](shots/52-min-window-settings.jpg) | 窗口缩到最小（640 × 480） |
 | [53](shots/53-min-screen-first-open.jpg)、[54](shots/54-min-screen-pin.jpg) | 整块屏幕只有 640 × 480 |
@@ -56,7 +59,7 @@ node design/prototype/v14-onboarding-guide/start.mjs
 | 绘画软件 | 只有样子，画布可以画几笔。画会随教程一点点完成 |
 | 桌面上的钉图 | 网页画的，只有移动、缩放、透明度、翻转、旋转、锁定、关闭。正式软件是原生窗口 |
 | 截图 | 把网页重画一遍再裁，不是取屏幕像素，细小处可能差一点 |
-| 选图窗口 | 仿的。“选这台电脑里的图”会打开浏览器自己的选图窗口 |
+| 选图窗口 | 点“图片”打开的是浏览器自己的选图窗口。选文件夹的窗口是仿的 |
 | 导入、按颜色找、按名字找 | 在浏览器里算，快慢和正式软件无关。自带图的颜色和标签是事先备好的 |
 | 原来的图库 | 只有“旧电脑的图库”能打开，里面是自带的图 |
 | 开机启动 | 只记下选了什么，没有写进 Windows |
@@ -73,7 +76,9 @@ node design/prototype/v14-onboarding-guide/start.mjs
 - 英文界面没有翻译，教程文字只有中文。
 - 没有用读屏软件走过。
 - 搜较长的图名时，查找框里的词仍会缩成“+1”，原型只解决了短词，见 REAL-APP.md 第 10 条。
-- 走查是写原型的人做的，没有新的试用者看过这一版。
+- 走查是写原型的人做的，没有新的试用者看过这一版。第 3 轮试用看的是上一版（1073a1fd）。
+- 刷新后要等图库的启动画面放完才接着做，调色盘展开也要一会儿。试用时分别量到约 5 秒和 2.7 秒，这一版没有改，也没有重新量；正式软件要多久没有量过。
+- 刚导入的图有一小会儿是灰的，再出来颜色，这一版没有改。
 
 ## 需要 owner 决定的
 

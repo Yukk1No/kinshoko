@@ -376,8 +376,9 @@ function find(): Scene {
     };
   }
   // 不用找就看中了一张：接着教他钉，按 P 就走到钉图那一件。
+  if (!world.guide.solo && seen(".viewer-bar")) return fromViewer();
   const chosen = !world.guide.solo && page()?.querySelector<HTMLElement>(".card[aria-selected=true]");
-  if (chosen && !seen(DIALOG) && !seen(".viewer-bar")) {
+  if (chosen && !seen(DIALOG)) {
     if (chosen.dataset.id !== facts.picked) fact({ picked: chosen.dataset.id });
     return { id: "find-pin", as: "pin", say: "看中这张，就按 P 钉在桌面上", more: "点右边的 P 也行。想按颜色找，点调色盘", key: "P", press: pressP, ring: keycap() };
   }
@@ -427,12 +428,17 @@ const pressP = () => {
   const target = win.document.querySelector<HTMLElement>(".card[aria-selected=true]") ?? win.document.body;
   target.dispatchEvent(new (win as unknown as typeof globalThis).KeyboardEvent("keydown", { key: "p", code: "KeyP", bubbles: true, cancelable: true }));
 };
+/** 点开了大图：大图里按 P 一样能钉，不用先叫他退回去。 */
+const fromViewer = (): Scene => ({
+  id: "pin-viewer", as: "pin", say: "看中这张，就按 P 钉在桌面上", more: "点右边的 P 也行。想换一张，点左上角的返回", key: "P", press: pressP, ring: keycap(),
+});
 function pin(): Scene {
   const { facts } = world.guide;
   const mine = world.pins.find((one) => one.id === facts.pinned);
   if (mine && world.pinsHidden) return { id: "pin-hidden", say: "钉图收起来了，按 F4 放回来", key: "F4" };
   if (mine && inView()) {
-    const away = elsewhere();
+    // 开着大图也能关窗，不用先退回去。
+    const away = seen(".viewer-bar") ? null : elsewhere();
     if (away) return away;
     // 关掉了常驻的人点 × 会整个退出，钉图也没了：改叫他最小化。
     if (!world.stay) return { id: "pin-mini", say: "图浮起来了，把图库最小化看看", more: "现在点 × 会退出，钉图也一起收起", ring: ringOf(seen(".k-win-btn[aria-label='最小化']")) };
@@ -447,6 +453,7 @@ function pin(): Scene {
     return { id: "pin-move", say: "按住图，拖到画旁边", more: "滚轮放大缩小，不要了按 Esc", ring: passing.dragging ? null : ringOf(node) };
   }
   if (!inView()) return callBack("把图库打开，挑一张图钉住");
+  if (seen(".viewer-bar")) return fromViewer();
   const away = elsewhere();
   if (away) return away;
   const row = seen("[role=menuitem]", says("钉住整图"));
@@ -462,6 +469,9 @@ function pin(): Scene {
   if (one && passing.note?.kind === "back" && !reselected && facts.picked === one.dataset.id) {
     reselected = true;
     one.click();
+    // 键盘也要回到这张图上，不然接着按 P 没反应。
+    appWindow()?.focus();
+    one.focus({ preventScroll: true });
     return HOLD;
   }
   if (one) return { id: "pin", say: facts.picked === one.dataset.id ? "点一下上次选的这张" : "点一张画画时想看的图", more: "换一张也行，点一下就选中", ring: ringOf(one) };
