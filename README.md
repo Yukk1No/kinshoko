@@ -53,6 +53,7 @@ Pins are the original: select part of an image in Kinshoko and you get it at ful
 ## Also
 
 - **Save in a moment**: drag in, paste, take a screenshot, or import a folder.
+- **Image formats**: JPEG, PNG, WebP and GIF; animated images show their first frame only. PSD and AVIF can't be imported yet, so export them as PNG or JPEG first.
 - **Smart folders**: save a search as a folder; new images that match show up in it on their own.
 - **Reference groups**: one desk of pins per piece. Switch and the whole desk changes; your edits are kept as you go.
 - **Safe mode**: on by default. It hides images rated sensitive or adult; images that have no rating yet show as usual.
