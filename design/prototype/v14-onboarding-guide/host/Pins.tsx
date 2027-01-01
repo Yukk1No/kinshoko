@@ -1,9 +1,10 @@
 // 桌面钉图的替身。正式的钉图是另一个进程画的原生窗口；这里照它的手势：拖动移动，右下角拖动或滚轮缩放，
 // Ctrl+滚轮调透明度，H/V 翻转，R 旋转，Esc 关闭，右键出正式的菜单。
 import { type CSSProperties, useEffect, useEffectEvent, useRef } from "react";
-import { type Pin, useWorld, world } from "../world/store";
+import { type Pin, useWorld } from "../world/store";
+import { passing } from "../guide/flow";
 import { appWindow, closePin, editPin, openPinMenu, signals, tellPin } from "./desk";
-import { pointer, setUi, useUi } from "./ui";
+import { setUi, ui as current, useUi } from "./ui";
 
 const MIN_SCALE = 0.05;
 const MAX_SCALE = 10;
@@ -13,22 +14,16 @@ export const pinBox = (pin: Pin) => {
   const h = pin.h * pin.scale;
   return { x: pin.x, y: pin.y, w: turned ? h : w, h: turned ? w : h };
 };
-const under = () =>
-  world.pinsHidden
-    ? undefined
-    : [...world.pins].reverse().find((pin) => {
-        const box = pinBox(pin);
-        return pointer.x >= box.x && pointer.x <= box.x + box.w && pointer.y >= box.y && pointer.y <= box.y + box.h;
-      });
+/** 让开的钉图看不见，也不接按键。 */
+const away = (id: string) => current.aside.split(",").includes(id);
 
 function zoomAt(pin: Pin, factor: number, x: number, y: number) {
   const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, pin.scale * factor));
   const k = scale / pin.scale;
   editPin(pin.id, () => ({ scale, x: x - (x - pin.x) * k, y: y - (y - pin.y) * k }));
-  signals.saw("moved", pin.id);
 }
 
-function PinView({ pin, focused, note }: { pin: Pin; focused: boolean; note?: string }) {
+function PinView({ pin, focused, aside, note }: { pin: Pin; focused: boolean; aside: boolean; note?: string }) {
   const root = useRef<HTMLDivElement>(null);
   const held = useRef<{ x: number; y: number; pin: Pin; corner: boolean; far: boolean } | null>(null);
   const box = pinBox(pin);
@@ -59,6 +54,7 @@ function PinView({ pin, focused, note }: { pin: Pin; focused: boolean; note?: st
       data-pin={pin.id}
       data-focused={focused || undefined}
       data-locked={pin.locked || undefined}
+      data-aside={aside || undefined}
       style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
       onPointerDown={(event) => {
         setUi({ focusPin: pin.id, start: false, tray: false, trayMenu: false });
@@ -66,10 +62,15 @@ function PinView({ pin, focused, note }: { pin: Pin; focused: boolean; note?: st
         event.currentTarget.setPointerCapture(event.pointerId);
         const corner = event.clientX > box.x + box.w - 18 && event.clientY > box.y + box.h - 18;
         held.current = { x: event.clientX, y: event.clientY, pin, corner, far: false };
+        passing.dragging = true;
       }}
       onPointerMove={(event) => {
         const from = held.current;
-        if (!from) return;
+        // 指针真的移到这张上，按键就归它，粉边跟着过来。指针没动时（刚钉下、刚截完），还归刚才那张。
+        if (!from) {
+          if ((event.movementX || event.movementY) && current.focusPin !== pin.id) setUi({ focusPin: pin.id });
+          return;
+        }
         const dx = event.clientX - from.x;
         const dy = event.clientY - from.y;
         if (from.pin.locked) return;
@@ -83,6 +84,7 @@ function PinView({ pin, focused, note }: { pin: Pin; focused: boolean; note?: st
       onPointerUp={() => {
         const from = held.current;
         held.current = null;
+        passing.dragging = false;
         if (from?.pin.locked && from.far) tellPin(pin.id, "已锁定，右键可以解锁");
         else if (from?.far) signals.saw("moved", pin.id);
       }}
@@ -113,11 +115,11 @@ function PinView({ pin, focused, note }: { pin: Pin; focused: boolean; note?: st
 export function Pins() {
   const world = useWorld();
   const ui = useUi();
-  const key = useEffectEvent((event: KeyboardEvent, inApp: boolean) => {
-    if (ui.capture || ui.menu || event.ctrlKey || event.altKey || event.metaKey) return;
-    // 鼠标停在钉图上、或刚点过它，按键归它；否则归底下的窗口。
-    const pin = under() ?? (inApp ? undefined : world.pins.find((one) => one.id === ui.focusPin));
-    if (!pin || world.pinsHidden) return;
+  const key = useEffectEvent((event: KeyboardEvent) => {
+    if (ui.capture || ui.menu || ui.picker || event.ctrlKey || event.altKey || event.metaKey) return;
+    // 按键只归有粉边的那张：看得见粉边在哪里，就知道 Esc 会关掉哪张。点一下别处，粉边收走，按键还给底下的窗口。
+    const pin = world.pins.find((one) => one.id === ui.focusPin);
+    if (!pin || world.pinsHidden || away(pin.id)) return;
     const letter = event.key.toLowerCase();
     if (event.key === "Escape") closePin(pin.id);
     else if (letter === "h") editPin(pin.id, (one) => ({ flipH: !one.flipH }));
@@ -128,7 +130,7 @@ export function Pins() {
     event.stopPropagation();
   });
   useEffect(() => {
-    const own = (event: KeyboardEvent) => key(event, false);
+    const own = (event: KeyboardEvent) => key(event);
     addEventListener("keydown", own, { capture: true });
     return () => removeEventListener("keydown", own, { capture: true });
   }, []);
@@ -136,7 +138,7 @@ export function Pins() {
   useEffect(() => {
     const page = ui.appReady ? appWindow() : null;
     if (!page) return;
-    const theirs = (event: KeyboardEvent) => key(event, true);
+    const theirs = (event: KeyboardEvent) => key(event);
     page.addEventListener("keydown", theirs, { capture: true });
     return () => page.removeEventListener("keydown", theirs, { capture: true });
   }, [ui.appReady]);
@@ -144,7 +146,7 @@ export function Pins() {
   return (
     <div className="d-pins">
       {world.pins.map((pin) => (
-        <PinView key={pin.id} pin={pin} focused={ui.focusPin === pin.id} note={ui.notes[pin.id]} />
+        <PinView key={pin.id} pin={pin} focused={ui.focusPin === pin.id} aside={away(pin.id)} note={ui.notes[pin.id]} />
       ))}
     </div>
   );

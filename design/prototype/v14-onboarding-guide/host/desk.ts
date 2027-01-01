@@ -15,7 +15,7 @@ const broadcast = (event: string, payload: unknown) => {
 };
 /** 教程的“画师做了什么”，由 guide/flow.ts 接上。 */
 export const signals = {
-  saw: (_what: Parameters<Desk["saw"]>[0] | "pinned" | "moved" | "closedPin" | "shot" | "copied" | "captureStarted" | "captureCancelled", _id?: string) => {},
+  saw: (_what: Parameters<Desk["saw"]>[0] | "pinned" | "moved" | "closedPin" | "restored" | "shot" | "copied" | "captureStarted" | "captureCancelled" | "opened", _id?: string) => {},
 };
 let openRequest: ReturnType<Desk["takeOpen"]> = null;
 
@@ -54,8 +54,9 @@ export const backend = createBackend({
     const w = crop?.width ?? picture.w;
     const h = crop?.height ?? picture.h;
     const area = screen();
-    // 放得下时按原始像素，否则每边不超过屏幕的五分之三（crates/kinshoko-core/src/desktop/pin.rs）。
-    const scale = Math.min(1, (area.w * 3) / 5 / w, (area.h * 3) / 5 / h);
+    // 放得下时按原始像素，否则每边不超过屏幕的五分之二。正式程序现在是五分之三（crates/kinshoko-core/src/desktop/pin.rs），
+    // 在小屏幕上一钉就盖住半张画，见 REAL-APP.md。
+    const scale = Math.min(1, (area.w * 2) / 5 / w, (area.h * 2) / 5 / h);
     addPin({ kind: "reference", libraryId: picture.libraryId, imageId: picture.id, w, h, crop }, pointer, scale);
   },
   pinShot(shot: Shot) {
@@ -136,11 +137,24 @@ export function tellPin(id: string, text: string) {
 }
 export const editPin = (id: string, edit: (pin: Pin) => Partial<Pin>) =>
   change((draft) => void (draft.pins = draft.pins.map((pin) => (pin.id === id ? { ...pin, ...edit(pin) } : pin))));
+let closedTimer: ReturnType<typeof setTimeout> | undefined;
 export function closePin(id: string) {
+  const closed = world.pins.find((pin) => pin.id === id) ?? null;
   change((draft) => void (draft.pins = draft.pins.filter((pin) => pin.id !== id)));
-  setUi({ focusPin: null });
+  setUi({ focusPin: null, closedPin: closed });
+  clearTimeout(closedTimer);
+  closedTimer = setTimeout(() => setUi({ closedPin: null }), 30_000);
   backend.pinsChanged();
   signals.saw("closedPin", id);
+}
+/** 关错了：放回原来的位置和大小。 */
+export function restorePin() {
+  const pin = ui.closedPin;
+  if (!pin) return;
+  change((draft) => void (draft.pins = [...draft.pins, pin]));
+  setUi({ closedPin: null, focusPin: pin.id });
+  backend.pinsChanged();
+  signals.saw("restored", pin.id);
 }
 function pinAction(id: string, action: string) {
   const pin = world.pins.find((one) => one.id === id);
@@ -209,34 +223,48 @@ function endCapture() {
   focusApp();
 }
 
-/** 打开主窗口；没在运行就先启动。 */
+/** 打开主窗口；没在运行就先启动。留在右下角时页面一直在，只是藏着，所以一点就回来。 */
 export function openApp() {
-  setUi({ front: "app", tray: false, trayMenu: false, start: false, toast: null, ...(world.window === "closed" && { session: ui.session + 1, appReady: false }) });
+  const starting = !world.running;
+  setUi({ front: "app", tray: false, trayMenu: false, start: false, toast: null, ...(starting && { session: ui.session + 1, appReady: false }) });
   const wasClosed = world.window === "closed";
   change((draft) => {
     draft.running = true;
     draft.window = "open";
     // 关过窗又自己打开回来，教程记一笔。
-    if (wasClosed && draft.guide.facts.closed) draft.guide = { ...draft.guide, facts: { ...draft.guide.facts, reopened: true } };
+    if (wasClosed && !starting) draft.guide = { ...draft.guide, facts: { ...draft.guide.facts, reopened: true } };
   });
   setTimeout(focusApp, 0);
+  signals.saw("opened");
 }
 export const focusApp = () => {
   if (world.window === "open") appWindow()?.focus();
 };
+/** 藏起来的时候把查找条件清掉、调色盘收好：正式程序重开窗口也是从全部图片开始。 */
+function tidy() {
+  const doc = appWindow()?.document;
+  doc?.querySelector<HTMLElement>(".search-clear")?.click();
+  if (doc?.querySelector(".ruler-panel")) doc.querySelector<HTMLElement>(".color-btn, .search-find.is-color")?.click();
+}
 export function closeApp() {
-  pages.delete("window");
   const learning = world.guide.status === "on" && !world.guide.finale;
   const first = !world.toldStay;
+  const { stay } = world;
   change((draft) => {
     draft.window = "closed";
     draft.guide = { ...draft.guide, facts: { ...draft.guide.facts, closed: true } };
-    if (!draft.stay) {
+    if (!stay) {
       draft.running = false;
       draft.pinsHidden = true;
     } else draft.toldStay = true;
   });
-  setUi({ toast: !world.stay ? "quit" : learning || first ? "stay" : null, appReady: false });
+  // 教程条自己会说去了哪里，不再叠一张通知。
+  setUi({ toast: !stay ? "quit" : first && !learning ? "stay" : null });
+  if (stay) setTimeout(tidy, 60);
+  else {
+    pages.delete("window");
+    setUi({ appReady: false });
+  }
   backend.pinsChanged();
 }
 export function quitApp() {

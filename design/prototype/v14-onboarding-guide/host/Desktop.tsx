@@ -61,7 +61,7 @@ export function Desktop() {
     >
       <div className="d-wall" aria-hidden="true" />
       <PaintWindow />
-      {world.window !== "closed" && <AppWindow key={ui.session} />}
+      {world.running && <AppWindow key={ui.session} />}
       <Guide />
       <Taskbar />
       <Pins />

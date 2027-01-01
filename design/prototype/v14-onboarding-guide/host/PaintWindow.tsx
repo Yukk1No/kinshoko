@@ -1,6 +1,8 @@
 // 画师正在用的绘画软件：不仿哪一家。画布靠右，主窗口开着时也看得到一条；画布上真的能画几笔。
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { Brush, Eraser, Hand, Lasso, Minus, Move, PaintBucket, Pipette, Type } from "kubai-icons-react/line";
+import { Painting, usePaintStage } from "../guide/Painting";
+import { useWorld } from "../world/store";
 import { setUi, useUi } from "./ui";
 
 const TOOLS = [Move, Lasso, Brush, Eraser, PaintBucket, Pipette, Type, Hand];
@@ -8,6 +10,9 @@ const PAINTS = ["#f2c230", "#e0752d", "#9c3b2c", "#5a4656", "#b7c6cc", "#f4efe6"
 
 export function PaintWindow() {
   const ui = useUi();
+  const { guide } = useWorld();
+  // 画跟着教程往下画，只是原型里的布景；真实的画是画师自己的。
+  const stage = usePaintStage();
   const board = useRef<HTMLCanvasElement>(null);
   const last = useRef<{ x: number; y: number } | null>(null);
   const [paint, setPaint] = useState(PAINTS[0]);
@@ -68,7 +73,7 @@ export function PaintWindow() {
       </div>
       <div className="d-paint-board">
         <div className="d-sheet">
-          <img src="./art/painting.webp" alt="" draggable={false} />
+          <Painting stage={guide.status === "new" ? -1 : guide.status === "off" ? 5 : stage} className="d-sheet-art" />
           <canvas
             ref={board}
             onPointerDown={(event) => {

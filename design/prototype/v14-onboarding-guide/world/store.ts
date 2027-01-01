@@ -62,28 +62,22 @@ export type GuideState = {
   step: StepId;
   /** 每一步里做到哪里，见 guide/flow.ts。 */
   facts: {
+    /** 按颜色或按文字找过，还没把条件清掉。 */
     colored?: boolean;
+    typed?: boolean;
+    /** 上次选中的那张，刷新回来还圈着它。 */
+    picked?: string;
     pinned?: string;
     moved?: boolean;
     shot?: string;
     closed?: boolean;
     reopened?: boolean;
-    inSettings?: boolean;
-    answered?: boolean;
-    /** 按颜色或按文字找过，还没把条件清掉。 */
-    typed?: boolean;
-    /** 图太少，问过要不要借示例图。 */
-    few?: boolean;
-    /** 看过“关闭后留在右下角”那一行了。 */
-    stayShown?: boolean;
   };
   done: StepId[];
   /** 没做、自己跳过去的步骤。 */
   passed: StepId[];
   /** 做完了五步，正显示最后一张卡。 */
   finale: boolean;
-  /** 卡片收起来了。 */
-  folded: boolean;
   /** 离开后告诉一次在哪里重新打开。 */
   farewell: boolean;
   /** 离开教程时没有做完。 */
@@ -139,10 +133,10 @@ export const sampleDisk: DiskFile[] = catalog.map((row) => ({
 export const sampleSet = sampleDisk.filter((file) => file.path.startsWith("示例图\\"));
 
 const freshGuide = (): GuideState => ({
-  status: "new", step: "add", facts: {}, done: [], passed: [], finale: false, folded: false, farewell: false, left: false,
+  status: "new", step: "add", facts: {}, done: [], passed: [], finale: false, farewell: false, left: false,
 });
 export const freshWorld = (): World => ({
-  version: 3,
+  version: 4,
   libraries: [],
   folders: [],
   pictures: [],

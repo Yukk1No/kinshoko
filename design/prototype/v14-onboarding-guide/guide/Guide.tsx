@@ -1,79 +1,22 @@
-// 教程画在 Kinshoko 窗口里面：一层盖在界面上、不拦鼠标的图层，只有卡片自己能点。
-import { ChevronRight, Pin, X } from "kubai-icons-react/line";
-import { type CSSProperties, type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { bridge, focusApp, appWindow } from "../host/desk";
+// 教程条：一条固定尺寸的小窗口，贴在图库窗口下面，关掉图库它也留在原处。它有自己的地方，不盖住任何要点的东西。
+// 要点哪里，由红铅笔在屏幕上圈出来；钉图挡住圈的地方时，钉图先让开。
+import { Check, ChevronRight, Pin, X } from "kubai-icons-react/line";
+import { type CSSProperties, useEffect, useEffectEvent, useRef, useState } from "react";
+import { appWindow, bridge, focusApp } from "../host/desk";
 import { pinBox } from "../host/Pins";
-import { frameOf, useUi } from "../host/ui";
-import { changeGuide, STEPS, useWorld } from "../world/store";
-import { goOn, guideOn, leave, look, onWake, passing, type Scene, skipStep, wrongKey } from "./flow";
+import { barBox, frameOf, setUi, ui as uiNow, useUi } from "../host/ui";
+import { changeGuide, STEPS, useWorld, world as worldNow } from "../world/store";
+import { barShown, dialogOpen, guideOn, HOLD, inView, leave, look, onWake, type Scene, skipStep, wrongKey } from "./flow";
 import { Opening } from "./Opening";
+import { Painting, usePaintStage } from "./Painting";
 import { Pencil, type Rect } from "./Pencil";
 import { Sheet } from "./Sheet";
 import { BOOKMARK, NAMES } from "./text";
 import "./guide.css";
 
-const hit = (a: Rect, b: Rect) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+const touch = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 const grow = (r: Rect, by: number): Rect => ({ x: r.x - by, y: r.y - by, w: r.w + by * 2, h: r.h + by * 2 });
 
-/** 卡片放哪里：挨着目标、不盖目标、不盖钉图、整张在窗口里。实在没有地方就放左下角。 */
-function place(ring: Rect | null, size: { w: number; h: number }, area: { w: number; h: number }, avoid: Rect[], near: Rect | null) {
-  const edge = 16;
-  const inside = (x: number, y: number) => ({
-    x: Math.min(Math.max(x, edge), area.w - size.w - edge),
-    y: Math.min(Math.max(y, edge), area.h - size.h - edge),
-  });
-  const around = ring ?? near;
-  const spots: { x: number; y: number }[] = [];
-  if (around) {
-    const gap = ring ? 52 : 28;
-    const mid = { x: around.x + around.w / 2, y: around.y + around.h / 2 };
-    const top = Math.min(around.y, mid.y - 40);
-    spots.push(
-      inside(mid.x - size.w / 2, around.y + around.h + gap),
-      inside(mid.x - size.w * 0.85, around.y + around.h + gap),
-      inside(mid.x - size.w * 0.15, around.y + around.h + gap),
-      inside(around.x + around.w + gap, top),
-      inside(around.x - gap - size.w, top),
-      inside(mid.x - size.w / 2, around.y - gap - size.h),
-    );
-  }
-  if (ring && avoid.length) {
-    // 目标下面还有一排要看的东西：放到它们底下。
-    const below = Math.max(...avoid.filter((one) => one.x < ring.x + ring.w && one.x + one.w > ring.x).map((one) => one.y + one.h), ring.y + ring.h);
-    spots.push(inside(ring.x + ring.w / 2 - size.w / 2, below + 28));
-  }
-  spots.push(inside(area.w, area.h - 90), inside(108, area.h), inside(area.w, 120), inside(area.w / 2 - size.w / 2, area.h - 110));
-  const cost = (spot: { x: number; y: number }, index: number) => {
-    const box = { ...spot, ...size };
-    return (ring ? hit(box, grow(ring, 14)) * 60 : 0) + avoid.reduce((sum, one) => sum + hit(box, one) * 8, 0) + index * 40;
-  };
-  return spots.map((spot, index) => ({ spot, cost: cost(spot, index) })).sort((a, b) => a.cost - b.cost)[0].spot;
-}
-/** 从卡片边上指向圈的边上。 */
-function between(card: Rect, ring: Rect): [[number, number], [number, number]] {
-  const goal = grow(ring, 15);
-  const clamp = (v: number, a: number, b: number) => Math.min(Math.max(v, a), b);
-  const middle: [number, number] = [goal.x + goal.w / 2, goal.y + goal.h / 2];
-  const gaps = { down: card.y - (goal.y + goal.h), up: goal.y - (card.y + card.h), right: card.x - (goal.x + goal.w), left: goal.x - (card.x + card.w) };
-  const [way] = Object.entries(gaps).sort((a, b) => b[1] - a[1])[0];
-  if (way === "down" || way === "up") {
-    const x = clamp(middle[0] + 26, card.x + 28, card.x + card.w - 28);
-    const end: [number, number] = [clamp(x, goal.x + 8, goal.x + goal.w - 8), way === "down" ? goal.y + goal.h : goal.y];
-    if (goal.w < 90) end[0] = middle[0];
-    return [[x, way === "down" ? card.y - 4 : card.y + card.h + 4], end];
-  }
-  const y = clamp(middle[1] + 20, card.y + 24, card.y + card.h - 24);
-  const end: [number, number] = [way === "right" ? goal.x + goal.w : goal.x, goal.h < 90 ? middle[1] : clamp(y, goal.y + 8, goal.y + goal.h - 8)];
-  return [[way === "right" ? card.x - 4 : card.x + card.w + 4, y], end];
-}
-
-function KeyCap({ children, wrong }: { children: ReactNode; wrong: boolean }) {
-  return (
-    <span className="g-key" data-wrong={wrong || undefined} key={String(wrong)}>
-      {children}
-    </span>
-  );
-}
 /** 截图三下：按 F1、拖出一个框、点图钉。图钉按钮照截图工具条上的样子画。 */
 const Strip = () => (
   <ol className="g-strip">
@@ -86,7 +29,7 @@ const Strip = () => (
       <span className="g-box" aria-hidden="true">
         <i />
       </span>
-      拖出一个框
+      拖一个框
     </li>
     <ChevronRight size={14} strokeWidth={2} trigger="none" aria-hidden="true" />
     <li>
@@ -102,9 +45,9 @@ function Progress() {
   const { guide } = useWorld();
   const now = STEPS.indexOf(guide.step);
   return (
-    <span className="g-progress" role="img" aria-label={`第 ${now + 1} 件，共 ${STEPS.length} 件：${NAMES[guide.step]}`}>
+    <span className="g-progress" role="img" aria-label={`第 ${now + 1} 件，共 ${STEPS.length} 件`}>
       {STEPS.map((step) => (
-        <svg key={step} viewBox="0 0 12 17" width="12" height="17" data-state={guide.done.includes(step) ? "done" : step === guide.step ? "now" : "rest"} aria-hidden="true">
+        <svg key={step} viewBox="0 0 12 17" width="11" height="15.6" data-state={guide.done.includes(step) ? "done" : step === guide.step ? "now" : "rest"} aria-hidden="true">
           <path d={BOOKMARK} />
         </svg>
       ))}
@@ -112,83 +55,85 @@ function Progress() {
   );
 }
 
-function Card({ scene, area, pins, seed }: { scene: Scene; area: { w: number; h: number }; pins: Rect[]; seed: number }) {
+function Bar({ scene }: { scene: Scene }) {
   const { guide } = useWorld();
-  const root = useRef<HTMLElement>(null);
-  const [size, setSize] = useState({ w: 304, h: 170 });
-  useLayoutEffect(() => {
-    const node = root.current!;
-    const measure = () => setSize((old) => (old.w === node.offsetWidth && old.h === node.offsetHeight ? old : { w: node.offsetWidth, h: node.offsetHeight }));
-    measure();
-    const watch = new ResizeObserver(measure);
-    watch.observe(node);
-    return () => watch.disconnect();
-  }, []);
-  const ring = scene.ring ?? null;
-  const moving = scene.id === "pin-move" || scene.id === "pin-size" ? pins[pins.length - 1] : null;
-  const placed = place(ring, size, area, [...pins, ...(scene.clear ?? [])], moving);
-  // 夸一句的时候留在原地，不满屏跑。
-  const last = useRef<{ x: number; y: number } | null>(null);
-  const stay = scene.good && last.current && !pins.some((pin) => hit({ ...last.current!, ...size }, pin) > 0) ? last.current : null;
-  const spot = stay ?? placed;
-  useLayoutEffect(() => {
-    last.current = spot;
-  });
-  const box = { ...spot, ...size };
+  const stage = usePaintStage();
+  const box = barBox();
   const learning = guide.status === "on";
-  const long = learning && !scene.good;
+  // 刚换了一句话的那一下不认点击：手快连点两下，不会把没看过的也点掉。
+  const since = useRef({ id: "", at: 0 });
+  if (since.current.id !== scene.id) since.current = { id: scene.id, at: performance.now() };
+  const press = (run: () => void) => () => {
+    if (performance.now() - since.current.at < 450) return;
+    run();
+    focusApp();
+  };
   return (
-    <>
-      <Pencil ring={ring ?? moving} line={ring ? between(box, ring) : moving ? between(box, moving) : null} seed={seed} />
-      <section
-        ref={root}
-        className="g-card"
-        aria-label="新手教程"
-        data-good={scene.good || undefined}
-        style={{ "--x": `${spot.x}px`, "--y": `${spot.y}px` } as CSSProperties}
-        // 点卡片不抢走主窗口的键盘焦点，不然接着按 P 会没反应。
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => (scene.good ? goOn() : undefined)}
-      >
-        {learning && (
-          <header>
-            <Progress />
-            <span>{NAMES[scene.step ?? guide.step]}</span>
-            <button type="button" aria-label="退出教程" title="退出教程" onClick={leave}>
-              <X size={15} strokeWidth={1.75} trigger="none" />
-            </button>
-          </header>
-        )}
-        <div className="g-body" key={scene.id} aria-live="polite">
-          {scene.oops ? <p className="g-oops">{scene.oops}</p> : scene.back && <p className="g-oops is-back">接着上次的做</p>}
-          <div className="g-main">
-            {scene.key && !scene.strip && <KeyCap wrong={scene.oops?.startsWith("你按的是") ?? false}>{scene.key}</KeyCap>}
-            <h2>
-              {scene.swatch && <i className="g-swatch" style={{ background: scene.swatch }} />}
-              {scene.say}
-            </h2>
-          </div>
-          {scene.strip && <Strip />}
-          {scene.more && <p className="g-more">{scene.more}</p>}
-          {scene.buttons && (
-            <div className="g-buttons">
-              {scene.buttons.map((one) => (
-                <button key={one.text} type="button" className={one.main ? "g-btn is-main" : "g-btn"} onClick={() => (one.run(), focusApp())}>
-                  {one.text}
-                </button>
-              ))}
-            </div>
+    <section
+      className="g-bar"
+      aria-label="新手教程"
+      data-nosnap=""
+      style={{ "--x": `${box.x}px`, "--y": `${box.y}px`, width: box.w, height: box.h } as CSSProperties}
+      // 点教程条不抢走图库窗口的键盘焦点，不然接着按 P 会没反应。
+      onMouseDown={(event) => event.preventDefault()}
+    >
+      <Painting stage={stage} className="g-bar-art" />
+      <div className="g-bar-text" aria-live="polite">
+        <div className="g-bar-top">
+          {learning && <Progress />}
+          {scene.oops ? (
+            <p className="g-chip is-oops" key={scene.oops}>
+              {scene.oops}
+            </p>
+          ) : scene.note ? (
+            <p className="g-chip" data-kind={scene.noteKind} key={scene.note}>
+              {scene.noteKind === "done" && <Check size={13} strokeWidth={2.4} trigger="none" aria-hidden="true" />}
+              {scene.note}
+            </p>
+          ) : (
+            learning && <span className="g-bar-name">{NAMES[guide.step]}</span>
           )}
         </div>
-        {long && (
-          <footer>
-            <button type="button" onClick={skipStep}>
-              跳过这一件
+        <div className="g-say" key={scene.id}>
+          <h2>
+            {scene.swatch && <i className="g-swatch" style={{ background: scene.swatch }} />}
+            {scene.say}
+          </h2>
+          {scene.more && <p>{scene.more}</p>}
+        </div>
+      </div>
+      <div className="g-bar-side" data-strip={scene.strip || undefined}>
+        {learning && (
+          <div className="g-bar-ends">
+            {scene.strip && scene.buttons && (
+              <button type="button" className="g-quiet" onClick={press(scene.buttons[0].run)}>
+                {scene.buttons[0].text}
+              </button>
+            )}
+            <button type="button" className="g-quiet" onClick={press(skipStep)}>
+              跳过这件
             </button>
-          </footer>
+            <button type="button" className="g-quiet is-x" aria-label="收起教程" title="收起教程" onClick={press(leave)}>
+              <X size={15} strokeWidth={1.75} trigger="none" />
+            </button>
+          </div>
         )}
-      </section>
-    </>
+        <div className="g-bar-do" key={scene.id}>
+          {scene.strip && <Strip />}
+          {scene.key && !scene.strip && (
+            <span className="g-key" data-wrong={scene.oops?.startsWith("你按的是") || undefined} key={scene.oops ?? ""}>
+              {scene.key}
+            </span>
+          )}
+          {!scene.strip &&
+            scene.buttons?.map((one) => (
+              <button key={one.text} type="button" className={one.main ? "g-btn is-main" : "g-btn"} onClick={press(one.run)}>
+                {one.text}
+              </button>
+            ))}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -200,15 +145,21 @@ export function Guide() {
   const shown = useRef("");
   const latest = useRef<Scene | null>(null);
   const [seed, setSeed] = useState(1);
+  const opening = world.guide.status === "new" && !ui.welcome && world.window === "open";
+  const finale = world.guide.status === "on" && world.guide.finale && world.window === "open";
   const read = useEffectEvent(() => {
-    const next = look();
-    latest.current = next;
-    const ring = next?.ring && [next.ring.x, next.ring.y, next.ring.w, next.ring.h].map(Math.round).join();
-    const mark = next ? [next.id, next.say, next.more, next.oops, next.back, ring, next.buttons?.length].join("|") : "";
-    if (mark === shown.current) return;
-    if (next?.id !== scene?.id) setSeed((n) => n + 1);
-    shown.current = mark;
-    setScene(next);
+    const next = sheetOpen ? null : look();
+    if (next !== HOLD) {
+      latest.current = next;
+      const ring = next?.ring && [next.ring.x, next.ring.y, next.ring.w, next.ring.h].map(Math.round).join();
+      const mark = next ? [next.id, next.say, next.more, next.oops, next.note, ring, next.buttons?.length, next.swatch].join("|") : "";
+      if (mark !== shown.current) {
+        if (next?.id !== scene?.id) setSeed((n) => n + 1);
+        shown.current = mark;
+        setScene(next);
+      }
+    }
+    makeWay(opening || finale || sheetOpen, latest.current?.ring ?? null);
   });
   useEffect(() => {
     // 真实界面没有“我变了”的通知，隔一小会儿看一眼；目标滚动、拖动时红圈也跟得上。
@@ -222,10 +173,10 @@ export function Guide() {
   }, []);
   // 离开一阵再看，红笔重画一遍，眼睛容易找回来。
   useEffect(() => {
-    if (!scene || scene.good) return;
+    if (!scene?.ring) return;
     const timer = setInterval(() => setSeed((n) => n + 1), 9000);
     return () => clearInterval(timer);
-  }, [scene?.id, scene?.good, scene]);
+  }, [scene?.id, scene?.ring === null, scene]);
   const key = useEffectEvent((event: KeyboardEvent) => {
     if (guideOn() && !ui.capture) wrongKey(event, latest.current);
   });
@@ -239,37 +190,47 @@ export function Guide() {
       theirs?.removeEventListener("keydown", own, { capture: true });
     };
   }, [ui.appReady]);
-  if (world.window !== "open") return null;
   const frame = frameOf();
-  const opening = world.guide.status === "new" && !ui.welcome;
-  const pins = world.pinsHidden
-    ? []
-    : world.pins.map((pin) => {
-        const box = pinBox(pin);
-        return { x: box.x - frame.x, y: box.y - frame.y, w: box.w, h: box.h };
-      });
-  const finale = world.guide.status === "on" && world.guide.finale;
   return (
-    <div
-      className="g-layer"
-      data-nosnap=""
-      data-max={world.maximized || undefined}
-      data-capturing={ui.capture !== null || undefined}
-      style={{ left: frame.x, top: frame.y, width: frame.w, height: frame.h }}
-    >
-      {opening && <Opening />}
-      {(finale || sheetOpen) && (
-        <Sheet
-          finale={finale}
-          onClose={() => {
-            setSheet(false);
-            passing.cheer = null;
-            if (finale) changeGuide({ status: "off", finale: false, left: false });
-            setTimeout(focusApp, 0);
-          }}
-        />
+    <>
+      {(opening || finale || (sheetOpen && world.window === "open")) && (
+        <div className="g-layer" data-nosnap="" data-max={world.maximized || undefined} style={{ left: frame.x, top: frame.y, width: frame.w, height: frame.h }}>
+          {opening ? (
+            <Opening />
+          ) : (
+            <Sheet
+              finale={finale}
+              onClose={() => {
+                setSheet(false);
+                if (finale) changeGuide({ status: "off", finale: false, left: false });
+                setTimeout(focusApp, 0);
+              }}
+            />
+          )}
+        </div>
       )}
-      {scene && !sheetOpen && !finale && !opening && <Card scene={scene} area={frame} pins={pins} seed={seed} />}
-    </div>
+      {scene && !sheetOpen && barShown() && !ui.capture && (
+        <>
+          <Bar scene={scene} />
+          <Pencil ring={scene.ring ?? null} seed={seed} />
+        </>
+      )}
+    </>
   );
+}
+
+/** 钉图永远在最上面，所以会盖住 Kinshoko 自己的窗口。弹出窗口、教程页和红笔圈着的地方要看得清：挡着它们的钉图先隐去，用完就回来。 */
+function makeWay(covered: boolean, ring: Rect | null) {
+  const spots: Rect[] = [];
+  if (inView() && (covered || dialogOpen())) spots.push(frameOf());
+  const own = ring && worldNow.pins.some((pin) => pin.id === worldNow.guide.facts.pinned) && worldNow.guide.step === "pin" && !inView();
+  if (ring && !own) spots.push(grow(ring, 10));
+  const aside = worldNow.pins
+    .filter((pin) => {
+      const box = pinBox(pin);
+      return spots.some((spot) => touch(box, spot));
+    })
+    .map((pin) => pin.id)
+    .join();
+  if (aside !== uiNow.aside) setUi({ aside });
 }

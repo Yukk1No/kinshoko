@@ -44,21 +44,35 @@ function arrow(from: [number, number], to: [number, number], seed: number) {
   };
 }
 
-export function Pencil({ ring, line, seed }: { ring: Rect | null; line: [[number, number], [number, number]] | null; seed: number }) {
+/** 短箭头从屏幕空的那一侧指过来，长度固定。 */
+function pointer(ring: Rect): [[number, number], [number, number]] {
+  const mid: [number, number] = [ring.x + ring.w / 2, ring.y + ring.h / 2];
+  const gap = 16;
+  const reach = 62;
+  const room = { down: innerHeight - ring.y - ring.h, up: ring.y, left: ring.x, right: innerWidth - ring.x - ring.w };
+  if (ring.w > 220 && ring.h < 90 && room.left > 120) return [[ring.x - gap - reach, mid[1] + 26], [ring.x - gap, mid[1]]];
+  if (room.down > 130) return [[mid[0] + 34, ring.y + ring.h + gap + reach], [mid[0] + 2, ring.y + ring.h + gap]];
+  if (room.up > 130) return [[mid[0] - 34, ring.y - gap - reach], [mid[0] - 2, ring.y - gap]];
+  return [[ring.x + ring.w + gap + reach, mid[1] + 26], [ring.x + ring.w + gap, mid[1]]];
+}
+
+export function Pencil({ ring, seed }: { ring: Rect | null; seed: number }) {
   const key = ring && [ring.x, ring.y, ring.w, ring.h].map(Math.round).join();
   // biome-ignore lint: 只随目标的位置和这一笔的种子重画
   const round = useMemo(() => ring && loop(ring, seed), [key, seed]);
-  const point = line && Math.hypot(line[1][0] - line[0][0], line[1][1] - line[0][1]) > 22 ? arrow(line[0], line[1], seed) : null;
+  if (!ring || !round) return null;
+  const [from, to] = pointer(ring);
+  const point = arrow(from, to, 1);
   return (
-    <svg className="g-pencil" aria-hidden="true">
+    <svg className="g-pencil" data-nosnap="" aria-hidden="true">
       <filter id="g-grain" x="-10%" y="-10%" width="120%" height="120%">
         <feTurbulence type="fractalNoise" baseFrequency="0.22" numOctaves="3" seed="4" result="noise" />
         <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.8" />
       </filter>
       <g filter="url(#g-grain)" key={seed}>
-        {point && <path className="g-stroke is-line" pathLength={1} d={point.line} />}
-        {point && <path className="g-stroke is-head" pathLength={1} d={point.head} />}
-        {round && <path className="g-stroke is-ring" pathLength={1} d={round} />}
+        <path className="g-stroke is-ring" pathLength={1} d={round} />
+        <path className="g-stroke is-line" pathLength={1} d={point.line} />
+        <path className="g-stroke is-head" pathLength={1} d={point.head} />
       </g>
     </svg>
   );

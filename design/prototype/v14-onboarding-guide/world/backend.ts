@@ -787,6 +787,7 @@ export function createBackend(desk: Desk) {
     removeSamples,
     createLibrary,
     pinsChanged,
+    settingsChanged: () => desk.send("state-changed", { topics: ["settings-restored"] }),
     download: () => void replies.tagging_download!({}),
   };
 }

@@ -3,7 +3,7 @@ import { Brush, ChevronUp, Moon, RotateCcw, Sun, User, Volume2, Wifi, XSmall } f
 import { useEffect, useState } from "react";
 import { BrandMark } from "../../../../src/ui/BrandMark";
 import { change, useWorld } from "../world/store";
-import { openApp, quitApp, startCapture, tellPin } from "./desk";
+import { openApp, quitApp, restorePin, startCapture, tellPin } from "./desk";
 import { setUi, ui as current, useUi } from "./ui";
 
 export const AppIcon = ({ size }: { size: number }) => (
@@ -97,70 +97,58 @@ function TrayMenu() {
   );
 }
 
-/**
- * 关窗以后右下角的小卡：说明它去了哪里，也能直接打开。正式程序里是 Kinshoko 自己的小窗口，不是系统通知。
- * 教程做到一半、主窗口不在眼前时，它一直在；关掉它，还剩一枚小按钮，不会断了线索。
- */
+/** 关窗以后右下角的小卡：说明它去了哪里，也能直接打开。教程进行中由教程条说，不出这张。 */
 function Toast() {
   const ui = useUi();
-  const world = useWorld();
-  const [away, setAway] = useState(false);
-  const learning = world.guide.status === "on" && !world.guide.finale;
-  const hidden = world.window !== "open" || (ui.front === "paint" && ui.paint === "open");
-  const lost = learning && hidden && world.running && !ui.capture;
   useEffect(() => {
-    if (!lost) return setAway(false);
-    const timer = setTimeout(() => setAway(true), 900);
+    if (!ui.toast) return;
+    const timer = setTimeout(() => setUi({ toast: null }), 30_000);
     return () => clearTimeout(timer);
-  }, [lost]);
-  useEffect(() => {
-    if (!ui.toast || learning) return;
-    const timer = setTimeout(() => setUi({ toast: null }), 12_000);
-    return () => clearTimeout(timer);
-  }, [ui.toast, learning]);
-  const closed = world.window === "closed";
-  if (ui.toast !== "quit" && lost && (away || ui.toast)) {
-    if (ui.toast === "small")
-      return (
-        <button type="button" className="d-toast-pill d-pop" onClick={openApp}>
-          <AppIcon size={22} />
-          接着做教程
-        </button>
-      );
-  } else if (ui.toast !== "stay" && ui.toast !== "quit") return null;
+  }, [ui.toast]);
+  if (!ui.toast) return null;
   const quit = ui.toast === "quit";
   return (
-    <div className="d-toast d-pop" role="status">
+    <div className="d-toast d-pop" role="status" data-up={ui.tray || undefined}>
       <AppIcon size={32} />
       <div>
-        <b>{quit ? "Kinshoko 已退出" : closed ? "Kinshoko 在右下角" : "教程在 Kinshoko 窗口里"}</b>
+        <b>{quit ? "Kinshoko 已退出" : "Kinshoko 在右下角"}</b>
         <p>
           {quit ? (
             "钉图也一起收起了，下次打开还在"
-          ) : closed ? (
+          ) : (
             <>
-              点任务栏的
+              点
               <i className="d-glyph">
                 <ChevronUp size={13} strokeWidth={2} trigger="none" />
               </i>
-              ，再点
-              <i className="d-glyph">
-                <AppIcon size={16} />
-              </i>
-              ，就能打开窗口
+              ，再点它的图标，窗口就回来
             </>
-          ) : (
-            "窗口被挡住了，没有关掉"
           )}
         </p>
         {!quit && (
           <button type="button" className="d-toast-open" onClick={openApp}>
-            {learning ? "打开窗口，接着做" : "打开窗口"}
+            打开窗口
           </button>
         )}
       </div>
-      <button type="button" aria-label="关闭提示" onClick={() => setUi({ toast: learning && !quit ? "small" : null })}>
+      <button type="button" aria-label="关闭提示" onClick={() => setUi({ toast: null })}>
         <XSmall size={15} strokeWidth={1.75} trigger="none" />
+      </button>
+    </div>
+  );
+}
+
+/** 关掉一张钉图以后，能把它放回原处。正式程序现在没有，见 REAL-APP.md。 */
+function ClosedPin() {
+  const ui = useUi();
+  if (!ui.closedPin || ui.toast || ui.capture) return null;
+  const pin = ui.closedPin;
+  return (
+    <div className="d-undo d-pop" role="status" data-up={ui.tray || undefined}>
+      <img src={pin.kind === "capture" ? `/__capture/${pin.imageId}` : `/__thumb/${pin.libraryId}/${pin.imageId}/160`} alt="" draggable={false} />
+      钉图关掉了
+      <button type="button" className="d-toast-open" onClick={restorePin}>
+        放回原处
       </button>
     </div>
   );
@@ -254,6 +242,7 @@ export function Taskbar() {
       )}
       {ui.trayMenu && <TrayMenu />}
       <Toast />
+      <ClosedPin />
     </>
   );
 }

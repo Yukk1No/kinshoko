@@ -1,10 +1,10 @@
-// Windows 选择文件窗口的替身。左边三个位置里放着示例文件；“这台电脑里的图”打开浏览器真正的选择窗口。
-import { ArrowUp, ChevronRight, Download, Folder, Image as Picture, Monitor, Upload, XSmall } from "kubai-icons-react/line";
+// Windows 选择文件窗口的替身。选图时先到“这台电脑”：一个大按钮，打开浏览器真正的选择窗口。原型自带的图放在左下面，写明是自带的。
+import { ArrowUp, ChevronRight, Download, Folder, FolderOpen, Image as Picture, Monitor, XSmall } from "kubai-icons-react/line";
 import { type ChangeEvent, type MouseEvent, useEffect, useRef, useState } from "react";
 import { filesUnder } from "../world/backend";
 import { putOnDisk } from "../world/files";
 import { OLD_LIBRARY, PLACES, USER, useWorld } from "../world/store";
-import { guideOn } from "../guide/flow";
+import { barShown } from "../guide/flow";
 import { focusApp } from "./desk";
 import { type Picker, setUi } from "./ui";
 
@@ -12,15 +12,17 @@ const PICTURES = `${USER}\\Pictures`;
 const places = [
   { path: PICTURES, name: "图片", Icon: Picture },
   { path: PLACES.down, name: "下载", Icon: Download },
-  { path: PLACES.desk, name: "桌面", Icon: Monitor },
+  { path: PLACES.desk, name: "桌面", Icon: Folder },
 ];
+/** 真正的这台电脑：内容由浏览器的选择窗口给。 */
+const MINE = "这台电脑";
 const nameOf = (path: string) => places.find((one) => one.path === path)?.name ?? path.slice(path.lastIndexOf("\\") + 1);
 const foldersIn = (path: string, picking: boolean) => (path === PICTURES ? [PLACES.ref, ...(picking ? [OLD_LIBRARY] : [])] : []);
 
 export function FilePicker({ picker }: { picker: Picker }) {
   useWorld();
   const folder = picker.mode === "folder";
-  const [place, setPlace] = useState<string>(folder ? PICTURES : PLACES.ref);
+  const [place, setPlace] = useState<string>(folder ? PICTURES : MINE);
   const [chosen, setChosen] = useState<string[]>([]);
   const [anchor, setAnchor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,7 +31,8 @@ export function FilePicker({ picker }: { picker: Picker }) {
   const grid = useRef<HTMLDivElement>(null);
   const real = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
-  const files = filesUnder(place);
+  const mine = place === MINE;
+  const files = mine ? [] : filesUnder(place);
   const folders = foldersIn(place, folder);
   const close = (paths: string[] | null) => {
     setUi({ picker: null });
@@ -101,7 +104,7 @@ export function FilePicker({ picker }: { picker: Picker }) {
   };
   const shown = chosen.map(nameOf);
   return (
-    <div className="d-picker-back" data-nosnap="">
+    <div className="d-picker-back" data-nosnap="" data-bar={barShown() || undefined}>
       <div
         ref={root}
         className="d-picker"
@@ -119,7 +122,7 @@ export function FilePicker({ picker }: { picker: Picker }) {
         }}
       >
         <header>
-          <span>{folder ? "选择文件夹" : guideOn() ? "选几张图，按住 Ctrl 可以多选" : "打开"}</span>
+          <span>{folder ? "选择文件夹" : "打开"}</span>
           <button type="button" aria-label="关闭" onClick={() => close(null)}>
             <XSmall size={16} strokeWidth={1.5} trigger="none" />
           </button>
@@ -138,17 +141,17 @@ export function FilePicker({ picker }: { picker: Picker }) {
           </p>
         </div>
         <nav aria-label="位置">
+          <button type="button" data-on={mine || undefined} onClick={() => (folder ? real.current?.click() : go(MINE))}>
+            <Monitor size={16} strokeWidth={1.75} trigger="none" />
+            {folder ? "这台电脑里的文件夹" : MINE}
+          </button>
+          <p>原型自带的图</p>
           {places.map(({ path, name, Icon }) => (
-            <button key={path} type="button" data-on={place === path || (place === PLACES.ref && path === PICTURES) || undefined} onClick={() => go(path)}>
+            <button key={path} type="button" data-on={place === path || (place === PLACES.ref && path === PICTURES) || undefined} onClick={() => go(path === PICTURES && !folder ? PLACES.ref : path)}>
               <Icon size={16} strokeWidth={1.75} trigger="none" />
               {name}
             </button>
           ))}
-          <hr />
-          <button type="button" onClick={() => real.current?.click()}>
-            <Upload size={16} strokeWidth={1.75} trigger="none" />
-            {folder ? "这台电脑里的文件夹" : "这台电脑里的图"}
-          </button>
           <input
             ref={real}
             type="file"
@@ -161,6 +164,15 @@ export function FilePicker({ picker }: { picker: Picker }) {
         </nav>
         {/* biome-ignore lint: 空白处拖框只是选文件的快捷方式，键盘用 Ctrl+A */}
         <div className="d-picker-grid" ref={grid} onMouseDown={startBand}>
+          {mine && (
+            <div className="d-mine" data-refused={refused || undefined}>
+              <FolderOpen size={44} strokeWidth={1.25} trigger="none" aria-hidden="true" />
+              <button type="button" disabled={busy} onClick={() => real.current?.click()}>
+                {busy ? "正在读取" : "选这台电脑里的图"}
+              </button>
+              <p>{refused ? "刚才选的不是图片，换几张试试" : "按住 Ctrl 可以选好几张"}</p>
+            </div>
+          )}
           {folders.map((path) => (
             <button
               key={path}
