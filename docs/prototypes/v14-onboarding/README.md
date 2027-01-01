@@ -17,12 +17,12 @@ npx vite --config design/prototype/v14-onboarding/vite.config.ts
 | --- | --- |
 | `?at=open`、`place`、`gather`、`find`、`save`、`pin`、`snap`、`stay`、`done` | 各步刚开始的样子 |
 | 步骤名加 `-done`，如 `?at=find-done` | 这一步做完的样子（`open`、`place`、`stay`、`done` 没有） |
-| `?at=place-usb`、`gather-mid`、`snap-mid`、`stay-off`、`stay-mid` | 选了移动硬盘、正在导入、框好了还没钉、两个开关都关、正在录截图键 |
+| `?at=place-usb`、`gather-mid`、`snap-mid`、`stay-boot`、`stay-off`、`stay-mid` | 选了移动硬盘、正在导入、框好了还没钉、打开了开机启动、两个开关都关、正在录截图键 |
 | `?at=app`、`app-empty`、`app-settings`、`app-upgraded` | 跳过后（有图库、没图库）、设置里的入口、老用户升级后 |
 | `?at=index`、`?at=pin&single` | 重看时的目录、单看一段 |
 | `?at=close` | 第一次关闭窗口后的桌面 |
 | `&theme=dark`、`&theme=light` | 夜间、日间 |
-| `&boot=off` | “开机启动”改成默认不勾，供比较 |
+| `&boot=on` | 当作原来就开着“开机启动”的老用户 |
 | `&still` | 关掉动画 |
 
 重拍截图：开着上面的服务器，运行 `node design/prototype/v14-onboarding/shots.cjs`。
@@ -64,7 +64,7 @@ npx vite --config design/prototype/v14-onboarding/vite.config.ts
 | 图库位置和名称 | 不定就没法开始，以后移动要花时间 |
 | 自动加标签 | 要下载约 1 GB，必须先说明；不开的话，按标签找图要自己先加标签 |
 | 关闭后留在右下角 | owner 指定。很多人以为关了窗口就是退出，第一次关窗时还会再说明一次 |
-| 开机启动 | owner 指定。开着时只在右下角，不弹出窗口 |
+| 开机启动 | owner 指定。新用户默认关，要画师自己打开；打开后只在右下角，不弹出窗口 |
 | 截图键 | 默认 F1，可能和绘画软件的帮助键重复，当场能换 |
 
 不问：
@@ -77,12 +77,14 @@ npx vite --config design/prototype/v14-onboarding/vite.config.ts
 
 **什么时候生效。** 图库在“图库”那一步点“继续”时就建好，之后跳过，留下的是一座空图库。“常驻”里的选择，点“就这样用”才生效。中途跳过时：关闭窗口后仍留在右下角（和现在一样），开机启动保持关着，截图键还是 F1。
 
+**老用户。** 升级上来的人保留原来的设置。重看“常驻”时，开关显示的是他们现在的设置，不会改成新用户的默认值。
+
 **关掉“留在右下角”意味着什么。** 关闭窗口就退出程序：截图键停用，桌面上的钉图收走（下次打开会回来），订阅检查和后台的自动加标签也停下。
 
 ## 需要 owner 决定
 
-1. **“关闭后留在右下角”要做成设置吗？** 现在的程序关窗后一律留在右下角（ADR-0004），没有这个选项。原型按“可以关掉”设计，需要新增一项设置，并改 ADR-0004。建议做，默认开。
-2. **“开机启动”默认勾上吗？** 原型默认勾上，画师看着演示、点“就这样用”才生效。另一种是默认不勾（`?at=stay&boot=off`），更克制，但多数人会略过。建议默认勾上。
+1. **“关闭后留在右下角”做成设置，默认开，可以吗？** 现在的程序关窗后一律留在右下角（ADR-0004）。原型按“可以关掉”设计，PR #1693 也按这个方向加了设置，默认开。
+2. **“开机启动”默认关（已定）。** 新用户默认关，老用户保留原来的设置，和 PR #1693 一致。
 3. **自动加标签默认打开吗？** 打开就会下载约 1 GB。建议默认开，页面上写明大小；流量紧张的人可以关。
 4. **插画用谁的？** 现在全部用 David Revoy 的作品（CC BY 4.0，可以商用，要署名，末页已署名）。正式发布可以继续用，也可以请画师专门画一张，只要对方能给出线稿、明暗、铺色、完成四层。全部插画约 1.9 MB。
 5. **示例图要不要留给画师？** 原型的说法是“只在教程里用”，不进画师的图库。只用示例图走完的人，最后看到的是自己的空图库。
@@ -110,11 +112,11 @@ npx vite --config design/prototype/v14-onboarding/vite.config.ts
 - 练习用的是示例图，不是画师的图库。后端现在要求真的做成才算完成，需要接受“在教程里做成”也算，或者只记看过。
 - 目录里六段可以单独重看，重看不应把已完成的进度改回去。
 
-后端还缺：各个盘的剩余空间和是否移动硬盘、关窗行为的设置、示例图随程序打包、找到 Eagle 资料库并给出张数。
+后端还缺：各个盘的剩余空间和是否移动硬盘、示例图随程序打包、找到 Eagle 资料库并给出张数。关窗行为的设置在 PR #1693 里。
 
 ## 截图
 
-都在 [`shots/`](shots/)，2x，WebP。主线 1280×800，是主窗口的默认大小。
+都在 [`shots/`](shots/)，中文界面，一幕一张，按步骤编号，以日间为主。2x，WebP，没有缩小或拼图。主线 1280×800，是主窗口的默认大小。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -125,14 +127,14 @@ npx vite --config design/prototype/v14-onboarding/vite.config.ts
 | [09-save](shots/09-save.webp)、[10-save-done](shots/10-save-done.webp) | 存为智能文件夹，存好 |
 | [11-pin](shots/11-pin.webp)、[12-pin-done](shots/12-pin-done.webp) | 钉图，钉住后 |
 | [13-snap](shots/13-snap.webp)、[14-snap-frame](shots/14-snap-frame.webp)、[15-snap-done](shots/15-snap-done.webp) | 截图，框好了，钉住后 |
-| [16-stay](shots/16-stay.webp)、[17-stay-off](shots/17-stay-off.webp)、[18-stay-record-key](shots/18-stay-record-key.webp) | 常驻，两个开关都关，正在换截图键 |
+| [16-stay](shots/16-stay.webp)、[16b-stay-boot-on](shots/16b-stay-boot-on.webp)、[17-stay-off](shots/17-stay-off.webp)、[18-stay-record-key](shots/18-stay-record-key.webp) | 常驻（新用户默认：开机启动关），打开了开机启动，两个开关都关，正在换截图键 |
 | [19-done](shots/19-done.webp) | 画完了 |
 | [20-skipped](shots/20-skipped.webp)、[21-skipped-no-library](shots/21-skipped-no-library.webp) | 跳过后，有图库和没图库 |
 | [22-settings](shots/22-settings.webp) | 重看的入口，和“关闭后留在右下角” |
 | [23-again-index](shots/23-again-index.webp)、[24-again-chapter](shots/24-again-chapter.webp) | 重看时的目录，单看一段 |
 | [25-upgraded](shots/25-upgraded.webp) | 老用户升级后的提示 |
 | [26-first-close](shots/26-first-close.webp) | 第一次关闭窗口 |
-| [30-dark-open](shots/30-dark-open.webp)、[31-dark-find](shots/31-dark-find.webp)、[32-dark-stay](shots/32-dark-stay.webp)、[33-dark-done](shots/33-dark-done.webp) | 夜间 |
+| [30-dark-open](shots/30-dark-open.webp)、[31-dark-find](shots/31-dark-find.webp)、[32-dark-stay](shots/32-dark-stay.webp) | 夜间 |
 | [40-small-open](shots/40-small-open.webp)、[41-small-place](shots/41-small-place.webp)、[42-small-find](shots/42-small-find.webp)、[43-small-stay](shots/43-small-stay.webp) | 最小窗口 640×480 |
 | [50-motion-painting](shots/50-motion-painting.webp)、[51-motion-demo](shots/51-motion-demo.webp) | 动画中的两刻：上色到一半，看演示 |
 
@@ -153,5 +155,5 @@ npx vite --config design/prototype/v14-onboarding/vite.config.ts
 - 没在 Windows 上看过。接入后要在真机上确认：真的钉图和截图窗口盖住教程窗口时怎么配合，开机后只出现图标，右下角图标被系统收进箭头里时的样子，高缩放下的清晰度。
 - 没请画师试过。“大约两分钟”“每段不到半分钟”是按步骤估的。
 - 没用读屏软件试过，只确认了键盘能走、系统关掉动画时能走完。
-- 夜间只拍了四幕，最小窗口也只拍了四幕，其余的幕只看过一部分。
+- 夜间只拍了三幕，最小窗口也只拍了四幕，其余的幕只看过一部分。
 - 没有英文文案。

@@ -12,7 +12,7 @@ import { instant, pause } from "./motion";
 import { PaintApp } from "./PaintApp";
 import { Painting } from "./Painting";
 import { DonePanel, GatherPanel, IndexPanel, OpenPanel, PlacePanel, StayPanel } from "./panels";
-import { artUrl, LINE, PART, SAMPLES, stageOf, type Guide as State, type Sample, type Settings, type Step } from "./state";
+import { artUrl, LINE, PART, SAMPLES, SCENE, stageOf, type Guide as State, type Sample, type Settings, type Step } from "./state";
 import { Monitor, StayLens, type StayMoment } from "./Stay";
 import { Talk } from "./Talk";
 import { T } from "./text";
@@ -323,7 +323,7 @@ export function Guide({
   // biome-ignore lint: 只在走到这一步时自动演一次
   useEffect(() => {
     if (step !== "stay") return;
-    const timer = setTimeout(() => void act("close", guide.settings), instant() ? 0 : 1000);
+    const timer = setTimeout(() => void act(SCENE === "stay-boot" ? "boot" : "close", guide.settings), instant() ? 0 : 1000);
     return () => clearTimeout(timer);
   }, [step]);
 

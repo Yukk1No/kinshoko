@@ -93,7 +93,7 @@ export const T = {
     closeOff: "关闭就退出，F1 和钉图一起停用",
     boot: "开机启动",
     bootOn: "只在右下角待着，不弹出窗口",
-    bootOff: "要用时，自己打开 Kinshoko",
+    bootOff: "打开后，一开机就能截图",
     key: "截图键",
     keyHint: "和绘画软件重复时，换一个",
     record: "按下新的组合键…",

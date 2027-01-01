@@ -57,6 +57,9 @@ const scene = params.get("at") ?? "open";
 const [name, state = ""] = scene.split("-");
 export const SCENE = scene;
 
+/** 新用户开机启动默认关（与 PR #1693 一致）；老用户升级上来保留原来的设置，这里当作原来开着。 */
+const KEPT: Settings = { boot: params.get("boot") === "on" || state === "upgraded", stay: true, key: "F1", tags: true };
+
 export function firstGuide(): Guide {
   const step = ([...LINE, "index", "app", "close"] as string[]).includes(name) ? (name as Step) : "open";
   return {
@@ -64,16 +67,10 @@ export function firstGuide(): Guide {
     phase: state === "done" ? "done" : state === "mid" ? "mid" : "todo",
     place: state === "usb" ? "usb" : "data",
     name: "我的参考",
-    settings: {
-      // 教程里默认打开、走完这一步才生效；跳过就保持关着。
-      boot: params.get("boot") !== "off" && state !== "off",
-      stay: state !== "off",
-      key: "F1",
-      tags: true,
-    },
+    settings: { ...KEPT, boot: KEPT.boot || state === "boot", stay: state !== "off" },
     single: params.has("single"),
     imported: !["empty", "new"].includes(state),
-    applied: { boot: state === "settings", stay: true, key: "F1", tags: true },
+    applied: KEPT,
     again: step === "index" || params.has("single"),
     library: step === "app" || step === "close" ? state !== "empty" : LINE.indexOf(step as "open") > 1 || step === "index",
     notice: step !== "app" ? null : state === "upgraded" ? "upgraded" : state === "settings" ? null : "skipped",
