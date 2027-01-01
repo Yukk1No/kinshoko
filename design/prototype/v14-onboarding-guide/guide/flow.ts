@@ -152,7 +152,8 @@ export function resume() {
   const { done, step, facts } = world.guide;
   const next = [...STEPS.slice(STEPS.indexOf(step)), ...STEPS].find((one) => !done.includes(one));
   passing.note = { text: "接着上次的做", kind: "back", until: null };
-  start(next ?? "add", { passed: [], facts: { picked: facts.picked } });
+  const pinned = world.pins.some((one) => one.id === facts.pinned);
+  start(next ?? "add", { passed: [], facts: pinned ? facts : { picked: facts.picked } });
 }
 function pressEscape() {
   const win = appWindow();
@@ -195,6 +196,7 @@ signals.saw = (what, id) => {
   } else if (what === "moved") {
     if (facts.pinned) fact({ moved: true });
   } else if (what === "closedPin") {
+    passing.note = null;
     if (guideOn() && step === "pin" && facts.pinned === id) {
       fact({ pinned: undefined, moved: false });
       passing.oops = "刚才把钉图关掉了";
@@ -409,6 +411,7 @@ function stay(): Scene {
   return elsewhere() ?? { id: "stay", say: "点 × 把图库关掉试试", more: "它收到右下角，钉图和截图照常能用", ring: ringOf(seen(".k-win-btn[aria-label='关闭']")) };
 }
 
+let oopsAt: { text: string; id: string } | null = null;
 const flows: Record<StepId, () => Scene> = { add, find, pin, shot, stay };
 /** 现在该说的话；不在教程里时没有。 */
 export function look(): Scene | null {
@@ -460,7 +463,13 @@ export function look(): Scene | null {
     if (passing.note.until === scene.id) Object.assign(out, { note: passing.note.text, noteKind: passing.note.kind });
     else passing.note = null;
   }
-  if (passing.oops) out.oops = passing.oops;
+  // 走错的那句只跟着当时那一幕，换了画面就收走。
+  if (passing.oops) {
+    if (oopsAt?.text !== passing.oops) oopsAt = { text: passing.oops, id: scene.id };
+    if (oopsAt.id === scene.id) out.oops = passing.oops;
+    else passing.oops = null;
+  }
+  if (!passing.oops) oopsAt = null;
   return out;
 }
 onBar(barShown);

@@ -240,7 +240,10 @@ export function openApp() {
   signals.saw("opened");
 }
 export const focusApp = () => {
-  if (world.window === "open") appWindow()?.focus();
+  if (world.window === "open") return appWindow()?.focus();
+  // 图库收着时键盘回到桌面，不留在已经藏起的截图窗口里，不然 Esc 关不掉钉图。
+  (document.activeElement as HTMLElement | null)?.blur();
+  window.focus();
 };
 /** 藏起来的时候把查找条件清掉、调色盘收好：正式程序重开窗口也是从全部图片开始。 */
 function tidy() {
