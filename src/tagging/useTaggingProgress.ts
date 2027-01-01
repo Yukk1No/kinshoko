@@ -54,7 +54,7 @@ export const taggingSettled = (status: TaggingSnapshot | null) => status?.state 
 export function useTaggingProgress(status: TaggingSnapshot | null): TaggingProgress {
   const { remaining } = useTaggingMemory();
   const samples = useRef<number[]>([]);
-  const last = useRef<{ done: number; at: number } | null>(null);
+  const last = useRef<{ done: number; tagged: number; at: number } | null>(null);
   const wave = useRef<string | null>(null);
   const [{ eta, of }, setEstimate] = useState<Omit<TaggingProgress, "remaining">>({ eta: null, of: null });
   useEffect(() => {
@@ -65,6 +65,9 @@ export function useTaggingProgress(status: TaggingSnapshot | null): TaggingProgr
       last.current = null;
     }
     if (id !== null) wave.current = id;
+    // 最后一张打完后直接进入空闲，没有下一条“打标中”：在这里记下它的用时，只有一张图的一轮也能记得速度。
+    if (status.state === "idle" && status.device === "cpu" && last.current && status.tagged > last.current.tagged)
+      writeSpeed(status.model, mean([...samples.current, performance.now() - last.current.at]));
     if (["paused", "yieldedToFullScreen", "starting", "preparing"].includes(status.state) || taggingGap(status)) {
       last.current = null;
       if (taggingGap(status)) setEstimate({ eta: null, of: status });
@@ -84,7 +87,7 @@ export function useTaggingProgress(status: TaggingSnapshot | null): TaggingProgr
       samples.current = [...samples.current, each].slice(-SAMPLES);
       if (status.device === "cpu") writeSpeed(status.model, mean(samples.current));
     }
-    last.current = { done: status.done, at: now };
+    last.current = { done: status.done, tagged: status.tagged, at: now };
     const known = samples.current;
     const each =
       known.length >= MIN_SAMPLES[status.device]

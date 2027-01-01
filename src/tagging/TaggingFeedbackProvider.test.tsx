@@ -399,6 +399,24 @@ describe("没有用显卡、要等很久时说一声", () => {
     await waitFor(() => expect(estimates()).toEqual(["自动标签还需约 1 小时"]));
   });
 
+  it("上一轮只有一张图也记得速度；那张没打上时不记", async () => {
+    clock();
+    backend(idle);
+    mount();
+    await settled();
+    const ended = (tagged: number) => ({ ...idle, device: "cpu", tagged }) as TaggingSnapshot;
+    await push(snap(cpu(0, 1), wave("bad", false, 0, 0)));
+    now += 1_000;
+    await push(snap(ended(0), wave("bad", false, 0)));
+    expect(localStorage.getItem("kinshoko.tagging.cpuSpeed")).toBeNull();
+    await push(snap(cpu(0, 1), wave("one", false, 0, 0)));
+    now += 48_000;
+    await push(snap(ended(1), wave("one", false, 1)));
+    await push(snap(ended(1), null));
+    await push(snap(cpu(0, 57), wave("many", false, 0, 0)));
+    await waitFor(() => expect(estimates()).toEqual(["自动标签还需约 46 分钟"]));
+  });
+
   it("还在收图时不说，数清之后按最后的张数说", async () => {
     clock();
     backend(idle);
