@@ -12,7 +12,7 @@ export default {
   safeMode: {
     on: "安全模式：开启",
     off: "安全模式：关闭",
-    tipOn: "安全模式：开，成人图已封印",
+    tipOn: "安全模式：开\n已隐藏范围内的图，未分级的照常显示",
     tipOff: "安全模式：关",
     toggleFailed: "无法切换安全模式：{{error}}",
   },
