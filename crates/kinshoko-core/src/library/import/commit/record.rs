@@ -192,7 +192,13 @@ pub(super) fn write_record(
             > 0;
         None
     };
-    let destination = r.subfolders.resolve(tx, &r.destination, &r.subfolder)?;
+    // 回收站里的图不进文件夹，也就不为它建子文件夹。
+    let subfolder: &[String] = if was_duplicate && in_trash(tx, image_id)? {
+        &[]
+    } else {
+        &r.subfolder
+    };
+    let destination = r.subfolders.resolve(tx, &r.destination, subfolder)?;
     let folder = destination.folder_id.as_deref();
     let folder_before = match folder {
         Some(folder) if r.placement.is_some() => placement::in_folder(tx, folder, image_id)?,

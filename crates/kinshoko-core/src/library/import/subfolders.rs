@@ -299,6 +299,18 @@ mod tests {
         assert_eq!(s.library.sidebar().unwrap().all, 1);
     }
 
+    #[test]
+    fn a_duplicate_in_the_trash_creates_no_subfolder() {
+        let s = Setup::new();
+        let image = s.png("参考/人物/a.png", 1);
+        let report = s.run(vec![image], None, Vec::new());
+        let id = report.items[0].outcome.image_id().unwrap().to_owned();
+        let delete = [crate::library::ImageEdit::Delete];
+        s.library.edit(&[id], &delete).unwrap();
+        assert!(!s.import(&["参考"], None).subfolders);
+        assert_eq!(s.tree(), "");
+    }
+
     /// 回执里的“重新导入”只带失败的文件，它们仍回到自己的子文件夹。
     #[test]
     fn retrying_a_failed_file_puts_it_in_its_subfolder() {
