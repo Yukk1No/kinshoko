@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, it, expect, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { setMedia } from "./test/platform";
@@ -10,6 +10,7 @@ import { smartFoldersMirror } from "./state/smartFolders";
 import { status, account } from "./subscriptions/subscriptions.fixtures";
 import "./test/subscriptionsPage";
 import type { Artist } from "./bindings/Artist";
+import type { Feed } from "./bindings/Feed";
 import type { ImageDetail } from "./bindings/ImageDetail";
 
 beforeEach(() => {
@@ -518,3 +519,48 @@ it.each(["all", "other library", "deleted", "safe mode"])(
     await waitFor(() => expect(lastQuery(fake).scope).toEqual(expected));
   },
 );
+
+it("图库里取消收藏时打开“我的收藏”，公开列表晚到，从卡片再取消并撤销仍是非公开", async () => {
+  const fake = start();
+  const saved = work("42", { bookmarked: true });
+  fake.on("subscription_work", saved);
+  fake.on("subscription_collected", []);
+  const writes = () => fake.calls("subscription_set_bookmark").map(({ args }) => args);
+  const removed = Promise.withResolvers<null>();
+  fake.on("subscription_set_bookmark", () => removed.promise);
+  const page = Promise.withResolvers<{ works: (typeof saved)[]; next: null }>();
+  // 本地缓存的第一页马上返回，只卡住联网那次。
+  fake.on("subscription_browse", ({ feed, cacheOnly }) =>
+    feed.kind === "bookmarks" && !cacheOnly ? page.promise : { works: [], next: null },
+  );
+  await select(target.id);
+  fireEvent.click(await screen.findByRole("button", { name: "在 pixiv 收藏" }));
+  fireEvent.click(await screen.findByRole("button", { name: "取消 pixiv 收藏" }));
+  await waitFor(() => expect(writes()).toHaveLength(1));
+
+  fireEvent.click(screen.getByRole("button", { name: "订阅" }));
+  fireEvent.click(
+    within(await screen.findByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name: "我的收藏" }),
+  );
+  await waitFor(() =>
+    expect(
+      fake.calls("subscription_browse").some(({ args }) => (args.feed as Feed).kind === "bookmarks" && !args.cacheOnly),
+    ).toBe(true),
+  );
+  await act(async () => removed.resolve(null));
+  fake.on("subscription_set_bookmark", null);
+  fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+  await screen.findByText("已在 pixiv 非公开收藏");
+
+  await act(async () => page.resolve({ works: [saved], next: null }));
+  fireEvent.click(await screen.findByRole("button", { name: "取消 pixiv 收藏“作品42”" }));
+  await waitFor(() => expect(writes()).toHaveLength(3));
+  fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+  await waitFor(() => expect(writes()).toHaveLength(4));
+  expect(writes()).toEqual([
+    { illustId: "42", on: false, private: false, ownerUserId: "1" },
+    { illustId: "42", on: true, private: true, ownerUserId: "1" },
+    { illustId: "42", on: false, private: expect.any(Boolean), ownerUserId: "1" },
+    { illustId: "42", on: true, private: true, ownerUserId: "1" },
+  ]);
+});

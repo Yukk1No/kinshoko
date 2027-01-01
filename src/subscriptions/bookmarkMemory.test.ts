@@ -32,20 +32,20 @@ it("preserves pending unbookmark undo until a later lookup confirms a new bookma
   const lookup = result.current.beginRead();
   const token = Symbol();
   const { pendingBookmarks, undo } = result.current;
-  pendingBookmarks!.add(item.id);
-  undo!.set(item.id, token);
+  pendingBookmarks.add(item.id);
+  undo.set(item.id, token);
   act(() => {
     lookup(item);
   });
-  expect(undo!.get(item.id)).toBe(token);
+  expect(undo.get(item.id)).toBe(token);
 
   act(() => {
     result.current.remember(item, false);
-    pendingBookmarks!.delete(item.id);
+    pendingBookmarks.delete(item.id);
   });
-  expect(undo!.get(item.id)).toBe(token);
+  expect(undo.get(item.id)).toBe(token);
   act(() => {
     result.current.beginRead()(item);
   });
-  expect(undo!.has(item.id)).toBe(false);
+  expect(undo.has(item.id)).toBe(false);
 });

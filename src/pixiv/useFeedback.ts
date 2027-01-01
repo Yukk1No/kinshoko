@@ -43,12 +43,10 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
   const toast = useOptionalToast();
   // 改成了的收藏也记进会话记忆，图库的详情面板据此显示心形。
   const memory = useContext(BookmarkMemory);
-  const pendingBookmarks = memory?.pendingBookmarks;
   const remember = memory?.remember;
   const session = memory?.writeSession;
   const local = useBookmarkSession();
-  const visibility = memory?.visibility ?? local.visibility;
-  const undo = memory?.undo ?? local.undo;
+  const { visibility, undo, pendingBookmarks, listOrder } = memory ?? local;
   const [bookmarks, setBookmarks] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [follows, setFollows] = useState<ReadonlyMap<string, boolean>>(new Map());
   /** 读回来的作品里带着的关注状态，画师页顶上的“关注”用它。 */
@@ -78,21 +76,20 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
   }, []);
 
   // 收藏状态与可见性共用序号：写入中、写成前发出的读取、比已接纳的页更早的读取都不能覆盖结果。
-  const sequence = useRef(0);
-  const lastChange = useRef(new Map<string, number>());
-  const reads = useRef(new Set<number>());
+  // 序号记在登录会话里，不记在这个入口里：图库里的写入也要拦住订阅页更早发出的列表。
   const beginBookmarkRead = useCallback(() => {
-    const read = ++sequence.current;
-    reads.current.add(read);
+    const { lastChange, reads } = listOrder;
+    const read = ++listOrder.sequence;
+    reads.add(read);
     const finish = () => {
-      if (reads.current.delete(read) && !reads.current.size) lastChange.current.clear();
+      if (reads.delete(read) && !reads.size) lastChange.clear();
     };
     const accept = (works: readonly PixivWork[], isPrivate?: boolean) => {
       const updates = new Map<string, boolean>();
       for (const work of works) {
-        const last = lastChange.current.get(work.id);
-        if (read <= (last ?? 0) || writing.current.has(`w:${work.id}`)) continue;
-        lastChange.current.set(work.id, read);
+        const last = lastChange.get(work.id);
+        if (read <= (last ?? 0) || pendingBookmarks.has(work.id)) continue;
+        lastChange.set(work.id, read);
         if (work.bookmarked) {
           undo.delete(work.id);
           if (isPrivate !== undefined) visibility.current.set(work.id, isPrivate);
@@ -113,7 +110,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
     };
     return Object.assign(
       (works: readonly PixivWork[], isPrivate?: boolean) => {
-        if (!reads.current.has(read)) return;
+        if (!reads.has(read)) return;
         try {
           accept(works, isPrivate);
         } finally {
@@ -122,7 +119,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
       },
       { finish },
     );
-  }, [undo, visibility]);
+  }, [undo, visibility, pendingBookmarks, listOrder]);
   const bookmarked = useCallback((work: PixivWork) => bookmarks.get(work.id) ?? work.bookmarked, [bookmarks]);
   /** 关注了没有；还不知道时为空。 */
   const followed = useCallback(
@@ -142,8 +139,8 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
       }
       if (session && !session.current()) return false;
       const key = `w:${work.id}`;
-      if (pendingBookmarks?.has(work.id) || !begin(key)) return false;
-      pendingBookmarks?.add(work.id);
+      if (pendingBookmarks.has(work.id) || !begin(key)) return false;
+      pendingBookmarks.add(work.id);
       // 在发出写入前就让旧撤销失效，包含从另一张图或另一个入口发起的写入。
       if (options.undo) undo.set(work.id, options.undo);
       else undo.delete(work.id);
@@ -154,7 +151,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
         await subscriptionSetBookmark(work.id, on, isPrivate, session?.ownerUserId);
         if (on) visibility.current.set(work.id, isPrivate);
         else visibility.current.delete(work.id);
-        if (reads.current.size) lastChange.current.set(work.id, ++sequence.current);
+        if (listOrder.reads.size) listOrder.lastChange.set(work.id, ++listOrder.sequence);
         remember?.(work, on);
         return true;
       } catch (error) {
@@ -164,11 +161,11 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
           toast?.error(t(on ? "browse.bookmarkFailed" : "browse.unbookmarkFailed", { error: errorText(error) }));
         return false;
       } finally {
-        pendingBookmarks?.delete(work.id);
+        pendingBookmarks.delete(work.id);
         end(key);
       }
     },
-    [t, begin, end, bookmarks, toast, expired, remember, pendingBookmarks, visibility, undo, session],
+    [t, begin, end, bookmarks, toast, expired, remember, pendingBookmarks, listOrder, visibility, undo, session],
   );
 
   /** 轻提示上的“订阅”晚些才点：用那时的订阅名单。 */

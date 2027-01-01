@@ -491,3 +491,69 @@ it("consumes each bookmark read once, including abandoned reads", async () => {
   act(() => abandoned([item]));
   expect(result.current.bookmarked(item)).toBe(true);
 });
+
+describe("图库详情与订阅页共用一次登录里的收藏读写顺序", () => {
+  const shared = () =>
+    renderHook(() => ({ detail: useFeedback(), page: useFeedback() }), {
+      wrapper: ({ children }) => (
+        <ToastProvider>
+          <BookmarkMemory value={useBookmarkMemory("1", "1", false, 1)}>{children}</BookmarkMemory>
+        </ToastProvider>
+      ),
+    }).result;
+  const undoLast = async (count: number) => {
+    fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(count));
+    return db.fake.calls("subscription_set_bookmark")[count - 1].args;
+  };
+
+  it("另一个入口取消前、取消时发出的公开列表晚到，再次撤销仍是非公开", async () => {
+    setup(null);
+    const item = work("42", { bookmarked: true });
+    const result = shared();
+    const before = result.current.page.beginBookmarkRead();
+    let during!: typeof before;
+    await act(async () => {
+      const removing = result.current.detail.unbookmark(item);
+      during = result.current.page.beginBookmarkRead();
+      await removing;
+    });
+    expect((await undoLast(2)).private).toBe(true);
+    await waitFor(() => expect(result.current.detail.bookmarkPending(item.id)).toBe(false));
+    act(() => {
+      before([item], false);
+      during([item], false);
+    });
+    await act(async () => {
+      await result.current.page.unbookmark(item);
+    });
+    expect(await undoLast(4)).toMatchObject({ illustId: "42", on: true, private: true });
+  });
+
+  it("另一个入口正在取消时返回的公开列表，不清掉撤销，也不改可见性", async () => {
+    setup(null);
+    const item = work("42", { bookmarked: true });
+    const result = shared();
+    await act(async () => {
+      const read = result.current.page.beginBookmarkRead();
+      const removing = result.current.detail.unbookmark(item);
+      read([item], false);
+      await removing;
+    });
+    expect(await undoLast(2)).toMatchObject({ illustId: "42", on: true, private: true });
+  });
+
+  it("写成之后才发出的公开列表照样算数，撤销恢复成公开", async () => {
+    setup(null);
+    const item = work("42", { bookmarked: true });
+    const result = shared();
+    await act(async () => {
+      await result.current.detail.setBookmark(item, true, { private: true });
+    });
+    act(() => result.current.page.beginBookmarkRead()([item], false));
+    await act(async () => {
+      await result.current.detail.unbookmark(item);
+    });
+    expect(await undoLast(3)).toMatchObject({ illustId: "42", on: true, private: false });
+  });
+});
