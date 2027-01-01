@@ -82,6 +82,21 @@ describe("参考组页：移出一张", () => {
   });
 });
 
+it("撤销还没回来又移出一张：旧撤销失败只报错，新那张仍能撤销", async () => {
+  desk.members = [member("m1"), member("m2")];
+  await show();
+  await pressed("移出 第 1 张（主库）");
+  let fail!: (error: unknown) => void;
+  ipc.undoPrune.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+  await press(await screen.findByRole("button", { name: "撤销" }));
+  ipc.removeMember.mockResolvedValueOnce("t3");
+  await pressed("移出 第 2 张（主库）");
+  await act(async () => fail({ code: "io", message: "写不进" }));
+  expect(ipc.forgetPrune).not.toHaveBeenCalledWith("t3");
+  await press(screen.getByRole("button", { name: "撤销" }));
+  expect(ipc.undoPrune).toHaveBeenLastCalledWith("t3");
+});
+
 describe("参考组页：钉住不在桌面上的一张", () => {
   it("焦点到不在桌面上的下一张；最后一张钉住、托盘消失时到桌面上那块的同一张", async () => {
     desk.members = [member("m1"), closed("m2"), closed("m3")];

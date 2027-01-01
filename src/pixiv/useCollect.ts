@@ -227,6 +227,9 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
           if (report.skipped) result.collect = { kind: "failed", reason: t("browse.animationSkipped") };
           else if (report.failed) {
             result.collect = { kind: "failed", reason: t("browse.collectPartly", { count: report.failed }) };
+          } else if (!report.collected && report.already > 0 && !result.bookmark) {
+            // 选的页都已在图库里：没有新收，批量汇总算跳过。
+            return null;
           } else result.collect = { kind: "done" };
           if (options.from && !report.skipped && report.collected > 0) flyToLibrary(options.from);
         } catch (error) {

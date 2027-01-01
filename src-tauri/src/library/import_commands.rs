@@ -119,10 +119,7 @@ pub(super) async fn pick_folder<R: Runtime>(
     window: tauri::Window<R>,
 ) -> Result<Option<PathBuf>, CommandError> {
     blocking::command(move || {
-        let dialog = window.dialog().file();
-        #[cfg(any(windows, target_os = "macos"))]
-        let dialog = dialog.set_parent(&window);
-        Ok(dialog
+        Ok(file_dialog(&window)
             .blocking_pick_folder()
             .and_then(|p| p.into_path().ok()))
     })
@@ -131,12 +128,10 @@ pub(super) async fn pick_folder<R: Runtime>(
 
 #[tauri::command]
 pub(super) async fn pick_files<R: Runtime>(
-    app: AppHandle<R>,
+    window: tauri::Window<R>,
 ) -> Result<Vec<PathBuf>, CommandError> {
     blocking::command(move || {
-        Ok(app
-            .dialog()
-            .file()
+        Ok(file_dialog(&window)
             .add_filter(
                 text(Text::FilterImages),
                 &["jpg", "jpeg", "png", "webp", "gif"],

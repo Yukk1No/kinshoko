@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use crate::file_dialog::file_dialog;
 use kinshoko_core::diagnostics::{LogEvent, PauseReason};
 use kinshoko_core::library::LibraryEvent;
 use kinshoko_core::tagging::{
@@ -23,7 +24,6 @@ use kinshoko_core::tagging::{
 };
 use kinshoko_core::{AppSettings, Library};
 use tauri::{AppHandle, Manager, Runtime, State};
-use tauri_plugin_dialog::DialogExt as _;
 
 use crate::shell::ShellState;
 use crate::sync::lock;
@@ -346,11 +346,9 @@ pub async fn tagging_set_device(
 
 /// 选择要导入的模型包（zip）；取消时为 `null`。
 #[tauri::command]
-pub async fn tagging_pick_package(app: AppHandle) -> Result<Option<PathBuf>, CommandError> {
+pub async fn tagging_pick_package(window: tauri::Window) -> Result<Option<PathBuf>, CommandError> {
     command(move || {
-        Ok(app
-            .dialog()
-            .file()
+        Ok(file_dialog(&window)
             .add_filter(text(Text::FilterModelPackage), &["zip"])
             .blocking_pick_file()
             .and_then(|p| p.into_path().ok()))

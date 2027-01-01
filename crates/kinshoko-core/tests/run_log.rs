@@ -761,3 +761,54 @@ fn exhausted_roll_numbers_do_not_consume_the_rate_limit() {
     log.record(failure);
     assert_eq!(lines(&path)[0]["count"], 1);
 }
+
+#[test]
+fn a_failed_export_keeps_the_report_it_would_have_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = open(dir.path(), &TestClock::at(OCT_21_AFTERNOON));
+    let to = dir.path().join("report.zip");
+    std::fs::write(&to, b"prior").unwrap();
+    std::fs::create_dir(dir.path().join("run-2026-10-21.jsonl")).unwrap();
+    assert!(log.export(&to, "report").is_err());
+    assert_eq!(std::fs::read(&to).unwrap(), b"prior");
+    assert_eq!(files(dir.path()), ["report.zip", "run-2026-10-21.jsonl"]);
+}
+
+#[test]
+fn an_export_leaves_out_days_past_the_week_even_while_logging_is_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = TestClock::at(OCT_21_AFTERNOON);
+    let log = open(dir.path(), &clock);
+    log.record(LogEvent::CaptureStarted);
+    log.set_enabled(false);
+    let to = dir.path().join("report.zip");
+    clock.advance(6 * DAY_MS);
+    log.export(&to, "report").unwrap();
+    assert!(unzip_logs(&to).contains("captureStarted"));
+    clock.advance(DAY_MS);
+    log.export(&to, "report").unwrap();
+    assert!(!unzip_logs(&to).contains("captureStarted"));
+}
+
+#[test]
+fn clearing_removes_the_old_usage_log_even_while_logging_is_off() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["usage.jsonl", "usage.1.jsonl", "notes.txt"] {
+        std::fs::write(dir.path().join(name), b"old").unwrap();
+    }
+    let clock = TestClock::at(OCT_21_AFTERNOON);
+    RunLog::open(dir.path(), false, std::sync::Arc::new(clock))
+        .clear()
+        .unwrap();
+    assert_eq!(files(dir.path()), ["notes.txt"]);
+}
+
+/// 保存失败的原因会显示给画师，还可能被贴进反馈里，不能带上临时文件的路径。
+#[test]
+fn a_failed_export_names_the_cause_without_a_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = open(dir.path(), &TestClock::at(OCT_21_AFTERNOON));
+    let to = dir.path().join("missing").join("report.zip");
+    let cause = std::fs::File::create(&to).unwrap_err().to_string();
+    assert_eq!(log.export(&to, "report").unwrap_err().to_string(), cause);
+}

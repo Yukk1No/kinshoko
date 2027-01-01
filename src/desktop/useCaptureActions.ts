@@ -105,8 +105,8 @@ export function useCaptureActions(entries: readonly CaptureEntry[] | null, focus
     show();
   };
 
-  /** 删除这些截图。返回是否删成（失败时多选保持原样）。 */
-  const remove = async (ids: readonly string[]): Promise<boolean> => {
+  /** 删除这些截图。返回实际删掉的那些；失败时为空，多选保持原样。 */
+  const remove = async (ids: readonly string[]): Promise<readonly string[] | null> => {
     const order = entries?.map((entry) => entry.id) ?? [];
     const gone = new Set(ids);
     const next = neighbourAfter(order, gone);
@@ -114,10 +114,10 @@ export function useCaptureActions(entries: readonly CaptureEntry[] | null, focus
       const receipt = await deleteCaptures([...ids]);
       focusAfter(next ? tileOpen(next) : emptyStart);
       offerUndo(receipt, gone, receipt.count === 1 ? t("deleted") : t("deletedCount", { count: receipt.count }));
-      return true;
+      return receipt.removedIds;
     } catch (error) {
       failed(error);
-      return false;
+      return null;
     }
   };
 

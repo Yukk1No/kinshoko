@@ -524,6 +524,33 @@ describe("多选悬浮栏（#180）", () => {
   });
 });
 
+it("写入发出后换了选择：上一批失败仍报告，新选的不清掉", async () => {
+  backend();
+  let fail!: (error: unknown) => void;
+  fake.on("edit", () => new Promise<never>((_, reject) => (fail = reject)));
+  const onClear = vi.fn();
+  const onError = vi.fn();
+  const bar = (ids: string[]) => (
+    <Bar
+      libraryId="L1"
+      scope={{ kind: "all" }}
+      ids={ids}
+      onClear={onClear}
+      reloadKey={0}
+      onError={onError}
+      left={0}
+      onWidth={() => {}}
+    />
+  );
+  const { rerender } = render(bar(["a", "b"]));
+  fireEvent.click(screen.getByRole("button", { name: /移到回收站/ }));
+  await waitFor(() => expect(fake.calls("edit")).toHaveLength(1));
+  rerender(bar(["c", "d"]));
+  await act(async () => fail({ code: "libraryMoveBusy" }));
+  expect(onError).toHaveBeenCalledTimes(1);
+  expect(onClear).not.toHaveBeenCalled();
+});
+
 describe("很窄的图片墙（#180）", () => {
   it("紧凑时读数只写“N 张”，读屏仍是“已选 N 张”；报告宽度时标明是紧凑的", () => {
     backend();

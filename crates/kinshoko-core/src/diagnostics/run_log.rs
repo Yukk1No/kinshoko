@@ -263,15 +263,20 @@ impl RunLog {
         Ok(())
     }
 
-    /// 导出成 zip：`诊断信息.txt`（换行改成 Windows 的）与 `logs/` 下留着的全部日志。
+    /// 导出成 zip：`诊断信息.txt`（换行改成 Windows 的）与 `logs/` 下留着的全部日志。写完整才替换同名旧包。
     pub fn export(&self, to: &Path, report: &str) -> io::Result<()> {
         use zip::write::SimpleFileOptions;
         let _state = self.lock();
-        let mut zip = zip::ZipWriter::new(File::create(to)?);
+        // 关着日志时不清理旧文件，所以这里只收保留期内的。
+        let oldest_kept = shift_day(&date(self.inner.clock.now()), -(KEEP_DAYS - 1));
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
         let options = SimpleFileOptions::default();
         zip.start_file(REPORT_NAME, options)?;
         zip.write_all(report.replace('\n', "\r\n").as_bytes())?;
         for name in run_files(&self.inner.dir)? {
+            if day_of(&name).is_some_and(|day| day < oldest_kept.as_str()) {
+                continue;
+            }
             zip.start_file(format!("logs/{name}"), options)?;
             let contents = fs::read(self.inner.dir.join(&name))?;
             for raw in contents.split(|&b| b == b'\n') {
@@ -280,17 +285,22 @@ impl RunLog {
                 }
             }
         }
-        zip.finish()?;
-        Ok(())
+        crate::atomic_file::replace_shared(to, &zip.finish()?.into_inner())
     }
 
-    /// 删掉已记录的全部日志。
+    /// 删掉已记录的全部日志，连同旧版“使用日志”。
     pub fn clear(&self) -> io::Result<()> {
         let mut state = self.lock();
         state.current = None;
         state.pximg.clear();
         for name in run_files(&self.inner.dir)? {
             fs::remove_file(self.inner.dir.join(name))?;
+        }
+        for name in LEGACY {
+            match fs::remove_file(self.inner.dir.join(name)) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
         }
         Ok(())
     }

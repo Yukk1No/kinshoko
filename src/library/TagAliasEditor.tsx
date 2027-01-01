@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TagLabel } from "../bindings/TagLabel";
 import { addTagAlias, removeTagAlias } from "../ipc";
@@ -43,14 +43,19 @@ export function AliasEditor({
   // 词表读取失败报告一次；同一份失败不重复上报。重名对照的失败按原样忽略。
   useMirrorErrorReport(vocabularyMirror.error, onError);
 
+  /** 正在写的别名：按住回车或连点时同一条只写一次。 */
+  const adding = useRef(new Set<string>());
   const add = () => {
     const alias = draft.trim();
-    if (!alias) return;
+    if (!alias || adding.current.has(alias)) return;
     const submitted = draft;
-    addTagAlias(libraryId, tag.id, { name: alias, lang }).then(
-      () => setDraft((current) => (current === submitted ? "" : current)),
-      (e) => onError(e),
-    );
+    adding.current.add(alias);
+    addTagAlias(libraryId, tag.id, { name: alias, lang })
+      .then(
+        () => setDraft((current) => (current === submitted ? "" : current)),
+        (e) => onError(e),
+      )
+      .finally(() => adding.current.delete(alias));
   };
 
   return (

@@ -136,16 +136,36 @@ impl Scan<'_> {
             }
         };
         ancestry.push(identity);
-        let mut children = entries.flatten().map(|entry| entry.path());
-        let found = match self {
-            Self::Probe => children.any(|child| self.walk(&child, ancestry)),
-            Self::Collect(..) => {
-                let mut sorted: Vec<_> = children.collect();
-                sorted.sort();
-                sorted.iter().any(|child| self.walk(child, ancestry))
-            }
-        };
+        let found = self.children(path, entries.map(|e| e.map(|e| e.path())), ancestry);
         ancestry.pop();
+        found
+    }
+
+    /// 枚举到一半失败（例如移动硬盘断开）时，已列出的照常收，并给这个文件夹记一条读取失败。
+    fn children(
+        &mut self,
+        path: &Path,
+        mut entries: impl Iterator<Item = std::io::Result<PathBuf>>,
+        ancestry: &mut Vec<PathBuf>,
+    ) -> bool {
+        if matches!(self, Self::Probe) {
+            return entries.any(|child| child.is_ok_and(|child| self.walk(&child, ancestry)));
+        }
+        let mut sorted = Vec::new();
+        let mut failure = None;
+        for entry in entries {
+            match entry {
+                Ok(child) => sorted.push(child),
+                Err(error) => {
+                    failure.get_or_insert(error);
+                }
+            }
+        }
+        sorted.sort();
+        let found = sorted.iter().any(|child| self.walk(child, ancestry));
+        if let Some(error) = failure {
+            self.read_error(path, error);
+        }
         found
     }
 }
@@ -316,4 +336,36 @@ pub(super) fn collect_batch(
         }
     }
     batch
+}
+
+#[cfg(test)]
+#[test]
+fn a_listing_that_breaks_midway_keeps_its_images_and_reports_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = super::super::Library::create(&dir.path().join("library"), "Library").unwrap();
+    let images = ["a.png", "b.png"].map(|name| dir.path().join(name));
+    for image in &images {
+        std::fs::write(image, []).unwrap();
+    }
+    let mut files = Vec::new();
+    let mut report = ImportReport::default();
+    let broken = || Err(std::io::Error::from(std::io::ErrorKind::NotConnected));
+    let listing = [
+        Ok(images[0].clone()),
+        broken(),
+        Ok(images[1].clone()),
+        broken(),
+    ];
+    Scan::Collect(
+        &library.inner,
+        &originals::untracked(&library.inner, None).destination,
+        &mut files,
+        &mut report,
+    )
+    .children(dir.path(), listing.into_iter(), &mut Vec::new());
+    assert_eq!(files, images);
+    let [item] = report.items.as_slice() else {
+        panic!("one failure per folder: {}", report.items.len());
+    };
+    assert_eq!(item.path, dir.path());
 }

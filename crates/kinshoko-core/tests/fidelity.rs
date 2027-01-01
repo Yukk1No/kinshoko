@@ -984,3 +984,43 @@ fn lut_only_and_cmyk_originals_are_displayed_through_the_full_size_sdr_derivativ
         assert_eq!(shown.path, library.original_path(&id).unwrap(), "{name}");
     }
 }
+
+/// 条漫比 WebP 的边长上限还长时，图片墙和查看器仍要有图可看。
+#[test]
+fn strips_taller_than_webp_allows_still_get_thumbnails_and_viewer_sizes() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::create(&dir.path().join("库"), "库").unwrap();
+    let strip = image::RgbImage::from_pixel(64, 20_000, image::Rgb([60, 160, 90]));
+    let path = dir.path().join("条漫.png");
+    strip.save(&path).unwrap();
+    let id = import_one(&library, &path);
+    for shown in [
+        library.thumbnail(&id, 128).unwrap(),
+        library.display_scaled(&id, 56).unwrap().path,
+    ] {
+        let image = image::ImageReader::open(&shown)
+            .unwrap()
+            .with_guessed_format()
+            .unwrap()
+            .decode()
+            .unwrap();
+        assert!(image.height() > 16_384, "{}", image.height());
+    }
+}
+
+/// 读头和解码用同一个边长上限：超过解码器默认 16384 的印刷色 JPEG 也能导入。
+#[test]
+fn a_cmyk_jpeg_taller_than_the_decoder_default_imports() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::create(&dir.path().join("库"), "库").unwrap();
+    let mut jpeg = Vec::new();
+    jpeg_encoder::Encoder::new(&mut jpeg, 90)
+        .encode(
+            &[20, 60, 80, 0].repeat(32 * 16_385),
+            32,
+            16_385,
+            jpeg_encoder::ColorType::Cmyk,
+        )
+        .unwrap();
+    import_one(&library, &write(&dir.path().join("印刷.jpg"), &jpeg));
+}

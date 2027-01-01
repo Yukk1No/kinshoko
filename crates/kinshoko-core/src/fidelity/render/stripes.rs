@@ -109,7 +109,7 @@ impl Size {
         let pixels = if bounded { 2048 * 2048 } else { 256 * 1024 };
         if input.width as f64 / width as f64 > ratio
             || scale > ratio
-            || (bounded && height > 16383)
+            || height > 16_383
             || u64::from(width) * u64::from(height) > pixels
         {
             return None;

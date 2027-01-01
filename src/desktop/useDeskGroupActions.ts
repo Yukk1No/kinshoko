@@ -87,7 +87,11 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
       kind: "undo" as const,
       onClick: () => {
         undoing = true;
-        void undo().catch((error) => offerUndo(slot, { error }, undo, forget));
+        void undo().catch((error) => {
+          // 等回执时又移出了别的：那次的“撤销”留着，这次只报告失败。
+          if (undoToasts.current.get(slot) === id) offerUndo(slot, { error }, undo, forget);
+          else toast.error(errorText(error), { description: shown.description });
+        });
       },
     };
     const onClose = forget && (() => !undoing && forget());

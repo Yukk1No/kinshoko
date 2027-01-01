@@ -163,12 +163,16 @@ export function TagPanel({
   const parsed = parseTyped(text, (value) => t(`namespace.${value}`));
   const kind = parsed.namespace ?? namespace;
   const typed = (): TagRef | null => (parsed.name ? { kind: "named", namespace: kind, name: parsed.name, lang } : null);
-  const decide = (kind: TagEdit["kind"], tag: TagRef | TagRef[] | null = typed()) => {
+  /** 对已有标签的按钮：只改那个标签，输入框里没写完的留着。 */
+  const applyExisting = (kind: TagEdit["kind"], tags: TagRef[]) => {
+    if (canActOnSelection()) void edit(tags.map((tag) => ({ kind, tag })));
+  };
+  const decide = (kind: TagEdit["kind"], tag: TagRef | null = typed()) => {
     if (!tag || !canActOnSelection()) return;
     setText("");
     // 新建项上选的类别只管这一次。
     setNamespace("general");
-    void edit([tag].flat().map((ref) => ({ kind, tag: ref })));
+    void edit([{ kind, tag }]);
   };
 
   // 名称偏好保存后重读标签（词表变化事件也会让代次递增）。
@@ -305,7 +309,7 @@ export function TagPanel({
                 type="button"
                 className="k-tag-tip-btn"
                 aria-label={t("panel.clearLabel", { name })}
-                onClick={() => decide("clear", byId(tag))}
+                onClick={() => applyExisting("clear", [byId(tag)])}
                 data-kubai-trigger
               >
                 <Undo2 size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
@@ -316,7 +320,7 @@ export function TagPanel({
                 type="button"
                 className="k-tag-tip-btn"
                 aria-label={t("panel.keepLabel", { name })}
-                onClick={() => decide("add", byId(tag))}
+                onClick={() => applyExisting("add", [byId(tag)])}
                 data-kubai-trigger
               >
                 <Check size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
@@ -327,7 +331,7 @@ export function TagPanel({
               type="button"
               className="k-tag-tip-btn"
               aria-label={t("panel.rejectLabel", { name })}
-              onClick={() => decide("reject", byId(tag))}
+              onClick={() => applyExisting("reject", [byId(tag)])}
               data-kubai-trigger
             >
               <Ban size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
@@ -365,7 +369,7 @@ export function TagPanel({
               type="button"
               className="k-tag-tip-btn"
               aria-label={t("panel.clearLabel", { name })}
-              onClick={() => decide("clear", refs)}
+              onClick={() => applyExisting("clear", refs)}
               data-kubai-trigger
             >
               <Undo2 size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
@@ -375,7 +379,7 @@ export function TagPanel({
               type="button"
               className="k-tag-tip-btn"
               aria-label={t("panel.rejectLabel", { name })}
-              onClick={() => decide("reject", refs)}
+              onClick={() => applyExisting("reject", refs)}
               data-kubai-trigger
             >
               <Ban size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
@@ -509,7 +513,7 @@ export function TagPanel({
                             type="button"
                             className="k-token-action is-20 is-restore"
                             aria-label={t("panel.clearLabel", { name })}
-                            onClick={() => decide("clear", byId(tag))}
+                            onClick={() => applyExisting("clear", [byId(tag)])}
                             data-kubai-trigger
                           >
                             <Undo2 size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
@@ -544,7 +548,7 @@ export function TagPanel({
             }}
           />
         </div>
-        {tallies && <PartialTags tallies={tallies} total={count} onAdd={(tag) => decide("add", byId(tag))} />}
+        {tallies && <PartialTags tallies={tallies} total={count} onAdd={(tag) => applyExisting("add", [byId(tag)])} />}
         {aliasFor && (
           <AliasEditor
             key={aliasFor.id}
