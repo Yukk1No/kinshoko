@@ -236,7 +236,7 @@ export function closeApp() {
       draft.pinsHidden = true;
     } else draft.toldStay = true;
   });
-  setUi({ toast: !world.stay ? "quit" : learning ? "resume" : first ? "stay" : null, appReady: false });
+  setUi({ toast: !world.stay ? "quit" : learning || first ? "stay" : null, appReady: false });
   backend.pinsChanged();
 }
 export function quitApp() {

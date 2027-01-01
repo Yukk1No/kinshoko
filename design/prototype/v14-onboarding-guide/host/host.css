@@ -460,6 +460,33 @@ button {
   border-radius: 5px;
 }
 
+
+.d-glyph {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  margin: 0 3px;
+  border-radius: 5px;
+  color: var(--w-text);
+  vertical-align: middle;
+}
+.d-glyph > svg {
+  box-sizing: content-box;
+  padding: 3px;
+  border-radius: 5px;
+  background: var(--w-hover);
+}
+.d-toast-pill {
+  right: 12px;
+  bottom: 60px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px 0 8px;
+  border-radius: 999px;
+}
 /* 钉图 */
 .d-pins {
   position: absolute;

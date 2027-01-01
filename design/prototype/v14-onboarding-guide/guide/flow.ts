@@ -20,6 +20,8 @@ export type Scene = {
   buttons?: Button[];
   /** 走错了：先说刚才发生了什么。 */
   oops?: string;
+  /** 离开后回来，告诉一声从哪里接着。 */
+  back?: boolean;
   good?: boolean;
   /** 卡片别挡住这里。 */
   clear?: Rect[];
@@ -56,9 +58,9 @@ type Passing = {
   oops: string | null;
   tile: string | null;
   back: boolean;
-  hinted: boolean;
+  backUntil: number | null;
 };
-export const passing: Passing = { cheer: null, oops: null, tile: null, back: world.guide.status === "on" && world.guide.done.length > 0, hinted: false };
+export const passing: Passing = { cheer: null, oops: null, tile: null, back: world.guide.status === "on" && world.guide.done.length > 0, backUntil: null };
 export const guideOn = () => world.guide.status === "on" && !world.guide.finale;
 function cheer(step: StepId, text: string, more?: string, ms = 1900) {
   passing.cheer = { step, text, more, until: performance.now() + ms };
@@ -75,7 +77,7 @@ function finish(step: StepId, text: string, more?: string, ms?: number) {
 export function goOn() {
   const { done, passed, step } = world.guide;
   // 找图做完，把颜色面板收回去，图片墙恢复原样。
-  if (step === "find" && seen(".ruler-panel")) seen(".color-btn")?.click();
+  if (step === "find" && seen(".ruler-panel")) paletteButton()?.click();
   passing.cheer = null;
   passing.oops = null;
   passing.back = false;
@@ -96,6 +98,8 @@ export function leave() {
   changeGuide({ status: "off", finale: false, farewell: true, left: true });
   focusApp();
 }
+/** 点错了“退出教程”：回到刚才那一步，什么都没丢。 */
+const comeBack = () => changeGuide({ status: "on", farewell: false, left: false });
 export function ensureLibrary(parent?: string) {
   if (!world.libraries.length) backend.createLibrary(parent ?? "C:\\Users\\画师\\Pictures", "Kinshoko");
 }
@@ -145,6 +149,7 @@ signals.saw = (what, id) => {
   if (!guideOn()) return;
   const { step, facts } = world.guide;
   passing.oops = null;
+  if (what !== "cleared") passing.back = false;
   if (what === "imported") {
     if (!world.guide.done.includes("add")) {
       const n = world.pictures.filter((one) => !one.deletedAt).length;
@@ -210,7 +215,7 @@ function elsewhere(): Scene | null {
 
 function add(): Scene {
   const start = seen("[role=dialog] button", says("开始导入"));
-  if (start) return { id: "add-start", say: "点“开始导入”", more: "图会复制一份进图库，原来的不动", ring: ringOf(start) };
+  if (start) return { id: "add-start", say: "点“开始导入”", more: "图会复制一份进图库，原来的不动", ring: ringOf(start), clear: areas(DIALOG) };
   const row = seen("[role=menuitem]", says("图片"));
   if (row) return { id: "add-menu", say: "点“图片”，挑几张", more: "想把一整个文件夹放进来，就点“文件夹”", ring: ringOf(row), clear: areas("[role=menu]") };
   if (busy()) return { id: "add-busy", say: "正在放进来…" };
@@ -225,6 +230,8 @@ function add(): Scene {
   );
 }
 
+// 窗口很窄时，查找框收成两个按钮，清除变成颜色面板里的“清空”。
+const paletteButton = () => seen(".color-btn") ?? seen(".search-find.is-color");
 const live = () => world.pictures.filter((one) => !one.deletedAt).length;
 function find(): Scene {
   const { facts } = world.guide;
@@ -238,15 +245,17 @@ function find(): Scene {
         { text: "不用", run: () => fact({ few: true }) },
       ],
     };
-  const clear = seen(".search-clear");
-  const count = Number(seen(".result-count")?.textContent?.match(/\d+/)?.[0] ?? Number.NaN);
-  if (clear && (facts.colored || facts.typed)) {
-    if (count === 0) return { id: "find-none", say: "没有对得上的图", more: facts.colored ? "换一个颜色，或者点 × 重来" : "点 × 清掉，换个词试试", ring: ringOf(clear) };
+  const cross = seen(".search-clear");
+  const clear = cross ?? seen(".ruler-panel button", says("清空"));
+  const undo = cross || !clear ? "点 ×" : "点“清空”";
+  const count = Number(page()?.querySelector(".result-count")?.textContent?.match(/\d+/)?.[0] ?? Number.NaN);
+  if (facts.colored || facts.typed) {
+    if (count === 0) return { id: "find-none", say: "没有对得上的图", more: facts.colored ? `换一个颜色，或者${undo}重来` : `${undo}清掉，换个词试试`, ring: ringOf(clear) };
     return {
       id: "find-clear",
       say: Number.isNaN(count) ? "只剩对得上的图了" : `找到 ${count} 张，别的先藏起来了`,
-      more: "看完点 ×，所有图就都回来",
-      ring: ringOf(clear),
+      more: `看完${undo}，所有图就都回来`,
+      ring: ringOf(clear ?? seen(".search-find")),
     };
   }
   const doc = page();
@@ -268,8 +277,8 @@ function find(): Scene {
     elsewhere() ?? {
       id: "find",
       say: "想找某张图，可以按颜色找",
-      more: "点调色盘。记得图名的话，在左边直接打字",
-      ring: ringOf(seen(".color-btn")),
+      more: "点调色盘。记得图名，就在左边打字再按回车",
+      ring: ringOf(paletteButton()),
     }
   );
 }
@@ -345,24 +354,37 @@ function stay(): Scene {
   const { facts } = world.guide;
   const row = (word: string) => seen(".k-set-row", (node) => node.textContent?.includes(word) ?? false);
   const startup = row("开机启动");
-  if (startup) {
+  if (startup || (facts.stayShown && row("新手教程"))) {
     if (!facts.answered && !world.settings.autostart)
       return {
         id: "stay-ask",
         say: "开电脑时，自动启动吗？",
         more: "启动后待在右下角，按 F1 随时能截图",
         ring: ringOf(startup),
+        clear: areas(".k-set-row"),
         buttons: [
-          { text: "自动启动", main: true, run: () => (setStartup(true), fact({ answered: true })) },
+          { text: "开机启动", main: true, run: () => (setStartup(true), fact({ answered: true })) },
           { text: "不用", run: () => fact({ answered: true }) },
         ],
       };
-    const guide = row("新手教程");
+    if (!facts.stayShown)
+      return {
+        id: "stay-row",
+        say: world.stay ? "关窗后留在右下角，也归这里管" : "好，以后关窗就是退出",
+        more: world.stay ? "现在是开着的。不想留，就点一下关掉" : "退出后，钉图和 F1 都不能用",
+        ring: ringOf(row("关闭后留在右下角")),
+        clear: areas(".k-set-row"),
+        buttons: [{ text: "知道了", main: true, run: () => fact({ stayShown: true }) }],
+      };
+    // 窗口矮的时候这一行在下面，替画师滚到眼前。
+    if (!row("新手教程"))
+      [...(page()?.querySelectorAll(".k-set-row") ?? [])].find((node) => node.textContent?.includes("新手教程"))?.scrollIntoView({ block: "center" });
     return {
       id: "stay-where",
-      say: world.settings.autostart ? "好，开机时会自动启动" : "好，不自动启动",
-      more: "想改主意，或者想再看教程，都在这一页",
-      ring: ringOf(guide),
+      say: "想再看教程，也在这一页",
+      more: "齿轮，通用，新手教程",
+      ring: ringOf(row("新手教程")),
+      clear: areas(".k-set-row"),
       buttons: [{ text: "记住了", main: true, run: () => (finish("stay", "五件事都会了", undefined, 10), closeDialogs()) }],
     };
   }
@@ -394,22 +416,26 @@ export function look(): Scene | null {
   if (!doc || !ui.appReady || ui.picker || doc.querySelector(".startup-splash")) return null;
   if (world.guide.status === "off") {
     if (!world.guide.farewell) return null;
+    const started = world.guide.done.length + world.guide.passed.length > 0 || world.guide.step !== "add";
     return {
       id: "farewell",
-      say: "想学的时候，从这里打开教程",
+      say: started ? "教程收起来了，以后从齿轮进去" : "新手教程在这里，随时能看",
       more: "设置，通用，新手教程",
       ring: ringOf(seen(".rail-foot .rail-btn[aria-label='设置']")),
-      buttons: [{ text: "知道了", main: true, run: () => changeGuide({ farewell: false }) }],
+      buttons: [
+        { text: "知道了", main: true, run: () => changeGuide({ farewell: false }) },
+        { text: started ? "接着做" : "现在就学", run: comeBack },
+      ],
     };
   }
   if (world.guide.status === "new" && ui.welcome) {
-    // 从正式的欢迎页打开或恢复了图库，就接着教。
+    // 找回了自己的图库，是用过的人：不拉着学，只说教程在哪里。
     if (world.libraries.length) {
       setUi({ welcome: false });
-      begin(live() ? "find" : undefined);
+      changeGuide({ status: "off", farewell: true });
       return null;
     }
-    return { id: "welcome", say: "选一种方式，把图库找回来", buttons: [{ text: "返回", run: () => setUi({ welcome: false }) }] };
+    return { id: "welcome", clear: areas(".k-toast, .welcome-card"), say: "选一种方式，把图库找回来", buttons: [{ text: "返回", run: () => setUi({ welcome: false }) }] };
   }
   if (!guideOn() || ui.capture) return null;
   if (passing.cheer) {
@@ -423,7 +449,14 @@ export function look(): Scene | null {
     if (!guideOn()) return null;
   }
   const scene = flows[world.guide.step]();
+  scene.clear = [...(scene.clear ?? []), ...areas(".k-toast")];
   if (passing.oops) return { ...scene, oops: passing.oops };
-  if (passing.back) return { ...scene, oops: "接着上次的做" };
+  // “接着上次的做”说一会儿就够了。
+  if (passing.back) {
+    passing.backUntil ??= performance.now() + 7000;
+    if (performance.now() < passing.backUntil) return { ...scene, back: true };
+    passing.back = false;
+    passing.backUntil = null;
+  }
   return scene;
 }

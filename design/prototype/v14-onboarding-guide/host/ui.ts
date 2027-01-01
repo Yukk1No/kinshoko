@@ -13,7 +13,8 @@ export type Ui = {
   tray: boolean;
   trayMenu: boolean;
   start: boolean;
-  toast: "stay" | "resume" | "quit" | null;
+  /** small：教程进行中把提示关掉后，剩下的小按钮。 */
+  toast: "stay" | "quit" | "small" | null;
   front: "app" | "paint";
   paint: "open" | "minimized";
   notes: Record<string, string>;

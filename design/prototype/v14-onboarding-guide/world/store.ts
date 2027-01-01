@@ -74,6 +74,8 @@ export type GuideState = {
     typed?: boolean;
     /** 图太少，问过要不要借示例图。 */
     few?: boolean;
+    /** 看过“关闭后留在右下角”那一行了。 */
+    stayShown?: boolean;
   };
   done: StepId[];
   /** 没做、自己跳过去的步骤。 */
@@ -117,6 +119,8 @@ export type World = {
 };
 
 export const USER = "C:\\Users\\画师";
+/** 以前用过的人留下的图库，给“已经有图库”那条路试。 */
+export const OLD_LIBRARY = `${USER}\\Pictures\\旧电脑的图库`;
 export const PLACES = {
   ref: `${USER}\\Pictures\\参考图`,
   down: `${USER}\\Downloads`,

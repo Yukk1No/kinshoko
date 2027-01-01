@@ -97,29 +97,69 @@ function TrayMenu() {
   );
 }
 
-/** 关窗以后右下角的小卡：说明它去了哪里，也能直接打开。正式程序里是 Kinshoko 自己的小窗口，不是系统通知。 */
+/**
+ * 关窗以后右下角的小卡：说明它去了哪里，也能直接打开。正式程序里是 Kinshoko 自己的小窗口，不是系统通知。
+ * 教程做到一半、主窗口不在眼前时，它一直在；关掉它，还剩一枚小按钮，不会断了线索。
+ */
 function Toast() {
   const ui = useUi();
+  const world = useWorld();
+  const [away, setAway] = useState(false);
+  const learning = world.guide.status === "on" && !world.guide.finale;
+  const hidden = world.window !== "open" || (ui.front === "paint" && ui.paint === "open");
+  const lost = learning && hidden && world.running && !ui.capture;
   useEffect(() => {
-    if (!ui.toast || ui.toast === "resume") return;
+    if (!lost) return setAway(false);
+    const timer = setTimeout(() => setAway(true), 900);
+    return () => clearTimeout(timer);
+  }, [lost]);
+  useEffect(() => {
+    if (!ui.toast || learning) return;
     const timer = setTimeout(() => setUi({ toast: null }), 12_000);
     return () => clearTimeout(timer);
-  }, [ui.toast]);
-  if (!ui.toast) return null;
+  }, [ui.toast, learning]);
+  const closed = world.window === "closed";
+  if (ui.toast !== "quit" && lost && (away || ui.toast)) {
+    if (ui.toast === "small")
+      return (
+        <button type="button" className="d-toast-pill d-pop" onClick={openApp}>
+          <AppIcon size={22} />
+          接着做教程
+        </button>
+      );
+  } else if (ui.toast !== "stay" && ui.toast !== "quit") return null;
   const quit = ui.toast === "quit";
   return (
     <div className="d-toast d-pop" role="status">
       <AppIcon size={32} />
       <div>
-        <b>{quit ? "Kinshoko 已退出" : "Kinshoko 在右下角"}</b>
-        <p>{quit ? "钉图也一起收起了，下次打开还在。" : "钉图还在，截图也照常能用。要打开窗口，点 ^ 里的书签图标。"}</p>
+        <b>{quit ? "Kinshoko 已退出" : closed ? "Kinshoko 在右下角" : "教程在 Kinshoko 窗口里"}</b>
+        <p>
+          {quit ? (
+            "钉图也一起收起了，下次打开还在"
+          ) : closed ? (
+            <>
+              点任务栏的
+              <i className="d-glyph">
+                <ChevronUp size={13} strokeWidth={2} trigger="none" />
+              </i>
+              ，再点
+              <i className="d-glyph">
+                <AppIcon size={16} />
+              </i>
+              ，就能打开窗口
+            </>
+          ) : (
+            "窗口被挡住了，没有关掉"
+          )}
+        </p>
         {!quit && (
           <button type="button" className="d-toast-open" onClick={openApp}>
-            {ui.toast === "resume" ? "打开，接着学" : "打开窗口"}
+            {learning ? "打开窗口，接着做" : "打开窗口"}
           </button>
         )}
       </div>
-      <button type="button" aria-label="关闭提示" onClick={() => setUi({ toast: null })}>
+      <button type="button" aria-label="关闭提示" onClick={() => setUi({ toast: learning && !quit ? "small" : null })}>
         <XSmall size={15} strokeWidth={1.75} trigger="none" />
       </button>
     </div>

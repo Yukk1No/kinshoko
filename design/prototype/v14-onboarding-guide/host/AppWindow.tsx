@@ -1,6 +1,6 @@
 // 主窗口的外框：无边框窗口，标题栏由界面自己画；这里只管位置、缩放边和阴影。
 import { type PointerEvent, useEffect, useRef } from "react";
-import { change, useWorld } from "../world/store";
+import { change, fact, useWorld } from "../world/store";
 import { focusApp } from "./desk";
 import { frameOf, setUi, TASKBAR, useUi } from "./ui";
 
@@ -15,6 +15,8 @@ export function AppWindow() {
   const page = useRef<HTMLIFrameElement>(null);
   // 主界面画出来之后，教程才上场。
   useEffect(() => {
+    // 新开的窗口没有查找条件，上次找到一半的记号作废，不然一打开就算“清掉了”。
+    fact({ colored: false, typed: false });
     const timer = setInterval(() => {
       const doc = page.current?.contentDocument;
       if (!doc?.querySelector(".rail-foot, .welcome-card")) return;

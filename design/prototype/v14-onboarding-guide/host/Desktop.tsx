@@ -22,6 +22,12 @@ export function Desktop() {
   const world = useWorld();
   const ui = useUi();
   const [, resized] = useState(0);
+  const [warm, setWarm] = useState(world.window !== "open");
+  useEffect(() => {
+    if (!ui.appReady || warm) return;
+    const timer = setTimeout(() => setWarm(true), 1200);
+    return () => clearTimeout(timer);
+  }, [ui.appReady, warm]);
   useEffect(() => {
     const keys = (event: KeyboardEvent) => globalKey(event);
     const size = () => resized((n) => n + 1);
@@ -29,16 +35,21 @@ export function Desktop() {
     addEventListener("keydown", keys, { capture: true });
     addEventListener("resize", size);
     addEventListener("contextmenu", menu);
+    // 文件掉在窗口外面时，别让浏览器跳去打开它。
+    addEventListener("dragover", menu);
+    addEventListener("drop", menu);
     return () => {
       removeEventListener("keydown", keys, { capture: true });
       removeEventListener("resize", size);
       removeEventListener("contextmenu", menu);
+      removeEventListener("dragover", menu);
+      removeEventListener("drop", menu);
     };
   }, []);
   useEffect(() => {
     document.documentElement.dataset.theme = world.theme;
     for (const frame of document.querySelectorAll("iframe"))
-      if (frame.contentDocument) frame.contentDocument.documentElement.dataset.theme = world.theme;
+      if (frame.contentDocument?.documentElement) frame.contentDocument.documentElement.dataset.theme = world.theme;
   }, [world.theme]);
   return (
     <div
@@ -55,8 +66,9 @@ export function Desktop() {
       <Taskbar />
       <Pins />
       {ui.picker && <FilePicker picker={ui.picker} />}
-      <Overlay page="menu" shown={ui.menu !== null} />
-      <Overlay page="capture" shown={ui.capture !== null} />
+      {/* 主窗口先画出来，这两个平时藏着的窗口再加载。 */}
+      {(warm || ui.menu) && <Overlay page="menu" shown={ui.menu !== null} />}
+      {(warm || ui.capture) && <Overlay page="capture" shown={ui.capture !== null} />}
     </div>
   );
 }

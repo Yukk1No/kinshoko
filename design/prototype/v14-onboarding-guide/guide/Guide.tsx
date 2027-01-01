@@ -37,6 +37,11 @@ function place(ring: Rect | null, size: { w: number; h: number }, area: { w: num
       inside(mid.x - size.w / 2, around.y - gap - size.h),
     );
   }
+  if (ring && avoid.length) {
+    // 目标下面还有一排要看的东西：放到它们底下。
+    const below = Math.max(...avoid.filter((one) => one.x < ring.x + ring.w && one.x + one.w > ring.x).map((one) => one.y + one.h), ring.y + ring.h);
+    spots.push(inside(ring.x + ring.w / 2 - size.w / 2, below + 28));
+  }
   spots.push(inside(area.w, area.h - 90), inside(108, area.h), inside(area.w, 120), inside(area.w / 2 - size.w / 2, area.h - 110));
   const cost = (spot: { x: number; y: number }, index: number) => {
     const box = { ...spot, ...size };
@@ -155,7 +160,7 @@ function Card({ scene, area, pins, seed }: { scene: Scene; area: { w: number; h:
           </header>
         )}
         <div className="g-body" key={scene.id} aria-live="polite">
-          {scene.oops && <p className="g-oops">{scene.oops}</p>}
+          {scene.oops ? <p className="g-oops">{scene.oops}</p> : scene.back && <p className="g-oops is-back">接着上次的做</p>}
           <div className="g-main">
             {scene.key && !scene.strip && <KeyCap wrong={scene.oops?.startsWith("你按的是") ?? false}>{scene.key}</KeyCap>}
             <h2>
@@ -199,7 +204,7 @@ export function Guide() {
     const next = look();
     latest.current = next;
     const ring = next?.ring && [next.ring.x, next.ring.y, next.ring.w, next.ring.h].map(Math.round).join();
-    const mark = next ? [next.id, next.say, next.more, next.oops, ring, next.buttons?.length].join("|") : "";
+    const mark = next ? [next.id, next.say, next.more, next.oops, next.back, ring, next.buttons?.length].join("|") : "";
     if (mark === shown.current) return;
     if (next?.id !== scene?.id) setSeed((n) => n + 1);
     shown.current = mark;

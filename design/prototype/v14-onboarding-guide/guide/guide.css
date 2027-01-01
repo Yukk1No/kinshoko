@@ -179,6 +179,12 @@
   font-weight: 600;
   animation: g-shake 320ms;
 }
+.g-oops.is-back {
+  color: var(--g-text);
+  background: var(--g-hover);
+  font-weight: 500;
+  animation: none;
+}
 @keyframes g-shake {
   25% {
     transform: translateX(-5px);
@@ -391,7 +397,8 @@
   animation: g-in 420ms var(--g-out);
 }
 .g-open .brand-mark {
-  margin-left: -8px;
+  margin-left: -11px;
+  fill: var(--ink);
 }
 .g-open h1 {
   margin: 16px 0 8px;
@@ -461,56 +468,171 @@
 .g-open-had:hover {
   color: var(--ink);
 }
+/* 右边是做完以后的桌面：红笔标的 1 到 5，就是接下来要做的五件事。 */
 .g-open-view {
   position: relative;
-  overflow: hidden;
-  background: #3c3c42;
+  display: grid;
+  place-items: center;
+  padding: 48px clamp(20px, 3.4cqw, 40px) 40px;
+  background: var(--rail);
 }
-.g-open-screen {
-  position: absolute;
-  inset: 0;
-}
-.g-open-canvas {
-  position: absolute;
+.g-desk {
+  position: relative;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 38% 50%;
+  max-width: 620px;
+  aspect-ratio: 1 / 0.86;
+  border-radius: 12px;
+  background: #3c3c42;
+  box-shadow:
+    0 20px 44px rgba(43, 30, 50, 0.26),
+    0 0 0 6px light-dark(#2b2747, #0e0c16);
+  container-type: inline-size;
+  animation: g-in 480ms 80ms var(--g-out) backwards;
 }
-.g-open-pin {
+.g-desk img {
+  display: block;
+}
+.g-desk-canvas {
   position: absolute;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-  animation: g-drop 480ms 260ms var(--g-out) backwards;
+  right: 3%;
+  top: 4%;
+  width: 47%;
+  height: 84%;
+  object-fit: cover;
+  object-position: 34% 50%;
 }
-.g-open-pin.is-a {
-  right: 7%;
-  top: 10%;
-  width: 30%;
+.g-desk-lib {
+  position: absolute;
+  left: 3%;
+  top: 8%;
+  width: 49%;
+  height: 74%;
+  display: flex;
+  flex-direction: column;
+  gap: 3.2cqw;
+  padding: 2cqw;
+  border-radius: 1.6cqw;
+  background: light-dark(#fffdf8, #252336);
+  box-shadow: 0 1.4cqw 4cqw rgba(0, 0, 0, 0.4);
 }
-.g-open-pin.is-b {
-  right: 12%;
-  bottom: 8%;
-  width: 40%;
-  animation-delay: 380ms;
+.g-desk-bar {
+  display: flex;
+  align-items: center;
+  gap: 1.6cqw;
+  color: var(--ink-2);
+}
+.g-desk-bar i {
+  flex: 1;
+  height: 4.4cqw;
+  border-radius: 1.2cqw;
+  background: var(--sunken);
+}
+.g-desk-bar svg {
+  width: 4.6cqw;
+  height: 4.6cqw;
+}
+.g-desk-colors {
+  display: flex;
+  gap: 1cqw;
+}
+.g-desk-colors i {
+  flex: 1;
+  height: 2.8cqw;
+  border-radius: 0.8cqw;
+}
+.g-desk-wall {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1cqw;
+}
+.g-desk-wall span {
+  display: grid;
+  align-content: start;
+  gap: 1cqw;
+}
+.g-desk-wall img {
+  width: 100%;
+  border-radius: 0.6cqw;
+}
+.g-desk-pin {
+  position: absolute;
+  right: 6%;
+  top: 9%;
+  width: 17%;
+  box-shadow: 0 1.2cqw 3cqw rgba(0, 0, 0, 0.5);
+  animation: g-drop 520ms 420ms var(--g-out) backwards;
 }
 @keyframes g-drop {
   from {
     opacity: 0;
-    transform: translate(-30px, 12px) scale(0.94);
+    transform: translate(-46cqw, 20cqw);
   }
 }
-.g-open-ring {
+.g-desk-cut {
+  position: absolute;
+  left: 60%;
+  top: 56%;
+  width: 20%;
+  height: 20%;
+  border: 1.5px dashed #fff;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.35),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+.g-desk-task {
+  position: absolute;
+  inset: auto 0 0;
+  height: 7.4%;
+  border-radius: 0 0 12px 12px;
+  background: light-dark(#f2f0f4, #2a2934);
+}
+.g-desk-task .d-icon {
   position: absolute;
   right: 7%;
-  top: 10%;
-  width: 30%;
+  top: 50%;
+  translate: 0 -50%;
+}
+.g-desk-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   overflow: visible;
 }
-.g-open-ring path {
+.g-desk-marks path {
   stroke: #e2402f;
-  stroke-width: 3.4;
-  animation-delay: 900ms;
-  animation-duration: 700ms;
+  stroke-width: 2.6;
+  vector-effect: non-scaling-stroke;
+  animation-duration: 380ms;
+}
+.g-tag {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px 0 4px;
+  border-radius: 999px;
+  color: #2b2747;
+  background: #fffdf8;
+  box-shadow: 0 2px 8px rgba(20, 14, 34, 0.35);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  animation: g-in 260ms var(--g-out) backwards;
+}
+.g-tag b {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  color: #fff;
+  background: #d8392b;
+  font-weight: 600;
 }
 
 /* 五件事 */
@@ -638,8 +760,23 @@
   container: g / size;
 }
 @container g (width < 820px) {
+  .g-card {
+    width: 276px;
+  }
+  .g-open {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
   .g-open-text {
-    padding-inline: 28px 20px;
+    padding-inline: 24px 12px;
+  }
+  .g-open-view {
+    padding: 48px 20px 24px;
+  }
+  .g-tag {
+    height: 20px;
+    padding-right: 7px;
+    font-size: 11px;
+    scale: 0.92;
   }
   .g-open h1 {
     font-size: 20px;

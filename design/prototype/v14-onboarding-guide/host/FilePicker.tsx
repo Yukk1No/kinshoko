@@ -3,7 +3,7 @@ import { ArrowUp, ChevronRight, Download, Folder, Image as Picture, Monitor, Upl
 import { type ChangeEvent, type MouseEvent, useEffect, useRef, useState } from "react";
 import { filesUnder } from "../world/backend";
 import { putOnDisk } from "../world/files";
-import { PLACES, USER, useWorld } from "../world/store";
+import { OLD_LIBRARY, PLACES, USER, useWorld } from "../world/store";
 import { guideOn } from "../guide/flow";
 import { focusApp } from "./desk";
 import { type Picker, setUi } from "./ui";
@@ -15,7 +15,7 @@ const places = [
   { path: PLACES.desk, name: "桌面", Icon: Monitor },
 ];
 const nameOf = (path: string) => places.find((one) => one.path === path)?.name ?? path.slice(path.lastIndexOf("\\") + 1);
-const foldersIn = (path: string) => (path === PICTURES ? [PLACES.ref] : []);
+const foldersIn = (path: string, picking: boolean) => (path === PICTURES ? [PLACES.ref, ...(picking ? [OLD_LIBRARY] : [])] : []);
 
 export function FilePicker({ picker }: { picker: Picker }) {
   useWorld();
@@ -24,12 +24,13 @@ export function FilePicker({ picker }: { picker: Picker }) {
   const [chosen, setChosen] = useState<string[]>([]);
   const [anchor, setAnchor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState(false);
   const [band, setBand] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const real = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const files = filesUnder(place);
-  const folders = foldersIn(place);
+  const folders = foldersIn(place, folder);
   const close = (paths: string[] | null) => {
     setUi({ picker: null });
     picker.done(paths);
@@ -53,11 +54,14 @@ export function FilePicker({ picker }: { picker: Picker }) {
   };
   const accept = () => {
     if (folder) close([chosen[0] ?? place]);
-    else if (chosen.length === 1 && folders.includes(chosen[0] as typeof PLACES.ref)) go(chosen[0]);
+    else if (chosen.length === 1 && (folders as string[]).includes(chosen[0])) go(chosen[0]);
     else if (chosen.length) close(chosen);
   };
   const fromHere = async (event: ChangeEvent<HTMLInputElement>) => {
+    const given = event.target.files?.length ?? 0;
     const list = [...(event.target.files ?? [])].filter((file) => file.type.startsWith("image/"));
+    event.target.value = "";
+    setRefused(given > 0 && !list.length);
     if (!list.length) return;
     setBusy(true);
     const to = folder ? `${USER}\\${list[0].webkitRelativePath.split("/")[0] || "我的图"}` : `${USER}\\我的图`;
@@ -65,6 +69,7 @@ export function FilePicker({ picker }: { picker: Picker }) {
     const paths = rows.flatMap((row) => (row ? [row.path] : []));
     setBusy(false);
     if (paths.length) close(folder ? [to] : paths);
+    else setRefused(true);
   };
   /** 在空白处按住拖动，框住几张。 */
   const startBand = (event: MouseEvent) => {
