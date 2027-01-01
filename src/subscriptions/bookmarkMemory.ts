@@ -2,7 +2,10 @@ import { createContext, useCallback, useLayoutEffect, useMemo, useRef, useState 
 import type { PixivWork } from "../bindings/PixivWork";
 
 type Memory = {
-  pendingBookmarks?: Set<string>;
+  /** 正在写收藏的作品，图库与订阅页共用。 */
+  pendingBookmarks: Set<string>;
+  /** 列表读取与写入的先后，图库与订阅页共用：一边写过，另一边更早发出的列表就不能盖掉它。 */
+  listOrder: ListOrder;
   writeSession: { ownerUserId: string; current: () => boolean; onInvalidate: Set<() => void> };
   /** 这次打开程序以来查过或改过的作品，`bookmarked` 是最后知道的样子；没查过时为 null。 */
   recall: (workId: string) => PixivWork | null;
@@ -13,14 +16,18 @@ type Memory = {
   /** 知道的收藏是公开还是非公开（作品 id → 非公开）：撤销取消收藏时按原样收回去。pixiv 查作品时不说，没有就是不知道。 */
   visibility: { readonly current: Map<string, boolean> };
   /** 同一作品在图库与订阅页共用一次撤销机会。 */
-  undo?: Map<string, symbol>;
+  undo: Map<string, symbol>;
 };
+
+/** 收藏列表读取与写入共用的序号。`lastChange` 是每件作品最近一次改动的序号，没有在途读取时清空。 */
+type ListOrder = { sequence: number; lastChange: Map<string, number>; reads: Set<number> };
 
 export function useBookmarkSession(account = "") {
   // biome-ignore lint/correctness/useExhaustiveDependencies: 换了账号就换一份空的。
   const session = useMemo(
     () => ({
       pendingBookmarks: new Set<string>(),
+      listOrder: { sequence: 0, lastChange: new Map(), reads: new Set() } as ListOrder,
       latest: new Map<string, { at: number; bookmarked: boolean }>(),
       visibility: { current: new Map<string, boolean>() },
       undo: new Map<string, symbol>(),
@@ -65,7 +72,7 @@ export function useBookmarkMemory(account: string, ownerUserId: string, safe: bo
       writeSession.onInvalidate.clear();
     };
   }, [writeSession]);
-  const { visibility, undo, latest, pendingBookmarks } = accountSession;
+  const { visibility, undo, latest, pendingBookmarks, listOrder } = accountSession;
   const [known, setKnown] = useState<{ account: string; works: ReadonlyMap<string, PixivWork> }>({
     account,
     works: new Map(),
@@ -103,7 +110,7 @@ export function useBookmarkMemory(account: string, ownerUserId: string, safe: bo
     };
   }, [accountSession, keep, latest, pendingBookmarks, undo]);
   return useMemo(
-    () => ({ recall, remember, beginRead, visibility, undo, pendingBookmarks, writeSession }),
-    [recall, remember, beginRead, visibility, undo, pendingBookmarks, writeSession],
+    () => ({ recall, remember, beginRead, visibility, undo, pendingBookmarks, listOrder, writeSession }),
+    [recall, remember, beginRead, visibility, undo, pendingBookmarks, listOrder, writeSession],
   );
 }
