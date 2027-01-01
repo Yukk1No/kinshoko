@@ -130,7 +130,11 @@ it("选中几张：每张都有的和部分图片有的分开列，点部分的�
   expect(sent("selection_overview").at(-1)).toMatchObject({ libraryId: "L1", imageIds: ["a", "b"] });
   expect(inside().getByRole("list", { name: "所在文件夹" }).textContent).toBe("人物 1/2");
 
+  const draft = inside().getByRole("combobox", { name: "标签名" });
+  fireEvent.change(draft, { target: { value: "作品：月光" } });
   fireEvent.click(inside().getByRole("button", { name: "把“逆光”加到每张，现在 2 张里有 1 张" }));
+  // 点的是已有的标签，正在写的那条不清掉。
+  expect(draft).toHaveProperty("value", "作品：月光");
   await waitFor(() =>
     expect(sent("edit_tags").at(-1)).toMatchObject({
       imageIds: ["a", "b"],

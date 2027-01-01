@@ -89,6 +89,27 @@ describe("应用内浏览的批量收藏与收图", () => {
     expect(db.fake.calls("subscription_collect").map((c) => (c.args.work as PixivWork).id)).toEqual(["2"]);
   });
 
+  it("只选了已收过的页：算跳过，不算新收", async () => {
+    const target = { libraryId: "L", folderId: "F" };
+    setup(target);
+    const items = [work("10"), work("11", { pageCount: 2 })];
+    db.fake.on("subscription_collect", ({ work }) =>
+      work.id === "10"
+        ? { collected: 1, already: 0, failed: 0, skipped: false }
+        : { collected: 0, already: 1, failed: 0, skipped: false },
+    );
+    const { result } = renderHook(() => useCollect(null, status()), {
+      wrapper: ({ children }) => (
+        <ToastProvider>
+          <SaveDestinationProvider safe={false}>{children}</SaveDestinationProvider>
+        </ToastProvider>
+      ),
+    });
+    await waitFor(() => expect(result.current.remembered).toEqual(target));
+    act(() => result.current.collectMany(items, "collect"));
+    expect(await screen.findByText("已收进图库 1 件，跳过 1 件")).toBeTruthy();
+  });
+
   it("80 件里最后 5 件部分收图失败，连点重试只补这 5 件，不强制重收已收页", async () => {
     const target = { libraryId: "L", folderId: "F" };
     setup(target);

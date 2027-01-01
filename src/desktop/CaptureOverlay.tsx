@@ -155,15 +155,17 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
   const partAt = (point: Point) => (rect ? selectionPart(rect, point, toDevicePx(GRIP_REACH, dpr)) : "outside");
 
   /** 拖动到 `to` 时的选区：选区外重新框选，内部移动，边或角调整大小。 */
-  const follow = (to: Point) => {
+  const follow = (to: Point, final = false) => {
     const gesture = start.current;
     if (!gesture) return;
     const { at: from, part, rect: before } = gesture;
     setRect((previous) => {
       const next =
         part === "outside" || !before
-          ? dragSelection(previous, from, to, screen)
+          ? dragSelection(before, from, to, screen)
           : editSelection(before, part, to.x - from.x, to.y - from.y, screen);
+      // 松手时框得太小不算重新框选，回到按下前的选区。
+      if (final && (!next || next.width < MIN_SIZE || next.height < MIN_SIZE)) return before;
       return previous && next && sameRect(previous, next) ? previous : next;
     });
   };
@@ -193,7 +195,7 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
   };
   const onPointerUp = (e: PointerEvent) => {
     if (start.current?.pointerId !== e.pointerId) return;
-    follow(at(e));
+    follow(at(e), true);
     start.current = null;
     setDragging(false);
   };

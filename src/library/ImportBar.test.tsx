@@ -139,6 +139,21 @@ describe("封印重复项回执", () => {
   });
 });
 
+it.each([
+  ["图片", "files", "pick_files"],
+  ["文件夹", "folder", "pick_folder"],
+] as const)("选%s的系统窗口打不开时提示，不当作取消", async (_, entry, command) => {
+  const fake = fakeBackend.typed({
+    [command]: () => {
+      throw { code: "system", detail: "dialog" };
+    },
+  });
+  render(bar({ report: null }));
+  act(() => actions.current![entry]());
+  expect(await screen.findByText(/^无法检查导入来源/)).toBeTruthy();
+  expect(fake.calls("start_import")).toHaveLength(0);
+});
+
 it("关闭期间迟到的预览字节不会创建图片，且回执仍需重新明确展开", async () => {
   let release!: () => void, channel: Channel<ArrayBuffer> | undefined;
   const pending = new Promise<void>((resolve) => {

@@ -186,10 +186,17 @@ export function CaptureHistoryPanel({
     if (first) onOpenReference?.(first.libraryId, first.imageId);
   };
   const removeMany = (list: readonly string[]) =>
-    void actions.remove(list).then((ok) => {
-      if (!ok) return;
-      for (const id of list) removedIds.current.add(id);
-      if (list.some((id) => selected.has(id))) clear();
+    void actions.remove(list).then((removed) => {
+      if (!removed?.length) return;
+      const gone = new Set(removed);
+      for (const id of gone) removedIds.current.add(id);
+      // 等回执时可能又勾了别的：只放下真正删掉的那几张。
+      setSelection((s) => {
+        const next = new Set(s.selected);
+        for (const id of gone) next.delete(id);
+        const model = s.model.anchor && gone.has(s.model.anchor) ? emptySelectionModel : s.model;
+        return { model, selected: next };
+      });
     });
   const collectDirect = (list: string[]) => void collecting.collect(list, afterCollect(list));
   const collectTo = (list: string[]) => collecting.collectTo(list, afterCollect(list));

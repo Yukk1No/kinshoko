@@ -204,11 +204,23 @@ export function ImportBar({
     await start(plan.paths, plan.eagle, plan.options, destination ?? undefined);
     if (latest.current) setPreparing(false);
   };
-  const importFiles = async () => begin("new", await pickFiles());
-  const importFolder = async (fromEagle = false) => {
-    const folder = await pickFolder();
-    await begin("new", folder ? [folder] : [], fromEagle);
+  /** 打开系统的选择窗口。打不开时报告；等待期间切走了就不报。 */
+  const choose = async (pick: () => Promise<string[]>, fromEagle = false) => {
+    let paths: string[];
+    try {
+      paths = await pick();
+    } catch (error) {
+      if (canRequest()) reportInspectionError(error);
+      return;
+    }
+    await begin("new", paths, fromEagle);
   };
+  const importFiles = () => choose(pickFiles);
+  const importFolder = (fromEagle = false) =>
+    choose(async () => {
+      const folder = await pickFolder();
+      return folder ? [folder] : [];
+    }, fromEagle);
 
   useImperativeHandle(actionsRef, () => ({
     files: () => {

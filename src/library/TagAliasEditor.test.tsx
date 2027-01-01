@@ -54,6 +54,19 @@ it("clears an unchanged draft only after a successful save", async () => {
   expect(backend.calls("add_tag_alias")[0]).toMatchObject({ args: { alias: { name: "Glacier blue" } } });
 });
 
+it("submits one alias once while its save is pending, and again after it settles", async () => {
+  let reject!: (error: unknown) => void;
+  const { input, add, backend } = setup(() => new Promise((_, fail) => (reject = fail)));
+  fireEvent.change(input, { target: { value: "Glacier blue" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  fireEvent.keyDown(input, { key: "Enter", repeat: true });
+  fireEvent.click(add);
+  await waitFor(() => expect(backend.calls("add_tag_alias")).toHaveLength(1));
+  await act(async () => reject({ code: "system", detail: "disk full" }));
+  fireEvent.click(add);
+  await waitFor(() => expect(backend.calls("add_tag_alias")).toHaveLength(2));
+});
+
 it("does not clear a draft edited during a pending save", async () => {
   let resolve!: (value: null) => void;
   const { input, add, backend } = setup(

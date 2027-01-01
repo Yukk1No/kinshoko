@@ -55,6 +55,19 @@ describe("截图侧栏：动作", () => {
     expect(ipc.pin).not.toHaveBeenCalled();
   });
 
+  it("等删除回执时新勾的截图，回执到了仍勾着", async () => {
+    await show([entry("s1", 3), entry("s2", 5), entry("s3", 7)]);
+    fireEvent.click(card("s1"), { ctrlKey: true });
+    let reply!: (receipt: ReturnType<typeof deleteReceipt>) => void;
+    ipc.remove.mockReturnValueOnce(new Promise((done) => (reply = done)));
+    fireEvent.keyDown(card("s1"), { key: "Delete" });
+    expect(ipc.remove).toHaveBeenCalledWith(["s1"]);
+    fireEvent.click(card("s3"), { ctrlKey: true });
+    await act(async () => reply(deleteReceipt(["s1"])));
+    expect(tile("s1").dataset.selected).toBeUndefined();
+    expect(tile("s3").dataset.selected).toBe("true");
+  });
+
   it("删除不先确认；提示“已删除”带“撤销”，撤销用回执里的凭据", async () => {
     await show([entry("s1", 3, { pinned: true }), entry("s2", 5)]);
     await act(async () => {

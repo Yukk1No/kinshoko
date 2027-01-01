@@ -274,6 +274,19 @@ describe("调整已有选区（与常见截图工具相同）", () => {
     expect(hoverAt(400, 400)).toBe("");
   });
 
+  it.each([
+    ["回到起点", [480, 440], [400, 400]],
+    ["只抖了一下", [401, 401], [401, 401]],
+  ])("在框外重新拖动又%s松手，保留原来的选区", async (_, [midX, midY], [endX, endY]) => {
+    const { root } = await open();
+    select(root, [100, 80], [200, 160]);
+    fireEvent.pointerDown(root, { pointerId: 7, button: 0, clientX: 400, clientY: 400 });
+    fireEvent.pointerMove(root, { pointerId: 7, clientX: midX, clientY: midY });
+    fireEvent.pointerUp(root, { pointerId: 7, clientX: endX, clientY: endY });
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(sent("finish_capture")).toMatchObject([{ region: { x: 125, y: 100, width: 125, height: 100 } }]);
+  });
+
   it("双击选区内部钉住，不改变选区", async () => {
     const { root } = await open();
     select(root, [100, 80], [200, 160]);

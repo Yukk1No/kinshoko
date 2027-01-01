@@ -163,7 +163,8 @@ export function SelectionBar({
       },
       (e) => {
         settle?.(() => true);
-        if (stillSelected()) onError(e);
+        // 写入已经发出：换了选择也要报告失败，不然以为上一批已经整理好。
+        onError(e);
       },
     );
   };
