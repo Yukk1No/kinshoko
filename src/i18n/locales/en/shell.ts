@@ -14,7 +14,7 @@ const shell: Translation<typeof zh> = {
   safeMode: {
     on: "Safe mode: on",
     off: "Safe mode: off",
-    tipOn: "Safe mode: on, adult images are sealed",
+    tipOn: "Safe mode: on\nHides images in scope, not unrated ones",
     tipOff: "Safe mode: off",
     toggleFailed: "Couldn't switch safe mode: {{error}}",
   },
