@@ -352,6 +352,110 @@ describe("圆钮的外圈与预计用时（#175）", () => {
   });
 });
 
+describe("没有用显卡、要等很久时说一声", () => {
+  const cpu = (done: number, remaining: number): TaggingSnapshot =>
+    ({ ...running(done, remaining), device: "cpu" }) as TaggingSnapshot;
+  const estimates = () => toasts().filter((t) => t.startsWith("自动标签还需约"));
+  let now = 0;
+  function clock() {
+    now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+  }
+  /** 从头打一轮，每张 48 秒，打完 `done` 张。 */
+  async function tagImages(id: string, total: number, done: number) {
+    await push(snap(cpu(0, total), wave(id, false, 0, 0)));
+    for (let n = 1; n <= done; n++) {
+      now += 48_000;
+      await push(snap(cpu(n, total - n), wave(id, false, n, n / total)));
+    }
+  }
+
+  it("打完第一张就写大概还要多久，这一轮只说一次", async () => {
+    clock();
+    backend(idle);
+    mount();
+    await settled();
+    await tagImages("w", 58, 1);
+    await waitFor(() => expect(estimates()).toEqual(["自动标签还需约 46 分钟"]));
+    expect(document.querySelector(".k-toast")?.textContent).toContain("还剩 57 张，期间可以照常使用");
+    now += 48_000;
+    await push(snap(cpu(2, 56), wave("w", false, 2, 0.03)));
+    await act(async () => {});
+    expect(estimates()).toHaveLength(1);
+  });
+
+  it("记得上一次的速度：下一轮一开始就说", async () => {
+    clock();
+    backend(idle);
+    const first = mount();
+    await settled();
+    await tagImages("one", 3, 2);
+    expect(estimates()).toEqual([]);
+    first.unmount();
+    backend(idle);
+    mount();
+    await settled();
+    await push(snap(cpu(0, 100), wave("two", false, 0, 0)));
+    await waitFor(() => expect(estimates()).toEqual(["自动标签还需约 1 小时"]));
+  });
+
+  it("还在收图时不说，数清之后按最后的张数说", async () => {
+    clock();
+    backend(idle);
+    mount();
+    await settled();
+    await push(snap(cpu(0, 10), wave("w", true, 0, 0)));
+    now += 48_000;
+    await push(snap(cpu(1, 9), wave("w", true, 1, 0.1)));
+    await act(async () => {});
+    expect(estimates()).toEqual([]);
+    await push(snap(cpu(1, 57), wave("w", false, 1, 0.02)));
+    await waitFor(() => expect(estimates()).toEqual(["自动标签还需约 46 分钟"]));
+  });
+
+  it("说过之后又来了很多图、要等的时间翻倍时再说一次", async () => {
+    clock();
+    backend(idle);
+    mount();
+    await settled();
+    await tagImages("w", 11, 1);
+    await waitFor(() => expect(estimates()).toEqual(["自动标签还需约 8 分钟"]));
+    await push(snap(cpu(1, 300), wave("w", true, 1, 0.01)));
+    await push(snap(cpu(1, 300), wave("w", false, 1, 0.01)));
+    await waitFor(() => expect(estimates()).toContain("自动标签还需约 4 小时"));
+  });
+
+  it("5 分钟内能打完、或用显卡时不说", async () => {
+    clock();
+    backend(idle);
+    mount();
+    await settled();
+    await tagImages("short", 6, 1);
+    await push(snap(idle, null));
+    await push(snap(running(0, 900), wave("gpu", false, 0, 0)));
+    for (let n = 1; n <= 4; n++) {
+      now += 2_000;
+      await push(snap(running(n, 900 - n), wave("gpu", false, n, n / 900)));
+    }
+    await screen.findByRole("button", { name: "暂停自动标签：还剩 896 张，约 30 分钟" });
+    expect(estimates()).toEqual([]);
+  });
+
+  it("窗口重开时同一轮不再说", async () => {
+    clock();
+    backend(idle);
+    const first = mount();
+    await settled();
+    await tagImages("w", 58, 1);
+    await waitFor(() => expect(estimates()).toHaveLength(1));
+    first.unmount();
+    backend(snap(cpu(2, 56), wave("w", false, 2, 0.03)));
+    mount();
+    await screen.findByRole("button", { name: "暂停自动标签：还剩 56 张，约 45 分钟" });
+    expect(estimates()).toEqual([]);
+  });
+});
+
 describe("点击与右键（#175 已定）", () => {
   it("打标中单击暂停；右键有暂停与自动标签设置", async () => {
     backend(snap(running(1), wave("r", true, 1)));

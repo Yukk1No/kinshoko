@@ -11,13 +11,17 @@ import { useLeaving } from "../ui/useLeaving";
 import { useToast } from "../ui/Toast";
 import { type ColorProgress, useColorProgress } from "./useColorProgress";
 import {
+  etaText,
   taggingButtonView,
   taggingSettled,
+  taggingTotalPending,
   useRingProgress,
   useTaggingProgress,
   useUnfinishedTagging,
   type TaggingAct,
+  type RingView,
   type TaggingButtonView,
+  type TaggingProgress,
 } from "./useTaggingProgress";
 
 /** 圆钮可以挂在哪一页：图片页、订阅页（含未登录）、还没有图库的空页。 */
@@ -39,6 +43,30 @@ function readShown(): string | null {
 function writeShown(id: string) {
   try {
     localStorage.setItem(SHOWN_KEY, id);
+  } catch {
+    // 忽略失败：本机存储不可用时只记在这个窗口里。
+  }
+}
+
+/** 用 CPU 时，还要这么久以上才说一声；更短的等一会就有完成通知。 */
+const LONG_WAIT_MS = 5 * 60_000;
+/** 比一般的轻提示多留一会：要看清时间。 */
+const WAIT_NOTICE_MS = 10_000;
+/** 最近一次说过的是哪一轮、当时说要多久。 */
+const WAIT_KEY = "kinshoko.tagging.lastWait";
+type SaidWait = { wave: string; ms: number };
+
+function readWait(): SaidWait | null {
+  try {
+    return JSON.parse(localStorage.getItem(WAIT_KEY) ?? "null") as SaidWait | null;
+  } catch {
+    return null;
+  }
+}
+
+function writeWait(said: SaidWait) {
+  try {
+    localStorage.setItem(WAIT_KEY, JSON.stringify(said));
   } catch {
     // 忽略失败：本机存储不可用时只记在这个窗口里。
   }
@@ -125,6 +153,7 @@ export function TaggingFeedbackProvider({
   useTaggingNotices(status, ready);
   const ring = useRingProgress(status);
   const progress = useTaggingProgress(status);
+  useWaitNotice(status, progress, ring, ready);
   const unfinished = useUnfinishedTagging(status?.state === "idle" && taggingSettled(status) ? status.failed : null);
   const view = status && taggingButtonView(status, ring, progress, unfinished.shown);
   const colors = useColorProgress(safe);
@@ -197,6 +226,33 @@ function useTaggingNotices(status: TaggingSnapshot | null, ready: boolean) {
   }, [toast, status]);
 
   useCompletionNotice(status?.feedback?.last ?? null, ready);
+}
+
+/**
+ * 没有用显卡时一张要几十秒，几十张就要等很久：数清这一轮有几张、估得出时间后说一次大概还要多久。
+ * 之后又来了很多图、要等的时间比说过的翻倍时再说一次。用显卡时不说，圆钮悬停与设置里都有。
+ */
+function useWaitNotice(status: TaggingSnapshot | null, { eta, of }: TaggingProgress, ring: RingView, ready: boolean) {
+  const toast = useToast();
+  const said = useRef<SaidWait | null>(null);
+  const wave = status?.feedback?.wave ?? null;
+  // 估算晚一步才跟上状态：按旧的张数算出来的不说。
+  const known = status?.state === "running" && status.device === "cpu" && of === status && wave !== null;
+  const wait = known && !taggingTotalPending(wave, ring) ? eta : null;
+  const id = wave?.id ?? null;
+  const left = status?.state === "running" ? status.remaining : 0;
+  useEffect(() => {
+    if (!ready || id === null || wait === null || wait < LONG_WAIT_MS) return;
+    const before = said.current ?? readWait();
+    if (before?.wave === id && wait <= before.ms * 2) return;
+    said.current = { wave: id, ms: wait };
+    writeWait(said.current);
+    toast.show({
+      title: i18n.t("tagging:notice.wait", { time: etaText(wait) }),
+      description: i18n.t("tagging:notice.waitNote", { count: left }),
+      timeout: WAIT_NOTICE_MS,
+    });
+  }, [toast, ready, id, wait, left]);
 }
 
 /**
