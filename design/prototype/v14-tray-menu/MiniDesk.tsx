@@ -1,12 +1,13 @@
+import { ClipboardPaste } from "kubai-icons-react/line";
 import { lockSVG } from "../../../src/shell/sealbook";
 import type { Rect } from "./place";
 import { artUrl, pinRect, tuck, type Monitor, type Peek, type TrayState } from "./model";
 
 const LOCK = lockSVG(0, { ink: "var(--on-solid)", acc: "var(--seal-acc)", cut: "transparent" });
 
-/** 剪贴板里的图钉在哪里：主显示器中间，不超过屏高的四成五。落地时钉图也放在这里，见 README“落地办法”。 */
+/** 剪贴板里的图钉在哪里：主显示器中间，不超过屏高的四成。落地时钉图也放在这里，见 README“落地办法”。 */
 export function clipSpot(ratio: number, m: Monitor): Rect {
-  const h = Math.min(m.rect.h * 0.45, (m.rect.w * 0.45) / ratio);
+  const h = Math.min(m.rect.h * 0.4, (m.rect.w * 0.4) / ratio);
   const w = h * ratio;
   return { x: m.rect.x + (m.rect.w - w) / 2, y: m.rect.y + (m.rect.h - h) / 2, w, h };
 }
@@ -32,7 +33,7 @@ export function MiniDesk({ state, peek, width, height }: { state: TrayState; pee
   const main = monitors.find((m) => m.id === bar.monitor) ?? monitors[0];
 
   return (
-    <div className="md" data-peek={peek ?? undefined} data-many={monitors.length > 1 || undefined} aria-hidden="true">
+    <div className="md" data-peek={peek ?? undefined} data-many={monitors.length > 1 || undefined} style={{ height }} aria-hidden="true">
       {monitors.map((m) => {
         const box = at(m.rect);
         const isMain = m === main;
@@ -79,7 +80,9 @@ export function MiniDesk({ state, peek, width, height }: { state: TrayState; pee
                 className="md-pin md-clip"
                 data-blank={safe || undefined}
                 style={{ ...here(dropped), backgroundImage: safe ? undefined : `url(${artUrl(clip!.art)})` }}
-              />
+              >
+                {safe && <ClipboardPaste size={16} strokeWidth={1.75} />}
+              </div>
             )}
             {isMain && (
               <div className="md-frame">

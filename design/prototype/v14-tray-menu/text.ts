@@ -15,7 +15,7 @@ const zh = {
   clip: "钉住剪贴板",
   noClip: "剪贴板没有图片",
   quit: "退出",
-  quitting: "备份后退出",
+  quitting: "正在备份，完成后退出",
   sealOn: "安全模式：开",
   sealOff: "安全模式：关",
 };
@@ -32,9 +32,9 @@ const en: typeof zh = {
   noPins: "No pins on the desktop",
   capture: "Screenshot",
   clip: "Pin clipboard",
-  noClip: "No image copied",
+  noClip: "No image",
   quit: "Quit",
-  quitting: "Backing up…",
+  quitting: "Backing up, then quitting",
   sealOn: "Safe mode: on",
   sealOff: "Safe mode: off",
 };

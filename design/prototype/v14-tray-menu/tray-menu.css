@@ -29,7 +29,7 @@
   flex-direction: column-reverse;
 }
 
-/* 从任务栏那一侧升起来，关掉时只淡出。 */
+/* 从任务栏那一侧升起来；关掉时只用 90 ms 淡出。 */
 .tm[data-ready] {
   animation: tm-in var(--t) var(--spring);
   --tm-from: 0 10px;
@@ -48,11 +48,6 @@
     opacity: 0;
     translate: var(--tm-from);
   }
-}
-.tm.is-closing {
-  opacity: 0;
-  transition: opacity 90ms ease-in;
-  pointer-events: none;
 }
 
 /* 夹在纸里露出来的一截书签，对准图标。 */
@@ -165,6 +160,39 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 名称提示留在菜单的纸面里，不伸出窗口。 */
+.tm-tip {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  top: calc(100% + 2px);
+  padding: 4px 8px;
+  border-radius: var(--r-s);
+  background: var(--paper-2);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.tm-seal .tm-tip {
+  right: 50%;
+  translate: 50% 0;
+}
+.tm[data-near="top"] .tm-tip {
+  top: auto;
+  bottom: calc(100% + 2px);
+}
+.tm[data-input="pointer"] button:hover > .tm-tip,
+.tm[data-input="keyboard"] button:focus > .tm-tip {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--t-fast) 400ms, visibility 0s 400ms;
+}
+
 /* ---- 小桌面：整块就是“收起钉图” ---- */
 
 .tm-desk {
@@ -198,7 +226,9 @@
   color: var(--ink-3);
 }
 .tm-kbd {
+  flex: none;
   margin-left: auto;
+  padding-left: 6px;
   color: var(--ink-2);
   font: 400 12px / 16px var(--font);
   font-variant-numeric: tabular-nums;
@@ -206,7 +236,6 @@
 
 .md {
   position: relative;
-  height: 138px;
   overflow: hidden;
 }
 /* 桌面的底是中性灰，和图片墙一样，不给图染色。 */
@@ -227,7 +256,7 @@
   border-radius: 1.5px;
   background: var(--card) center / cover;
   box-shadow:
-    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.3), rgba(0, 0, 0, 0.7)),
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.3), rgba(255, 255, 255, 0.24)),
     0 1px 3px light-dark(rgba(43, 39, 71, 0.28), rgba(0, 0, 0, 0.5));
   transition:
     transform var(--t-slow) var(--spring),
@@ -251,6 +280,7 @@
   transition-timing-function: var(--spring);
 }
 .md-clip[data-blank] {
+  color: var(--ink-2);
   background: var(--paper-2);
 }
 /* 退出：钉图全部离开，任务栏上的图标也没了。 */
@@ -307,8 +337,8 @@
   position: absolute;
   inset: 12% 17% 17%;
   border-radius: 4px;
-  background: var(--desk);
-  box-shadow: 0 0 0 0.5px var(--sheet-edge), 0 4px 12px light-dark(rgba(43, 39, 71, 0.24), rgba(0, 0, 0, 0.6));
+  background: light-dark(var(--rail), #3b3756);
+  box-shadow: 0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.34), #000), 0 4px 12px light-dark(rgba(43, 39, 71, 0.24), rgba(0, 0, 0, 0.6));
   animation: md-window var(--t) var(--ease);
 }
 @keyframes md-window {
@@ -335,15 +365,15 @@
   inset: 4px 4px 4px 11px;
   border-radius: 2px;
   background:
-    linear-gradient(var(--card) 0 0) 4px 4px / 22% 34% no-repeat,
-    linear-gradient(var(--card) 0 0) 4px 74% / 22% 42% no-repeat,
-    linear-gradient(var(--card) 0 0) 36% 4px / 22% 48% no-repeat,
-    linear-gradient(var(--card) 0 0) 36% 86% / 22% 28% no-repeat,
-    linear-gradient(var(--card) 0 0) 66% 4px / 22% 30% no-repeat,
-    linear-gradient(var(--card) 0 0) 66% 72% / 22% 46% no-repeat,
-    linear-gradient(var(--card) 0 0) 96% 4px / 22% 42% no-repeat,
-    linear-gradient(var(--card) 0 0) 96% 84% / 22% 34% no-repeat,
-    var(--sheet-main);
+    linear-gradient(light-dark(var(--card), #4a465f) 0 0) 3.8% 5% / 22% 34% no-repeat,
+    linear-gradient(light-dark(var(--card), #4a465f) 0 0) 3.8% 81% / 22% 46% no-repeat,
+    linear-gradient(light-dark(var(--card), #4a465f) 0 0) 34.6% 5% / 22% 50% no-repeat,
+    linear-gradient(light-dark(var(--card), #4a465f) 0 0) 34.6% 86% / 22% 30% no-repeat,
+    linear-gradient(light-dark(var(--card), #4a465f) 0 0) 65.4% 5% / 22% 30% no-repeat,
+    linear-gradient(light-dark(var(--card), #4a465f) 0 0) 65.4% 80% / 22% 50% no-repeat,
+    linear-gradient(light-dark(var(--card), #4a465f) 0 0) 96.2% 5% / 22% 42% no-repeat,
+    linear-gradient(light-dark(var(--card), #4a465f) 0 0) 96.2% 84% / 22% 38% no-repeat,
+    light-dark(var(--surface), #2c2940);
 }
 
 .md-bar {
@@ -421,6 +451,7 @@
 }
 .tm-thumb {
   height: 22px;
+  min-width: 0;
   max-width: 44px;
   border-radius: 3px;
   background: center / cover;

@@ -11,6 +11,13 @@ import { TEXT, type Lang } from "./text";
 export const MENU_W = 264;
 const DESK_W = MENU_W - 16;
 const DESK_H = 138;
+/** 几台显示器时按排列的高矮收一收，不留大片空。 */
+const deskHeight = ({ monitors }: TrayState) => {
+  if (monitors.length < 2) return DESK_H;
+  const span = (at: "x" | "y", size: "w" | "h") =>
+    Math.max(...monitors.map((m) => m.rect[at] + m.rect[size])) - Math.min(...monitors.map((m) => m.rect[at]));
+  return Math.min(DESK_H, Math.round(((DESK_W - 16) * span("y", "h")) / span("x", "w")) + 16);
+};
 /** 指针路过时不演，停一下才演。 */
 const PEEK_DELAY = 60;
 
@@ -31,6 +38,8 @@ type ItemProps = {
   className: string;
   disabled?: boolean;
   checked?: boolean;
+  /** 只有图标、或要说明原因的项：停一下才出现的名称。 */
+  tip?: string;
   children: ReactNode;
 };
 
@@ -116,7 +125,7 @@ export function TrayMenu({
     to.focus({ preventScroll: true });
   };
 
-  const item = ({ id, label, className, disabled, checked, children }: ItemProps) => (
+  const item = ({ id, label, className, disabled, checked, tip, children }: ItemProps) => (
     <button
       key={id}
       type="button"
@@ -132,6 +141,11 @@ export function TrayMenu({
       onClick={() => !disabled && act(id)}
     >
       {children}
+      {tip && (
+        <span className="tm-tip" aria-hidden="true">
+          {tip}
+        </span>
+      )}
     </button>
   );
 
@@ -178,6 +192,7 @@ export function TrayMenu({
           id: "seal",
           className: "tm-btn tm-seal",
           label: safe ? t.sealOn : t.sealOff,
+          tip: safe ? t.sealOn : t.sealOff,
           checked: safe,
           children: <SealBookIcon sealed={safe} />,
         })}
@@ -185,10 +200,12 @@ export function TrayMenu({
           id: "quit",
           className: "tm-btn tm-quit",
           disabled: quitting,
+          label: quitting ? t.quitting : undefined,
+          tip: quitting ? t.quitting : undefined,
           children: (
             <>
               {quitting ? <LoaderPinwheel className="k-spinner" size={15} strokeWidth={1.75} trigger="none" /> : <Power size={15} strokeWidth={1.75} trigger="parent" />}
-              <span className="k-label">{quitting ? t.quitting : t.quit}</span>
+              <span className="k-label">{t.quit}</span>
             </>
           ),
         })}
@@ -221,7 +238,7 @@ export function TrayMenu({
           label: pins.length === 0 ? t.noPins : allTucked ? t.untuckOf(pins.length) : t.tuckOf(pins.length),
           children: (
             <>
-              <MiniDesk state={state} peek={peek} width={DESK_W} height={DESK_H} />
+              <MiniDesk state={state} peek={peek} width={DESK_W} height={deskHeight(state)} />
               <span className="tm-desk-foot">
                 <Tuck size={18} strokeWidth={1.75} trigger="parent" />
                 <span className="k-label">{pins.length === 0 ? t.noPins : allTucked ? t.untuck : t.tuck}</span>
