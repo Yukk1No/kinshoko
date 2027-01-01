@@ -1,7 +1,7 @@
 // 教程的流程：看真实界面此刻的样子，决定教程条说什么、红笔圈哪里。不拦任何操作；画师换个做法、换个顺序做成了，也算做成。
 // 规矩：只有画师动了手，教程条才换内容。没有倒计时，也不替画师点、不替画师挪任何看得见的东西。
 import { appWindow, backend, focusApp, openApp, signals, startCapture } from "../host/desk";
-import { frameOf, onBar, setUi, ui } from "../host/ui";
+import { barBox, frameOf, onBar, setUi, ui } from "../host/ui";
 import { change, changeGuide, fact, STEPS, type StepId, world } from "../world/store";
 import type { Rect } from "./Pencil";
 
@@ -56,7 +56,14 @@ function seen(selector: string, pick: (node: HTMLElement) => boolean = () => tru
 /** 右下角的“导入完成”也是 role=dialog，只认盖住界面的那种。 */
 const DIALOG = "[role=dialog]:not(.k-toast)";
 const says = (word: string) => (node: HTMLElement) => node.textContent?.trim().startsWith(word) ?? false;
-const ringOf = (node: Element | null) => (node ? rectOf(node) : null);
+/** 被教程条压住的那一截不圈进去。 */
+const ringOf = (node: Element | null) => {
+  const ring = node && rectOf(node);
+  if (!ring || !barShown()) return ring;
+  const bar = barBox();
+  const aside = ring.x > bar.x + bar.w || ring.x + ring.w < bar.x || ring.y + ring.h < bar.y - 12 || ring.y > bar.y - 40;
+  return aside ? ring : { ...ring, h: bar.y - 12 - ring.y };
+};
 /** 有弹出的窗口盖在主界面上：钉图给它让开。 */
 export const dialogOpen = () => inView() && seen(DIALOG) !== null;
 
@@ -435,7 +442,7 @@ export function look(): Scene | null {
       return null;
     }
     const open = seen(".welcome-card button, .welcome-card [role=button]", (node) => node.textContent?.includes("打开") ?? false);
-    return { id: "welcome", say: "点“打开图库”，选原来的文件夹", more: "只有备份文件，就点“恢复”", ring: ringOf(open), buttons: [{ text: "返回", run: () => setUi({ welcome: false }) }] };
+    return { id: "welcome", say: "点“打开 Kinshoko 图库”", more: "选原来的文件夹；只有备份就点“从备份恢复”", ring: ringOf(open), buttons: [{ text: "返回", run: () => setUi({ welcome: false }) }] };
   }
   // 已经做成的步骤不再停留。
   if (world.guide.done.includes(world.guide.step)) {

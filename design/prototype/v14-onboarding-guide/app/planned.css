@@ -16,15 +16,6 @@
 .k-import > .k-import-chev {
   order: 2;
 }
-@media (width < 820px) {
-  .k-import::before {
-    content: none;
-  }
-  .k-import {
-    padding-inline: 8px 4px;
-  }
-}
-
 /* 二、自动标签还没下载时，圆钮不用向下箭头，直接写出会下载什么。 */
 .k-tagging-activity[data-plan-download] {
   display: inline-flex;

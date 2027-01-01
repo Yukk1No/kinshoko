@@ -51,7 +51,14 @@ addEventListener("pointermove", (event) => Object.assign(pointer, { x: event.cli
 
 export const TASKBAR = 48;
 /** 教程条的尺寸：和图库窗口最窄时一样宽，换窗口大小不用换排法。 */
-export const BAR = { w: 640, h: 108, gap: 10 };
+export const BAR = {
+  w: 640,
+  /** 屏幕很矮时只留一行话，少挡图库。 */
+  get h() {
+    return innerHeight < 640 ? 62 : 108;
+  },
+  gap: 10,
+};
 /** 教程条在不在，由 guide/flow.ts 告诉；在的时候窗口给它留出地方。 */
 let barOn = () => false;
 export const onBar = (read: () => boolean) => {

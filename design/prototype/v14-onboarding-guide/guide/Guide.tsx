@@ -73,6 +73,7 @@ function Bar({ scene }: { scene: Scene }) {
       className="g-bar"
       aria-label="新手教程"
       data-nosnap=""
+      data-slim={box.h < 100 || undefined}
       style={{ "--x": `${box.x}px`, "--y": `${box.y}px`, width: box.w, height: box.h } as CSSProperties}
       // 点教程条不抢走图库窗口的键盘焦点，不然接着按 P 会没反应。
       onMouseDown={(event) => event.preventDefault()}
@@ -178,6 +179,7 @@ export function Guide() {
     return () => clearInterval(timer);
   }, [scene?.id, scene?.ring === null, scene]);
   const key = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === "Escape" && world.guide.status === "new" && ui.welcome && !ui.picker && !dialogOpen()) setUi({ welcome: false });
     if (guideOn() && !ui.capture) wrongKey(event, latest.current);
   });
   useEffect(() => {

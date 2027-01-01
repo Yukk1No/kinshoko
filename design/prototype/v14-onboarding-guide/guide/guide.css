@@ -295,6 +295,29 @@
   box-shadow: none;
 }
 
+/* 很矮的屏幕：只留一行话和按钮 */
+.g-bar[data-slim] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.g-bar[data-slim] :is(.g-bar-art, .g-say p, .g-strip, .g-bar-do .g-key) {
+  display: none;
+}
+.g-bar[data-slim] .g-bar-text {
+  padding: 5px 8px 5px 16px;
+}
+.g-bar[data-slim] .g-say {
+  margin-top: 0;
+}
+.g-bar[data-slim] .g-bar-side {
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 4px;
+}
+.g-bar[data-slim] .g-bar-do {
+  margin: 0;
+}
+
 /* 键帽 */
 .g-key {
   flex: none;

@@ -581,7 +581,6 @@ button {
   border: 0;
   z-index: 90;
   visibility: hidden;
-  color-scheme: normal;
 }
 .d-overlay[data-shown] {
   visibility: visible;
