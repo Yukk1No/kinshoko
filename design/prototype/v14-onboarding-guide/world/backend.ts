@@ -218,7 +218,10 @@ export function createBackend(desk: Desk) {
         sealedDuplicates: false, privateSummary: false, trashDuplicates: false, items, cancelled: false, fromEagle: false,
         eagleMissing: 0, eagleRelocations: [],
       };
-      desk.send("library-event", { kind: "taskFinished", libraryId, taskId, report: task.report });
+      // 正式界面先收到这条时，会有一小会儿写着“内容处理结果已保留”，再变成“新增 3 张”（见 REAL-APP.md）。
+      // 原型晚一点发，让它直接读到完整的结果。
+      const { report } = task;
+      setTimeout(() => desk.send("library-event", { kind: "taskFinished", libraryId, taskId, report }), 900);
       libraryChanged(libraryId);
       desk.saw("imported");
       if (world.tagging.state !== "needsDownload") advanceTagging();

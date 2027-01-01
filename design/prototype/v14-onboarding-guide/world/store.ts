@@ -76,12 +76,16 @@ export type GuideState = {
   done: StepId[];
   /** 没做、自己跳过去的步骤。 */
   passed: StepId[];
-  /** 做完了五步，正显示最后一张卡。 */
+  /** 点过“去画画”，正显示最后那张小卡。 */
   finale: boolean;
   /** 离开后告诉一次在哪里重新打开。 */
   farewell: boolean;
   /** 离开教程时没有做完。 */
   left: boolean;
+  /** 从清单里点了一件来单独练：做成就停，不接下一件。 */
+  solo?: boolean;
+  /** 没有要接着做的了：教程条停在这里，等画师自己点。写的是刚做成的那句。 */
+  ending?: string | null;
 };
 export type Tagging = { state: "needsDownload" | "downloading" | "running" | "idle"; downloaded: number };
 export type Frame = { x: number; y: number; w: number; h: number };
@@ -109,6 +113,8 @@ export type World = {
   toldStay: boolean;
   guide: GuideState;
   theme: "light" | "dark";
+  /** 在开始菜单里自己换过日夜间；没换过就跟着系统走，和正式软件一样。 */
+  themePicked?: boolean;
   booted: boolean;
 };
 
@@ -207,8 +213,8 @@ export const changeGuide = (edit: Partial<GuideState> | ((guide: GuideState) => 
 export const fact = (facts: GuideState["facts"]) =>
   changeGuide((guide) => ({ facts: { ...guide.facts, ...facts } }));
 export function reset(seed?: (draft: World) => void) {
-  const theme = world.theme;
-  world = { ...freshWorld(), theme };
+  const { theme, themePicked } = world;
+  world = { ...freshWorld(), theme, themePicked };
   seed?.(world);
   save();
 }

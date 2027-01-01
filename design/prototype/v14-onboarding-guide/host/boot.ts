@@ -1,6 +1,6 @@
 // 地址参数：平时不需要。给截图脚本和看某一幕的人用，用过就从地址里去掉，刷新不会再来一次。
 import { clearKept } from "../world/files";
-import { change, freshWorld, type GuideState, type Picture, reset, sampleDisk, STEPS, type StepId, uid, USER, type World } from "../world/store";
+import { change, freshWorld, type GuideState, type Picture, reset, sampleDisk, STEPS, type StepId, uid, USER, type World, world } from "../world/store";
 
 /** 直接到某一步：前面的步骤当作做完了，图库里已经有图。 */
 function seedLibrary(draft: World, tagged = false) {
@@ -45,7 +45,11 @@ export async function boot() {
       draft.guide = guide;
     });
   }
-  if (theme === "dark" || theme === "light") change((draft) => void (draft.theme = theme));
+  if (theme === "dark" || theme === "light") change((draft) => void Object.assign(draft, { theme, themePicked: true }));
+  const night = matchMedia("(prefers-color-scheme: dark)");
+  const follow = () => world.themePicked || change((draft) => void (draft.theme = night.matches ? "dark" : "light"));
+  follow();
+  night.addEventListener("change", follow);
   if (at || theme || fresh) {
     for (const key of ["at", "theme", "fresh"]) url.searchParams.delete(key);
     history.replaceState(null, "", url.pathname + url.search);

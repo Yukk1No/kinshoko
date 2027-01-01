@@ -556,6 +556,8 @@ button {
 .d-pin[data-aside] {
   opacity: 0;
   pointer-events: none;
+  /* 隐去不走过渡：不然教程页底下会透出半张图。 */
+  transition: none;
 }
 .d-pin-clip,
 .d-pin-turn {

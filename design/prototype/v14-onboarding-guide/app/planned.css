@@ -46,3 +46,9 @@
 .topbar.topbar.topbar {
   --topbar-drag: 0px;
 }
+
+/* 四、窗口窄时，调色盘的色块下面也写着颜色名，青、绿、蓝挨在一起也分得清。 */
+.ruler-panel[data-compact] .preset-name {
+  display: inline;
+  font-size: 11px;
+}

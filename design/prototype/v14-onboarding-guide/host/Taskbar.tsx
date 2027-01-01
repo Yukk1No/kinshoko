@@ -59,7 +59,7 @@ function StartMenu() {
         <button
           type="button"
           role="menuitem"
-          onClick={() => change((draft) => void (draft.theme = draft.theme === "dark" ? "light" : "dark"))}
+          onClick={() => change((draft) => void Object.assign(draft, { theme: draft.theme === "dark" ? "light" : "dark", themePicked: true }))}
         >
           {world.theme === "dark" ? <Sun size={15} strokeWidth={1.75} trigger="none" /> : <Moon size={15} strokeWidth={1.75} trigger="none" />}
           {world.theme === "dark" ? "换成日间" : "换成夜间"}

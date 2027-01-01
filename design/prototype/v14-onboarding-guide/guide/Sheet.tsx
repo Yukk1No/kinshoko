@@ -1,8 +1,8 @@
-// 两张整页：学完时那张定下两项基础设置；以后从设置里打开的是五件事的清单，想重做哪件就点哪件。左边写字，右边是画到一半或画完的画。
+// 清单：从设置里打开，五件事想练哪件就点哪件。最后那张小卡：定下两项基础设置。
 import { ChevronRight, ImageDown, X } from "kubai-icons-react/line";
 import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
 import { backend } from "../host/desk";
-import { setUi } from "../host/ui";
+import { barBox, frameOf, ui } from "../host/ui";
 import { change, STEPS, type StepId, useWorld } from "../world/store";
 import { begin, resume } from "./flow";
 import { Painting, usePaintStage } from "./Painting";
@@ -23,31 +23,32 @@ const ROWS: Record<StepId, { title: string; how: string; key?: string }> = {
   stay: { title: "关了再开", how: "点任务栏右边的 ^，再点图标" },
 };
 
-function Finale({ onClose }: { onClose: () => void }) {
-  const { guide, settings, stay } = useWorld();
-  const all = STEPS.every((step) => guide.done.includes(step));
+/** 最后那张小卡：长在教程条原来的地方，画和钉图都露着。两项都有现成的选择，不答也行。 */
+export function EndCard({ onClose }: { onClose: () => void }) {
+  const { settings, stay } = useWorld();
+  const bar = barBox();
+  const key = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === "Escape" && !ui.focusPin) onClose();
+  });
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => key(event);
+    addEventListener("keydown", listen);
+    return () => removeEventListener("keydown", listen);
+  }, []);
   return (
-    <>
-      <h1 id="g-sheet-title">{all ? "都会了，去画吧" : "先到这里，去画吧"}</h1>
-      <ul className="g-keys">
-        <li>
-          <Key>P</Key>钉住选中的图
-        </li>
-        <li>
-          <Key>F1</Key>截一块屏幕
-        </li>
-        <li>
-          <Key>Esc</Key>关掉指着的钉图
-        </li>
-      </ul>
+    <section
+      className="g-end"
+      aria-labelledby="g-end-title"
+      data-nosnap=""
+      style={{ left: Math.min(bar.x, Math.max(8, innerWidth - 616)), bottom: innerHeight - bar.y - bar.h, width: Math.min(608, innerWidth - 16) }}
+    >
+      <header>
+        <h2 id="g-end-title">平时怎么打开图库，你来定</h2>
+        <button type="button" className="g-quiet is-x" aria-label="关闭" onClick={onClose}>
+          <X size={15} strokeWidth={1.75} trigger="none" />
+        </button>
+      </header>
       <div className="g-set">
-        <div>
-          <span>
-            <b>关闭后留在右下角</b>
-            <small>{stay ? "关掉窗口，截图和钉图照常能用" : "关掉窗口就退出，钉图也收起"}</small>
-          </span>
-          <Switch checked={stay} label="关闭后留在右下角" onCheckedChange={(on) => change((draft) => void (draft.stay = on))} />
-        </div>
         <div>
           <span>
             <b>开机启动</b>
@@ -62,22 +63,21 @@ function Finale({ onClose }: { onClose: () => void }) {
             }}
           />
         </div>
+        <div>
+          <span>
+            <b>关闭后留在右下角</b>
+            <small>{stay ? "截图和钉图照常能用" : "关掉窗口就退出，钉图也收起"}</small>
+          </span>
+          <Switch checked={stay} label="关闭后留在右下角" onCheckedChange={(on) => change((draft) => void (draft.stay = on))} />
+        </div>
       </div>
-      <p className="g-lead">以后在左下角的齿轮里改，教程也在那里。</p>
-      <div className="g-open-go">
-        <button
-          type="button"
-          className="g-btn is-main is-big"
-          onClick={() => {
-            onClose();
-            // 去画画，就让绘画软件到前面来；图库还开着，在任务栏上。
-            setUi({ front: "paint", paint: "open" });
-          }}
-        >
-          去画画
+      <footer>
+        <p>以后在图库左下角的齿轮里改，教程也在那里</p>
+        <button type="button" className="g-btn is-main" onClick={onClose}>
+          好了
         </button>
-      </div>
-    </>
+      </footer>
+    </section>
   );
 }
 
@@ -136,8 +136,19 @@ function List({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function Sheet({ finale, onClose }: { finale: boolean; onClose: () => void }) {
+/** 页里的画和画布上那张是同一张：按画布在屏幕上的位置来放，窗口边两侧接得上，不会里外各有一份。放不下就不放。 */
+function useCanvasSpot() {
+  useWorld();
+  const frame = frameOf();
+  const sheet = document.querySelector(".d-sheet")?.getBoundingClientRect();
+  if (!sheet || sheet.left - frame.x < 560) return null;
+  return { left: sheet.left - frame.x, top: sheet.top - frame.y, width: sheet.width, height: sheet.height };
+}
+
+export function Sheet({ onClose }: { onClose: () => void }) {
   const stage = usePaintStage();
+  const { guide } = useWorld();
+  const spot = useCanvasSpot();
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => root.current?.focus(), []);
   const key = useEffectEvent((event: KeyboardEvent) => {
@@ -149,12 +160,18 @@ export function Sheet({ finale, onClose }: { finale: boolean; onClose: () => voi
     return () => removeEventListener("keydown", listen);
   }, []);
   return (
-    <div ref={root} className={finale ? "g-page is-finale" : "g-page is-list"} role="dialog" aria-modal="true" aria-labelledby="g-sheet-title" tabIndex={-1}>
-      <Painting stage={finale ? 5 : stage} className="g-page-art" />
+    <div ref={root} className="g-page is-list" role="dialog" aria-modal="true" aria-labelledby="g-sheet-title" tabIndex={-1}>
+      {spot && (
+        <div className="g-page-canvas" style={spot}>
+          <Painting stage={guide.status === "off" ? 5 : stage} className="g-canvas-art" />
+        </div>
+      )}
       <button type="button" className="g-page-x" aria-label="关闭教程" onClick={onClose}>
         <X size={16} strokeWidth={1.5} trigger="none" />
       </button>
-      <div className="g-page-text">{finale ? <Finale onClose={onClose} /> : <List onClose={onClose} />}</div>
+      <div className="g-page-text">
+        <List onClose={onClose} />
+      </div>
     </div>
   );
 }

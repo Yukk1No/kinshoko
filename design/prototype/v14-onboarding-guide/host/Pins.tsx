@@ -143,7 +143,8 @@ export function Pins() {
     page.addEventListener("keydown", theirs, { capture: true });
     return () => page.removeEventListener("keydown", theirs, { capture: true });
   }, [ui.appReady]);
-  if (world.pinsHidden || !world.running) return null;
+  // 重新打开时，等图库的启动画面过去再放钉图，不盖在标志上。
+  if (world.pinsHidden || !world.running || (world.window === "open" && !ui.appReady)) return null;
   return (
     <div className="d-pins">
       {world.pins.map((pin) => (

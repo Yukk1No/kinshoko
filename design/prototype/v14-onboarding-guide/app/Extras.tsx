@@ -53,13 +53,15 @@ function usePlanned(download: boolean) {
 export function Extras({ host }: { host: HostBridge }) {
   const world = useSyncExternalStore(host.world.subscribe, host.world.now);
   const startup = useSpot(listWith("开机启动"));
-  const help = useSpot(listWith("反馈问题"));
   // 两项都说的是“程序什么时候在”，挨着放。
   useLayoutEffect(() => {
     const rows = startup ? [...startup.children] : [];
     const at = rows.findIndex((row) => row.textContent?.includes("开机启动"));
     const mine = rows.find((row) => row.textContent?.includes("关闭后留在右下角"));
     if (mine && at >= 0) rows[at].after(mine);
+    // 教程那一行放在最上面：窗口缩到最小时，打开设置也一眼看得到。
+    const guide = rows.find((row) => row.textContent?.includes("新手教程"));
+    if (guide) startup?.prepend(guide);
   }, [startup]);
   usePlanned(world.tagging.state === "needsDownload");
   return (
@@ -79,7 +81,7 @@ export function Extras({ host }: { host: HostBridge }) {
           </SettingsRow>,
           startup,
         )}
-      {help &&
+      {startup &&
         createPortal(
           <SettingsRow
             icon={<GraduationCap size={16} strokeWidth={1.75} trigger="none" />}
@@ -90,7 +92,7 @@ export function Extras({ host }: { host: HostBridge }) {
               <span className="k-label">打开教程</span>
             </button>
           </SettingsRow>,
-          help,
+          startup,
         )}
     </>
   );

@@ -1,6 +1,6 @@
 // 教程的流程：看真实界面此刻的样子，决定教程条说什么、红笔圈哪里。不拦任何操作；画师换个做法、换个顺序做成了，也算做成。
 // 规矩：只有画师动了手，教程条才换内容。没有倒计时，也不替画师点、不替画师挪任何看得见的东西。
-import { appWindow, backend, captureWindow, focusApp, openApp, signals, startCapture, tidy } from "../host/desk";
+import { appWindow, backend, bridge, captureWindow, focusApp, openApp, signals, startCapture, tidy } from "../host/desk";
 import { barBox, frameOf, onBar, setUi, ui } from "../host/ui";
 import { changeGuide, fact, STEPS, type StepId, world } from "../world/store";
 import type { Rect } from "./Pencil";
@@ -27,6 +27,10 @@ export type Scene = {
   /** 刚做成了什么，或者离开后回来从哪里接着。 */
   note?: string;
   noteKind?: "done" | "back";
+  /** 画师先做了后面那件时，教程条上亮的是正在做的这件。 */
+  as?: StepId;
+  /** 没有要接着做的了：不再出“跳过这件”。 */
+  end?: boolean;
 };
 
 // —— 看真实界面 ——
@@ -87,6 +91,8 @@ export const passing: Passing = {
   awaySince: null,
   dragging: false,
 };
+// 正看着最后那张小卡时刷新：回到“去画画”那一句，开机启动还能再定。
+if (world.guide.finale) changeGuide({ finale: false });
 export const guideOn = () => world.guide.status === "on" && !world.guide.finale;
 /** 教程条在不在。 */
 export const barShown = () => world.running && (guideOn() || (world.guide.status === "new" && ui.welcome));
@@ -106,18 +112,30 @@ function finish(step: StepId, text: string) {
   passing.note = { text, kind: "done", until: null };
   passing.oops = null;
   if (guide.step !== step) return changeGuide({ done, passed });
+  if (guide.solo) return changeGuide({ done, passed, ending: text });
   changeGuide({ done, passed });
-  goOn();
+  goOn(text);
 }
-function goOn() {
+/** 接下一件；都走完了就停在教程条上，画师看完结果自己点“去画画”，不拿整页盖住刚做成的东西。 */
+function goOn(text = "") {
   const { done, passed, step } = world.guide;
   const rest = [...STEPS.slice(STEPS.indexOf(step)), ...STEPS].find((one) => !done.includes(one) && !passed.includes(one));
   if (rest) changeGuide({ step: rest });
   else {
     passing.note = null;
-    changeGuide({ finale: true });
-    if (world.window !== "open") openApp();
+    changeGuide({ ending: text || "走完了" });
   }
+}
+/** 去画画：绘画软件到前面来，图库还开着，在任务栏上。教程条换成最后那张小卡。 */
+function toPainting() {
+  changeGuide({ finale: true });
+  setUi({ front: "paint", paint: "open" });
+}
+/** 教程到此结束。 */
+export function endGuide() {
+  passing.note = null;
+  passing.oops = null;
+  changeGuide({ status: "off", finale: false, left: false, solo: false, ending: null });
 }
 export function skipStep() {
   const { step } = world.guide;
@@ -133,7 +151,9 @@ export function leave() {
   passing.note = null;
   passing.oops = null;
   ensureLibrary();
-  changeGuide({ status: "off", finale: false, farewell: true, left: true });
+  const { solo, ending } = world.guide;
+  if (solo || ending) endGuide();
+  else changeGuide({ status: "off", finale: false, farewell: true, left: true });
   focusApp();
 }
 /** 点错了“收起教程”：回到刚才那一步，什么都没丢。 */
@@ -155,16 +175,16 @@ export function ensureLibrary(parent?: string) {
 function start(step: StepId, edit: Partial<typeof world.guide> = {}) {
   ensureLibrary();
   passing.oops = null;
-  changeGuide({ status: "on", finale: false, farewell: false, left: false, facts: {}, step, ...edit });
+  changeGuide({ status: "on", finale: false, farewell: false, left: false, solo: false, ending: null, facts: {}, step, ...edit });
   closeDialogs();
+  // 上次找到一半的条件先清掉，从全部图片开始找。
+  if (step === "find") tidy();
   focusApp();
 }
 export function begin(step?: StepId) {
   passing.note = null;
-  start(
-    step ?? "add",
-    step ? { done: world.guide.done.filter((one) => one !== step), passed: world.guide.passed.filter((one) => one !== step) } : { done: [], passed: [] },
-  );
+  // 单独练一件，原来做过的都还算数，中途关掉也不丢。
+  start(step ?? "add", step ? { solo: true } : { done: [], passed: [] });
 }
 /** 从停下的那一件接着做；那件已经做完，就做它后面还没做的。 */
 export function resume() {
@@ -219,6 +239,13 @@ signals.saw = (what, id) => {
     if (world.pins.find((one) => one.id === id)?.kind === "reference") {
       fact({ pinned: id, moved: false });
       if (!guideOn()) finish("pin", "");
+      else if (!world.guide.solo && (step === "add" || step === "find")) {
+        // 画师先钉了图，就跟着他走到钉图，不再催他回头找图。
+        const { done, passed } = world.guide;
+        const ahead = (["add", "find"] as const).filter((one) => !done.includes(one));
+        passing.note = { text: done.includes("find") ? "钉上了" : "钉上了，找图先放一放", kind: "done", until: null };
+        changeGuide({ step: "pin", passed: [...new Set([...passed, ...ahead])] });
+      }
     }
   } else if (what === "moved") {
     if (facts.pinned) fact({ moved: true });
@@ -348,6 +375,12 @@ function find(): Scene {
       ring: ringOf(best?.node ?? null),
     };
   }
+  // 不用找就看中了一张：接着教他钉，按 P 就走到钉图那一件。
+  const chosen = !world.guide.solo && page()?.querySelector<HTMLElement>(".card[aria-selected=true]");
+  if (chosen && !seen(DIALOG) && !seen(".viewer-bar")) {
+    if (chosen.dataset.id !== facts.picked) fact({ picked: chosen.dataset.id });
+    return { id: "find-pin", as: "pin", say: "看中这张，就按 P 钉在桌面上", more: "点右边的 P 也行。想按颜色找，点调色盘", key: "P", press: pressP, ring: keycap() };
+  }
   const typing = seen(".search-field input") as HTMLInputElement | null;
   if (typing?.value.trim()) return { id: "find-enter", say: "按回车，就只留下对得上的图", more: "或者点下面列出来的词" };
   return (
@@ -382,10 +415,11 @@ const seenAt = (doc: Document, x: number, y: number, node: Element) => {
   return top !== null && node.contains(top);
 };
 let reselected = false;
-const keycap = () => {
-  const node = document.querySelector(".g-bar .g-key");
+const rectIn = (selector: string) => {
+  const node = document.querySelector(selector);
   return node ? rectOf(node) : null;
 };
+const keycap = () => rectIn(".g-bar .g-key");
 const pressP = () => {
   const win = appWindow();
   if (!win) return;
@@ -402,7 +436,7 @@ function pin(): Scene {
     if (away) return away;
     // 关掉了常驻的人点 × 会整个退出，钉图也没了：改叫他最小化。
     if (!world.stay) return { id: "pin-mini", say: "图浮起来了，把图库最小化看看", more: "现在点 × 会退出，钉图也一起收起", ring: ringOf(seen(".k-win-btn[aria-label='最小化']")) };
-    return { id: "pin-close", say: "图浮起来了，关掉图库它也还在", more: "点 × 看看。图库会收到右下角", ring: ringOf(seen(".k-win-btn[aria-label='关闭']")) };
+    return { id: "pin-close", say: "图浮起来了，关掉图库它也还在", more: "点 × 看看。图库会收到右下角", ring: ringOf(seen(".k-win-btn[aria-label='关闭']")), tag: "关掉图库，图还在" };
   }
   if (mine && facts.moved) {
     finish("pin", "钉好了，它会一直在最上面");
@@ -451,10 +485,10 @@ function capturing(): Scene | null {
 
 function stay(): Scene {
   const { facts } = world.guide;
-  if (!inView()) return callBack("要用图库时，点 ^ 叫它回来");
+  if (!inView()) return callBack("要用图库时，点 ^ 叫它回来", passing.note?.kind === "done" ? "截好了。图库收在这里" : undefined);
   // 开机启动和关窗留不留，都在最后一页问，只问一次。
   if (facts.reopened || !world.stay) {
-    finish("stay", "");
+    finish("stay", "图库回来了");
     return HOLD;
   }
   return elsewhere() ?? { id: "stay", say: "点 × 把图库关掉试试", more: "它收到右下角，钉图和截图照常能用", ring: ringOf(seen(".k-win-btn[aria-label='关闭']")) };
@@ -465,12 +499,46 @@ function needPictures(): Scene {
   return (
     elsewhere() ?? {
       id: "no-pictures",
-      say: "图库还空着，先放几张图",
-      more: "借 12 张示例图来练，以后能一次移走",
-      ring: ringOf(seen(".library-start-area button, .empty button, .wall-area button", says("导入图片"))),
+      say: `${world.guide.step === "find" ? "找图" : "钉图"}要先有图，借 12 张来练`,
+      more: "以后能一次移走。放自己的图也行",
+      // 圈的就是这里说的那个按钮，不再指着图库中间的“导入图片”。
+      ring: rectIn(".g-bar .g-btn.is-main"),
       buttons: [{ text: "用示例图", main: true, run: borrow }],
     }
   );
+}
+
+/** 单独练完一件后，教程条上第二行写什么。 */
+const AFTER: Record<StepId, string> = {
+  add: "以后也点上面的“导入”放图",
+  find: "别的先藏起来了，清掉条件就都回来",
+  pin: "滚轮放大缩小，不要了按 Esc",
+  shot: "按住能拖走，不要了按 Esc",
+  stay: "平时用不到它，点 × 收着就行",
+};
+/** 做完了：结果留在眼前，画师看够了自己点。 */
+function ended(text: string): Scene {
+  const { done, solo, step } = world.guide;
+  const all = STEPS.every((one) => done.includes(one));
+  if (!solo)
+    return {
+      id: "end",
+      end: true,
+      say: all ? "都会了，去画吧" : "先到这里，去画吧",
+      more: step === "find" && done.includes("find") ? AFTER.find : "图库留在后面，要用就点任务栏上的它",
+      buttons: [{ text: "去画画", main: true, run: toPainting }],
+      ...(text !== "走完了" && { note: text, noteKind: "done" }),
+    };
+  const again: Button = all
+    ? {
+        text: "再练一件",
+        run: () => {
+          if (!inView()) openApp();
+          bridge.reopenGuide();
+        },
+      }
+    : { text: "接着做别的", run: resume };
+  return { id: "end-solo", end: true, say: text.split("，")[0], more: AFTER[step], buttons: [again, { text: "好了", main: true, run: endGuide }] };
 }
 
 let oopsAt: { text: string; id: string } | null = null;
@@ -509,8 +577,9 @@ export function look(): Scene | null {
     return { id: "welcome", say: "点“打开 Kinshoko 图库”", more: "再选原来的图库文件夹", ring: ringOf(open), buttons: [{ text: "返回", run: () => setUi({ welcome: false }) }] };
   }
   partedAt = 0;
+  if (world.guide.ending) return ended(world.guide.ending);
   // 已经做成的步骤不再停留。
-  if (world.guide.done.includes(world.guide.step)) {
+  if (!world.guide.solo && world.guide.done.includes(world.guide.step)) {
     goOn();
     if (!guideOn()) return null;
   }
@@ -520,7 +589,7 @@ export function look(): Scene | null {
     return { id: "picking", say: ui.picker.mode === "files" ? "挑几张，再点“打开”" : "选好文件夹，再点下面的按钮" };
   }
   const { step } = world.guide;
-  const scene = (step === "find" || step === "pin") && inView() && !live() && !busy() ? needPictures() : flows[step]();
+  const scene: Scene = (step === "find" || step === "pin") && inView() && !live() && !busy() ? needPictures() : flows[step]();
   if (!guideOn()) return null;
   if (scene === HOLD) return HOLD;
   const out = { ...scene };

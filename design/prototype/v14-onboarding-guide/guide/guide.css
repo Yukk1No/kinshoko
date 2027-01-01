@@ -1,6 +1,7 @@
 /* 教程只有三样东西：贴在窗口下面的教程条、红铅笔、左字右画的整页。纸色和墨色取正式令牌，红铅笔是教程自己的颜色。 */
 .g-layer,
 .g-bar,
+.g-end,
 .g-pencil,
 .g-tag,
 .g-art {
@@ -26,10 +27,12 @@
   border-radius: 0;
 }
 .g-layer button,
+.g-end button,
 .g-bar button {
   cursor: pointer;
 }
 .g-layer :focus-visible,
+.g-end :focus-visible,
 .g-bar :focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;
@@ -389,7 +392,62 @@ button.g-key:active {
   z-index: 95;
 }
 
-/* 整页：开场、清单、学完 */
+/* 最后那张小卡：教程条长高了一点，还在原处 */
+.g-end {
+  position: absolute;
+  z-index: 45;
+  padding: 12px 20px 16px;
+  border-radius: 12px;
+  color: var(--g-text);
+  background: var(--g-face);
+  box-shadow:
+    0 12px 32px rgba(20, 14, 34, 0.32),
+    0 0 0 1px light-dark(rgba(43, 39, 71, 0.1), rgba(246, 239, 226, 0.12));
+  line-height: 1.5;
+  transform-origin: 0 100%;
+  animation: g-grow 220ms var(--g-out);
+}
+@keyframes g-grow {
+  from {
+    clip-path: inset(40% 0 0 0 round 12px);
+  }
+  to {
+    clip-path: inset(0 0 0 0 round 12px);
+  }
+}
+.g-end :is(header, footer) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.g-end header > .g-quiet {
+  margin-right: -8px;
+}
+.g-end h2 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 32px;
+  font-weight: 600;
+}
+.g-end .g-set {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 8px 0 14px;
+}
+.g-end .g-set > div + div {
+  box-shadow: inset 1px 0 0 var(--line-2);
+}
+.g-end footer p {
+  margin: 0;
+  color: var(--g-soft);
+  font-size: 13px;
+}
+.g-end footer .g-btn {
+  min-width: 88px;
+}
+
+/* 整页：开场、清单 */
 .g-page {
   position: absolute;
   inset: 0;
@@ -404,14 +462,6 @@ button.g-key:active {
   --g-rule: var(--line-2);
   --g-hover: var(--hover);
   transition: opacity 180ms;
-}
-.g-page:not(.is-open) {
-  animation: g-fade 220ms;
-}
-@keyframes g-fade {
-  from {
-    opacity: 0;
-  }
 }
 .g-page[data-leaving] {
   opacity: 0;
@@ -432,6 +482,14 @@ button.g-key:active {
     opacity: 0;
     scale: 1.03;
   }
+}
+/* 和画布上那张接着的画 */
+.g-page-canvas {
+  position: absolute;
+  mask-image: linear-gradient(to right, transparent, #000 30%);
+}
+.g-canvas-art {
+  height: 100%;
 }
 .g-page-art i {
   background: light-dark(#3a3458, #b9aed6);
@@ -484,8 +542,7 @@ button.g-key:active {
   font-weight: 600;
   letter-spacing: 0;
 }
-.g-page.is-list h1,
-.g-page.is-finale h1 {
+.g-page.is-list h1 {
   margin-top: 0;
   font-size: 24px;
   line-height: 34px;
@@ -538,21 +595,6 @@ button.g-key:active {
 }
 .g-link:hover {
   background: var(--hover);
-}
-.g-keys {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin: 4px 0 22px;
-  padding: 0;
-  list-style: none;
-  color: var(--ink-2);
-}
-.g-keys li {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  white-space: nowrap;
 }
 .g-set {
   margin-bottom: 12px;
@@ -696,13 +738,11 @@ button.g-key:active {
   .g-open-go {
     margin-top: 16px;
   }
-  .g-keys {
-    margin-bottom: 14px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .g-layer *,
   .g-layer,
+  .g-end,
   .g-bar,
   .g-bar *,
   .g-pencil * {

@@ -13,7 +13,7 @@ const DEPTH: [number, number, number][] = [
 ];
 export function usePaintStage() {
   const { guide } = useWorld();
-  return guide.status === "on" && guide.finale ? 5 : guide.done.length;
+  return guide.status === "on" && (guide.finale || (guide.ending && !guide.solo)) ? 5 : guide.done.length;
 }
 export function Painting({ stage, className }: { stage: number; className?: string }) {
   const depth = DEPTH[Math.min(5, Math.max(0, stage))];
