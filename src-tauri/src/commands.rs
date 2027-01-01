@@ -78,7 +78,7 @@ fn change_autostart(
 fn failed_autostart_save_does_not_touch_system_registration() {
     let dir = tempfile::tempdir().unwrap();
     let mut settings = AppSettings::open(dir.path()).unwrap();
-    assert!(settings.autostart());
+    assert!(!settings.autostart());
     std::fs::create_dir(dir.path().join("settings.json")).unwrap();
 
     let mut called = false;

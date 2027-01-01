@@ -88,6 +88,7 @@ pub struct ShortcutBinding {
 #[ts(export)]
 pub struct ShellSettingsView {
     pub autostart: bool,
+    pub close_to_tray: bool,
     pub shortcuts: Vec<ShortcutBinding>,
     /// 查找条件里标出相近标签的来源（内置／个人）。
     pub show_approx_source: bool,
@@ -121,6 +122,7 @@ impl<R: HotkeyRegistrar> GlobalShortcuts<R> {
     pub fn settings_view(&self, settings: &AppSettings) -> ShellSettingsView {
         ShellSettingsView {
             autostart: settings.autostart(),
+            close_to_tray: settings.close_to_tray(),
             shortcuts: self.bindings(settings),
             show_approx_source: settings.show_approx_source(),
             force_srgb: settings.force_srgb(),

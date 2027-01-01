@@ -45,12 +45,12 @@ fn wall_density_write_failure_keeps_the_accepted_value() {
 }
 
 #[test]
-fn a_fresh_install_starts_at_login_and_uses_snipaste_style_function_keys() {
+fn a_fresh_install_waits_for_consent_and_uses_snipaste_style_function_keys() {
     let dir = tempfile::tempdir().unwrap();
 
     let settings = AppSettings::open(dir.path()).unwrap();
 
-    assert!(settings.autostart());
+    assert!(!settings.autostart());
     assert_eq!(settings.shortcut(ShortcutAction::Capture), Some("F1"));
     assert_eq!(settings.shortcut(ShortcutAction::PinClipboard), Some("F3"));
     assert_eq!(settings.shortcut(ShortcutAction::HideAllPins), Some("F4"));
@@ -64,7 +64,7 @@ fn each_switch_has_its_fresh_install_default_and_a_change_is_remembered_after_re
     let switches: [(&str, bool, Get, Set); 7] = [
         (
             "开机自启",
-            true,
+            false,
             AppSettings::autostart,
             AppSettings::set_autostart,
         ),
@@ -552,4 +552,35 @@ fn the_build_default_channel_is_written_down_so_beta_users_stay_on_beta() {
         serde_json::to_value(default).unwrap(),
         "启动时按当前构建记下通道，装上新版本后仍按这个记录"
     );
+}
+
+#[test]
+fn legacy_autostart_survives_an_unrelated_save() {
+    for (json, expected) in [
+        (r#"{}"#, true),
+        (r#"{"autostart":true}"#, true),
+        (r#"{"autostart":false}"#, false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("settings.json"), json).unwrap();
+        AppSettings::open(dir.path())
+            .unwrap()
+            .remember_update_channel()
+            .unwrap();
+        assert_eq!(AppSettings::open(dir.path()).unwrap().autostart(), expected);
+    }
+}
+
+#[test]
+fn closing_stays_resident_until_explicitly_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = AppSettings::open(dir.path()).unwrap();
+    assert!(settings.close_to_tray());
+    let change = serde_json::from_str(r#"{"kind":"closeToTray","on":false}"#).unwrap();
+    settings.apply(&change).unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("settings.json")).unwrap()).unwrap();
+    assert_eq!(saved["closeToTray"], false);
+    assert!(!AppSettings::open(dir.path()).unwrap().close_to_tray());
+    assert_eq!(saved["autostart"], false);
 }

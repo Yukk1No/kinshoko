@@ -43,6 +43,7 @@ const DEFAULT_WALL_DENSITY: u32 = 240;
 pub struct SettingsSnapshot {
     version: u32,
     autostart: bool,
+    close_to_tray: bool,
     /// 每个动作的快捷键；`None` 表示画师清除了绑定。没写到的动作用默认键。
     shortcuts: BTreeMap<ShortcutAction, Option<String>>,
     /// 旧版本保存的打标模型（模型 key）。读取时换算成硬件档；画师再选硬件档时清掉。
@@ -89,7 +90,9 @@ impl Default for SettingsSnapshot {
     fn default() -> Self {
         SettingsSnapshot {
             version: FORMAT_VERSION,
+            // Legacy snapshots without an explicit switch used to start at login.
             autostart: true,
+            close_to_tray: true,
             shortcuts: BTreeMap::new(),
             tagging_model: None,
             tagging_device: None,
@@ -165,6 +168,7 @@ impl SettingsSnapshot {
         Self {
             version: self.version,
             autostart: self.autostart,
+            close_to_tray: self.close_to_tray,
             tagging_model: self.tagging_model,
             tagging_device: self.tagging_device,
             run_log: self.run_log,
@@ -232,6 +236,7 @@ macro_rules! setting {
 }
 
 impl AppSettings {
+    setting!(close_to_tray, set_close_to_tray, bool);
     setting!(autostart, set_autostart, bool);
     setting!(safe_mode, set_safe_mode, bool);
     setting!(safe_mode_scope, set_safe_mode_scope, SafeModeScope);
@@ -258,9 +263,13 @@ impl AppSettings {
                     (recovered, SnapshotOrigin::Damaged)
                 }
             },
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                (SettingsSnapshot::default(), SnapshotOrigin::Missing)
-            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (
+                SettingsSnapshot {
+                    autostart: false,
+                    ..SettingsSnapshot::default()
+                },
+                SnapshotOrigin::Missing,
+            ),
             Err(e) => return Err(e.into()),
         };
         let startup_run_log = match origin {

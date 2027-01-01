@@ -104,3 +104,42 @@ fn automatic_upgrade_preserves_future_first_step_status() {
     );
     assert_eq!(upgraded.complete(AddFirstLibrary).completed_count(), 1);
 }
+
+#[test]
+fn shell_progress_is_explicit_and_replay_safe() {
+    let dir = tempfile::tempdir().unwrap();
+    let launch = |first_run| GuideStore::for_launch(dir.path(), first_run);
+    assert!(launch(true).read_view().unwrap().should_open);
+    let mut store = launch(false);
+    assert!(!store.read_view().unwrap().should_open);
+    assert!(!dir.path().join("onboarding.json").exists());
+    let [a, b, ..] = GuideStep::ALL;
+    let completed = store.apply(GuideAction::Complete { step: a }).unwrap();
+    assert!(!completed.should_open);
+    store.apply(GuideAction::Skip { step: a }).unwrap();
+    store.apply(GuideAction::Skip { step: b }).unwrap();
+    store.apply(GuideAction::Close).unwrap();
+    assert!(!launch(true).read_view().unwrap().should_open);
+    let reopened = store.apply(GuideAction::Reopen).unwrap();
+    assert!(reopened.should_open);
+    assert!(store.read_view().unwrap().should_open);
+    assert_eq!(reopened.steps[0].status, StepStatus::Completed);
+    assert_eq!(reopened.steps[1].status, StepStatus::Skipped);
+    assert!(!launch(false).read_view().unwrap().should_open);
+    for step in GuideStep::ALL {
+        store.apply(GuideAction::Complete { step }).unwrap();
+    }
+    assert!(!store.read_view().unwrap().should_open);
+    assert!(!dir.path().join("settings.json").exists());
+}
+
+#[test]
+fn corrupt_progress_is_never_automatically_shown_or_overwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("onboarding.json");
+    std::fs::write(&path, "{").unwrap();
+    let mut store = GuideStore::for_launch(dir.path(), true);
+    assert!(store.read_view().is_err());
+    assert!(store.apply(GuideAction::Close).is_err());
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "{");
+}

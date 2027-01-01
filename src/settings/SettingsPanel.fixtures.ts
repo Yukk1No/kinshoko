@@ -15,6 +15,7 @@ export async function tab(name: string) {
 
 export const defaults: ShellSettingsView = shellSettings({
   autostart: true,
+  closeToTray: true,
   shortcuts: [
     { action: "capture", accelerator: "F1", problem: { kind: "taken" } },
     { action: "pinClipboard", accelerator: "F3", problem: null },

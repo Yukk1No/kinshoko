@@ -143,7 +143,7 @@ export function SettingsPanel({
 
   if (view === null) return <SettingsLoading error={loadError} onRetry={settings.retryLoad} />;
   const toggle = (
-    kind: "autostart" | "pinEdgeContrast" | "showApproxSource",
+    kind: "autostart" | "closeToTray" | "pinEdgeContrast" | "showApproxSource",
     Icon: typeof Power,
     title: string,
     hint: string,

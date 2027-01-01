@@ -110,6 +110,7 @@ command_errors! {
 
     // Shell settings, startup registration, diagnostics and the run log (#866).
     SettingsError,
+    kinshoko_core::onboarding::GuideError,
 
     // Shell setting commands and the application settings backup (#873).
     SettingsBackupError,

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use ts_rs::TS;
 
 mod store;
 pub use store::{GuideError, GuideLoad, GuideStore};
@@ -9,7 +10,8 @@ pub use store::{GuideError, GuideLoad, GuideStore};
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub enum GuideStep {
     AddFirstLibrary,
     BrowseOrFilterImages,
@@ -28,7 +30,8 @@ impl GuideStep {
     ];
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub enum StepStatus {
     Pending,
     Completed,
@@ -137,5 +140,47 @@ impl GuideState {
             .into_iter()
             .filter(|&step| self.status(step) == StepStatus::Completed)
             .count()
+    }
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum GuideAction {
+    Complete { step: GuideStep },
+    Skip { step: GuideStep },
+    Close,
+    Reopen,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct GuideItem {
+    pub step: GuideStep,
+    pub status: StepStatus,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GuideView {
+    pub should_open: bool,
+    pub dismissed: bool,
+    pub steps: Vec<GuideItem>,
+}
+
+impl GuideState {
+    fn view(&self, requested: bool) -> GuideView {
+        GuideView {
+            should_open: requested && self.next_step().is_some(),
+            dismissed: self.is_dismissed(),
+            steps: GuideStep::ALL
+                .into_iter()
+                .map(|step| GuideItem {
+                    step,
+                    status: self.status(step),
+                })
+                .collect(),
+        }
     }
 }

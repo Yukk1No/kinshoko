@@ -8,6 +8,8 @@ macro_rules! command_registry {
             file_drop::file_drop_ack,
             commands::app_info,
             commands::shell_settings,
+            onboarding::read_guide,
+            onboarding::update_guide,
             commands::change_setting,
             commands::rebind_shortcut,
             commands::set_shortcuts_paused,
