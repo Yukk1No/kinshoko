@@ -399,6 +399,19 @@ describe("没有用显卡、要等很久时说一声", () => {
     await waitFor(() => expect(estimates()).toEqual(["自动标签还需约 1 小时"]));
   });
 
+  it("一张图打到一半时收完图，这张的用时仍从头算", async () => {
+    clock();
+    backend(idle);
+    mount();
+    await settled();
+    await push(snap(cpu(0, 58), wave("w", true, 0, 0)));
+    now += 47_000;
+    await push(snap(cpu(0, 58), wave("w", false, 0, 0)));
+    now += 1_000;
+    await push(snap(cpu(1, 57), wave("w", false, 1, 0.02)));
+    await waitFor(() => expect(estimates()).toEqual(["自动标签还需约 46 分钟"]));
+  });
+
   it("上一轮只有一张图也记得速度；那张没打上时不记", async () => {
     clock();
     backend(idle);

@@ -87,7 +87,8 @@ export function useTaggingProgress(status: TaggingSnapshot | null): TaggingProgr
       samples.current = [...samples.current, each].slice(-SAMPLES);
       if (status.device === "cpu") writeSpeed(status.model, mean(samples.current));
     }
-    last.current = { done: status.done, tagged: status.tagged, at: now };
+    // 张数没变的推送（如收完图）只是带来新的轮次信息：这一张还在打，起点不动。
+    if (before?.done !== status.done) last.current = { done: status.done, tagged: status.tagged, at: now };
     const known = samples.current;
     const each =
       known.length >= MIN_SAMPLES[status.device]
