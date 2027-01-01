@@ -45,6 +45,15 @@ export default {
     failed: "出错",
     noDevice: "不可用",
   },
+  /** 需要下载、正在下载模型时写在圆钮旁边的话。 */
+  prompt: {
+    why: "下载模型后自动加标签",
+    got: "已下载 {{percent}}%",
+    download: "下载",
+    resume: "继续",
+    hide: "收成图标",
+    downloading: "正在下载模型 {{percent}}%",
+  },
   label: "自动标签：{{text}}",
   openSettings: "自动标签：{{text}}，打开自动标签设置",
   /** 点击图标的动作，写进无障碍名称（悬停时图标变形表示，不写成文字）。 */

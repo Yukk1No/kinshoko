@@ -184,6 +184,38 @@ export function useUnfinishedTagging(failed: FailedTagging | null) {
   };
 }
 
+const PROMPT_HIDDEN_KEY = "kinshoko.tagging.downloadPromptHidden";
+
+function readPromptHidden(): string | null {
+  try {
+    return localStorage.getItem(PROMPT_HIDDEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 需要下载模型、正在下载时要不要在圆钮旁边写出来。画师收起过的（按模型记在本机）和自己取消下载的不写，圆钮照旧留着；
+ * 换了要下载的模型再写一次。
+ */
+export function useDownloadPrompt(status: TaggingSnapshot | null) {
+  const [hidden, setHidden] = useState(readPromptHidden);
+  const model = status?.state === "needsDownload" || status?.state === "downloading" ? status.model : null;
+  const cancelled = status?.state === "needsDownload" && status.cancelled;
+  return {
+    shown: model !== null && model !== hidden && !cancelled,
+    hide: () => {
+      if (model === null) return;
+      setHidden(model);
+      try {
+        localStorage.setItem(PROMPT_HIDDEN_KEY, model);
+      } catch {
+        // 忽略失败：本机存储不可用时只是记不住，下次启动再写出来。
+      }
+    },
+  };
+}
+
 /** 点击圆钮做什么（#475、#175）：打标中暂停、空档与停住的状态打开设置、暂停时继续、有图没有完成时重试、需要下载时下载。 */
 export type TaggingAct = "pause" | "resume" | "retry" | "download" | "settings";
 

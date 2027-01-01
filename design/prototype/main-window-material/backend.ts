@@ -21,6 +21,8 @@ const folder = (id: string, name: string, count: number, children: Folder[] = []
 const params = new URLSearchParams(location.search);
 const notices = params.has("notices");
 let tagging = Number(params.get("tagging") ?? 0);
+/** ?model=0：需要下载模型；给 1–99 时正在下载，写到百分之几。 */
+let model = params.get("model");
 const deep = ["c4f", "c4g", "c4h", "ra", "rb", "rc", "rd", "re"].includes(params.get("variant") ?? "") || params.has("deep");
 const sidebars: Record<string, { all: number; trash: number; folders: Folder[] }> = {
   L1: {
@@ -183,7 +185,21 @@ export const replies: Record<string, Reply> = {
   recovery: () => ({ interrupted: [], orphans: [], discardedStaging: 0 }),
   // ?notices：模型待下载、有新版本，看通知停在哪（#609）。
   // ?tagging=300：正在自动加标签，还剩这么多张（整理颜色见 colors.ts 的 pending）。
-  tagging_status: () => tagging ? { state: "running", model: "PixAI Tagger v1.0", device: "directMl", gpu: "RX 6500 XT", tagged: 1640, done: 128, remaining: tagging } : notices ? { state: "needsDownload", model: "PixAI Tagger v1.0", size: 992_916_002, downloaded: 0, fallback: null, cancelled: false } : ({ state: "idle", model: "PixAI Tagger v1.0", device: "gpu", gpu: null, tagged: 1640, unknown: 0, failed: { count: 0, sample: [] } }),
+  // 点“下载”后每半秒走一成，下完开始加标签。
+  tagging_download: () => {
+    let percent = 0;
+    const timer = setInterval(() => {
+      percent += 10;
+      if (percent >= 100) {
+        clearInterval(timer);
+        model = null;
+        tagging = 300;
+      } else model = String(percent);
+      void emit("tagging-status", replies.tagging_status({}));
+    }, 500);
+    return null;
+  },
+  tagging_status: () => Number(model) > 0 ? { state: "downloading", model: "PixAI Tagger v1.0", downloaded: 9_929_160 * Number(model), total: 992_916_002 } : tagging ? { state: "running", model: "PixAI Tagger v1.0", device: "directMl", gpu: "RX 6500 XT", tagged: 1640, done: 128, remaining: tagging } : notices || model !== null ? { state: "needsDownload", model: "PixAI Tagger v1.0", size: 992_916_002, downloaded: 0, fallback: null, cancelled: false } : ({ state: "idle", model: "PixAI Tagger v1.0", device: "gpu", gpu: null, tagged: 1640, unknown: 0, failed: { count: 0, sample: [] } }),
   capture_history: () => [],
   take_collection_request: () => null,
   reference_groups: () => [],

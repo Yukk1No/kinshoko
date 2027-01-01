@@ -13,6 +13,7 @@ import { type ColorProgress, useColorProgress } from "./useColorProgress";
 import {
   taggingButtonView,
   taggingSettled,
+  useDownloadPrompt,
   useRingProgress,
   useTaggingProgress,
   useUnfinishedTagging,
@@ -59,6 +60,10 @@ type TaggingFeedback = {
   /** 回到图片页筛出没有完成的图；没有图库可查时为 null。 */
   showUnfinished: (() => void) | null;
   ignoreUnfinished: () => void;
+  /** 需要下载或正在下载模型，要在圆钮旁边写出来。 */
+  downloadPrompt: boolean;
+  /** 收成圆钮，这个模型不再写。 */
+  hideDownloadPrompt: () => void;
 };
 
 const Context = createContext<TaggingFeedback | null>(null);
@@ -126,6 +131,7 @@ export function TaggingFeedbackProvider({
   const ring = useRingProgress(status);
   const progress = useTaggingProgress(status);
   const unfinished = useUnfinishedTagging(status?.state === "idle" && taggingSettled(status) ? status.failed : null);
+  const prompt = useDownloadPrompt(status);
   const view = status && taggingButtonView(status, ring, progress, unfinished.shown);
   const colors = useColorProgress(safe);
   const [nudged, setNudged] = useState(0);
@@ -152,6 +158,8 @@ export function TaggingFeedbackProvider({
         openSettings: onOpenSettings,
         showUnfinished: onShowUnfinished,
         ignoreUnfinished: unfinished.ignore,
+        downloadPrompt: prompt.shown,
+        hideDownloadPrompt: prompt.hide,
       }}
     >
       {children}

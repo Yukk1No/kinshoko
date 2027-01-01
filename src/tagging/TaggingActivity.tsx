@@ -12,9 +12,11 @@ import {
   RotateCw,
   Settings,
   Sparkles,
+  XSmall,
 } from "kubai-icons-react/line";
 import { OnePan, Pans } from "../colors/Pans";
 import { i18n } from "../i18n";
+import { formatBytes, percentOf } from "../i18n/format";
 import { MenuItem, MenuSeparator, PointerMenu } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
 import { animateSafe, tokenMs } from "../ui/motion";
@@ -101,7 +103,7 @@ const colorsText = (colors: ColorProgress) =>
 /**
  * 右下角的后台进度：自动标签与整理颜色共用这一处，像手机上的灵动岛——一块玻璃，里面有什么就长成什么样，不各放一个。
  *
- * - 只有自动标签时是圆钮（见 TaggingButton）。
+ * - 只有自动标签时是圆钮（见 TaggingButton）；需要下载、正在下载模型时旁边写出来（DownloadPrompt）。
  * - 整理颜色画成一只水彩盘（`Pans`），格子一个个上色，旁边写“整理颜色 剩 435 张”；补完写一下“颜色已整理好”，自己收起。
  * - 两样都有时圆钮在左头，中间一道细线，各是一个记号加一句剩多少。
  *
@@ -129,9 +131,10 @@ export function TaggingActivity({
   /** 收起途中留着最后的样子。 */
   const last = useRef<{ view: TaggingButtonView | null; colors: ColorProgress | null }>({ view, colors });
   if (view || colors) last.current = { view, colors };
-  const wide = roomy && colors !== null;
+  const prompt = roomy && feedback?.downloadPrompt && view ? view : null;
+  const wide = roomy && (colors !== null || prompt !== null);
   const running = colors?.state === "running";
-  const skin = useIslandSquash(`${view !== null}/${wide}/${running}`);
+  const skin = useIslandSquash(`${view !== null}/${wide}/${running}/${prompt?.status.state}`);
 
   // 顶栏的“按颜色找”暂时打不开时，让画师看见进度在这里。
   const nudged = feedback?.nudged ?? 0;
@@ -178,12 +181,14 @@ export function TaggingActivity({
   // 只剩自动标签时退场的是圆钮本身，整颗缩走；有字时字先让开，胶囊收成一个圆再缩走。
   const star = leaving ? (last.current.colors ? null : last.current.view) : view;
   const mark = !roomy && !view ? (colors ?? (leaving && !star ? last.current.colors : null)) : null;
-  const said = wide && !leaving ? colors : null;
+  const said = roomy && !leaving ? colors : null;
+  const asked = leaving ? null : prompt;
   return (
     <div
       ref={pill}
       className="k-tagging-pill"
-      data-wide={said ? "" : undefined}
+      data-wide={said || asked ? "" : undefined}
+      data-prompt={asked ? "" : undefined}
       data-leaving={leaving ? (star || mark ? "round" : "wide") : undefined}
       aria-hidden={away}
       inert={away || leaving}
@@ -197,8 +202,11 @@ export function TaggingActivity({
         )}
       </IslandSlot>
       <div className="k-pill-text">
+        <IslandSlot id={asked && asked.status.state} order={0}>
+          {asked && <DownloadPrompt view={asked} split={said !== null} />}
+        </IslandSlot>
         {/* 圆钮的名称里已经念过剩多少。 */}
-        <IslandSlot id={said && view ? "tags" : null} order={0}>
+        <IslandSlot id={said && view && !asked ? "tags" : null} order={0}>
           <span className="k-pill-tags" aria-hidden="true">
             {view && taggingBrief(view)}
           </span>
@@ -223,6 +231,49 @@ export function TaggingActivity({
         </IslandSlot>
       </div>
     </div>
+  );
+}
+
+/**
+ * 圆钮旁边写出要下载模型：下载了有什么用、多大、“下载”按钮和收成圆钮的 ×；下载中只写进度，暂停照旧点圆钮。
+ * 字在圆钮的名称里已经有，读屏不重复念。`split` 时后面还写着整理颜色，用一道短细线隔开。
+ */
+function DownloadPrompt({ view: { status }, split }: { view: TaggingButtonView; split: boolean }) {
+  const { t } = useTranslation("tagging");
+  const feedback = useTaggingFeedback()!;
+  if (status.state === "downloading")
+    return (
+      <span className="k-pill-ask" data-split={split || undefined}>
+        <span aria-hidden="true">
+          {t("prompt.downloading", { percent: percentOf(status.downloaded, status.total) })}
+        </span>
+      </span>
+    );
+  if (status.state !== "needsDownload") return null;
+  const resume = status.downloaded > 0;
+  return (
+    <span className="k-pill-ask" data-split={split || undefined}>
+      <span className="k-pill-why" aria-hidden="true">
+        {t("prompt.why")}
+      </span>
+      <span className="k-pill-size" aria-hidden="true">
+        {resume ? t("prompt.got", { percent: percentOf(status.downloaded, status.size) }) : formatBytes(status.size)}
+      </span>
+      <button type="button" className="k-btn is-sm is-primary" onClick={() => feedback.run("download")}>
+        <span className="k-label">{resume ? t("prompt.resume") : t("prompt.download")}</span>
+      </button>
+      <Tip label={t("prompt.hide")} side="top">
+        <button
+          type="button"
+          className="k-icon-btn is-sm"
+          aria-label={t("prompt.hide")}
+          data-kubai-trigger
+          onClick={feedback.hideDownloadPrompt}
+        >
+          <XSmall size={12} strokeWidth={2} trigger="parent" aria-hidden="true" />
+        </button>
+      </Tip>
+    </span>
   );
 }
 

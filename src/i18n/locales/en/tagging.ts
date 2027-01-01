@@ -51,6 +51,14 @@ const tagging: Translation<typeof zh> = {
     failed: "Failed",
     noDevice: "Unavailable",
   },
+  prompt: {
+    why: "Auto-tagging needs a model",
+    got: "{{percent}}% downloaded",
+    download: "Download",
+    resume: "Resume",
+    hide: "Shrink to icon",
+    downloading: "Downloading model {{percent}}%",
+  },
   label: "Auto-tagging: {{text}}",
   openSettings: "Auto-tagging: {{text}}, open auto-tagging settings",
   act: {

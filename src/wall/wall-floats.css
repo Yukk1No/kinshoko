@@ -411,7 +411,22 @@
   gap: 14px;
   padding-right: 14px;
 }
+/* 需要下载模型时写出来的那一段：用处、大小、按钮、收起。 */
+.k-pill-ask {
+  gap: 10px;
+  padding-right: 14px;
+}
+.k-pill-why {
+  font-weight: 500;
+}
+.k-pill-size {
+  color: var(--ink-2);
+}
+.k-pill-ask > .k-icon-btn {
+  margin: 0 -6px 0 -4px;
+}
 /* 两样之间一道短细线。 */
+.k-pill-ask[data-split]::after,
 .k-pill-tags::after {
   content: "";
   width: 1px;
@@ -574,6 +589,24 @@
 /* 主区变窄时胶囊一档一档地省字，始终不伸出主区：先是自动标签那一句（它的圆钮上还有环，悬停也写着），再收紧间距。 */
 @container main (max-width: 500px) {
   .k-pill-text .k-island-layer > .k-pill-tags {
+    display: none;
+  }
+}
+/* 写着要下载模型时，窄的主区先省掉整理颜色那一段（圆钮的悬停仍写着），再省掉大小。 */
+@container main (max-width: 640px) {
+  .k-tagging-pill[data-prompt] :is(.k-pill-pans, .k-pill-left, .k-pill-name),
+  .k-tagging-pill[data-prompt] .k-pill-ask::after {
+    display: none !important;
+  }
+}
+@container main (max-width: 500px) {
+  .k-pill-size {
+    display: none;
+  }
+}
+/* 英文的话和按钮都更长，最窄时只留按钮，圆钮的悬停写全。 */
+@container main (max-width: 420px) {
+  .k-pill-why:lang(en) {
     display: none;
   }
 }

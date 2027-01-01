@@ -355,6 +355,60 @@ describe("需要下载模型（#609）：不弹通知，打标图标就是下载
   });
 });
 
+describe("需要下载模型时在圆钮旁边写出来", () => {
+  const mountRoomy = () =>
+    render(
+      <TaggingFeedbackProvider onOpenSettings={() => {}}>
+        <TaggingActivity roomy />
+      </TaggingFeedbackProvider>,
+    );
+  /** 旁边写的字；正让开的旧内容不算。 */
+  const words = () => document.querySelector(".k-island-layer:not([aria-hidden]) > .k-pill-ask")?.textContent ?? null;
+
+  it("写用处、大小和“下载”，点了开始下载，旁边换成进度，下完收回圆钮", async () => {
+    backend(needsDownload());
+    mountRoomy();
+    await waitFor(() => expect(words()).toBe("下载模型后自动加标签947 MB下载"));
+    fireEvent.click(screen.getByRole("button", { name: "下载" }));
+    await waitFor(() => expect(actions().map((a) => a.command)).toContain("tagging_download"));
+    await push(downloading(370_000_000));
+    await waitFor(() => expect(words()).toBe("正在下载模型 37%"));
+    await push(running(0));
+    await waitFor(() => expect(words()).toBeNull());
+    expect(icon()).toBeTruthy();
+  });
+
+  it("下载过一部分时写已下载多少和“继续”", async () => {
+    backend(needsDownload(248_229_000));
+    mountRoomy();
+    await waitFor(() => expect(words()).toBe("下载模型后自动加标签已下载 25%继续"));
+  });
+
+  it("收成图标后圆钮还在，重开也不再写；换了模型再写一次", async () => {
+    backend(needsDownload());
+    const first = mountRoomy();
+    fireEvent.click(await screen.findByRole("button", { name: "收成图标" }));
+    await waitFor(() => expect(words()).toBeNull());
+    expect(screen.getByRole("button", { name: /下载自动标签模型：/ })).toBeTruthy();
+    first.unmount();
+
+    mountRoomy();
+    await screen.findByRole("button", { name: /下载自动标签模型：/ });
+    expect(words()).toBeNull();
+    await push({ ...needsDownload(), model: "另一个模型" } as TaggingStatus);
+    await waitFor(() => expect(words()).toContain("下载模型后自动加标签"));
+  });
+
+  it("画师自己取消下载后只留圆钮", async () => {
+    backend(downloading(100));
+    mountRoomy();
+    await waitFor(() => expect(words()).toBe("正在下载模型 0%"));
+    await push(needsDownload(500_000_000, true));
+    await screen.findByRole("button", { name: /需要下载自动标签模型/ });
+    await waitFor(() => expect(words()).toBeNull());
+  });
+});
+
 describe("完成类通知", () => {
   it("下载完成弹一次“已下载自动标签模型”，5 秒后消失", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
