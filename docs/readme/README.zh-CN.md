@@ -32,7 +32,14 @@ Kinshoko 主要由 AI 编程 agent 在维护者主导下开发，详见[这个�
 
 发色、服装、动作这类标签自动打好，不用手填。搜“粉发 撑伞 蹲下”，几千张图里马上筛出来；搜“粉发”还会带上“紫发”这样相近的图。标签错了随时改。
 
-<p align="center"><img alt="一次搜索和筛出来的结果" src="search.png" width="800"></p>
+<p align="center"><img alt="用“女巫帽”和“猫”两个标签找到的图" src="search.zh-CN.jpg" width="800"></p>
+<p align="center"><sub>图里找的是“女巫帽”和“猫”。这张和下一张截图里的插画：David Revoy，<a href="https://www.peppercarrot.com">Pepper&amp;Carrot</a>，<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>。</sub></p>
+
+## 只记得颜色，也能找
+
+想不起标签、只记得颜色时，选一种或几种颜色，图片墙就只留下带这些颜色的图。看大图时，也可以用吸管从画面上取色，找出同色的图。
+
+<p align="center"><img alt="按颜色找到的图" src="color.zh-CN.jpg" width="800"></p>
 
 ## 钉在画布旁边
 
@@ -46,13 +53,15 @@ Kinshoko 主要由 AI 编程 agent 在维护者主导下开发，详见[这个�
 ## 还有
 
 - **随手收图**：拖进来、粘贴、截图，或导入整个文件夹。
+- **图片格式**：支持 JPEG、PNG、WebP 和 GIF，动图只显示第一帧。PSD 和 AVIF 暂时不能导入，请先导出成 PNG 或 JPEG。
 - **智能文件夹**：把一次查找存成文件夹，以后收进来的图符合条件就自动出现在里面。
 - **参考组**：一张画一桌钉图，切换就整桌换过去，改动随手记下。
-- **安全模式**：默认开启，成人图不会突然出现在屏幕上。
+- **安全模式**：默认开启，隐藏分级为敏感和成人的图；还没分级的图照常显示。
+- **pixiv 订阅**：你选的画师、自己的收藏夹和榜单有了新作，自动收进资料库。可以不用；它走的不是官方接口，用之前先看[账号风险](#会联网的几件事)。
 - **都在本地**：不用注册，不联网也能用，从不改动原图。
 - **从 Eagle 搬家**：连同标签、文件夹和智能文件夹一起搬进来。
 
-以图搜图、语义搜索、按颜色找图、多设备同步等后续方向记录在 [roadmap](../discovery/roadmap.md) 中。
+以图搜图、语义搜索、多设备同步等后续方向记录在 [roadmap](../discovery/roadmap.md) 中。
 
 ## 安装
 
@@ -76,13 +85,13 @@ Kinshoko 没有遥测、使用统计和崩溃上报，也没有自己的账号�
 
 - **检查更新**：每次打开 Kinshoko，都会从 GitHub Releases 读取一个公开的版本信息文件，看有没有新版本。请求里只有更新组件自带的名称和版本号，不带你的资料库、账号或电脑信息。有新版本时，你点“安装并重启”才会下载，下载后先校验签名再安装。目前没有关掉自动检查的开关。
 - **下载打标模型**：模型不随安装包附带。第一次自动打标时，Kinshoko 先告诉你下载大小，你点了才从 Hugging Face 下载，下好的模型留在本机。没网的电脑可以用“导入模型包…”从文件导入。
-- **pixiv 订阅和浏览**：登录 pixiv 之前，Kinshoko 不会连 pixiv。登录在一个单独的窗口里进行，打开的是 pixiv 自己的登录网页，账号和密码由你直接交给 pixiv，Kinshoko 只收下 pixiv 发回的登录凭据。登录后，Kinshoko 带着这个凭据向 pixiv 读取作品和画师、显示和下载图片，并按时检查订阅画师的新作，收进你的资料库。收藏、关注只在你亲手点的时候才发给 pixiv。在“设置 → 订阅”关掉订阅功能后，不再连 pixiv。这里用的是 pixiv 手机客户端的接口，不是 pixiv 官方开放的接口，账号有被警告或停用的可能，建议用小号。
+- **pixiv 订阅和浏览**：登录 pixiv 之前，Kinshoko 不会连 pixiv。登录在一个单独的窗口里进行，打开的是 pixiv 自己的登录网页，账号和密码由你直接交给 pixiv，Kinshoko 只收下 pixiv 发回的登录凭据。登录后，Kinshoko 带着这个凭据向 pixiv 读取作品和画师、显示和下载图片，并按时检查订阅的新作，收进你的资料库。收藏、关注只在你亲手点的时候才发给 pixiv。在“设置 → 订阅”关掉订阅功能后，不再连 pixiv。这里用的是 pixiv 手机客户端的接口，不是 pixiv 官方开放的接口，账号有被警告或停用的可能，建议用小号。
 - **安装 WebView2**：电脑上没有 Microsoft Edge WebView2 运行时时，安装包会从微软下载它。
 
 ### 数据存在哪里、怎么删
 
 - **图和标签**：在你自己选的资料库文件夹里。卸载 Kinshoko 不会删除它们。
-- **设置、截图历史、打标模型和运行日志**：在安装目录下的 `data` 文件夹。卸载时会问是否一起删除，默认保留。
+- **设置、截图历史、图片的颜色数据、打标模型和运行日志**：在安装目录下的 `data` 文件夹。卸载时会问是否一起删除，默认保留。
 - **pixiv 登录**：pixiv 发回的登录凭据（refresh token）和账号名称、头像地址存在 `data\subscriptions\pixiv-account.json`。refresh token 用 Windows DPAPI 加密，绑定这台电脑和当前 Windows 用户，换一个 Windows 用户，或没有这台电脑机器标识与你的 Windows 用户密钥的电脑，都解不开，Kinshoko 会要求重新登录；首次迁移写不进加密文件时，为保住登录会先保留原来的明文文件，下次启动再迁移；账号名称和头像地址仍是明文。登录窗口的 cookie 存在 `data\subscriptions\pixiv-webview`。它们只在这台电脑上，不进设置备份。在“设置 → 订阅”点“退出登录”，登录和 cookie 都会删掉；卸载 Kinshoko 时也会删掉，即使选择保留其他数据。
 - **浏览 pixiv 时缓存的图**：在 `data\subscriptions\browse-images`。退出登录不会清掉它；想清的话，从托盘退出 Kinshoko 后删掉这个文件夹。
 
@@ -114,4 +123,5 @@ Kinshoko 是自由软件，按 [GNU 通用公共许可证第 3 版或更新版�
 - [`src/ui/vendor/fluid/`](../../src/ui/vendor/fluid/) 里的 Fluid Functionalism 代码按 MIT 许可证授权，见其 [`LICENSE`](../../src/ui/vendor/fluid/LICENSE)。
 - 界面图标来自 [Kubai Icons](https://icons.kubai.design/)（[kubai087/kubai-icons](https://github.com/kubai087/kubai-icons)），通过 `kubai-icons-react` 包使用，按 MIT 许可证授权，Copyright (c) 2026 Kubai087 and the Kubai Icons contributors，见其 [`LICENSING.md`](https://github.com/kubai087/kubai-icons/blob/main/LICENSING.md)。
 - [`.claude/skills/`](../../.claude/skills/) 里的 agent skills 按 MIT 许可证授权，见 [`LICENSE-mattpocock-skills`](../../.claude/skills/LICENSE-mattpocock-skills)。其中 `board` skill（`.claude/skills/board/` 和 `.agents/skills/board/`）来自 Vercel，按 Apache License 2.0 授权，见 [`LICENSE-vercel-board`](../../.agents/skills/LICENSE-vercel-board)。
+- [`search.zh-CN.jpg`](search.zh-CN.jpg)、[`color.zh-CN.jpg`](color.zh-CN.jpg) 和 [`color.en.jpg`](color.en.jpg) 里的插画是 David Revoy 的 [Pepper&Carrot](https://www.peppercarrot.com)，按[知识共享署名 4.0](https://creativecommons.org/licenses/by/4.0/) 许可证授权，截图里经过缩小和界面裁切。
 - 打标模型不随 Kinshoko 分发，在运行时下载，适用各自模型卡上写明的许可证。

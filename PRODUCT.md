@@ -33,7 +33,7 @@ web
 
 ## Evidence on Hand
 
-[查找](docs/readme/search.png) · [钉图](docs/readme/pin.jpg) · [标识](design/logo-kit/)。没有数据时，不推断使用比例或编造评价。
+[查找](docs/readme/search.zh-CN.jpg) · [钉图](docs/readme/pin.jpg) · [标识](design/logo-kit/)。没有数据时，不推断使用比例或编造评价。
 
 ## Product Principles
 
