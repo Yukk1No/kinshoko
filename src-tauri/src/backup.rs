@@ -285,14 +285,21 @@ fn run_if_due(app: &AppHandle, exit: Option<&ExitRequest>) {
     }
 }
 
-/// 主窗口关闭（画师眼里的“退出”）：今天还没备份就在后台备份，进程留在托盘。
+/// 主窗口关闭（画师眼里的“退出”）：进程留在托盘，第一次时提示一声；今天还没备份就在后台备份。
 pub fn on_main_window_closed(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
+        // 备份可能要几分钟，先提示。
+        crate::shell::show_tray_hint_once(&app);
         app.state::<BackupState>()
             .slot
             .on_window_closed(|| run_if_due(&app, None));
     });
+}
+
+/// 点过托盘“退出”，进程正要结束。
+pub fn quitting(app: &AppHandle) -> bool {
+    app.state::<BackupState>().slot.exiting()
 }
 
 /// 托盘“退出”：今天还没备份就先备份（或等正在进行的备份结束），再结束进程。

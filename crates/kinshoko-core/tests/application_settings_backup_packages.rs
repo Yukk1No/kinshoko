@@ -253,6 +253,7 @@ fn restoring_replaces_portable_settings_and_keeps_this_computers_own() {
     here.set_wall_density(200).unwrap();
     // 按 sRGB 显示跟这台电脑的显示器有关：另一台开着，这台关着，恢复后仍关着。
     here.set_force_srgb(false).unwrap();
+    here.show_tray_hint_once(|| true).unwrap();
     let fingerprint = ApplicationSettingsBackup::inspect(&package)
         .unwrap()
         .fingerprint;
@@ -268,6 +269,10 @@ fn restoring_replaces_portable_settings_and_keeps_this_computers_own() {
         assert!(!settings.inspector_open());
         assert_eq!(settings.wall_density(), 200);
         assert!(!settings.force_srgb());
+        settings
+            .clone()
+            .show_tray_hint_once(|| panic!("这台电脑已经提示过"))
+            .unwrap();
 
         assert_eq!(settings.shortcut(ShortcutAction::Capture), None);
         assert!(!settings.safe_mode());
