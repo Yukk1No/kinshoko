@@ -10,7 +10,7 @@ export type Rect = { x: number; y: number; w: number; h: number };
 export type PinData = { id: string; from: Rect; to: Rect; source: string; /** 只截了图的一块时，整图相对这一块的位置（比例）。 */ crop?: Rect };
 
 /** 钉图：飞到位以后能拖、能用滚轮缩放。 */
-export function Pin({ pin, scale, hidden, onTouch }: { pin: PinData; scale: number; hidden: boolean; onTouch: () => void }) {
+export function Pin({ pin, scale, hidden, onClose }: { pin: PinData; scale: number; hidden: boolean; onClose: () => void }) {
   const [rect, setRect] = useState(instant() ? pin.to : pin.from);
   const [flying, setFlying] = useState(!instant());
   const held = useRef<{ x: number; y: number; rect: Rect } | null>(null);
@@ -26,7 +26,6 @@ export function Pin({ pin, scale, hidden, onTouch }: { pin: PinData; scale: numb
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
       setFlying(false);
-      onTouch();
       setRect((now) => {
         const w = Math.max(120, Math.min(900, now.w * (event.deltaY < 0 ? 1.08 : 1 / 1.08)));
         const ratio = w / now.w;
@@ -48,6 +47,7 @@ export function Pin({ pin, scale, hidden, onTouch }: { pin: PinData; scale: numb
     <div
       ref={element}
       className="g-pin"
+      tabIndex={-1}
       data-target={`pin-${pin.id}`}
       data-flying={flying || undefined}
       data-hidden={hidden || undefined}
@@ -55,14 +55,15 @@ export function Pin({ pin, scale, hidden, onTouch }: { pin: PinData; scale: numb
       onTransitionEnd={() => setFlying(false)}
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);
+        event.currentTarget.focus({ preventScroll: true });
         setFlying(false);
         held.current = { x: event.clientX, y: event.clientY, rect };
       }}
       onPointerMove={move}
       onPointerUp={() => {
-        if (held.current) onTouch();
         held.current = null;
       }}
+      onKeyDown={(event) => event.key === "Escape" && onClose()}
     >
       <img
         src={pin.source}
@@ -259,10 +260,10 @@ export function Beacon({ target, round }: { target: string | null; round?: boole
         node.style.opacity = box?.width ? "1" : "0";
         if (box)
           Object.assign(node.style, {
-            left: `${box.left - 4}px`,
-            top: `${box.top - 4}px`,
-            width: `${box.width + 8}px`,
-            height: `${box.height + 8}px`,
+            left: `${box.left - 2}px`,
+            top: `${box.top - 2}px`,
+            width: `${box.width + 4}px`,
+            height: `${box.height + 4}px`,
           });
       }
       frame = requestAnimationFrame(follow);

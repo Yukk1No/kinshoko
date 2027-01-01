@@ -36,6 +36,17 @@ export function Talk({
   useEffect(() => {
     if (done) next.current?.focus({ preventScroll: true });
   }, [done]);
+  // 拖过钉图以后焦点不在按钮上，回车照样往下走。
+  const onward = useRef(onNext);
+  onward.current = onNext;
+  useEffect(() => {
+    if (!done) return;
+    const press = (event: KeyboardEvent) => {
+      if (event.key === "Enter" && !event.repeat && document.activeElement?.matches("body, .g-pin")) onward.current();
+    };
+    addEventListener("keydown", press);
+    return () => removeEventListener("keydown", press);
+  }, [done]);
   const key = (name: string, tail: string) => (
     <>
       {text.act}

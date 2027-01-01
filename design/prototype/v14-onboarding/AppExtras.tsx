@@ -6,7 +6,7 @@ import { SettingsRow } from "../../../src/ui/SettingsList";
 import { Switch } from "../../../src/ui/Switch";
 import { AppIcon } from "./Desk";
 import { instant } from "./motion";
-import { type Guide, SCENE } from "./state";
+import { type Guide, type Settings, SCENE } from "./state";
 import { T } from "./text";
 
 type Props = { guide: Guide; change: (next: Partial<Guide>) => void };
@@ -28,10 +28,18 @@ const listWith = (word: string) => () =>
   [...document.querySelectorAll(".k-set-page .k-set-row")].find((row) => row.textContent?.includes(word))?.parentElement;
 
 export function AppExtras({ guide, change }: Props) {
+  const apply = (next: Partial<Settings>) => {
+    const settings = { ...guide.settings, ...next };
+    change({ settings, applied: settings });
+  };
   const startup = useSpot(listWith("开机启动"));
   const help = useSpot(listWith("反馈"));
   const welcome = useSpot(() => document.querySelector(".welcome-choices"));
-  const reopen = () => change({ step: "index", phase: "todo", single: false, again: true, notice: null });
+  const reopen = () => {
+    // 教程盖住整个窗口，先把设置收起来。
+    document.querySelector<HTMLElement>(".k-dialog .k-dialog-x")?.click();
+    change({ step: "index", phase: "todo", single: false, again: true, notice: null });
+  };
   // 轻提示自己会走；截图时（still）留着。
   useEffect(() => {
     if (!guide.notice || instant()) return;
@@ -42,7 +50,7 @@ export function AppExtras({ guide, change }: Props) {
   useEffect(() => {
     if (SCENE !== "app-settings") return;
     const timer = setInterval(() => {
-      const button = document.querySelector<HTMLElement>(".rail-foot .rail-btn");
+      const button = document.querySelector<HTMLElement>(".rail-foot .rail-btn[aria-label='设置']");
       if (!button) return;
       clearInterval(timer);
       setTimeout(() => button.click(), 300);
@@ -57,7 +65,7 @@ export function AppExtras({ guide, change }: Props) {
             <Switch
               checked={guide.settings.stay}
               label={T.app.closeRow}
-              onCheckedChange={(stay) => change({ settings: { ...guide.settings, stay } })}
+              onCheckedChange={(stay) => apply({ stay })}
             />
           </SettingsRow>,
           startup,
@@ -118,7 +126,8 @@ export function FirstClose({ guide, change, onOpen }: Props & { onOpen: () => vo
                 type="button"
                 className="k-btn is-sm is-quiet"
                 onClick={() => {
-                  change({ settings: { ...guide.settings, stay: false } });
+                  const settings = { ...guide.settings, stay: false };
+                  change({ settings, applied: settings });
                   setShown(false);
                 }}
               >

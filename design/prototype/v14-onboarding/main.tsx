@@ -36,12 +36,12 @@ function Prototype() {
   const open = useCallback(
     async (notice: typeof first.notice, from: typeof first) => {
       if (!App) {
-        // 走完“常驻”那一步才算定下来；中途跳过，开机启动保持关着。
-        await installGuideBackend({ ...from, settings: from.settled ? from.settings : { ...from.settings, boot: false, stay: true } });
+        await installGuideBackend({ ...from, settings: from.applied });
         const { App: Real } = await import("../../../src/App");
         flushSync(() => setApp(() => Real));
       }
-      change({ step: "app", notice, single: false, again: false });
+      // 没点“就这样用”的改动不算数。
+      change({ step: "app", notice, single: false, again: false, settings: from.applied });
     },
     [App, change],
   );

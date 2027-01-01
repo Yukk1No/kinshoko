@@ -13,7 +13,7 @@
     position: fixed;
     inset: 0;
     z-index: 200;
-    overflow: hidden;
+    overflow: clip;
     background: var(--bg);
     color: var(--ink);
     user-select: none;
@@ -235,6 +235,8 @@
     .g-canvas {
       background-color: transparent;
       box-shadow: none;
+      transition-duration: 220ms;
+      transition-delay: 0s;
     }
   }
   .g[data-step="open"] .g-line {
@@ -618,6 +620,9 @@
       0 2px 6px rgba(0, 0, 0, 0.25),
       0 12px 32px rgba(0, 0, 0, 0.22);
   }
+  .g-pin:focus-visible {
+    outline: none;
+  }
   .g-pin:active {
     cursor: grabbing;
   }
@@ -777,6 +782,18 @@
     align-items: center;
     gap: 12px;
     padding: 0 8px 0 20px;
+  }
+  .g-head-end {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-radius: 12px;
+  }
+  /* 压在画上时，给这几个按钮垫一块纸 */
+  .g:is([data-step="done"], [data-step="index"]) .g-head-end {
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: var(--glass-blur);
+    padding-left: 4px;
   }
   .g-brand {
     display: flex;
@@ -1429,8 +1446,8 @@
   /* ---- 正式程序里的提示与第一次关窗 ---- */
   .g-notice {
     position: fixed;
-    right: 18px;
-    bottom: 18px;
+    right: var(--k-notice-right, 18px);
+    bottom: var(--k-notice-bottom, 18px);
     z-index: var(--z-toast);
     display: flex;
     align-items: center;
@@ -1504,12 +1521,26 @@
       right: 0;
       padding: 8px 40px 24px;
     }
+    .g-panel > .g-foot {
+      position: sticky;
+      bottom: -24px;
+      z-index: 2;
+      margin: 0 -40px -24px;
+      padding: 12px 40px 20px;
+      background: linear-gradient(to top, var(--bg) 78%, transparent);
+    }
     .g-panel:is([data-panel="open"], [data-panel="done"]) {
+      width: 330px;
+      right: auto;
       padding: 0 0 48px 40px;
     }
+    .g-panel[data-panel="open"] > .g-lead {
+      font-size: 13px;
+      line-height: 23px;
+    }
     .g-display {
-      font-size: 34px;
-      line-height: 46px;
+      font-size: 32px;
+      line-height: 44px;
     }
     :is(.g-moving, .g-credit) {
       left: 40px;

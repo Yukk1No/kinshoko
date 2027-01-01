@@ -365,7 +365,7 @@ export function StayPanel({
         </button>
       </p>
       <Foot onBack={onBack}>
-        <Next onClick={onNext} label={guide.single ? T.index.backToIndex : text.ok} />
+        <Next onClick={onNext} label={text.ok} />
       </Foot>
     </>
   );

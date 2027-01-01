@@ -102,7 +102,7 @@ export const T = {
     sceneClose: "关闭窗口后",
     sceneBoot: "下次开机后",
     replay: "再看一次",
-    later: "在“设置”的“通用”里随时能改",
+    later: "以后在“设置”里随时能改",
   },
   done: {
     title: "画完了",

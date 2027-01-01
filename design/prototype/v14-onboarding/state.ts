@@ -44,8 +44,8 @@ export type Guide = {
   library: boolean;
   /** 画师已经把自己的图放进来了；只用示例图时图库还是空的。 */
   imported: boolean;
-  /** 走完了“常驻”那一步，里面的选择才生效。 */
-  settled: boolean;
+  /** 真正生效的配置：点了“就这样用”，或在设置里改，才写到这里。 */
+  applied: Settings;
   /** 正在看的这一遍是从设置里重新打开的。 */
   again: boolean;
   /** 进正式程序后右下角那条提示。 */
@@ -73,7 +73,7 @@ export function firstGuide(): Guide {
     },
     single: params.has("single"),
     imported: !["empty", "new"].includes(state),
-    settled: ["done", "close"].includes(step) || state === "settings",
+    applied: { boot: state === "settings", stay: true, key: "F1", tags: true },
     again: step === "index" || params.has("single"),
     library: step === "app" || step === "close" ? state !== "empty" : LINE.indexOf(step as "open") > 1 || step === "index",
     notice: step !== "app" ? null : state === "upgraded" ? "upgraded" : state === "settings" ? null : "skipped",

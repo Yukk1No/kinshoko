@@ -268,7 +268,7 @@ export function Guide({
         patch({ frame: { held: true, rect: { x: from.x, y: from.y, w: Math.max(1, to.x - from.x), h: Math.max(1, to.y - from.y) } } });
       });
       if (gone()) return;
-      patch({ frame: { ...live.current.scene.frame!, held: false } });
+      setScene((now) => ({ ...now, frame: now.frame && { ...now.frame, held: false } }));
       await pause(350);
       await click("capture-pin");
       if (gone()) return;
@@ -284,11 +284,13 @@ export function Guide({
   // biome-ignore lint: 只在打开时跑一次
   useLayoutEffect(() => {
     if (new URLSearchParams(location.search).get("at") !== "snap-mid") return;
-    const timer = setTimeout(() => {
+    const timer = setInterval(() => {
       const box = onDesk(tree.current);
-      if (box) patch({ frame: { held: false, rect: { x: box.x + box.w * TREE.x, y: box.y + box.h * TREE.y, w: box.w * TREE.w, h: box.h * TREE.h } } });
-    }, 500);
-    return () => clearTimeout(timer);
+      if (!box || box.w < 50) return;
+      clearInterval(timer);
+      patch({ frame: { held: false, rect: { x: box.x + box.w * TREE.x, y: box.y + box.h * TREE.y, w: box.w * TREE.w, h: box.h * TREE.h } } });
+    }, 400);
+    return () => clearInterval(timer);
   }, []);
 
   // 常驻：改哪个开关，就演一遍会怎样。
@@ -368,7 +370,7 @@ export function Guide({
           if (which) void act(which, settings);
         }}
         onNext={() => {
-          change({ settled: true });
+          change({ applied: guide.settings });
           forward();
         }}
         onBack={back}
@@ -441,7 +443,7 @@ export function Guide({
           </div>
           <Taskbar open={showLibrary} web={step === "snap"} resident={resident} />
           {scene.pins.map((pin) => (
-            <Pin key={pin.id} pin={pin} scale={shot.k} hidden={pinsGone} onTouch={() => {}} />
+            <Pin key={pin.id} pin={pin} scale={shot.k} hidden={pinsGone} onClose={() => patch({ pins: scene.pins.filter(({ id }) => id !== pin.id) })} />
           ))}
           {scene.capturing && (
             <Capture
@@ -466,16 +468,18 @@ export function Guide({
           </span>
           {!["open", "done", "index"].includes(step) && !guide.single && <Parts at={PART[step] ?? 0} />}
           <span className="k-grow" />
+          <div className="g-head-end">
           {step !== "open" && step !== "done" && (
             <button
               type="button"
               className="k-btn is-quiet g-skip"
-              onClick={() => (guide.single ? go("index") : onEnter(guide.again ? null : "skipped"))}
+              onClick={() => onEnter(guide.again ? null : "skipped")}
             >
-              <span className="k-label">{guide.single ? T.index.backToIndex : guide.again ? T.index.close : T.skip}</span>
+              <span className="k-label">{guide.again ? T.index.close : T.skip}</span>
             </button>
           )}
           <WinCtrls divider={step !== "open" && step !== "done"} />
+          </div>
         </header>
       )}
       {panel && (

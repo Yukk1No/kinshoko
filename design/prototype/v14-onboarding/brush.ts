@@ -102,12 +102,15 @@ export function roughEdge() {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
   const context = canvas.getContext("2d")!;
-  const ends = [0.1, 0.045, 0.12, 0.03, 0.085, 0.06, 0.13, 0.05, 0.095, 0.035, 0.11, 0.07, 0.04, 0.1];
-  const strokes: Stroke[] = ends.map((end, row) => {
-    const y = (row + 0.5) / ends.length;
-    return [[1.1, y - 0.035], [end, y + 0.02]];
+  const random = seeded(41);
+  const rows = 34;
+  const strokes: Stroke[] = Array.from({ length: rows }, (_, row) => {
+    const y = (row + random()) / rows;
+    // 大多停在差不多的地方，隔几笔有一笔拖得长。
+    const end = 0.075 + random() * 0.05 - (random() > 0.72 ? 0.05 : 0) + Math.sin(row * 0.5) * 0.02;
+    return [[1.1, y - 0.09], [end, y + 0.02 + random() * 0.03]];
   });
-  const work = brushwork(strokes, 0.06, size, 23);
+  const work = brushwork(strokes, 0.042, size, 23);
   work.advance(context, 0, work.total);
   // 笔缝只留在边上，画面里面是实的。
   const solid = context.createLinearGradient(size * 0.14, 0, size * 0.3, 0);

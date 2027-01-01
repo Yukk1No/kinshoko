@@ -6,6 +6,8 @@ import type { Step } from "./state";
 export const HEAD = 56;
 export const PANEL = 488;
 const TASKBAR = 40;
+/** “常驻”那一步，显示器下面放大镜占的高度。 */
+const LENS = 190;
 const TALK = 92;
 const EDGE = 12;
 /** 窄到左右放不下两块时，只留左边的话。 */
@@ -50,9 +52,9 @@ export function camera(step: Step, view: Viewport, desk: Layout, focus: Focus = 
     `inset(${top}px ${right}px ${bottom}px ${left}px round ${round}px)`;
   if (step === "open" || step === "done" || step === "index" || step === "app") {
     // 凑近：画铺满右边，脸和猫落在黄金分割附近，左边留给字。
-    const shown = Math.max(vh * 1.3, vw * (narrow ? 1.1 : 0.79));
+    const shown = Math.max(vh * 1.3, vw * (narrow ? 0.9 : 0.79));
     const k = shown / canvas.side;
-    const left = vw - shown + shown * (narrow ? 0.18 : step === "index" ? 0.24 : 0.12);
+    const left = vw - shown + shown * (narrow ? 0.4 : step === "index" ? 0.24 : 0.12);
     const top = -shown * (step === "open" ? 0.075 : 0.075);
     return { k, x: left - canvas.x * k, y: top - canvas.y * k, clip: clip(0, 0, 0, 0, 0) };
   }
@@ -65,9 +67,9 @@ export function camera(step: Step, view: Viewport, desk: Layout, focus: Focus = 
   if (step === "stay") {
     const left = PANEL + 24;
     const room = vw - left - 32;
-    const k = Math.min(room / W, (vh - HEAD - 250) / H);
+    const k = Math.min(room / W, (vh - HEAD - LENS - 44) / H);
     const x = left + (room - W * k) / 2;
-    const y = HEAD + 20;
+    const y = HEAD + Math.max(20, (vh - HEAD - H * k - LENS) / 2 - 16);
     return { k, x, y, clip: clip(y, vw - x - W * k, vh - y - H * k, x, 12) };
   }
   if (step === "close") {
@@ -84,7 +86,8 @@ export function camera(step: Step, view: Viewport, desk: Layout, focus: Focus = 
           ? { x: desk.pin.x - 8, y: 36, w: W - desk.pin.x + 8, h: H - 36 }
           : { x: canvas.x - 12, y: canvas.y - 12, w: desk.pin.x + desk.pin.w - canvas.x + 24, h: canvas.side + 24 };
     const k = Math.min(room.w / box.w, room.h / box.h);
-    return { k, x: (vw - box.w * k) / 2 - box.x * k, y: top + (room.h - box.h * k) / 2 - box.y * k, clip: clip(top, 0, 0, 0, 0) };
+    const x = Math.min(0, Math.max(vw - W * k, (vw - box.w * k) / 2 - box.x * k));
+    return { k, x, y: top + (room.h - box.h * k) / 2 - box.y * k, clip: clip(top, 0, 0, 0, 0) };
   }
   const k = Math.min((vw - EDGE * 2) / W, (vh - HEAD - TALK - EDGE) / H);
   const x = (vw - W * k) / 2;
