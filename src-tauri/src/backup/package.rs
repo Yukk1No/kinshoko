@@ -5,6 +5,7 @@
 
 use super::operation::{Busy, OperationKind, OperationSlot};
 use super::*;
+use crate::file_dialog::file_dialog;
 use kinshoko_core::backup::{
     BackupError, BackupPackage, BackupPackageView, NameRequest, OpenedPackage, PackageExport,
     PackageExportReport, PackageProgress, PlannedName, RestoreSelection, compute_scope_without,
@@ -13,20 +14,17 @@ use kinshoko_core::backup::{
 use kinshoko_core::package::{PACKAGE_EXTENSION, PackageError};
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
-use tauri_plugin_dialog::DialogExt;
 
 /// 选备份文件：`save` 时是“存为”，`file_name` 是建议的文件名（界面按语言给出）。
 #[tauri::command]
 pub async fn pick_backup_file(
-    app: AppHandle,
+    window: tauri::Window,
     save: bool,
     file_name: Option<String>,
 ) -> Result<Option<PathBuf>, CommandError> {
     command(move || {
-        let picker = app
-            .dialog()
-            .file()
-            .add_filter(text(Text::FilterBackupFile), &[PACKAGE_EXTENSION]);
+        let picker =
+            file_dialog(&window).add_filter(text(Text::FilterBackupFile), &[PACKAGE_EXTENSION]);
         Ok(if save {
             picker
                 .set_file_name(format!(

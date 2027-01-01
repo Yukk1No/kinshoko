@@ -24,13 +24,11 @@ fn with_shell_catalog<R: Runtime, T>(
 
 #[tauri::command]
 pub(super) async fn pick_application_settings<R: Runtime>(
-    app: AppHandle<R>,
+    window: tauri::Window<R>,
     save: bool,
 ) -> Result<Option<PathBuf>, CommandError> {
     blocking::command(move || {
-        let picker = app
-            .dialog()
-            .file()
+        let picker = file_dialog(&window)
             .add_filter(text(Text::FilterSettingsBackup), &["kinshoko-settings"]);
         Ok(if save {
             picker

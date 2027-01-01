@@ -3,4 +3,5 @@
 disallowed-methods = [
   { path = "tauri::async_runtime::spawn_blocking", reason = "命令走 library/verbs.rs 的动词或 blocking::command" },
   { path = "kinshoko_app::library::saved_safe_mode", reason = "可写句柄经 configure_library 装配，界面视角经 effective_safe_mode（#932）" },
+  { path = "tauri_plugin_dialog::DialogExt::dialog", reason = "从 file_dialog::file_dialog 开，否则点一下主窗口对话框就藏到后面" },
 ]

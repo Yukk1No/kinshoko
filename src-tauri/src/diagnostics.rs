@@ -11,13 +11,13 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::file_dialog::file_dialog;
 use kinshoko_core::AppSettings;
 use kinshoko_core::diagnostics::{
     AppFacts, DisplayColourMode, DisplayFacts, RunLog, RuntimeCapabilities, RuntimeStatus,
     SystemFacts, report_with_runtime, scrub, webview_browser_args,
 };
 use tauri::{AppHandle, State};
-use tauri_plugin_dialog::DialogExt as _;
 
 use crate::shell::ShellState;
 
@@ -136,6 +136,7 @@ pub async fn pin_diagnostics(
 #[tauri::command]
 pub async fn export_diagnostics(
     app: AppHandle,
+    window: tauri::Window,
     state: State<'_, ShellState>,
     runtime: Option<RuntimeCapabilities>,
     pin_session: Option<u32>,
@@ -148,7 +149,7 @@ pub async fn export_diagnostics(
             ui_text::text(Text::DiagnosticsFileName),
             jiff::ZonedDateTime::now().strftime("%Y%m%d-%H%M")
         );
-        let Some(path) = save_dialog(&app, &name, ui_text::text(Text::FilterZip), "zip") else {
+        let Some(path) = save_dialog(&window, &name, ui_text::text(Text::FilterZip), "zip") else {
             return Ok(false);
         };
         if let Some(rows) = pin_shell::trace::attachment(pin_session) {
@@ -209,9 +210,8 @@ pub fn open_runtime_update() -> Result<(), CommandError> {
     ))
 }
 
-fn save_dialog(app: &AppHandle, name: &str, filter: &str, ext: &str) -> Option<PathBuf> {
-    app.dialog()
-        .file()
+fn save_dialog(window: &tauri::Window, name: &str, filter: &str, ext: &str) -> Option<PathBuf> {
+    file_dialog(window)
         .set_file_name(name)
         .add_filter(filter, &[ext])
         .blocking_save_file()

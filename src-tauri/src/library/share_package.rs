@@ -99,10 +99,7 @@ pub(super) async fn pick_share_export_path<R: Runtime>(
     library_name: String,
 ) -> Result<Option<PathBuf>, CommandError> {
     blocking::command(move || {
-        let dialog = window.dialog().file();
-        #[cfg(any(windows, target_os = "macos"))]
-        let dialog = dialog.set_parent(&window);
-        Ok(dialog
+        Ok(file_dialog(&window)
             .set_file_name(format!("{library_name}.{PACKAGE_EXTENSION}"))
             .add_filter(
                 crate::ui_text::text(crate::ui_text::Text::FilterSharePackage),
@@ -156,10 +153,7 @@ pub(super) async fn pick_share_package_path<R: Runtime>(
     window: tauri::Window<R>,
 ) -> Result<Option<PathBuf>, CommandError> {
     blocking::command(move || {
-        let dialog = window.dialog().file();
-        #[cfg(any(windows, target_os = "macos"))]
-        let dialog = dialog.set_parent(&window);
-        Ok(dialog
+        Ok(file_dialog(&window)
             .add_filter(
                 crate::ui_text::text(crate::ui_text::Text::FilterSharePackage),
                 &[PACKAGE_EXTENSION],

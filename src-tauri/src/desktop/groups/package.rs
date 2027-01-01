@@ -2,13 +2,13 @@
 
 use crate::blocking;
 use crate::command_error::CommandError;
+use crate::file_dialog::file_dialog;
 use crate::library::import_destination;
 use crate::ui_text::{Text, text};
 use kinshoko_core::library::SaveDestination;
 use kinshoko_core::reference_groups::{PACKAGE_EXTENSION, ReferenceGroup};
 use std::path::PathBuf;
 use tauri::AppHandle;
-use tauri_plugin_dialog::DialogExt as _;
 
 use super::super::{lock, state};
 use super::changed;
@@ -18,6 +18,7 @@ use super::changed;
 #[tauri::command]
 pub async fn export_reference_group_package(
     app: AppHandle,
+    window: tauri::Window,
     group_id: String,
     path: Option<PathBuf>,
 ) -> Result<Option<PathBuf>, CommandError> {
@@ -25,8 +26,7 @@ pub async fn export_reference_group_package(
         let groups = lock(&state(&app).groups).clone();
         let group = groups.get(&group_id).map_err(CommandError::from)?;
         let Some(path) = path.or_else(|| {
-            app.dialog()
-                .file()
+            file_dialog(&window)
                 .set_file_name(format!("{}.{PACKAGE_EXTENSION}", group.name))
                 .add_filter(text(Text::FilterReferencePackage), &[PACKAGE_EXTENSION])
                 .blocking_save_file()
@@ -45,6 +45,7 @@ pub async fn export_reference_group_package(
 #[tauri::command]
 pub async fn import_reference_group_package(
     app: AppHandle,
+    window: tauri::Window,
     library_id: String,
     destination: Option<SaveDestination>,
     path: Option<PathBuf>,
@@ -52,8 +53,7 @@ pub async fn import_reference_group_package(
     blocking::command(move || {
         let destination = import_destination(library_id, destination)?;
         let Some(path) = path.or_else(|| {
-            app.dialog()
-                .file()
+            file_dialog(&window)
                 .add_filter(text(Text::FilterReferencePackage), &[PACKAGE_EXTENSION])
                 .blocking_pick_file()
                 .and_then(|p| p.into_path().ok())
