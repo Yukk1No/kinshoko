@@ -34,6 +34,10 @@ const settings: Translation<typeof zh> = {
     pinsGroup: "Desktop pins",
     pinEdge: "Stronger pin edges",
     pinEdgeHint: "Adds a thin light outline around the shadow, easier to see on dark canvases",
+    feedbackGroup: "Feedback",
+    feedback: "Send feedback",
+    feedbackHint: "Opens a form on GitHub, sign-in required",
+    feedbackOpen: "Open GitHub",
   },
   keys: {
     group: "Shortcuts",

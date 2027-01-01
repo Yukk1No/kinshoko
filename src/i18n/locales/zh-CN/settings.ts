@@ -34,6 +34,10 @@ export default {
     pinsGroup: "桌面钉图",
     pinEdge: "增强钉图边缘",
     pinEdgeHint: "阴影外加一圈浅色细线，深色画布上更好分辨",
+    feedbackGroup: "反馈",
+    feedback: "反馈问题",
+    feedbackHint: "在 GitHub 上填写，需要登录账号",
+    feedbackOpen: "打开 GitHub",
   },
   keys: {
     group: "快捷键",
