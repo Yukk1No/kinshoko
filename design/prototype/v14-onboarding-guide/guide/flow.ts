@@ -152,7 +152,11 @@ export function leave() {
   passing.oops = null;
   ensureLibrary();
   const { solo, ending } = world.guide;
-  if (solo || ending) endGuide();
+  if (solo || ending) {
+    endGuide();
+    // 没点“去画画”就关掉：不再问别的，只在齿轮旁边说一句以后在哪里。
+    if (!solo) changeGuide({ farewell: true });
+  }
   else changeGuide({ status: "off", finale: false, farewell: true, left: true });
   focusApp();
 }
@@ -498,7 +502,7 @@ function stay(): Scene {
   if (!inView()) return callBack("要用图库时，点 ^ 叫它回来", passing.note?.kind === "done" ? "截好了。图库收在这里" : undefined);
   // 开机启动和关窗留不留，都在最后一页问，只问一次。
   if (facts.reopened || !world.stay) {
-    finish("stay", "图库回来了");
+    finish("stay", facts.reopened ? "图库回来了" : "");
     return HOLD;
   }
   return elsewhere() ?? { id: "stay", say: "点 × 把图库关掉试试", more: "它收到右下角，钉图和截图照常能用", ring: ringOf(seen(".k-win-btn[aria-label='关闭']")) };
@@ -535,7 +539,7 @@ function ended(text: string): Scene {
       id: "end",
       end: true,
       say: all ? "都会了，去画吧" : "先到这里，去画吧",
-      more: step === "find" && done.includes("find") ? AFTER.find : "图库留在后面，要用就点任务栏上的它",
+      more: step === "find" && done.includes("find") ? AFTER.find : world.window === "closed" ? "要用图库，点任务栏右边的 ^，再点它的图标" : "图库留在后面，要用就点任务栏上的它",
       buttons: [{ text: "去画画", main: true, run: toPainting }],
       ...(text !== "走完了" && { note: text, noteKind: "done" }),
     };
@@ -548,7 +552,7 @@ function ended(text: string): Scene {
         },
       }
     : { text: "接着做别的", run: resume };
-  return { id: "end-solo", end: true, say: text.split("，")[0], more: AFTER[step], buttons: [again, { text: "好了", main: true, run: endGuide }] };
+  return { id: "end-solo", end: true, say: text.split("，")[0] || "做完了", more: AFTER[step], buttons: [again, { text: "好了", main: true, run: endGuide }] };
 }
 
 let oopsAt: { text: string; id: string } | null = null;
