@@ -1,0 +1,127 @@
+/* 环境：桌面、任务栏、绘画软件、钉图、仿画的原生菜单、控制条。颜色是照 Windows 11 近似画的，不属于界面令牌。 */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #6d7077;
+  touch-action: none;
+}
+.sc {
+  position: absolute;
+  overflow: hidden;
+  --tb: #eef1f6;
+  --tb-ink: #1b1b1f;
+  --tb-line: rgba(0, 0, 0, 0.09);
+  --tb-hover: rgba(255, 255, 255, 0.75);
+}
+.sc[data-shell="dark"] {
+  --tb: #1d2027;
+  --tb-ink: #f2f2f4;
+  --tb-line: rgba(255, 255, 255, 0.08);
+  --tb-hover: rgba(255, 255, 255, 0.09);
+}
+.sc-paper {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(90% 70% at 78% 108%, #e8b9a6 0, transparent 70%),
+    radial-gradient(80% 90% at 10% 100%, #5f7f95 0, transparent 72%),
+    linear-gradient(#2d3c58, #6f7f95 62%, #c7a7a0);
+}
+.sc-work {
+  position: absolute;
+  inset: 0;
+}
+.sc-work[data-bar="bottom"] { bottom: 48px; }
+.sc-work[data-bar="top"] { top: 48px; }
+.sc-work[data-bar="left"] { left: 48px; }
+.sc-work[data-bar="right"] { right: 48px; }
+
+.pa { position: absolute; inset: 0; display: flex; flex-direction: column; background: #4b4b4d; color: #cfcfd2; font-size: 12px; }
+.pa-title { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; background: #38383a; white-space: pre; }
+.pa-body { flex: 1; min-height: 0; display: flex; }
+.pa-tools { width: 44px; padding: 8px 0; display: flex; flex-direction: column; align-items: center; gap: 6px; background: #424244; overflow: hidden; }
+.pa-tools i { flex: none; width: 28px; height: 28px; border-radius: 4px; background: #505053; }
+.pa-tools i[data-on] { background: #7d8fb3; }
+.pa-canvas { flex: 1; min-width: 0; position: relative; background: #6b6b6d; overflow: hidden; }
+.pa-canvas img { position: absolute; inset: 0; margin: auto; height: 94%; aspect-ratio: 1; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); }
+.pa-side { width: 220px; flex: none; background: #424244; display: flex; flex-direction: column; gap: 12px; padding: 12px; box-sizing: border-box; }
+.pa-wheel { align-self: center; width: 160px; aspect-ratio: 1; border-radius: 50%; corner-shape: round; background: conic-gradient(from 90deg, #c55, #cc5, #5b5, #5cc, #55c, #c5c, #c55); mask: radial-gradient(closest-side, transparent 80%, #000 81%); opacity: 0.8; }
+.pa-layers { display: flex; flex-direction: column; gap: 2px; }
+.pa-layers span { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; background: #4b4b4d; }
+.pa-layers span[data-on] { background: #65728d; }
+.pa-layers i { width: 24px; height: 24px; background: #d8d4cf; }
+
+.pin { position: absolute; border-radius: 2px; box-shadow: var(--shadow-pin); transition: transform var(--t-slow) var(--spring); display: grid; place-items: center; overflow: clip; color: #fff; }
+.pin > i { position: absolute; inset: 0; background: center / cover; }
+.pin[data-sealed] > i { filter: blur(18px); scale: 1.2; }
+.pin[data-sealed]::before { content: ""; position: absolute; inset: 0; z-index: 1; background: color-mix(in srgb, var(--veil) 92%, transparent); }
+.pin > svg { position: relative; z-index: 2; }
+
+.tb { position: absolute; display: flex; align-items: center; justify-content: center; background: var(--tb); color: var(--tb-ink); font-size: 12px; line-height: 16px; }
+.tb[data-bar="bottom"] { inset: auto 0 0; height: 48px; box-shadow: 0 -1px 0 var(--tb-line); }
+.tb[data-bar="top"] { inset: 0 0 auto; height: 48px; box-shadow: 0 1px 0 var(--tb-line); }
+.tb[data-bar="left"] { inset: 0 auto 0 0; width: 48px; box-shadow: 1px 0 0 var(--tb-line); }
+.tb[data-bar="right"] { inset: 0 0 0 auto; width: 48px; box-shadow: -1px 0 0 var(--tb-line); }
+.tb-apps { display: flex; gap: 4px; }
+.tb-apps span { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 4px; }
+.tb-apps span[data-on] { background: var(--tb-hover); }
+.tb-apps span[data-on]::after { content: ""; position: absolute; bottom: 2px; width: 16px; height: 3px; border-radius: 2px; background: #2f8fe6; }
+.tb-right { position: absolute; right: 12px; display: flex; align-items: center; gap: 0; }
+.tb-tray { all: unset; box-sizing: border-box; display: grid; place-items: center; width: 32px; height: 40px; border-radius: 4px; }
+.tb-tray:is(:hover, :focus-visible) { background: var(--tb-hover); }
+.tb-tray:focus-visible { outline: 2px solid var(--tb-ink); outline-offset: -2px; }
+.tray-icon { width: 16px; height: 16px; }
+.tb-ime { width: 28px; text-align: center; font-size: 13px; }
+.tb-sys { display: flex; gap: 8px; padding: 0 8px; }
+.tb-clock { display: flex; flex-direction: column; align-items: flex-end; padding-left: 4px; }
+.tb-clock b { font-weight: 400; }
+.tb:is([data-bar="left"], [data-bar="right"]) { flex-direction: column; }
+.tb:is([data-bar="left"], [data-bar="right"]) .tb-apps { flex-direction: column; }
+.tb:is([data-bar="left"], [data-bar="right"]) .tb-right { right: auto; bottom: 10px; flex-direction: column; gap: 2px; }
+.tb:is([data-bar="left"], [data-bar="right"]) .tb-tray { width: 40px; height: 32px; }
+.tb:is([data-bar="left"], [data-bar="right"]) .tb-sys { flex-direction: column; padding: 6px 0; }
+.tb:is([data-bar="left"], [data-bar="right"]) .tb-clock { padding: 0; align-items: center; font-size: 10px; }
+
+.ov { position: absolute; right: 190px; bottom: 60px; display: grid; grid-template-columns: repeat(3, 40px); padding: 6px; border-radius: 8px; background: var(--tb); box-shadow: 0 0 0 1px var(--tb-line), 0 8px 20px rgba(0, 0, 0, 0.24); }
+.ov[data-bar="top"] { bottom: auto; top: 60px; }
+.ov[data-bar="left"] { right: auto; left: 60px; bottom: 130px; }
+.ov[data-bar="right"] { right: 60px; bottom: 130px; }
+.ov > * { width: 40px; height: 40px; display: grid; place-items: center; }
+.ov span i { width: 16px; height: 16px; border-radius: 4px; }
+
+.aw { position: absolute; left: 50%; top: 46%; translate: -50% -50%; width: min(1180px, 80%); border-radius: 8px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.2), 0 24px 60px rgba(0, 0, 0, 0.35); }
+.aw img { display: block; width: 100%; }
+.aw button { all: unset; position: absolute; right: 0; top: 0; width: 46px; height: 32px; display: grid; place-items: center; color: var(--ink); }
+.aw button:hover { background: #c42b1c; color: #fff; }
+
+/* 仿画的 Windows 11 原生菜单 */
+.nm { position: absolute; z-index: 95; min-width: 148px; padding: 4px 0; border-radius: 8px; background: #f9f9f9; color: #1b1b1b; font: 400 12px / 16px "Segoe UI", var(--font); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1), 0 8px 16px rgba(0, 0, 0, 0.18); outline: 0; }
+.nm button { all: unset; box-sizing: border-box; display: flex; justify-content: space-between; gap: 24px; width: calc(100% - 8px); margin: 0 4px; padding: 4px 12px; border-radius: 4px; }
+.nm button:hover:not(:disabled) { background: #ececec; }
+.nm button:disabled { color: #9a9a9a; }
+.nm kbd { font: inherit; }
+.nm hr { margin: 4px 0; border: 0; border-top: 1px solid #e3e3e3; }
+.nm-note { position: absolute; z-index: 96; right: 12px; bottom: 236px; padding: 2px 8px; border-radius: 4px; background: #1b1b1f; color: #fff; font-size: 12px; line-height: 18px; }
+.is-closing > * { opacity: 0; transition: opacity 90ms ease-in; pointer-events: none; }
+
+.shooting { position: absolute; inset: 0; z-index: 120; cursor: crosshair; overflow: hidden; }
+.shooting:not([data-box]) { background: var(--scrim-capture); }
+.shooting i { position: absolute; outline: 1.5px solid #fff; box-shadow: 0 0 0 9999px var(--scrim-capture-out); pointer-events: none; }
+
+.rv { position: fixed; left: 50%; top: 12px; translate: -50% 0; z-index: 400; max-width: 760px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 14px; border-radius: 10px; background: #17171b; color: #e9e9ee; font-size: 12px; line-height: 18px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); }
+.rv p { margin: 0; color: #b6b6c0; }
+.rv button { all: unset; padding: 1px 7px; border-radius: 5px; color: #c9c9d2; }
+.rv button:hover { background: #2b2b33; }
+.rv button:focus-visible { outline: 2px solid #8fb4ff; }
+.rv button[data-on] { background: #e9e9ee; color: #17171b; }
+.rv-head { background: #2b2b33 !important; }
+.rv-row { display: flex; align-items: center; gap: 2px; }
+.rv-row > span { margin-right: 4px; color: #93939f; }
+.rv-restart { background: #e3b34f !important; color: #17171b !important; }

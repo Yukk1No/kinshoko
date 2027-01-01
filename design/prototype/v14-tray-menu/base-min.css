@@ -1,0 +1,23 @@
+/* 从 src/ui/ui.css 与 src/ui/spinner.css 摘的两段公用样式，免得把整份界面样式带进来。 */
+.k-label {
+  overflow-x: clip;
+}
+@supports (text-box: trim-both cap alphabetic) {
+  .k-label {
+    text-box: trim-both cap alphabetic;
+    transform: translateY(0.02em);
+  }
+}
+.k-spinner {
+  animation: k-spin 0.9s linear infinite;
+}
+@keyframes k-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-spinner {
+    animation-duration: 2.4s;
+  }
+}

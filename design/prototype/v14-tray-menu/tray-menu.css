@@ -1,0 +1,483 @@
+/* 托盘图标的右键菜单。只用 src/styles 的令牌，不另写颜色；落地时整份搬进 src/desktop/。 */
+
+.tm {
+  position: absolute;
+  z-index: var(--z-popup);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: var(--r-l);
+  /* 透明窗口后面是真桌面，模糊不到，所以纸是实的。 */
+  background: var(--paper-0);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  box-shadow:
+    0 0 0 1px var(--pop-edge),
+    var(--sheet-top),
+    var(--shadow-float);
+  outline: 0;
+  user-select: none;
+  cursor: default;
+}
+
+/* 任务栏在上面时整张倒过来：两个大键仍挨着图标。 */
+.tm[data-near="top"] {
+  flex-direction: column-reverse;
+}
+
+/* 从任务栏那一侧升起来，关掉时只淡出。 */
+.tm[data-ready] {
+  animation: tm-in var(--t) var(--spring);
+  --tm-from: 0 10px;
+}
+.tm[data-side="bottom"] {
+  --tm-from: 0 -10px;
+}
+.tm[data-side="left"] {
+  --tm-from: 10px 0;
+}
+.tm[data-side="right"] {
+  --tm-from: -10px 0;
+}
+@keyframes tm-in {
+  from {
+    opacity: 0;
+    translate: var(--tm-from);
+  }
+}
+.tm.is-closing {
+  opacity: 0;
+  transition: opacity 90ms ease-in;
+  pointer-events: none;
+}
+
+/* 夹在纸里露出来的一截书签，对准图标。 */
+.tm-tail {
+  position: absolute;
+  left: calc(var(--tm-tail) - 6px);
+  top: 100%;
+  width: 12px;
+  height: 9px;
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 58%, 0 100%);
+}
+.tm[data-side="bottom"] .tm-tail {
+  top: -9px;
+  rotate: 180deg;
+}
+.tm:is([data-side="left"], [data-side="right"]) .tm-tail {
+  left: auto;
+  top: calc(var(--tm-tail) - 4.5px);
+}
+.tm[data-side="left"] .tm-tail {
+  right: -10.5px;
+  rotate: -90deg;
+}
+.tm[data-side="right"] .tm-tail {
+  left: -10.5px;
+  rotate: 90deg;
+}
+
+.tm-row {
+  display: flex;
+  gap: 4px;
+}
+:where(.tm) button {
+  all: unset;
+  box-sizing: border-box;
+  cursor: default;
+  position: relative;
+  border-radius: var(--r-s);
+}
+.tm button[aria-disabled] {
+  color: var(--ink-2);
+}
+.tm[data-input="keyboard"] button:focus {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+
+/* ---- 最远的一头：打开、安全模式、退出；订阅新图 ---- */
+
+.tm-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  transition: background-color var(--t-fast);
+}
+.tm[data-input="pointer"] .tm-btn:not([aria-disabled]):hover {
+  background: var(--hover);
+}
+.tm .tm-btn:not([aria-disabled]):active {
+  background: var(--press);
+}
+.tm-open {
+  flex: 1;
+}
+.tm-mark {
+  flex: none;
+  margin: 0 3px 0 2px;
+  transition: transform var(--t) var(--spring);
+}
+.tm[data-input="pointer"] .tm-open:hover .tm-mark,
+.tm[data-input="keyboard"] .tm-open:focus .tm-mark {
+  transform: translateY(2px);
+}
+.tm-seal {
+  --seal-cut: var(--paper-0);
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+.tm-quit {
+  gap: 6px;
+  padding: 0 10px 0 8px;
+  color: var(--ink-2);
+}
+.tm-quit > svg {
+  color: var(--ink-3);
+}
+.tm .tm-quit:not([aria-disabled]):is(:hover, :focus) {
+  color: var(--ink);
+}
+.tm-news {
+  flex: 1;
+}
+.tm-news .tm-ic {
+  color: var(--ink-3);
+}
+.tm-count {
+  margin-left: auto;
+  min-width: 20px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 小桌面：整块就是“收起钉图” ---- */
+
+.tm-desk {
+  flex: 1;
+  overflow: hidden;
+  background: var(--paper-1);
+  transition: background-color var(--t-fast);
+}
+.tm-desk::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--pop-edge);
+  content: "";
+  pointer-events: none;
+}
+.tm[data-input="pointer"] .tm-desk:not([aria-disabled]):hover {
+  background: color-mix(in srgb, var(--ink) 7%, var(--paper-1));
+}
+.tm .tm-desk:not([aria-disabled]):active {
+  background: color-mix(in srgb, var(--ink) 12%, var(--paper-1));
+}
+.tm-desk-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+}
+.tm-desk-foot > svg {
+  color: var(--ink-3);
+}
+.tm-kbd {
+  margin-left: auto;
+  color: var(--ink-2);
+  font: 400 12px / 16px var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+.md {
+  position: relative;
+  height: 138px;
+  overflow: hidden;
+}
+/* 桌面的底是中性灰，和图片墙一样，不给图染色。 */
+.md-screen {
+  position: absolute;
+  overflow: hidden;
+  background: var(--wall);
+}
+.md[data-many] .md-screen {
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--pop-edge);
+}
+.md-pin {
+  position: absolute;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border-radius: 1.5px;
+  background: var(--card) center / cover;
+  box-shadow:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.3), rgba(0, 0, 0, 0.7)),
+    0 1px 3px light-dark(rgba(43, 39, 71, 0.28), rgba(0, 0, 0, 0.5));
+  transition:
+    transform var(--t-slow) var(--spring),
+    opacity var(--t) var(--ease),
+    scale var(--t) var(--ease);
+}
+.md-pin[data-sealed] {
+  background: var(--veil);
+}
+/* 剪贴板里的图：平时不在，指到“钉住剪贴板”时落下来。 */
+.md-clip {
+  opacity: 0;
+  scale: 1.12;
+}
+.md[data-peek="clip"] .md-clip {
+  opacity: 1;
+  scale: 1;
+  box-shadow:
+    0 0 0 1.5px var(--accent),
+    0 3px 8px light-dark(rgba(43, 39, 71, 0.34), rgba(0, 0, 0, 0.6));
+  transition-timing-function: var(--spring);
+}
+.md-clip[data-blank] {
+  background: var(--paper-2);
+}
+/* 退出：钉图全部离开，任务栏上的图标也没了。 */
+.md[data-peek="quit"] .md-pin:not(.md-clip) {
+  opacity: 0;
+  scale: 0.9;
+}
+.md[data-peek="quit"] .md-here {
+  scale: 0;
+}
+
+/* 截图：压暗，拉出选框。 */
+.md-frame {
+  position: absolute;
+  left: 30%;
+  top: 22%;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  box-shadow: 0 0 0 999px var(--scrim-capture-out);
+  outline: 1px solid var(--on-solid);
+  transition: opacity var(--t-fast);
+}
+.md[data-peek="capture"] .md-frame {
+  width: 40%;
+  height: 50%;
+  opacity: 1;
+  transition:
+    width 300ms var(--ease),
+    height 300ms var(--ease),
+    opacity var(--t-fast);
+}
+.md-frame > i {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: var(--on-solid);
+  translate: -50% -50%;
+}
+.md-frame > i:nth-child(2) {
+  left: 100%;
+}
+.md-frame > i:nth-child(3) {
+  top: 100%;
+}
+.md-frame > i:nth-child(4) {
+  left: 100%;
+  top: 100%;
+}
+
+/* 打开：主窗口从下面升起来，钉图仍在它上面。 */
+.md-window {
+  position: absolute;
+  inset: 12% 17% 17%;
+  border-radius: 4px;
+  background: var(--desk);
+  box-shadow: 0 0 0 0.5px var(--sheet-edge), 0 4px 12px light-dark(rgba(43, 39, 71, 0.24), rgba(0, 0, 0, 0.6));
+  animation: md-window var(--t) var(--ease);
+}
+@keyframes md-window {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+/* 图标轨上选中的一格，和右边的图片墙。 */
+.md-window > i {
+  position: absolute;
+  left: 3px;
+  top: 14%;
+  width: 5px;
+  height: 5px;
+  border-radius: 1.5px;
+  background: var(--accent);
+}
+.md-window[data-news] > i {
+  top: 46%;
+}
+.md-window > b {
+  position: absolute;
+  inset: 4px 4px 4px 11px;
+  border-radius: 2px;
+  background:
+    linear-gradient(var(--card) 0 0) 4px 4px / 22% 34% no-repeat,
+    linear-gradient(var(--card) 0 0) 4px 74% / 22% 42% no-repeat,
+    linear-gradient(var(--card) 0 0) 36% 4px / 22% 48% no-repeat,
+    linear-gradient(var(--card) 0 0) 36% 86% / 22% 28% no-repeat,
+    linear-gradient(var(--card) 0 0) 66% 4px / 22% 30% no-repeat,
+    linear-gradient(var(--card) 0 0) 66% 72% / 22% 46% no-repeat,
+    linear-gradient(var(--card) 0 0) 96% 4px / 22% 42% no-repeat,
+    linear-gradient(var(--card) 0 0) 96% 84% / 22% 34% no-repeat,
+    var(--sheet-main);
+}
+
+.md-bar {
+  position: absolute;
+  background: light-dark(#fff, #34314b);
+  box-shadow: 0 0 0 0.5px var(--pop-edge);
+}
+.md-bar[data-side="bottom"] {
+  inset: auto 0 0;
+  height: 7px;
+}
+.md-bar[data-side="top"] {
+  inset: 0 0 auto;
+  height: 7px;
+}
+.md-bar[data-side="left"] {
+  inset: 0 auto 0 0;
+  width: 7px;
+}
+.md-bar[data-side="right"] {
+  inset: 0 0 0 auto;
+  width: 7px;
+}
+.md-here {
+  position: absolute;
+  width: 3px;
+  height: 4px;
+  border-radius: 1px;
+  background: var(--accent);
+  translate: -50% -50%;
+  transition: scale var(--t) var(--ease);
+}
+
+/* ---- 离图标最近的一头：两个大键，笔也点得准 ---- */
+
+.tm-keys {
+  gap: 6px;
+  padding-top: 2px;
+}
+.tm[data-near="top"] .tm-keys {
+  padding: 0 0 2px;
+}
+.tm-key {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  height: 64px;
+  padding: 9px 10px 8px;
+  background: var(--btn-face);
+  box-shadow: var(--btn-lift);
+  transition: var(--transition-face);
+}
+.tm[data-input="pointer"] .tm-key:not([aria-disabled]):hover,
+.tm[data-input="keyboard"] .tm-key:not([aria-disabled]):focus {
+  background: var(--btn-face-hover);
+  box-shadow: var(--btn-lift-hover);
+}
+.tm .tm-key:not([aria-disabled]):active {
+  background: var(--btn-face-press);
+  box-shadow: var(--btn-lift-press);
+}
+.tm .tm-key[aria-disabled] {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--pop-edge);
+}
+.tm-key[aria-disabled] svg {
+  opacity: var(--disabled-opacity);
+}
+.tm-key-top {
+  display: flex;
+  align-items: flex-start;
+  height: 22px;
+}
+.tm-thumb {
+  height: 22px;
+  max-width: 44px;
+  border-radius: 3px;
+  background: center / cover;
+  box-shadow: 0 0 0 1px light-dark(rgba(43, 39, 71, 0.2), rgba(244, 236, 220, 0.22));
+}
+.tm .k-label {
+  white-space: nowrap;
+}
+
+/* 图标的悬停动作，同图标轨（src/shell/rail.css）。 */
+.tm-ic {
+  display: flex;
+}
+.tm-ic :is(svg > *, .rail-part) {
+  transition: transform var(--t) var(--ease);
+}
+.tm .rail-ic-captures .view-frame {
+  stroke-dasharray: 0 1;
+  transition: stroke-dasharray var(--t) var(--ease);
+}
+.tm .rail-ic-subscriptions .inbox-letter {
+  transform: translateY(14px);
+}
+.tm button:is(:hover, :focus) .tm-ic :is(svg > *, .rail-part) {
+  transition-duration: var(--t-icon);
+  transition-timing-function: var(--spring);
+}
+.tm button:is(:hover, :focus) .view-tl {
+  transform: translate(1.5px, 1.5px);
+}
+.tm button:is(:hover, :focus) .view-tr {
+  transform: translate(-1.5px, 1.5px);
+}
+.tm button:is(:hover, :focus) .view-br {
+  transform: translate(-1.5px, -1.5px);
+}
+.tm button:is(:hover, :focus) .view-bl {
+  transform: translate(1.5px, -1.5px);
+}
+.tm button:is(:hover, :focus) .view-frame {
+  stroke-dasharray: 1 0;
+}
+.tm button:is(:hover, :focus) .inbox-letter {
+  transform: none;
+}
+
+@media (forced-colors: active) {
+  .tm {
+    border: 1px solid CanvasText;
+  }
+  .tm button:is(:hover, :focus) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .md,
+  .tm-tail,
+  .tm-thumb {
+    forced-color-adjust: none;
+  }
+}
