@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import { SettingsPanel } from "./SettingsPanel";
@@ -50,6 +50,17 @@ describe("设置：常驻与快捷键", () => {
     expect(within(screen.getByRole("listitem", { name: "收起钉图" })).getByText("F4")).toBeTruthy();
     // 安全模式的按键固定，只说明不提供更换。
     expect(within(screen.getByRole("listitem", { name: "安全模式" })).queryByRole("button")).toBeNull();
+  });
+
+  it("通用页的“反馈问题”在浏览器里打开 GitHub 的反馈表单", async () => {
+    backend();
+    render(<SettingsPanel />);
+
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    fireEvent.click(await screen.findByRole("button", { name: "打开 GitHub" }));
+
+    expect(open).toHaveBeenCalledWith("https://github.com/Yukk1No/kinshoko/issues/new/choose", "_blank", "noreferrer");
+    open.mockRestore();
   });
 
   it("关掉开机自启后显示核心保存的结果", async () => {

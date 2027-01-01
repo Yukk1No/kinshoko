@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { useTranslation } from "react-i18next";
-import { Pin, Power, Scaling, Tags } from "kubai-icons-react/line";
+import { MessageCircle, Pin, Power, Scaling, Tags } from "kubai-icons-react/line";
 import type { SettingsSource } from "../bindings/SettingsSource";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { ShortcutAction } from "../bindings/ShortcutAction";
@@ -39,6 +39,9 @@ import { SettingsLoading, SettingsNav } from "./SettingsLoading";
 import { SubscriptionSettings } from "../subscriptions/SubscriptionSettings";
 
 export type { SettingsTab };
+
+/** 选反馈类型的页面，和 README 的“反馈”是同一个地址。 */
+const FEEDBACK_URL = "https://github.com/Yukk1No/kinshoko/issues/new/choose";
 
 type TagView = "names" | "groups" | "approx" | "mapping" | "appearance";
 /** 从某一页的一行点进去的二级页，占住右栏；不在设置窗上再叠对话框。值同入口按钮的 `data-subpage-entry`。 */
@@ -238,6 +241,21 @@ export function SettingsPanel({
                     {toggle("pinEdgeContrast", Pin, t("general.pinEdge"), t("general.pinEdgeHint"))}
                   </SettingsGroup>
                   <EagleSmartFolderEntry safe={lensSafe} onOpen={() => enterSubpage("eagleReport")} />
+                  <SettingsGroup label={t("general.feedbackGroup")}>
+                    <SettingsRow
+                      icon={<MessageCircle size={16} strokeWidth={1.75} trigger="none" />}
+                      title={t("general.feedback")}
+                      hint={t("general.feedbackHint")}
+                    >
+                      <button
+                        type="button"
+                        className="k-btn is-sm"
+                        onClick={() => window.open(FEEDBACK_URL, "_blank", "noreferrer")}
+                      >
+                        <span className="k-label">{t("general.feedbackOpen")}</span>
+                      </button>
+                    </SettingsRow>
+                  </SettingsGroup>
                 </>,
               )}
           {page(
