@@ -802,3 +802,13 @@ fn clearing_removes_the_old_usage_log_even_while_logging_is_off() {
         .unwrap();
     assert_eq!(files(dir.path()), ["notes.txt"]);
 }
+
+/// 保存失败的原因会显示给画师，还可能被贴进反馈里，不能带上临时文件的路径。
+#[test]
+fn a_failed_export_names_the_cause_without_a_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = open(dir.path(), &TestClock::at(OCT_21_AFTERNOON));
+    let to = dir.path().join("missing").join("report.zip");
+    let cause = std::fs::File::create(&to).unwrap_err().to_string();
+    assert_eq!(log.export(&to, "report").unwrap_err().to_string(), cause);
+}

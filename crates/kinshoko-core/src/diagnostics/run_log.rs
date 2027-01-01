@@ -263,15 +263,13 @@ impl RunLog {
         Ok(())
     }
 
-    /// 导出成 zip：`诊断信息.txt`（换行改成 Windows 的）与 `logs/` 下留着的全部日志。
+    /// 导出成 zip：`诊断信息.txt`（换行改成 Windows 的）与 `logs/` 下留着的全部日志。写完整才替换同名旧包。
     pub fn export(&self, to: &Path, report: &str) -> io::Result<()> {
         use zip::write::SimpleFileOptions;
         let _state = self.lock();
-        // 写完整才替换同名旧包；关着日志时不清理旧文件，所以这里只收保留期内的。
-        let parent = to.parent().filter(|p| !p.as_os_str().is_empty());
-        let mut whole = tempfile::NamedTempFile::new_in(parent.unwrap_or(Path::new(".")))?;
+        // 关着日志时不清理旧文件，所以这里只收保留期内的。
         let oldest_kept = shift_day(&date(self.inner.clock.now()), -(KEEP_DAYS - 1));
-        let mut zip = zip::ZipWriter::new(whole.as_file_mut());
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
         let options = SimpleFileOptions::default();
         zip.start_file(REPORT_NAME, options)?;
         zip.write_all(report.replace('\n', "\r\n").as_bytes())?;
@@ -287,9 +285,7 @@ impl RunLog {
                 }
             }
         }
-        zip.finish()?.sync_all()?;
-        whole.persist(to)?;
-        Ok(())
+        crate::atomic_file::replace_shared(to, &zip.finish()?.into_inner())
     }
 
     /// 删掉已记录的全部日志，连同旧版“使用日志”。
