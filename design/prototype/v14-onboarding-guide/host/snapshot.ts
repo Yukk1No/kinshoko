@@ -40,6 +40,36 @@ function styles(doc: Document) {
   return css;
 }
 
+/** 教程的画是几层叠出来的，线稿还用了遮罩：先合成一张再放进去。 */
+async function flatten(art: HTMLElement): Promise<string> {
+  const { width, height } = art.getBoundingClientRect();
+  const w = Math.max(1, Math.round(width * devicePixelRatio));
+  const h = Math.max(1, Math.round(height * devicePixelRatio));
+  const pen = new OffscreenCanvas(w, h).getContext("2d")!;
+  pen.fillStyle = getComputedStyle(art).backgroundColor;
+  pen.fillRect(0, 0, w, h);
+  const line = art.querySelector("i");
+  if (line) {
+    const style = getComputedStyle(line);
+    const mask = new Image();
+    mask.src = new URL(/url\("?([^")]+)/.exec(style.maskImage)?.[1] ?? "", art.ownerDocument.baseURI).href;
+    await mask.decode().catch(() => {});
+    const ink = new OffscreenCanvas(w, h);
+    const draw = ink.getContext("2d")!;
+    draw.drawImage(mask, 0, 0, w, h);
+    draw.globalCompositeOperation = "source-in";
+    draw.fillStyle = style.backgroundColor;
+    draw.fillRect(0, 0, w, h);
+    pen.globalAlpha = Number(style.opacity);
+    pen.drawImage(ink, 0, 0);
+  }
+  for (const layer of art.querySelectorAll("img")) {
+    pen.globalAlpha = Number(getComputedStyle(layer).opacity);
+    if (pen.globalAlpha && layer.naturalWidth) pen.drawImage(layer, 0, 0, w, h);
+  }
+  return asData(await pen.canvas.convertToBlob({ type: "image/webp", quality: 0.95 }));
+}
+
 async function copy(doc: Document, w: number, h: number, pixelRatio: number): Promise<HTMLCanvasElement> {
   const body = doc.body.cloneNode(true) as HTMLElement;
   const originals = [...doc.body.querySelectorAll("*")];
@@ -49,9 +79,24 @@ async function copy(doc: Document, w: number, h: number, pixelRatio: number): Pr
     const from = originals[i];
     const to = copies[i];
     const tag = from.tagName;
+    if (from.parentElement?.matches(".g-art")) {
+      to.remove();
+      continue;
+    }
+    if (from.matches(".g-art") && !from.closest("[data-nosnap]")) {
+      const still = doc.createElement("img");
+      (to as HTMLElement).append(still);
+      still.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
+      jobs.push(flatten(from as HTMLElement).then((data) => still.setAttribute("src", data)));
+      continue;
+    }
     if (from.matches("[data-nosnap]")) {
       to.remove();
       continue;
+    }
+    if (from.matches(".d-sheet")) {
+      const { offsetWidth, offsetHeight } = from as HTMLElement;
+      (to as HTMLElement).style.cssText = `width:${offsetWidth}px;height:${offsetHeight}px;aspect-ratio:auto`;
     }
     if (tag === "SCRIPT") to.remove();
     else if (tag === "IMG") {

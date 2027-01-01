@@ -33,6 +33,7 @@ window.addEventListener("contextmenu", (event) => event.preventDefault());
 window.__KINSHOKO_FILE_DROP__ = (files, request) => void host.dropFiles([...files], request);
 
 await import("../../../../src/styles.css");
+await import("./planned.css");
 const [{ App }, { RuntimeProvider }, { TipProvider }, { followInterfaceLanguage }, { loadWindowText }, { installDialogOrigin }, { Extras }] =
   await Promise.all([
     import("../../../../src/App"),

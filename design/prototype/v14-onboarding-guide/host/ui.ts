@@ -57,6 +57,7 @@ let barOn = () => false;
 export const onBar = (read: () => boolean) => {
   barOn = read;
 };
+export const barShown = () => barOn();
 /** 主窗口默认 1280 × 800（与正式程序相同），屏幕放不下时按屏幕缩小，给右边的画布留一条，给下面的教程条留一行。 */
 export function frameOf() {
   const { frame, maximized } = now();
@@ -65,7 +66,7 @@ export function frameOf() {
   const foot = BAR.h + BAR.gap * 2;
   if (maximized) return { x: 0, y: 0, w, h: barOn() ? h - foot : h };
   const fit = {
-    w: Math.max(640, Math.min(1280, Math.round(w * 0.74))),
+    w: Math.max(640, Math.min(1280, Math.round(w * 0.785))),
     h: Math.max(480, Math.min(800, h - foot - 12)),
   };
   const base = frame ?? { x: Math.max(0, Math.min(40, Math.round(w * 0.025))), y: Math.max(0, Math.round((h - foot - fit.h) / 2) + 6), ...fit };

@@ -1,14 +1,20 @@
 // 两张整页：学完时那张定下两项基础设置；以后从设置里打开的是五件事的清单，想重做哪件就点哪件。左边写字，右边是画到一半或画完的画。
 import { ChevronRight, ImageDown, X } from "kubai-icons-react/line";
 import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
-import { Switch } from "../../../../src/ui/Switch";
 import { backend } from "../host/desk";
+import { setUi } from "../host/ui";
 import { change, STEPS, type StepId, useWorld } from "../world/store";
 import { begin, resume } from "./flow";
 import { Painting, usePaintStage } from "./Painting";
 import { BOOKMARK } from "./text";
 
 const Key = ({ children }: { children: ReactNode }) => <kbd className="g-key is-small">{children}</kbd>;
+/** 和正式界面的开关同一个样子；外层页面没有载入正式界面的样式表，这里照着画。 */
+const Switch = ({ checked, label, onCheckedChange }: { checked: boolean; label: string; onCheckedChange: (on: boolean) => void }) => (
+  <button type="button" role="switch" className="g-switch" aria-checked={checked} aria-label={label} onClick={() => onCheckedChange(!checked)}>
+    <i />
+  </button>
+);
 const ROWS: Record<StepId, { title: string; how: string; key?: string }> = {
   add: { title: "把图放进来", how: "点上面的“导入”，或把图拖进窗口" },
   find: { title: "找一张图", how: "点调色盘按颜色找，或打图名" },
@@ -59,7 +65,15 @@ function Finale({ onClose }: { onClose: () => void }) {
       </div>
       <p className="g-lead">以后在左下角的齿轮里改，教程也在那里。</p>
       <div className="g-open-go">
-        <button type="button" className="g-btn is-main is-big" onClick={onClose}>
+        <button
+          type="button"
+          className="g-btn is-main is-big"
+          onClick={() => {
+            onClose();
+            // 去画画，就让绘画软件到前面来；图库还开着，在任务栏上。
+            setUi({ front: "paint", paint: "open" });
+          }}
+        >
           去画画
         </button>
       </div>

@@ -21,6 +21,35 @@ function useSpot(find: () => Element | null | undefined) {
 const listWith = (word: string) => () =>
   [...document.querySelectorAll(".k-set-page .k-set-row")].find((row) => row.textContent?.includes(word))?.parentElement;
 
+/** planned.css 要用的记号，和窗口窄时先收起侧栏（见 REAL-APP.md）。 */
+function usePlanned(download: boolean) {
+  useEffect(() => {
+    const look = () => {
+      const button = document.querySelector(".k-tagging-activity");
+      if (button && button.hasAttribute("data-plan-download") !== download) button.toggleAttribute("data-plan-download", download);
+    };
+    const watch = new MutationObserver(look);
+    watch.observe(document.body, { childList: true, subtree: true });
+    look();
+    return () => watch.disconnect();
+  }, [download]);
+  useEffect(() => {
+    let narrow: boolean | null = null;
+    const fit = () => {
+      const now = innerWidth < 820;
+      if (now === narrow) return;
+      const button = document.querySelector<HTMLElement>(`[aria-label='${now ? "收起侧栏" : "展开侧栏"}']`);
+      // 界面还没画出来就等下一次；已经是想要的样子，按钮也不在。
+      if (!document.querySelector(".rail-foot")) return;
+      const first = narrow === null;
+      narrow = now;
+      if (now || !first) button?.click();
+    };
+    const timer = setInterval(fit, 200);
+    return () => clearInterval(timer);
+  }, []);
+}
+
 export function Extras({ host }: { host: HostBridge }) {
   const world = useSyncExternalStore(host.world.subscribe, host.world.now);
   const startup = useSpot(listWith("开机启动"));
@@ -32,6 +61,7 @@ export function Extras({ host }: { host: HostBridge }) {
     const mine = rows.find((row) => row.textContent?.includes("关闭后留在右下角"));
     if (mine && at >= 0) rows[at].after(mine);
   }, [startup]);
+  usePlanned(world.tagging.state === "needsDownload");
   return (
     <>
       {startup &&

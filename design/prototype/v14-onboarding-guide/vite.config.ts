@@ -1,9 +1,10 @@
 // 新手教程原型（V1.4，教学版）自己的开发服务器。根目录是仓库根，原型直接引用 src/ 里的真实组件与样式表。
-// 运行：npx vite --config design/prototype/v14-onboarding-guide/vite.config.ts
+// 运行：node design/prototype/v14-onboarding-guide/start.mjs（先打包再打开，页面开得快）
+// 改代码时：npx vite --config design/prototype/v14-onboarding-guide/vite.config.ts
 import { createReadStream, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
+import { type Connect, defineConfig, type Plugin } from "vite";
 
 const root = fileURLToPath(new URL("../../..", import.meta.url));
 const art = fileURLToPath(new URL("./art/", import.meta.url));
@@ -19,10 +20,8 @@ const PIXEL = Buffer.from(
  */
 function pictures(): Plugin {
   const uploads = new Map<string, { type: string; bytes: Buffer }>();
-  return {
-    name: "guide-pictures",
-    configureServer(server) {
-      server.middlewares.use((request, response, next) => {
+  const serve = (middlewares: Connect.Server) => {
+      middlewares.use((request, response, next) => {
         const url = new URL(request.url ?? "/", "http://localhost");
         const path = url.pathname;
         if (path === "/" || path === "/index.html") {
@@ -71,6 +70,20 @@ function pictures(): Plugin {
         response.setHeader("Cache-Control", "max-age=3600");
         createReadStream(sample).pipe(response);
       });
+  };
+  return {
+    name: "guide-pictures",
+    configureServer: (server) => serve(server.middlewares),
+    configurePreviewServer(server) {
+      serve(server.middlewares);
+      // 打包后的页面也从源码目录取插画，不另拷一份。
+      server.middlewares.use((request, response, next) => {
+        const name = /\/art\/([\w-]+\.webp)$/.exec(new URL(request.url ?? "/", "http://localhost").pathname)?.[1];
+        if (!name || !existsSync(art + name)) return next();
+        response.setHeader("Content-Type", "image/webp");
+        response.setHeader("Cache-Control", "max-age=3600");
+        createReadStream(art + name).pipe(response);
+      });
     },
   };
 }
@@ -80,7 +93,16 @@ export default defineConfig({
   cacheDir: "node_modules/.vite-v14-onboarding-guide",
   plugins: [react(), pictures()],
   clearScreen: false,
-  build: { target: "chrome131" },
+  build: {
+    target: "chrome131",
+    outDir: "node_modules/.v14-onboarding-guide",
+    emptyOutDir: true,
+    copyPublicDir: true,
+    chunkSizeWarningLimit: 4000,
+    reportCompressedSize: false,
+    rollupOptions: { input: ["index", "window", "capture", "menu"].map((page) => `${art}../${page}.html`) },
+  },
+  preview: { host: "127.0.0.1", port: 1435, strictPort: false, open: process.env.NO_OPEN ? false : "/" },
   optimizeDeps: {
     entries: [`${art}../index.html`, `${art}../window.html`, `${art}../capture.html`, `${art}../menu.html`],
   },

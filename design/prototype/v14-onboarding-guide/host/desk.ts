@@ -6,7 +6,7 @@ import { putOnDisk, savePicture } from "../world/files";
 import * as store from "../world/store";
 import { change, type Picture, type Pin, type Shot, uid, USER, world } from "../world/store";
 import { freeze } from "./snapshot";
-import { frameOf, pointer, setUi, TASKBAR, ui } from "./ui";
+import { barBox, barShown, frameOf, pointer, setUi, TASKBAR, ui } from "./ui";
 
 const pages = new Map<WindowKind, Attached>();
 export const appWindow = () => pages.get("window")?.window ?? null;
@@ -20,10 +20,12 @@ export const signals = {
 let openRequest: ReturnType<Desk["takeOpen"]> = null;
 
 const screen = () => ({ w: innerWidth, h: innerHeight - TASKBAR });
+/** 教程条在的时候，新钉图落在它上面那一片，不和它叠着。 */
+const roomy = () => (barShown() ? { w: innerWidth, h: barBox().y - 12 } : screen());
 /** 新钉图放在哪里：crates/kinshoko-core/src/desktop/placement.rs 的规则，向右下错开一步，整张留在屏幕里，不和旧钉图重叠。 */
 function placeNew(x: number, y: number, w: number, h: number) {
   const step = 24;
-  const area = screen();
+  const area = roomy();
   const fit = (px: number, py: number) => ({
     x: Math.max(0, Math.min(px, area.w - w)),
     y: Math.max(0, Math.min(py, area.h - h)),

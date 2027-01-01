@@ -1,0 +1,57 @@
+/* 正式界面里建议改的几处，原型按改好的样子演示；每一处的现状和改法写在 REAL-APP.md。正式实现时改 src/ 里的组件，不用这份样式。 */
+
+/* 一、顶栏的导入按钮写上“导入”，和别的向下箭头分开。 */
+.k-import {
+  width: auto;
+  padding-inline: 8px 4px;
+  gap: 4px;
+  white-space: nowrap;
+}
+.k-import::before {
+  content: "导入";
+  order: 1;
+  font-size: 13px;
+  font-weight: 500;
+}
+.k-import > .k-import-chev {
+  order: 2;
+}
+@media (width < 820px) {
+  .k-import::before {
+    content: none;
+  }
+  .k-import {
+    padding-inline: 8px 4px;
+  }
+}
+
+/* 二、自动标签还没下载时，圆钮不用向下箭头，直接写出会下载什么。 */
+.k-tagging-activity[data-plan-download] {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  gap: 6px;
+  padding-inline: 14px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.k-tagging-activity[data-plan-download] > * {
+  display: none !important;
+}
+.k-tagging-activity[data-plan-download]::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath d='M6.5 3.2 7.8 6.7 11.3 8 7.8 9.3 6.5 12.8 5.2 9.3 1.7 8 5.2 6.7zM12.3 1.8l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+.k-tagging-activity[data-plan-download]::after {
+  content: "下载自动标签";
+}
+
+/* 三、查找框右边的拖窗空白收窄，已加的条件能写出来，不缩成“+1”。 */
+.topbar.topbar.topbar {
+  --topbar-drag: 32px;
+}

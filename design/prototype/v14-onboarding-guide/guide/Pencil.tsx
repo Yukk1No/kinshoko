@@ -1,5 +1,6 @@
 // 教程只用一种指示：红铅笔。圈住要点的地方，从卡片画一道箭头过去。线条每次画都略有不同，像改稿时随手圈的。
 import { useMemo } from "react";
+import { barBox } from "../host/ui";
 
 export type Rect = { x: number; y: number; w: number; h: number };
 const wave = (seed: number) => (t: number) => Math.sin(t * 2.1 + seed) * 0.6 + Math.sin(t * 3.7 + seed * 1.7) * 0.4;
@@ -44,16 +45,23 @@ function arrow(from: [number, number], to: [number, number], seed: number) {
   };
 }
 
-/** 短箭头从屏幕空的那一侧指过来，长度固定。 */
-function pointer(ring: Rect): [[number, number], [number, number]] {
+/** 短箭头从屏幕空的那一侧指过来，长度固定，不压在教程条上；圈的东西很大时不用箭头。 */
+function pointer(ring: Rect): [[number, number], [number, number]] | null {
+  if (ring.w > 260 && ring.h > 200) return null;
   const mid: [number, number] = [ring.x + ring.w / 2, ring.y + ring.h / 2];
   const gap = 16;
   const reach = 62;
-  const room = { down: innerHeight - ring.y - ring.h, up: ring.y, left: ring.x, right: innerWidth - ring.x - ring.w };
-  if (ring.w > 220 && ring.h < 90 && room.left > 120) return [[ring.x - gap - reach, mid[1] + 26], [ring.x - gap, mid[1]]];
-  if (room.down > 130) return [[mid[0] + 34, ring.y + ring.h + gap + reach], [mid[0] + 2, ring.y + ring.h + gap]];
-  if (room.up > 130) return [[mid[0] - 34, ring.y - gap - reach], [mid[0] - 2, ring.y - gap]];
-  return [[ring.x + ring.w + gap + reach, mid[1] + 26], [ring.x + ring.w + gap, mid[1]]];
+  const right = ring.x + ring.w;
+  const below = ring.y + ring.h;
+  const bar = barBox();
+  const free = (x: number, y: number) =>
+    x > 12 && y > 12 && x < innerWidth - 12 && y < innerHeight - 12 && !(x > bar.x - 14 && x < bar.x + bar.w + 14 && y > bar.y - 14 && y < bar.y + bar.h + 14);
+  const down: [[number, number], [number, number]] = [[mid[0] + 34, below + gap + reach], [mid[0] + 2, below + gap]];
+  const up: typeof down = [[mid[0] - 34, ring.y - gap - reach], [mid[0] - 2, ring.y - gap]];
+  const left: typeof down = [[ring.x - gap - reach, mid[1] + 26], [ring.x - gap, mid[1]]];
+  const side: typeof down = [[right + gap + reach, mid[1] + 26], [right + gap, mid[1]]];
+  const order = ring.w > 220 && ring.h < 90 ? [left, side, down, up] : [down, up, left, side];
+  return order.find(([tail]) => free(...tail)) ?? null;
 }
 
 export function Pencil({ ring, seed }: { ring: Rect | null; seed: number }) {
@@ -61,8 +69,8 @@ export function Pencil({ ring, seed }: { ring: Rect | null; seed: number }) {
   // biome-ignore lint: 只随目标的位置和这一笔的种子重画
   const round = useMemo(() => ring && loop(ring, seed), [key, seed]);
   if (!ring || !round) return null;
-  const [from, to] = pointer(ring);
-  const point = arrow(from, to, 1);
+  const ends = pointer(ring);
+  const point = ends && arrow(...ends, 1);
   return (
     <svg className="g-pencil" data-nosnap="" aria-hidden="true">
       <filter id="g-grain" x="-10%" y="-10%" width="120%" height="120%">
@@ -71,8 +79,8 @@ export function Pencil({ ring, seed }: { ring: Rect | null; seed: number }) {
       </filter>
       <g filter="url(#g-grain)" key={seed}>
         <path className="g-stroke is-ring" pathLength={1} d={round} />
-        <path className="g-stroke is-line" pathLength={1} d={point.line} />
-        <path className="g-stroke is-head" pathLength={1} d={point.head} />
+        {point && <path className="g-stroke is-line" pathLength={1} d={point.line} />}
+        {point && <path className="g-stroke is-head" pathLength={1} d={point.head} />}
       </g>
     </svg>
   );
