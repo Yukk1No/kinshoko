@@ -109,7 +109,6 @@ fn automatic_upgrade_preserves_future_first_step_status() {
 fn shell_progress_is_explicit_and_replay_safe() {
     let dir = tempfile::tempdir().unwrap();
     let launch = |first_run| GuideStore::for_launch(dir.path(), first_run);
-    assert!(launch(true).read_view().unwrap().should_open);
     let mut store = launch(false);
     assert!(!store.read_view().unwrap().should_open);
     assert!(!dir.path().join("onboarding.json").exists());
@@ -119,7 +118,7 @@ fn shell_progress_is_explicit_and_replay_safe() {
     store.apply(GuideAction::Skip { step: a }).unwrap();
     store.apply(GuideAction::Skip { step: b }).unwrap();
     store.apply(GuideAction::Close).unwrap();
-    assert!(!launch(true).read_view().unwrap().should_open);
+    assert!(!launch(false).read_view().unwrap().should_open);
     let reopened = store.apply(GuideAction::Reopen).unwrap();
     assert!(reopened.should_open);
     assert!(store.read_view().unwrap().should_open);
@@ -142,4 +141,79 @@ fn corrupt_progress_is_never_automatically_shown_or_overwritten() {
     assert!(store.read_view().is_err());
     assert!(store.apply(GuideAction::Close).is_err());
     assert_eq!(std::fs::read_to_string(path).unwrap(), "{");
+}
+
+#[test]
+fn new_install_survives_quit_before_the_first_read() {
+    let dir = tempfile::tempdir().unwrap();
+    drop(GuideStore::for_launch(dir.path(), true));
+    assert!(GuideStore::new(dir.path()).read_view().unwrap().should_open);
+}
+
+#[test]
+fn first_run_offer_survives_partial_progress_until_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut fresh = GuideStore::for_launch(dir.path(), true);
+    assert!(fresh.read_view().unwrap().should_open);
+    fresh
+        .apply(GuideAction::Complete {
+            step: GuideStep::ALL[0],
+        })
+        .unwrap();
+    drop(fresh);
+    let mut resumed = GuideStore::new(dir.path());
+    let view = resumed.read_view().unwrap();
+    assert!(view.should_open);
+    assert_eq!(view.steps[0].status, StepStatus::Completed);
+    resumed.apply(GuideAction::Close).unwrap();
+    drop(resumed);
+    let mut closed = GuideStore::new(dir.path());
+    assert!(!closed.read_view().unwrap().should_open);
+    assert!(closed.apply(GuideAction::Reopen).unwrap().should_open);
+    assert!(!GuideStore::new(dir.path()).read_view().unwrap().should_open);
+}
+
+#[test]
+fn finishing_the_guide_ends_the_offer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut fresh = GuideStore::for_launch(dir.path(), true);
+    for step in GuideStep::ALL {
+        fresh.apply(GuideAction::Complete { step }).unwrap();
+    }
+    assert!(!GuideStore::new(dir.path()).read_view().unwrap().should_open);
+}
+
+#[test]
+fn background_progress_never_enrolls_an_upgrade() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut upgraded = GuideStore::new(dir.path());
+    assert!(!upgraded.read_view().unwrap().should_open);
+    upgraded
+        .apply(GuideAction::Complete {
+            step: GuideStep::ALL[0],
+        })
+        .unwrap();
+    let mut restarted = GuideStore::new(dir.path());
+    assert!(!restarted.read_view().unwrap().should_open);
+    assert!(restarted.apply(GuideAction::Reopen).unwrap().should_open);
+    assert!(!GuideStore::new(dir.path()).read_view().unwrap().should_open);
+}
+
+#[test]
+fn failed_offer_initialization_does_not_prevent_launch() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("data");
+    std::fs::write(&path, b"blocked").unwrap();
+    let mut store = GuideStore::for_launch(&path, true);
+    assert_eq!(std::fs::read(&path).unwrap(), b"blocked");
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    assert!(store.read_view().unwrap().should_open);
+    assert!(!GuideStore::new(&path).read_view().unwrap().should_open);
+    store
+        .apply(GuideAction::Complete {
+            step: GuideStep::ALL[0],
+        })
+        .unwrap();
+    assert!(GuideStore::new(&path).read_view().unwrap().should_open);
 }

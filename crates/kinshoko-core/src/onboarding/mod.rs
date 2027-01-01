@@ -59,6 +59,8 @@ enum StoredStatus {
 pub struct GuideState {
     pub guide_version: u64,
     dismissed: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    first_run_offer: bool,
     steps: BTreeMap<StoredId, StoredStatus>,
     #[serde(flatten)]
     extra: BTreeMap<String, Value>,
@@ -69,6 +71,7 @@ impl Default for GuideState {
         Self {
             guide_version: 1,
             dismissed: false,
+            first_run_offer: false,
             steps: BTreeMap::new(),
             extra: BTreeMap::new(),
         }
@@ -170,9 +173,9 @@ pub struct GuideView {
 }
 
 impl GuideState {
-    fn view(&self, requested: bool) -> GuideView {
+    fn view(&self, manually_opened: bool) -> GuideView {
         GuideView {
-            should_open: requested && self.next_step().is_some(),
+            should_open: (self.first_run_offer || manually_opened) && self.next_step().is_some(),
             dismissed: self.is_dismissed(),
             steps: GuideStep::ALL
                 .into_iter()

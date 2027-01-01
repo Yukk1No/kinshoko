@@ -1,17 +1,26 @@
 # First launch and main-window close
 
-The primary instance decides before settings recovery, channel persistence or
-library startup. Only successful creation of the install data directory counts
-as positive evidence. Both absolute legacy paths and migration staging must
-have readable parent directories and be verifiably absent. An existing root
-(even empty), unknown paths, probe errors, migration and fallback all suppress
-automatic opening. Missing progress or zero libraries alone prove nothing.
-The evidence concerns this installation. Deleting every trace of a profile
-makes it indistinguishable from a fresh install.
+The primary instance checks for a new install before settings recovery,
+channel persistence or library startup. It must create the install data
+directory itself and verify that both absolute legacy paths and migration
+staging are absent under readable parents. Existing roots (even empty),
+unknown paths, probe errors, migration and fallback cannot start a new
+offer. Missing progress or zero libraries alone prove nothing. Removing
+every trace of a profile makes a reinstall indistinguishable from new.
 
-The launch decision is process-local. Reading progress never writes it.
-Dismissal and finished steps suppress opening. Manual reopen resumes progress
-even on upgrades. A failed progress read is an error, never a reset.
+On a confirmed first run, startup atomically saves `first_run_offer: true`
+in `onboarding.json` before any guide read or step. Later launches resume
+that offer while the guide is undismissed and has pending steps, even though
+the data root now exists. Quitting the app leaves the offer intact. Closing
+the guide or finishing the last step consumes it in the same write as the
+progress change. Manual reopen applies only to the current session.
+
+The flag defaults to false in older files. Neither a background step nor
+a manual reopen can enroll an upgrade. Reads never write progress. A failed
+initial save cannot block startup. The current session retains the offer
+and retries with the next successful progress write. If nothing could be
+saved, the next launch lacks evidence and stays quiet. Unreadable progress
+returns an error and stays intact.
 
 A missing settings file starts with autostart off. Existing settings retain
 their saved value, including the historical on default for a legacy object
