@@ -34,17 +34,17 @@ window.__KINSHOKO_FILE_DROP__ = (files, request) => void host.dropFiles([...file
 
 await import("../../../../src/styles.css");
 await import("./planned.css");
-const [{ App }, { RuntimeProvider }, { TipProvider }, { followInterfaceLanguage }, { loadWindowText }, { installDialogOrigin }, { Extras }] =
+// 正式入口还会装上 src/ui/dialogOrigin.ts，弹窗从按钮处放大出来。放大途中按钮的位置一直在变，瞄准的是“开始导入”，
+// 按到的是别处；这里不装，弹窗一出来就停在原位。见 REAL-APP.md。
+const [{ App }, { RuntimeProvider }, { TipProvider }, { followInterfaceLanguage }, { loadWindowText }, { Extras }] =
   await Promise.all([
     import("../../../../src/App"),
     import("../../../../src/RuntimeSupport"),
     import("../../../../src/ui/Tip"),
     import("../../../../src/i18n"),
     import("../../../../src/i18n/bundles"),
-    import("../../../../src/ui/dialogOrigin"),
     import("./Extras"),
   ]);
-installDialogOrigin(window);
 await loadWindowText("main");
 followInterfaceLanguage();
 createRoot(document.getElementById("root")!).render(

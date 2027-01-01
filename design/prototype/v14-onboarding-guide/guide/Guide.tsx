@@ -1,45 +1,21 @@
 // 教程条：一条固定尺寸的小窗口，贴在图库窗口下面，关掉图库它也留在原处。它有自己的地方，不盖住任何要点的东西。
 // 要点哪里，由红铅笔在屏幕上圈出来；钉图挡住圈的地方时，钉图先让开。
-import { Check, ChevronRight, Pin, X } from "kubai-icons-react/line";
+import { Check, X } from "kubai-icons-react/line";
 import { type CSSProperties, useEffect, useEffectEvent, useRef, useState } from "react";
 import { appWindow, bridge, focusApp } from "../host/desk";
 import { pinBox } from "../host/Pins";
 import { barBox, frameOf, setUi, ui as uiNow, useUi } from "../host/ui";
 import { changeGuide, STEPS, useWorld, world as worldNow } from "../world/store";
-import { barShown, dialogOpen, guideOn, HOLD, inView, leave, look, onWake, type Scene, skipStep, wrongKey } from "./flow";
+import { barShown, comeBack, dialogOpen, dismissParting, guideOn, HOLD, inView, leave, look, onWake, type Scene, skipStep, wrongKey } from "./flow";
 import { Opening } from "./Opening";
 import { Painting, usePaintStage } from "./Painting";
-import { Pencil, type Rect } from "./Pencil";
+import { Pencil, type Rect, tailOf } from "./Pencil";
 import { Sheet } from "./Sheet";
 import { BOOKMARK, NAMES } from "./text";
 import "./guide.css";
 
 const touch = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 const grow = (r: Rect, by: number): Rect => ({ x: r.x - by, y: r.y - by, w: r.w + by * 2, h: r.h + by * 2 });
-
-/** 截图三下：按 F1、拖出一个框、点图钉。图钉按钮照截图工具条上的样子画。 */
-const Strip = () => (
-  <ol className="g-strip">
-    <li>
-      <span className="g-key is-small">F1</span>
-      按一下
-    </li>
-    <ChevronRight size={14} strokeWidth={2} trigger="none" aria-hidden="true" />
-    <li>
-      <span className="g-box" aria-hidden="true">
-        <i />
-      </span>
-      拖一个框
-    </li>
-    <ChevronRight size={14} strokeWidth={2} trigger="none" aria-hidden="true" />
-    <li>
-      <span className="g-pinbtn">
-        <Pin size={16} strokeWidth={1.75} trigger="none" aria-hidden="true" />
-      </span>
-      点图钉
-    </li>
-  </ol>
-);
 
 function Progress() {
   const { guide } = useWorld();
@@ -64,7 +40,7 @@ function Bar({ scene }: { scene: Scene }) {
   const since = useRef({ id: "", at: 0 });
   if (since.current.id !== scene.id) since.current = { id: scene.id, at: performance.now() };
   const press = (run: () => void) => () => {
-    if (performance.now() - since.current.at < 450) return;
+    if (performance.now() - since.current.at < 250) return;
     run();
     focusApp();
   };
@@ -103,14 +79,9 @@ function Bar({ scene }: { scene: Scene }) {
           {scene.more && <p>{scene.more}</p>}
         </div>
       </div>
-      <div className="g-bar-side" data-strip={scene.strip || undefined}>
+      <div className="g-bar-side">
         {learning && (
           <div className="g-bar-ends">
-            {scene.strip && scene.buttons && (
-              <button type="button" className="g-quiet" onClick={press(scene.buttons[0].run)}>
-                {scene.buttons[0].text}
-              </button>
-            )}
             <button type="button" className="g-quiet" onClick={press(skipStep)}>
               跳过这件
             </button>
@@ -120,21 +91,49 @@ function Bar({ scene }: { scene: Scene }) {
           </div>
         )}
         <div className="g-bar-do" key={scene.id}>
-          {scene.strip && <Strip />}
-          {scene.key && !scene.strip && (
-            <span className="g-key" data-wrong={scene.oops?.startsWith("你按的是") || undefined} key={scene.oops ?? ""}>
+          {scene.key && (
+            <button
+              type="button"
+              className="g-key"
+              data-wrong={scene.oops?.startsWith("你按的是") || undefined}
+              key={scene.oops ?? ""}
+              aria-label={`按 ${scene.key}`}
+              onClick={scene.press && press(scene.press)}
+            >
               {scene.key}
-            </span>
+            </button>
           )}
-          {!scene.strip &&
-            scene.buttons?.map((one) => (
-              <button key={one.text} type="button" className={one.main ? "g-btn is-main" : "g-btn"} onClick={press(one.run)}>
-                {one.text}
-              </button>
-            ))}
+          {scene.buttons?.map((one) => (
+            <button key={one.text} type="button" className={one.main ? "g-btn is-main" : "g-btn"} onClick={press(one.run)}>
+              {one.text}
+            </button>
+          ))}
         </div>
       </div>
     </section>
+  );
+}
+
+/** 写在箭头尾巴上的短话。找不到目标时（图库收着），写在教程条原来的地方。 */
+function Tag({ scene, left }: { scene: Scene; left: boolean }) {
+  const bar = barBox();
+  const tail = scene.ring && tailOf(scene.ring);
+  const at = tail ?? { x: bar.x, y: bar.y, side: "below" as const };
+  const style: CSSProperties =
+    at.side === "left"
+      ? { right: innerWidth - at.x + 4, top: at.y - 17 }
+      : at.side === "right"
+        ? { left: at.x + 4, top: at.y - 17 }
+        : { left: Math.max(12, Math.min(at.x - 28, innerWidth - 250)), ...(at.side === "above" ? { bottom: innerHeight - at.y + 2 } : { top: at.y + 2 }) };
+  return (
+    <p className="g-tag" data-nosnap="" data-over={scene.id === "capture-pin" || undefined} style={style} key={scene.id}>
+      {scene.id === "farewell" && !scene.ring ? "教程收起来了，以后在设置里打开" : scene.tag}
+      {scene.id === "farewell" && left && worldNow.guide.step !== "add" && (
+        <button type="button" onClick={comeBack}>
+          接着做
+        </button>
+      )}
+    </p>
   );
 }
 
@@ -153,7 +152,7 @@ export function Guide() {
     if (next !== HOLD) {
       latest.current = next;
       const ring = next?.ring && [next.ring.x, next.ring.y, next.ring.w, next.ring.h].map(Math.round).join();
-      const mark = next ? [next.id, next.say, next.more, next.oops, next.note, ring, next.buttons?.length, next.swatch].join("|") : "";
+      const mark = next ? [next.id, next.tag, next.say, next.more, next.oops, next.note, ring, next.buttons?.length, next.swatch].join("|") : "";
       if (mark !== shown.current) {
         if (next?.id !== scene?.id) setSeed((n) => n + 1);
         shown.current = mark;
@@ -186,6 +185,18 @@ export function Guide() {
       theirs?.removeEventListener("keydown", own, { capture: true });
     };
   }, [ui.appReady]);
+  // 离开教程后的那一句不用回答：画师点了别处、按了键，就收走。
+  useEffect(() => {
+    if (!world.guide.farewell) return;
+    const away = (event: Event) => {
+      if (!(event.target as Element | null)?.closest?.(".g-tag")) dismissParting();
+    };
+    const pages = [window, ui.appReady ? appWindow() : null];
+    for (const page of pages) for (const kind of ["pointerdown", "keydown"]) page?.addEventListener(kind, away, { capture: true });
+    return () => {
+      for (const page of pages) for (const kind of ["pointerdown", "keydown"]) page?.removeEventListener(kind, away, { capture: true });
+    };
+  }, [world.guide.farewell, ui.appReady]);
   const frame = frameOf();
   return (
     <>
@@ -205,10 +216,11 @@ export function Guide() {
           )}
         </div>
       )}
-      {scene && !sheetOpen && barShown() && !ui.capture && (
+      {scene && !sheetOpen && (
         <>
-          <Bar scene={scene} />
-          <Pencil ring={scene.ring ?? null} seed={seed} />
+          {!scene.quiet && barShown() && !ui.capture && <Bar scene={scene} />}
+          {(scene.quiet || !ui.capture) && <Pencil ring={scene.ring ?? null} seed={seed} over={ui.capture !== null} />}
+          {scene.tag && (scene.quiet || !ui.capture) && <Tag scene={scene} left={world.guide.left && world.guide.status === "off"} />}
         </>
       )}
     </>

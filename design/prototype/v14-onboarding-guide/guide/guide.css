@@ -2,6 +2,7 @@
 .g-layer,
 .g-bar,
 .g-pencil,
+.g-tag,
 .g-art {
   --g-face: light-dark(#fffdf8, #37335a);
   --g-text: light-dark(#2b2747, #f6efe2);
@@ -73,15 +74,15 @@
   stroke-linejoin: round;
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: g-draw 420ms cubic-bezier(0.45, 0.05, 0.3, 1) forwards;
+  animation: g-draw 130ms ease-out forwards;
 }
 .g-stroke.is-line {
-  animation-duration: 200ms;
-  animation-delay: 380ms;
+  animation-duration: 60ms;
+  animation-delay: 110ms;
 }
 .g-stroke.is-head {
-  animation-duration: 120ms;
-  animation-delay: 560ms;
+  animation-duration: 40ms;
+  animation-delay: 160ms;
 }
 @keyframes g-draw {
   from {
@@ -109,13 +110,6 @@
     0 12px 32px rgba(20, 14, 34, 0.32),
     0 0 0 1px light-dark(rgba(43, 39, 71, 0.1), rgba(246, 239, 226, 0.12));
   line-height: 1.5;
-  animation: g-rise 320ms var(--g-out);
-}
-@keyframes g-rise {
-  from {
-    opacity: 0;
-    transform: translateY(18px);
-  }
 }
 .g-bar-art {
   height: 108px;
@@ -168,7 +162,6 @@
   margin: 0;
   color: light-dark(#a92b1f, #ffa294);
   font-weight: 600;
-  animation: g-say 260ms var(--g-out);
 }
 .g-chip[data-kind="back"] {
   color: var(--g-text);
@@ -182,7 +175,6 @@
 }
 .g-say {
   margin-top: 4px;
-  animation: g-say 240ms var(--g-out);
 }
 @keyframes g-say {
   from {
@@ -240,7 +232,6 @@
   align-items: center;
   gap: 8px;
   margin-top: auto;
-  animation: g-say 240ms 60ms var(--g-out) backwards;
 }
 .g-quiet {
   display: inline-grid;
@@ -299,7 +290,7 @@
 .g-bar[data-slim] {
   grid-template-columns: minmax(0, 1fr) auto;
 }
-.g-bar[data-slim] :is(.g-bar-art, .g-say p, .g-strip, .g-bar-do .g-key) {
+.g-bar[data-slim] :is(.g-bar-art, .g-say p) {
   display: none;
 }
 .g-bar[data-slim] .g-bar-text {
@@ -334,7 +325,7 @@
     inset 0 0 0 1px rgba(43, 39, 71, 0.24),
     0 4px 0 #cbbfa9;
   font: 600 20px/1 var(--font);
-  animation: g-press 2.6s 600ms infinite;
+  transition: transform 90ms, box-shadow 90ms;
 }
 .g-key.is-small {
   min-width: 26px;
@@ -348,68 +339,54 @@
     0 2px 0 #cbbfa9;
   animation: none;
 }
-@keyframes g-press {
-  0%,
-  12%,
-  100% {
-    transform: none;
-  }
-  5% {
-    transform: translateY(3px);
-  }
+button.g-key:hover {
+  background: #fff;
+}
+button.g-key:active {
+  transform: translateY(3px);
+  box-shadow:
+    inset 0 0 0 1px rgba(43, 39, 71, 0.24),
+    0 1px 0 #cbbfa9;
 }
 .g-key[data-wrong] {
   animation: g-shake 320ms;
 }
 
-/* 截图三下 */
-.g-strip {
+/* 目标旁边的短话 */
+.g-tag {
+  position: absolute;
+  z-index: 65;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  min-height: 34px;
   margin: 0;
-  padding: 0 4px 0 0;
-  list-style: none;
-  color: var(--g-soft);
-  font-size: 12px;
-}
-.g-strip li {
-  display: grid;
-  justify-items: center;
-  align-content: space-between;
-  height: 54px;
+  padding: 0 14px;
+  border-radius: 9px;
+  color: var(--g-text);
+  background: var(--g-face);
+  box-shadow:
+    0 8px 22px rgba(20, 14, 34, 0.34),
+    0 0 0 1px light-dark(rgba(43, 39, 71, 0.1), rgba(246, 239, 226, 0.12));
+  font-size: 13px;
+  font-weight: 600;
   white-space: nowrap;
+  pointer-events: none;
 }
-.g-strip .g-key {
-  height: 27px;
-  min-width: 34px;
+.g-tag button {
+  height: 26px;
+  margin-right: -8px;
+  padding: 0 9px;
+  border-radius: 6px;
+  color: inherit;
+  background: var(--g-hover);
+  font-weight: 500;
+  pointer-events: auto;
+  cursor: pointer;
 }
-.g-box {
-  position: relative;
-  width: 42px;
-  height: 28px;
-  border: 1.5px dashed var(--g-text);
-  border-radius: 2px;
-}
-.g-box i {
-  position: absolute;
-  right: -4px;
-  bottom: -4px;
-  width: 7px;
-  height: 7px;
-  background: var(--g-text);
-}
-.g-pinbtn {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  color: #fffdf8;
-  background: #2b2747;
-}
-.g-bar-side[data-strip] {
-  padding-bottom: 10px;
+.g-pencil[data-over],
+.g-tag[data-over] {
+  z-index: 95;
 }
 
 /* 整页：开场、清单、学完 */

@@ -100,12 +100,8 @@ function TrayMenu() {
 /** 关窗以后右下角的小卡：说明它去了哪里，也能直接打开。教程进行中由教程条说，不出这张。 */
 function Toast() {
   const ui = useUi();
-  useEffect(() => {
-    if (!ui.toast) return;
-    const timer = setTimeout(() => setUi({ toast: null }), 30_000);
-    return () => clearTimeout(timer);
-  }, [ui.toast]);
-  if (!ui.toast) return null;
+  // 不按时间收走：回头想照着它点的时候，它还在。
+  if (!ui.toast || ui.closedPin) return null;
   const quit = ui.toast === "quit";
   return (
     <div className="d-toast d-pop" role="status" data-up={ui.tray || undefined}>
@@ -141,7 +137,7 @@ function Toast() {
 /** 关掉一张钉图以后，能把它放回原处。正式程序现在没有，见 REAL-APP.md。 */
 function ClosedPin() {
   const ui = useUi();
-  if (!ui.closedPin || ui.toast || ui.capture) return null;
+  if (!ui.closedPin || ui.capture) return null;
   const pin = ui.closedPin;
   return (
     <div className="d-undo d-pop" role="status" data-up={ui.tray || undefined}>

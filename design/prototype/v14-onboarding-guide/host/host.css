@@ -511,7 +511,9 @@ button {
   pointer-events: auto;
   cursor: grab;
   touch-action: none;
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.36), 0 1px 4px rgba(0, 0, 0, 0.3);
+  /* 一道浅边：钉图和底下的画颜色相近时，也看得出是两张。 */
+  outline: 1.5px solid rgba(255, 253, 248, 0.92);
+  box-shadow: 0 0 0 2.5px rgba(20, 14, 34, 0.4), 0 10px 30px rgba(0, 0, 0, 0.42);
   animation: d-pin 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 @keyframes d-pin {
@@ -528,6 +530,15 @@ button {
 }
 .d-pin[data-focused] {
   outline: 2px solid var(--accent);
+}
+.d-pin[data-flash] {
+  animation: d-flash 600ms;
+}
+@keyframes d-flash {
+  30% {
+    scale: 1.05;
+    outline-width: 5px;
+  }
 }
 .d-pin::after {
   content: "";

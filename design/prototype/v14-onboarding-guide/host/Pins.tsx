@@ -23,7 +23,7 @@ function zoomAt(pin: Pin, factor: number, x: number, y: number) {
   editPin(pin.id, () => ({ scale, x: x - (x - pin.x) * k, y: y - (y - pin.y) * k }));
 }
 
-function PinView({ pin, focused, aside, note }: { pin: Pin; focused: boolean; aside: boolean; note?: string }) {
+function PinView({ pin, focused, flash, aside, note }: { pin: Pin; focused: boolean; flash: boolean; aside: boolean; note?: string }) {
   const root = useRef<HTMLDivElement>(null);
   const held = useRef<{ x: number; y: number; pin: Pin; corner: boolean; far: boolean } | null>(null);
   const box = pinBox(pin);
@@ -53,6 +53,7 @@ function PinView({ pin, focused, aside, note }: { pin: Pin; focused: boolean; as
       className="d-pin"
       data-pin={pin.id}
       data-focused={focused || undefined}
+      data-flash={flash || undefined}
       data-locked={pin.locked || undefined}
       data-aside={aside || undefined}
       style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
@@ -146,7 +147,7 @@ export function Pins() {
   return (
     <div className="d-pins">
       {world.pins.map((pin) => (
-        <PinView key={pin.id} pin={pin} focused={ui.focusPin === pin.id} aside={away(pin.id)} note={ui.notes[pin.id]} />
+        <PinView key={pin.id} pin={pin} focused={ui.focusPin === pin.id} flash={ui.flash === pin.id} aside={away(pin.id)} note={ui.notes[pin.id]} />
       ))}
     </div>
   );

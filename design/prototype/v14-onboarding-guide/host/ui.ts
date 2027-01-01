@@ -27,12 +27,14 @@ export type Ui = {
   welcome: boolean;
   /** 先让开的钉图（编号用逗号隔开）：它们挡住了正要看的弹出窗口或红笔圈着的地方。 */
   aside: string;
+  /** 刚提到最前的钉图，闪一下让人看见是哪张。 */
+  flash: string | null;
   /** 刚关掉的钉图，还能放回原处。 */
   closedPin: Pin | null;
 };
 export let ui: Ui = {
   picker: null, capture: null, menu: null, tray: false, trayMenu: false, start: false, toast: null, front: "app", paint: "open",
-  notes: {}, focusPin: null, appReady: false, session: 0, files: [], welcome: false, aside: "", closedPin: null,
+  notes: {}, focusPin: null, appReady: false, session: 0, files: [], welcome: false, aside: "", flash: null, closedPin: null,
 };
 const listeners = new Set<() => void>();
 export function setUi(next: Partial<Ui>) {

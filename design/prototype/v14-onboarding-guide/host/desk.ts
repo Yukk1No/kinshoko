@@ -10,12 +10,13 @@ import { barBox, barShown, frameOf, pointer, setUi, TASKBAR, ui } from "./ui";
 
 const pages = new Map<WindowKind, Attached>();
 export const appWindow = () => pages.get("window")?.window ?? null;
+export const captureWindow = () => pages.get("capture")?.window ?? null;
 const broadcast = (event: string, payload: unknown) => {
   for (const page of pages.values()) page.emit(event, JSON.parse(JSON.stringify(payload ?? null)));
 };
 /** 教程的“画师做了什么”，由 guide/flow.ts 接上。 */
 export const signals = {
-  saw: (_what: Parameters<Desk["saw"]>[0] | "pinned" | "moved" | "closedPin" | "restored" | "shot" | "copied" | "captureStarted" | "captureCancelled" | "opened", _id?: string) => {},
+  saw: (_what: Parameters<Desk["saw"]>[0] | "pinned" | "moved" | "closedPin" | "restored" | "shot" | "copied" | "captureStarted" | "captureCancelled" | "opened" | "pickedNothing", _id?: string) => {},
 };
 let openRequest: ReturnType<Desk["takeOpen"]> = null;
 
@@ -36,9 +37,52 @@ function placeNew(x: number, y: number, w: number, h: number) {
   }
   return fit(x + step, y + step);
 }
-function addPin(pin: Omit<Pin, "x" | "y" | "scale" | "id" | "opacity" | "flipH" | "flipV" | "rotation" | "locked">, at: { x: number; y: number }, scale: number) {
+type Box = { x: number; y: number; w: number; h: number };
+/** 截下来的一块放到原处旁边，不叠在原处上：只错开一点的话，看着像画面没对齐。放不下才退回上面的规则。见 REAL-APP.md。 */
+function placeBeside(from: Box) {
+  const area = roomy();
+  const gap = 20;
+  const taken = [from, ...world.pins.map((pin) => ({ x: pin.x, y: pin.y, w: pin.w * pin.scale, h: pin.h * pin.scale }))];
+  const level = Math.max(0, Math.min(from.y, area.h - from.h));
+  const free = ({ x, y }: { x: number; y: number }) =>
+    x >= 0 && y >= 0 && x + from.w <= area.w && y + from.h <= area.h &&
+    !taken.some((one) => x < one.x + one.w && x + from.w > one.x && y < one.y + one.h && y + from.h > one.y);
+  return [
+    { x: from.x - gap - from.w, y: level },
+    { x: from.x + from.w + gap, y: level },
+    { x: from.x, y: from.y - gap - from.h },
+    { x: from.x, y: from.y + from.h + gap },
+  ].find(free);
+}
+/** 正式程序里这里弹出 Windows 的选图窗口；原型直接弹出浏览器的，和 Windows 的是同一个。 */
+function chooseFiles(): Promise<string[]> {
+  // 不是刚点过鼠标或按过键时浏览器不让弹，退回仿的那个窗口。
+  if (!navigator.userActivation.isActive) return new Promise((resolve) => setUi({ picker: { mode: "files", done: (paths) => resolve(paths ?? []) } }));
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.accept = "image/*";
+    const app = appWindow();
+    const done = async (files: File[]) => {
+      app?.removeEventListener("pointerdown", none, { capture: true });
+      const rows = await Promise.all(files.map((file) => putOnDisk(file, `${USER}\\我的图`)));
+      const paths = rows.flatMap((row) => (row ? [row.path] : []));
+      if (!paths.length) signals.saw("pickedNothing");
+      resolve(paths);
+      setTimeout(focusApp, 0);
+    };
+    const none = () => void done([]);
+    input.onchange = () => void done([...(input.files ?? [])].filter((file) => file.type.startsWith("image/")));
+    input.oncancel = none;
+    // 选图窗口没弹出来、画师又回来点界面时，别让“导入”一直灰着。
+    setTimeout(() => app?.addEventListener("pointerdown", none, { capture: true, once: true }), 400);
+    input.click();
+  });
+}
+function addPin(pin: Omit<Pin, "x" | "y" | "scale" | "id" | "opacity" | "flipH" | "flipV" | "rotation" | "locked">, at: { x: number; y: number }, scale: number, beside?: Box) {
   const id = `p${uid()}`;
-  const spot = placeNew(at.x, at.y, pin.w * scale, pin.h * scale);
+  const spot = (beside && placeBeside(beside)) ?? placeNew(at.x, at.y, pin.w * scale, pin.h * scale);
   change((draft) => {
     draft.pinsHidden = false;
     draft.pins = [...draft.pins, { ...pin, id, ...spot, scale, opacity: 1, flipH: false, flipV: false, rotation: 0, locked: false }];
@@ -50,7 +94,7 @@ function addPin(pin: Omit<Pin, "x" | "y" | "scale" | "id" | "opacity" | "flipH" 
 
 export const backend = createBackend({
   send: broadcast,
-  pickFiles: () => new Promise((resolve) => setUi({ picker: { mode: "files", done: (paths) => resolve(paths ?? []) } })),
+  pickFiles: chooseFiles,
   pickFolder: () => new Promise((resolve) => setUi({ picker: { mode: "folder", done: (paths) => resolve(paths?.[0] ?? null) } })),
   pinPicture(picture: Picture, crop) {
     const w = crop?.width ?? picture.w;
@@ -62,6 +106,14 @@ export const backend = createBackend({
     addPin({ kind: "reference", libraryId: picture.libraryId, imageId: picture.id, w, h, crop }, pointer, scale);
   },
   pinShot(shot: Shot) {
+    // 已经钉着的提到最前，不再钉一张（src/ipc/desktop.ts 的 recallOrPin）。
+    const kept = world.pins.find((pin) => pin.imageId === shot.id);
+    if (kept) {
+      change((draft) => void (draft.pins = [...draft.pins.filter((pin) => pin !== kept), kept]));
+      setUi({ focusPin: kept.id, flash: kept.id });
+      setTimeout(() => ui.flash === kept.id && setUi({ flash: null }), 700);
+      return;
+    }
     addPin({ kind: "capture", libraryId: null, imageId: shot.id, w: shot.w, h: shot.h, crop: null }, pointer, 1 / devicePixelRatio);
   },
   startCapture,
@@ -94,6 +146,7 @@ export const backend = createBackend({
           { kind: "capture", libraryId: null, imageId: shot.id, w: shot.w, h: shot.h, crop: null },
           { x: region.x / devicePixelRatio, y: region.y / devicePixelRatio },
           1 / devicePixelRatio,
+          { x: region.x / devicePixelRatio, y: region.y / devicePixelRatio, w: shot.w / devicePixelRatio, h: shot.h / devicePixelRatio },
         );
         signals.saw("shot", shot.id);
       } else {
@@ -245,8 +298,8 @@ export const focusApp = () => {
   (document.activeElement as HTMLElement | null)?.blur();
   window.focus();
 };
-/** 藏起来的时候把查找条件清掉、调色盘收好：正式程序重开窗口也是从全部图片开始。 */
-function tidy() {
+/** 把查找条件清掉、调色盘收好。藏起窗口时用：正式程序重开窗口也是从全部图片开始。 */
+export function tidy() {
   const doc = appWindow()?.document;
   doc?.querySelector<HTMLElement>(".search-clear")?.click();
   if (doc?.querySelector(".ruler-panel")) doc.querySelector<HTMLElement>(".color-btn, .search-find.is-color")?.click();

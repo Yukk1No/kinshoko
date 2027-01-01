@@ -48,6 +48,8 @@ function arrow(from: [number, number], to: [number, number], seed: number) {
 /** 短箭头从屏幕空的那一侧指过来，长度固定，不压在教程条上；圈的东西很大时不用箭头。 */
 function pointer(ring: Rect): [[number, number], [number, number]] | null {
   if (ring.w > 260 && ring.h > 200) return null;
+  const inBar = barBox();
+  if (ring.x >= inBar.x && ring.x + ring.w <= inBar.x + inBar.w && ring.y >= inBar.y && ring.y + ring.h <= inBar.y + inBar.h) return null;
   const mid: [number, number] = [ring.x + ring.w / 2, ring.y + ring.h / 2];
   const gap = 16;
   const reach = 62;
@@ -64,7 +66,15 @@ function pointer(ring: Rect): [[number, number], [number, number]] | null {
   return order.find(([tail]) => free(...tail)) ?? null;
 }
 
-export function Pencil({ ring, seed }: { ring: Rect | null; seed: number }) {
+/** 箭头的尾巴在哪里、在目标的哪一边：短话写在那里。 */
+export function tailOf(ring: Rect): { x: number; y: number; side: "below" | "above" | "left" | "right" } | null {
+  const ends = pointer(ring);
+  if (!ends) return null;
+  const [[x, y]] = ends;
+  return { x, y, side: y > ring.y + ring.h + 40 ? "below" : y < ring.y - 40 ? "above" : x < ring.x ? "left" : "right" };
+}
+
+export function Pencil({ ring, seed, over }: { ring: Rect | null; seed: number; over?: boolean }) {
   const key = ring && [ring.x, ring.y, ring.w, ring.h].map(Math.round).join();
   // biome-ignore lint: 只随目标的位置和这一笔的种子重画
   const round = useMemo(() => ring && loop(ring, seed), [key, seed]);
@@ -72,7 +82,7 @@ export function Pencil({ ring, seed }: { ring: Rect | null; seed: number }) {
   const ends = pointer(ring);
   const point = ends && arrow(...ends, 1);
   return (
-    <svg className="g-pencil" data-nosnap="" aria-hidden="true">
+    <svg className="g-pencil" data-over={over || undefined} data-nosnap="" aria-hidden="true">
       <filter id="g-grain" x="-10%" y="-10%" width="120%" height="120%">
         <feTurbulence type="fractalNoise" baseFrequency="0.22" numOctaves="3" seed="4" result="noise" />
         <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.8" />

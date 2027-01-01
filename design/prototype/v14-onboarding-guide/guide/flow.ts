@@ -1,8 +1,8 @@
 // 教程的流程：看真实界面此刻的样子，决定教程条说什么、红笔圈哪里。不拦任何操作；画师换个做法、换个顺序做成了，也算做成。
 // 规矩：只有画师动了手，教程条才换内容。没有倒计时，也不替画师点、不替画师挪任何看得见的东西。
-import { appWindow, backend, focusApp, openApp, signals, startCapture } from "../host/desk";
+import { appWindow, backend, captureWindow, focusApp, openApp, signals, startCapture, tidy } from "../host/desk";
 import { barBox, frameOf, onBar, setUi, ui } from "../host/ui";
-import { change, changeGuide, fact, STEPS, type StepId, world } from "../world/store";
+import { changeGuide, fact, STEPS, type StepId, world } from "../world/store";
 import type { Rect } from "./Pencil";
 
 export type Button = { text: string; run: () => void; main?: boolean };
@@ -13,9 +13,13 @@ export type Scene = {
   more?: string;
   /** 红笔圈的地方，按整块屏幕算。 */
   ring?: Rect | null;
-  /** 画在教程条右边的按键或三步图。 */
+  /** 画在教程条右边的按键。手里拿着笔、不想换手的人直接点它也行。 */
   key?: string;
-  strip?: boolean;
+  press?: () => void;
+  /** 写在红圈旁边的短话：眼睛已经看到目标了，不用再回头看教程条。 */
+  tag?: string;
+  /** 只在目标旁边写一句，不出教程条。 */
+  quiet?: boolean;
   swatch?: string;
   buttons?: Button[];
   /** 走错了：先说刚才发生了什么。 */
@@ -85,7 +89,9 @@ export const passing: Passing = {
 };
 export const guideOn = () => world.guide.status === "on" && !world.guide.finale;
 /** 教程条在不在。 */
-export const barShown = () => world.running && (guideOn() || (world.guide.status === "off" && world.guide.farewell) || (world.guide.status === "new" && ui.welcome));
+export const barShown = () => world.running && (guideOn() || (world.guide.status === "new" && ui.welcome));
+/** 刚离开教程：在齿轮旁边说一句教程在哪里，不用回答，画师接着做别的就收走。 */
+const parting = () => world.running && world.guide.status === "off" && world.guide.farewell;
 
 /** 某一步做成了：记下来，马上接下一步，做成的话写在下一步的头上。 */
 function finish(step: StepId, text: string) {
@@ -117,7 +123,9 @@ export function skipStep() {
   const { step } = world.guide;
   passing.oops = null;
   passing.note = null;
-  changeGuide((guide) => ({ passed: [...new Set([...guide.passed, step])] }));
+  // 图库空着时，找图和钉图都没法做，一次跳过去，不让人连着点两下。
+  const skipped: StepId[] = (step === "find" || step === "pin") && !live() ? ["find", "pin"] : [step];
+  changeGuide((guide) => ({ passed: [...new Set([...guide.passed, ...skipped.filter((one) => !guide.done.includes(one))])] }));
   goOn();
   focusApp();
 }
@@ -129,7 +137,18 @@ export function leave() {
   focusApp();
 }
 /** 点错了“收起教程”：回到刚才那一步，什么都没丢。 */
-const comeBack = () => changeGuide({ status: "on", farewell: false, left: false });
+export const comeBack = () => changeGuide({ status: "on", farewell: false, left: false });
+let partedAt = 0;
+/** 画师做了下一件事，那句话就收走；刚出来的一瞬间不算，免得没看见就没了。 */
+export function dismissParting() {
+  if (parting() && partedAt && performance.now() - partedAt > 700) changeGuide({ farewell: false });
+}
+/** 借 12 张示例图。先清掉查找条件：空图库里选过的颜色还留着的话，进来的图会少一半。 */
+export function borrow() {
+  tidy();
+  fact({ colored: false, typed: false });
+  backend.addSamples();
+}
 export function ensureLibrary(parent?: string) {
   if (!world.libraries.length) backend.createLibrary(parent ?? "C:\\Users\\画师\\Pictures", "Kinshoko");
 }
@@ -178,8 +197,16 @@ signals.saw = (what, id) => {
   const { step, facts } = world.guide;
   passing.oops = null;
   if (what === "imported") {
-    const n = live();
-    finish("add", `${n} 张图进来了，以后还从“导入”放图`);
+    const pictures = world.pictures.filter((one) => !one.deletedAt);
+    if (pictures.some((one) => !one.sample)) finish("add", `${pictures.length} 张图进来了，以后点上面的“导入”放图`);
+    else if (guideOn()) {
+      // 借的图不算自己放过，清单上还留着这一件。
+      passing.note = { text: "12 张示例图进来了，以后能一次移走", kind: "done", until: null };
+      if (step === "add") {
+        changeGuide({ passed: [...new Set([...world.guide.passed, step])] });
+        goOn();
+      }
+    }
   } else if (what === "colored") {
     fact({ colored: true, typed: false });
     if (!guideOn()) finish("find", "");
@@ -209,6 +236,9 @@ signals.saw = (what, id) => {
   } else if (what === "copied") {
     if (step === "shot") passing.oops = "刚才点的是复制，图钉在它旁边";
   } else if (what === "captureCancelled" && step === "shot") passing.oops = "刚才取消了";
+  else if (what === "pickedNothing" && step === "add") passing.oops = "刚才没有选图";
+  // 没开着教程，自己关了又从右下角打开，也算会了。
+  else if (what === "opened" && !guideOn() && facts.closed && facts.reopened) finish("stay", "");
   wake();
 };
 let wake = () => {};
@@ -234,13 +264,13 @@ export function wrongKey(event: KeyboardEvent, scene: Scene | null) {
 const live = () => world.pictures.filter((one) => !one.deletedAt).length;
 const AWAY_MS = 900;
 /** 图库窗口不在眼前，可这一步要用它。 */
-function callBack(say: string): Scene {
+function callBack(say: string, tag?: string): Scene {
   const icon = document.querySelector(".d-trayicon");
   if (world.window === "closed")
     return icon
-      ? { id: "call-icon", say: "点 Kinshoko 的图标", more: "图库就回来了", ring: ringOf(icon) }
-      : { id: "call-tray", say, more: "它收在任务栏右边的 ^ 里", ring: ringOf(document.querySelector(".d-traybtn")) };
-  return { id: "call-task", say, more: "点任务栏上的 Kinshoko", ring: ringOf(document.querySelector("[aria-label='Kinshoko 窗口']")) };
+      ? { id: "call-icon", say: "点 Kinshoko 的图标", more: "图库就回来了", ring: ringOf(icon), tag: "点它" }
+      : { id: "call-tray", say, more: "它收在任务栏右边的 ^ 里", ring: ringOf(document.querySelector(".d-traybtn")), tag: tag ?? "图库收在这里" };
+  return { id: "call-task", say, more: "点任务栏上的 Kinshoko", ring: ringOf(document.querySelector("[aria-label='Kinshoko 窗口']")), tag: tag ?? "图库在这里" };
 }
 /** 在别的页面上：刚点开时不说话，停下来了再告诉怎么回去。 */
 function elsewhere(): Scene | null {
@@ -271,13 +301,15 @@ function add(): Scene {
   const row = seen("[role=menuitem]", says("图片"));
   if (row) return { id: "add-menu", say: "点“图片”，挑几张", more: "要放整个文件夹，就点“文件夹”", ring: ringOf(row) };
   if (busy()) return { id: "add-busy", say: "正在放进来" };
+  const centre = seen(".library-start-area button, .empty button, .wall-area button", says("导入图片"));
+  if (seen("[role=menuitem]", says("新建图库"))) return { id: "add-plus", say: "这个 + 是用来新建图库的", more: "放图点“导入”", ring: ringOf(centre ?? seen(".k-import")) };
   return (
     elsewhere() ?? {
       id: "add",
       say: "先放几张你的图进来",
-      more: "点“导入”。把图拖进窗口也行",
-      ring: ringOf(seen(".k-import")),
-      buttons: [{ text: "手边没图，用示例图", run: () => backend.addSamples() }],
+      more: centre ? "点“导入图片”，或把图拖进窗口" : "点“导入”，或把图拖进窗口",
+      ring: ringOf(centre ?? seen(".k-import")),
+      buttons: [{ text: "手边没图，用示例图", run: borrow }],
     }
   );
 }
@@ -291,18 +323,23 @@ function find(): Scene {
     const count = resultCount();
     const shown = Number.isNaN(count) ? (page()?.querySelectorAll(".card[data-id]").length ?? 0) : count;
     const clear = seen(".search-clear") ?? seen(".ruler-panel button", says("清空"));
-    if (shown === 0) return { id: "find-none", say: "没有对得上的图", more: facts.colored ? "换一个颜色试试" : "清掉，换个词试试", ring: facts.colored ? null : ringOf(clear) };
-    finish("find", shown < live() ? `找到 ${shown} 张，别的先藏起来了` : `找到 ${shown} 张`);
+    if (shown === 0) {
+      const wipe = seen("button", says("清空颜色")) ?? clear;
+      return facts.colored
+        ? { id: "find-none", say: "你的图里没有这种颜色", more: "清空颜色，再挑一种上面有小色峰的", ring: ringOf(wipe) }
+        : { id: "find-none", say: "没有对得上的图", more: "清掉，换个词试试", ring: ringOf(clear) };
+    }
+    finish("find", shown < live() ? `找到 ${shown} 张，别的先藏起来了` : facts.colored ? `${shown} 张都有这种颜色，再点一种会更少` : `找到 ${shown} 张`);
     return HOLD;
   }
-  const few: Button[] | undefined = live() < 6 && !world.pictures.some((one) => one.sample) ? [{ text: "加 12 张示例图", run: () => backend.addSamples() }] : undefined;
+  const few: Button[] | undefined = live() < 6 && !world.pictures.some((one) => one.sample) ? [{ text: "加 12 张示例图", run: borrow }] : undefined;
   const presets = [...(page()?.querySelectorAll<HTMLElement>(".preset") ?? [])]
     .filter((node) => node.getBoundingClientRect().height > 2)
     .map((node) => ({ node, name: node.getAttribute("aria-label")?.split("，")[0] ?? "", n: Number(node.getAttribute("aria-label")?.match(/\d+/)?.[0] ?? 0) }));
   if (presets.length && seen(".ruler-panel")) {
     // 圈一个真能筛出几张、又不会全都留下的颜色；圈上了就不换。
     const fits = presets.filter((one) => one.n >= 1 && one.n <= Math.max(1, live() * 0.5));
-    const best = fits.sort((a, b) => Number(vivid(b.name)) - Number(vivid(a.name)) || Math.abs(a.n - 4) - Math.abs(b.n - 4))[0];
+    const best = fits.sort((a, b) => vivid(b.name) - vivid(a.name) || Math.abs(a.n - 4) - Math.abs(b.n - 4))[0];
     return {
       id: "find-color",
       say: best ? `点一下“${best.name}”` : "点一种颜色",
@@ -311,18 +348,20 @@ function find(): Scene {
       ring: ringOf(best?.node ?? null),
     };
   }
-  const typing = seen(".search-field input");
+  const typing = seen(".search-field input") as HTMLInputElement | null;
+  if (typing?.value.trim()) return { id: "find-enter", say: "按回车，就只留下对得上的图", more: "或者点下面列出来的词" };
   return (
     elsewhere() ?? {
       id: "find",
       say: "按颜色找一张图，点调色盘",
-      more: typing ? "记得图名，就在搜索框里打字" : "记得图名，就点放大镜打字",
+      more: typing ? "记得图名，就在搜索框里打字，再按回车" : "记得图名，就点放大镜打字",
       ring: ringOf(paletteButton()),
       buttons: few,
     }
   );
 }
-const vivid = (name: string) => !["纸白", "墨黑", "冷灰", "灰粉", "灰紫"].includes(name);
+/** 先圈鲜艳的；红和橙排在后面，红铅笔圈在红色上看不清。 */
+const vivid = (name: string) => (["纸白", "墨黑", "冷灰", "灰粉", "灰紫"].includes(name) ? 0 : ["朱红", "肤色", "樱粉"].includes(name) ? 1 : 2);
 
 function tile() {
   const doc = page();
@@ -342,6 +381,18 @@ const seenAt = (doc: Document, x: number, y: number, node: Element) => {
   const top = doc.elementFromPoint(x, y);
   return top !== null && node.contains(top);
 };
+let reselected = false;
+const keycap = () => {
+  const node = document.querySelector(".g-bar .g-key");
+  return node ? rectOf(node) : null;
+};
+const pressP = () => {
+  const win = appWindow();
+  if (!win) return;
+  win.focus();
+  const target = win.document.querySelector<HTMLElement>(".card[aria-selected=true]") ?? win.document.body;
+  target.dispatchEvent(new (win as unknown as typeof globalThis).KeyboardEvent("keydown", { key: "p", code: "KeyP", bubbles: true, cancelable: true }));
+};
 function pin(): Scene {
   const { facts } = world.guide;
   const mine = world.pins.find((one) => one.id === facts.pinned);
@@ -351,7 +402,7 @@ function pin(): Scene {
     if (away) return away;
     // 关掉了常驻的人点 × 会整个退出，钉图也没了：改叫他最小化。
     if (!world.stay) return { id: "pin-mini", say: "图浮起来了，把图库最小化看看", more: "现在点 × 会退出，钉图也一起收起", ring: ringOf(seen(".k-win-btn[aria-label='最小化']")) };
-    return { id: "pin-close", say: "图浮起来了，把图库关掉看看", more: "点 ×。钉图还在，图库收到右下角", ring: ringOf(seen(".k-win-btn[aria-label='关闭']")) };
+    return { id: "pin-close", say: "图浮起来了，关掉图库它也还在", more: "点 × 看看。图库会收到右下角", ring: ringOf(seen(".k-win-btn[aria-label='关闭']")) };
   }
   if (mine && facts.moved) {
     finish("pin", "钉好了，它会一直在最上面");
@@ -369,11 +420,17 @@ function pin(): Scene {
   const chosen = page()?.querySelector<HTMLElement>(".card[aria-selected=true]");
   if (chosen) {
     if (chosen.dataset.id !== facts.picked) fact({ picked: chosen.dataset.id });
-    return { id: "pin-key", say: "选好了，按键盘上的 P", more: "或者右键图片，点“钉住整图”", key: "P", ring: ringOf(seen(".card[aria-selected=true]")) };
+    // 圈的是接下来要按的键；选中的图自己有边框和勾。
+    return { id: "pin-key", say: "选好了，按键盘上的 P", more: "点右边的 P 也行，右键图片也能钉", key: "P", press: pressP, ring: keycap() };
   }
   const one = tile();
+  // 中途走开再回来：上次选中的那张替画师选回来，接着按 P 就行。
+  if (one && passing.note?.kind === "back" && !reselected && facts.picked === one.dataset.id) {
+    reselected = true;
+    one.click();
+    return HOLD;
+  }
   if (one) return { id: "pin", say: facts.picked === one.dataset.id ? "点一下上次选的这张" : "点一张画画时想看的图", more: "换一张也行，点一下就选中", ring: ringOf(one) };
-  if (!live()) return { id: "pin-empty", say: "图库里还没有图", buttons: [{ text: "用示例图", main: true, run: () => backend.addSamples() }] };
   const palette = seen(".ruler-panel") && paletteButton();
   if (palette) return { id: "pin-fold", say: "再点调色盘，把它收起来", more: "图在它下面", ring: ringOf(palette) };
   return { id: "pin-scroll", say: "点一张画画时想看的图", more: "换一张也行，点一下就选中" };
@@ -381,43 +438,47 @@ function pin(): Scene {
 
 function shot(): Scene {
   const frameIt = inView() ? seen("button", says("框选屏幕")) : null;
-  if (frameIt) return { id: "shot-button", say: "点“框选屏幕”，和按 F1 一样", strip: true, ring: ringOf(frameIt) };
-  return {
-    id: "shot",
-    say: "屏幕上喜欢哪一块，按 F1 截下来",
-    more: "没反应就按住 Fn 再按 F1",
-    strip: true,
-    key: "F1",
-    buttons: [{ text: "不按键，直接截", run: startCapture }],
-  };
+  if (frameIt) return { id: "shot-button", say: "点“框选屏幕”，和按 F1 一样", ring: ringOf(frameIt) };
+  return { id: "shot", say: "按 F1，框住屏幕上喜欢的一块", more: "点右边的 F1 也行。没反应就按住 Fn 再按", key: "F1", press: startCapture, ring: keycap() };
+}
+/** 正在截图：教程条藏着，只在图钉按钮旁边写一句。 */
+function capturing(): Scene | null {
+  const button = captureWindow()?.document.querySelector(".capture-tools button[aria-label*='钉']");
+  if (!button) return null;
+  const { x, y, width, height } = button.getBoundingClientRect();
+  return width ? { id: "capture-pin", say: "", ring: { x, y, w: width, h: height }, tag: "点图钉，就钉在桌面上", quiet: true } : null;
 }
 
 function stay(): Scene {
   const { facts } = world.guide;
-  const answer = (on: boolean) => () => {
-    change((draft) => void (draft.settings = { ...draft.settings, autostart: on }));
-    backend.settingsChanged();
+  if (!inView()) return callBack("要用图库时，点 ^ 叫它回来");
+  // 开机启动和关窗留不留，都在最后一页问，只问一次。
+  if (facts.reopened || !world.stay) {
     finish("stay", "");
-  };
-  if (!inView()) return callBack("把图库叫回来，点 ^");
-  if (facts.reopened || !world.stay)
-    return {
-      id: "stay-ask",
-      say: "开电脑时，让它自动启动吗？",
-      more: "只待在右下角，不弹出窗口",
-      buttons: [
-        { text: "自动启动", main: true, run: answer(true) },
-        { text: "不用", run: answer(false) },
-      ],
-    };
+    return HOLD;
+  }
   return elsewhere() ?? { id: "stay", say: "点 × 把图库关掉试试", more: "它收到右下角，钉图和截图照常能用", ring: ringOf(seen(".k-win-btn[aria-label='关闭']")) };
+}
+
+/** 图库空着：找图、钉图都没东西可练。只说这一件事，不叫人去试颜色。 */
+function needPictures(): Scene {
+  return (
+    elsewhere() ?? {
+      id: "no-pictures",
+      say: "图库还空着，先放几张图",
+      more: "借 12 张示例图来练，以后能一次移走",
+      ring: ringOf(seen(".library-start-area button, .empty button, .wall-area button", says("导入图片"))),
+      buttons: [{ text: "用示例图", main: true, run: borrow }],
+    }
+  );
 }
 
 let oopsAt: { text: string; id: string } | null = null;
 const flows: Record<StepId, () => Scene> = { add, find, pin, shot, stay };
 /** 现在该说的话；不在教程里时没有。 */
 export function look(): Scene | null {
-  if (!barShown() || ui.capture) return null;
+  if (ui.capture) return guideOn() && world.guide.step === "shot" ? capturing() : null;
+  if (!barShown() && !parting()) return null;
   const doc = page();
   // 启动画面还没退场、正在选文件时，先不说话。
   if (world.window === "open" && (!doc || !ui.appReady || doc.querySelector(".startup-splash"))) return null;
@@ -427,16 +488,13 @@ export function look(): Scene | null {
       changeGuide({ farewell: false });
       return null;
     }
-    const started = world.guide.done.length + world.guide.passed.length > 0 || world.guide.step !== "add";
+    partedAt ||= performance.now();
     return {
       id: "farewell",
-      say: started ? "教程收起来了，以后在设置里打开" : "想学的时候，在设置里打开教程",
-      more: "点左下角的齿轮，第一页就有",
+      say: "",
+      quiet: true,
+      tag: "教程在这里，想学就点开",
       ring: inView() ? ringOf(seen(".rail-foot .rail-btn[aria-label='设置']")) : null,
-      buttons: [
-        { text: "知道了", main: true, run: () => changeGuide({ farewell: false }) },
-        { text: started ? "接着做" : "现在就学", run: comeBack },
-      ],
     };
   }
   if (world.guide.status === "new") {
@@ -450,6 +508,7 @@ export function look(): Scene | null {
     const open = seen(".welcome-card button, .welcome-card [role=button]", (node) => node.textContent?.includes("打开") ?? false);
     return { id: "welcome", say: "点“打开 Kinshoko 图库”", more: "再选原来的图库文件夹", ring: ringOf(open), buttons: [{ text: "返回", run: () => setUi({ welcome: false }) }] };
   }
+  partedAt = 0;
   // 已经做成的步骤不再停留。
   if (world.guide.done.includes(world.guide.step)) {
     goOn();
@@ -460,7 +519,8 @@ export function look(): Scene | null {
     if (own) return { id: "picking-own", say: "点“选这台电脑里的图”，挑几张", ring: ringOf(own) };
     return { id: "picking", say: ui.picker.mode === "files" ? "挑几张，再点“打开”" : "选好文件夹，再点下面的按钮" };
   }
-  const scene = flows[world.guide.step]();
+  const { step } = world.guide;
+  const scene = (step === "find" || step === "pin") && inView() && !live() && !busy() ? needPictures() : flows[step]();
   if (!guideOn()) return null;
   if (scene === HOLD) return HOLD;
   const out = { ...scene };
