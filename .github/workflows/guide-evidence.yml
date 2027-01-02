@@ -1,0 +1,46 @@
+# 只在证据分支上：装上 CI 打的正式安装包，在真的 Windows 桌面上把教程走一遍并录下来。不进 PR。
+name: Guide evidence on Windows
+on:
+  push:
+    branches: [evidence/v14-guide-ui]
+    paths: [evidence/windows/*.py, .github/workflows/guide-evidence.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  record:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install the build from the pull request's CI run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # 43d7e1736 的 CI
+          CI_RUN: '53260291813'
+        run: |
+          gh run download $env:CI_RUN --pattern 'kinshoko-setup-*' --dir setup
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $installer = Get-ChildItem setup -Recurse -Filter *.exe | Select-Object -First 1
+          Get-FileHash $installer.FullName | Format-List
+          Start-Process $installer.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA","$env:ProgramFiles" -Recurse -Filter kinshoko.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (!$exe) { throw 'not installed' }
+          "EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+      - name: Walk through the guide
+        timeout-minutes: 8
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          pip install --quiet pillow websocket-client uiautomation imageio-ffmpeg
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          New-Item -ItemType Directory C:\pictures | Out-Null
+          python -c "from PIL import Image; import json; names={o['id']:o['name'] for o in json.load(open('evidence/harness/art/catalog.json',encoding='utf-8'))}; [Image.open(f'evidence/harness/art/{i}.webp').convert('RGB').save('C:/pictures/'+names[i],quality=92) for i in ('a19','a40','a12','a23','a35','a50')]"
+          Get-Process kinshoko -ErrorAction SilentlyContinue | Stop-Process -Force
+          python evidence/windows/drive.py $env:EXE C:\pictures src/guide/art out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: guide-windows
+          path: out
+          retention-days: 14
