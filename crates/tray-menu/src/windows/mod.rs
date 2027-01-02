@@ -424,21 +424,6 @@ impl<'a, A> Popup<'a, A> {
             }
             VK_HOME | VK_PRIOR => Step::First,
             VK_END | VK_NEXT => Step::Last,
-            VK_LEFT | VK_RIGHT => {
-                // Only the first row has two things side by side.
-                let to = if key == VK_RIGHT {
-                    Role::Quit
-                } else {
-                    Role::Open
-                };
-                let role = self.hot.map(|i| self.painter.layout.cells[i].role);
-                if matches!(role, Some(Role::Open | Role::Quit))
-                    && let Some(i) = self.painter.layout.cells.iter().position(|c| c.role == to)
-                {
-                    self.walk(i);
-                }
-                return Next::Stay;
-            }
             VK_RETURN | VK_SPACE => return self.pick(self.hot),
             VK_ESCAPE | VK_MENU | VK_F10 => return Next::Leave,
             _ => return Next::Stay,

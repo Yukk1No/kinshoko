@@ -76,7 +76,8 @@ fn arrange(rows: &[Row], hidden: bool, counts: &Counts) -> Option<Menu<Action>> 
                 Some(if hidden { Icon::Untuck } else { Icon::Tuck }),
                 enabled.then(|| count(counts.pins, false)).flatten(),
             ),
-            Action::Quit | Action::Separator => (None, None),
+            Action::Quit => (Some(Icon::Exit), None),
+            Action::Separator => (None, None),
         };
         Some(Item {
             action,

@@ -227,10 +227,7 @@ impl IRawElementProviderFragment_Impl for Root_Impl {
 impl IRawElementProviderFragmentRoot_Impl for Root_Impl {
     fn ElementProviderFromPoint(&self, x: f64, y: f64) -> Result<IRawElementProviderFragment> {
         let inside = |a: [f64; 4]| x >= a[0] && x < a[0] + a[2] && y >= a[1] && y < a[1] + a[3];
-        // The quit button lies on the wider open row: the smallest match is the one on top.
-        let hit = (0..self.facts.rows.len())
-            .filter(|i| inside(self.facts.rows[*i].area))
-            .min_by(|a, b| self.facts.rows[*a].area[2].total_cmp(&self.facts.rows[*b].area[2]));
+        let hit = self.facts.rows.iter().position(|r| inside(r.area));
         match hit {
             Some(i) => Ok(item(&self.facts, i).to_interface()),
             None => Ok(self.to_interface()),
