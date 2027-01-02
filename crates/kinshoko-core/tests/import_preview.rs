@@ -536,7 +536,17 @@ fn repeated_polls_preserve_visible_rows_and_reproject_cross_library_trash() {
             .find(|r| r.task_id == task)
             .unwrap()
     };
+    let single = |f: &mut Fixture, safe| {
+        f.workspace
+            .import_receipt(&mut f.device, &mut f.catalog, safe, &task)
+            .unwrap()
+            .unwrap()
+    };
     let expected = serde_json::to_value(&raw).unwrap();
+    assert_eq!(
+        serde_json::to_value(single(&mut f, true)).unwrap(),
+        expected
+    );
     for _ in 0..2 {
         assert_eq!(serde_json::to_value(poll(&mut f, true)).unwrap(), expected);
     }
@@ -554,10 +564,19 @@ fn repeated_polls_preserve_visible_rows_and_reproject_cross_library_trash() {
             ],
         )
         .unwrap();
-    let report = poll(&mut f, true).report.unwrap();
+    let projected = poll(&mut f, true);
+    assert_eq!(
+        serde_json::to_value(single(&mut f, true)).unwrap(),
+        serde_json::to_value(&projected).unwrap()
+    );
+    let report = projected.report.unwrap();
     assert!(report.private_summary && report.sealed_duplicates && report.items.is_empty());
     assert!(!report.trash_duplicates);
     assert_eq!(serde_json::to_value(poll(&mut f, false)).unwrap(), expected);
+    assert_eq!(
+        serde_json::to_value(single(&mut f, false)).unwrap(),
+        expected
+    );
 }
 
 #[test]

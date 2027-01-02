@@ -82,6 +82,7 @@ function installBackend(replies: Record<string, AnyReply>): FakeBackend {
     table.set(bare(command), reply);
   };
   on("shell_settings", () => shellSettings());
+  on("report_guide_workspace", null);
   on("safe_mode", true);
   on("interface_language_choice", "system");
   on("workspace_status", { revision: "r1", libraries: [] } satisfies WorkspaceStatus);

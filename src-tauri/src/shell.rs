@@ -22,6 +22,8 @@ use crate::command_error::CommandError;
 use crate::data_dirs::SharedWebview as _;
 use crate::desktop;
 
+#[cfg(windows)]
+pub(crate) mod guide;
 pub mod window_pages;
 mod window_state;
 use window_pages::{Seed, WindowPage};
@@ -338,15 +340,23 @@ pub(crate) fn app_origin(config: &tauri::utils::config::Config) -> tauri::Url {
     })
 }
 
+fn show_main(app: &AppHandle, window: &tauri::WebviewWindow) {
+    if window.show().is_ok() {
+        crate::onboarding::record(app, crate::onboarding::Action::MainShown);
+        #[cfg(windows)]
+        guide::follow(app, false);
+    }
+    let _ = window.set_focus();
+    publish(app, AppNotice::MainWindowActivated);
+}
+
 /// 打开主窗口；关闭后 WebView 已销毁，这里按配置重新建一个。
 ///
 /// 新建的窗口先不显示，套上界面缩放再显示，首帧就是保存的档位。
 pub fn open_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-        publish(app, AppNotice::MainWindowActivated);
+        show_main(app, &window);
         return;
     }
     let Some(config) = app
@@ -435,9 +445,7 @@ pub fn open_main_window(app: &AppHandle) {
             }
             crate::run_log::window_created(WindowKind::Main, started);
             apply_ui_scale(app, factor);
-            let _ = window.show();
-            let _ = window.set_focus();
-            publish(app, AppNotice::MainWindowActivated);
+            show_main(app, &window);
         }
         Err(e) => crate::run_log::error("打开主窗口失败", e),
     }

@@ -95,16 +95,25 @@ fn refocus(app: &AppHandle, token: &str) {
 }
 
 fn cancel(app: &AppHandle, token: &str, retry: bool) {
-    let (hide, restart) = transition(app, |s| {
+    let (hide, restart, cancelled) = transition(app, |s| {
         let restart =
             (retry && s.page_ready(token)).then(|| uuid::Uuid::new_v4().simple().to_string());
-        let hide = s.begin_hide(state(app).capture_overlay.instance(), |s| s.cancel(token));
+        let mut cancelled = false;
+        let hide = s.begin_hide(state(app).capture_overlay.instance(), |s| {
+            cancelled = s.cancel(token);
+            cancelled
+        });
         // Queue renderer recovery under the same lock so a subsequent revoke clears it.
         (
             hide,
             restart.filter(|next| s.start(next) == StartEffect::Grab),
+            cancelled,
         )
     });
+    if cancelled && !retry {
+        use crate::onboarding::{Action, CaptureResult, record};
+        record(app, Action::Capture(CaptureResult::Cancelled));
+    }
     if let Some(hide) = hide {
         hide_capture_window(app, hide);
     }
@@ -201,6 +210,8 @@ fn build_window(app: &AppHandle) -> Result<tauri::WebviewWindow, CommandError> {
 }
 
 fn grab_and_show(app: &AppHandle, token: &str) -> Result<(), CommandError> {
+    #[cfg(windows)]
+    crate::shell::guide::before_grab(app)?;
     // The HWND can be hidden one compositor frame before the desktop pixels change.
     #[cfg(windows)]
     if read(app, |s| {

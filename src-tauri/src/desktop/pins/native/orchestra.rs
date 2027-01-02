@@ -67,6 +67,7 @@ const KEYS: [Key; 4] = [
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum SaveField {
     Placement,
+    Drag,
     Turn(Trace),
     Opacity,
 }

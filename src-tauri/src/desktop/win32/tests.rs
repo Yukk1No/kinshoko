@@ -289,3 +289,23 @@ fn a_foreground_change_ends_the_wait_at_once() {
     changes.wait(Duration::from_secs(20));
     assert!(started.elapsed() < Duration::from_secs(5));
 }
+
+#[test]
+fn guide_is_topmost_without_activation_even_after_a_capture_cycle() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::WS_EX_APPWINDOW;
+    let strip = Window::new(rect(10, 20, 200, 50), WS_EX_APPWINDOW);
+    let hwnd = strip.0 as isize;
+    for _ in 0..2 {
+        // SAFETY: simulate a toolkit style rebuild on our own hidden HWND.
+        unsafe { SetWindowLongW(strip.0, GWL_EXSTYLE, WS_EX_APPWINDOW as i32) };
+        assert!(guide_visible(hwnd, true));
+        assert_ne!(foreground_window().map(|pair| pair.0), Some(hwnd));
+        // SAFETY: the test owns the window until the end of this scope.
+        let style = unsafe { GetWindowLongW(strip.0, GWL_EXSTYLE) } as u32;
+        let required = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        assert_eq!(style & (required | WS_EX_APPWINDOW), required);
+        assert!(guide_visible(hwnd, false));
+        // SAFETY: the window is hidden, still owned by the test.
+        assert_eq!(unsafe { IsWindowVisible(strip.0) }, 0);
+    }
+}

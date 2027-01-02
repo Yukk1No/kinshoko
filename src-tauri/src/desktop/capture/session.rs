@@ -130,6 +130,10 @@ pub(super) enum FrozenImage {
 }
 
 impl Session {
+    pub(in crate::desktop) fn guide_allowed(&self) -> bool {
+        matches!(self, Self::Idle)
+    }
+
     /// F1 或主窗口的“截图”按钮：空闲时占下会话。
     pub(super) fn start(&mut self, token: &str) -> StartEffect {
         match self {
@@ -334,7 +338,16 @@ pub(super) fn read_in<T>(capture: &Mutex<Session>, f: impl FnOnce(&Session) -> T
 
 /// `transition_in(&state(app).capture, f)`。
 pub(super) fn transition<T>(app: &AppHandle, f: impl FnOnce(&mut Session) -> T) -> T {
-    transition_in(&state(app).capture, f)
+    let (result, restore) = transition_in(&state(app).capture, |session| {
+        let busy = !session.guide_allowed();
+        let result = f(session);
+        (result, busy && session.guide_allowed())
+    });
+    if restore {
+        #[cfg(windows)]
+        crate::shell::guide::restore(app);
+    }
+    result
 }
 
 /// 只读（冻结屏幕的缓存除外，它有自己的锁）。`frozen_image`、`frozen_screen`、`capture_readout` 用。

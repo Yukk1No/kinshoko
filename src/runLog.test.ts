@@ -107,6 +107,7 @@ it("渲染日志只接受已有区域，未知值每次都降级为固定事件"
     "window:main",
     "window:capture",
     "window:desktop-menu",
+    "window:guide",
     "window:fidelity-gate",
     "desktop-menu",
     "library-workspace",

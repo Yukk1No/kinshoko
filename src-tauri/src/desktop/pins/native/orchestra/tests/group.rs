@@ -73,6 +73,31 @@ impl Rig {
 }
 
 #[test]
+fn every_dragged_member_reports_a_move_but_wheel_zoom_never_does() {
+    let mut rig = Rig::two();
+    let moves = |rig: &mut Rig| {
+        rig.o
+            .take_effects()
+            .into_iter()
+            .filter_map(|event| match event {
+                Effect::Saved(save) => Some(save.dragged),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    rig.drag((150, 150), (250, 200), true);
+    assert_eq!(moves(&mut rig), [true, true]);
+    rig.input(PinInput::Wheel {
+        pin: A,
+        at: (600, 475),
+        notches: 1.0,
+        ctrl: false,
+        alt: true,
+    });
+    assert_eq!(moves(&mut rig), [false, false]);
+}
+
+#[test]
 fn a_member_tucked_mid_drag_stays_put_and_repeated_frames_do_not_save() {
     let mut r = Rig::two();
     r.o.start_group_drag(A, (150, 150));

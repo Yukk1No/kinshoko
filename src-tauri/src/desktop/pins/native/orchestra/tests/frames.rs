@@ -77,7 +77,7 @@ fn dragging_after_a_peek_exactly_at_home_releases_once_before_saving() {
             .count(),
         1
     );
-    assert!(matches!(effects[1], Effect::Saved(_)));
+    assert!(matches!(&effects[1], Effect::Saved(save) if save.dragged));
     assert_eq!(r.o.pins[&A].pin.placement.x, 150);
     assert!(!r.o.pins[&A].tucked);
 }

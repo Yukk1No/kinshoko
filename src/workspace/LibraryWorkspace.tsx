@@ -1,3 +1,4 @@
+import { useGuideWorkspace } from "./useGuideWorkspace";
 import { libraryDisplayNames } from "../library/library-path";
 import { TrashBarSlot } from "../library/TrashWall";
 import { useWorkspaceHistory } from "../shell/useNavigationHistory";
@@ -197,6 +198,12 @@ export function LibraryWorkspace({
   const [covered, setCovered] = useState(false);
   const { shown: loadedCards } = results;
   const resultCount = pendingSearch ? null : results.count;
+  useGuideWorkspace({
+    text: searching,
+    color: !!view.colors.filter,
+    count: blocked || results.error ? null : resultCount,
+    selected: viewing !== null || (!pendingSearch && selected.size > 0),
+  });
   // 关掉查看器后图还在飞回卡片，墙这时换新会把它截断：等它落好。
   const { mounted: viewerAround } = useLeaving(viewerOpen, "--t-slow");
   const colors = useWorkspaceColors({

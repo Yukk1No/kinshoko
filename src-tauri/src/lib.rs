@@ -27,6 +27,8 @@ mod onboarding;
 mod package;
 mod run_log;
 mod shell;
+#[cfg(windows)]
+pub use shell::guide::{close_guide, open_guide};
 mod subscription;
 mod sync;
 mod tagging;
@@ -103,6 +105,9 @@ pub fn run() {
                 })
                 .build(),
         )
+        .manage(std::sync::Mutex::new(
+            kinshoko_core::onboarding::activity::Activity::default(),
+        ))
         .manage(backup::OpenedFiles::default())
         .manage(fidelity_gate::GateState::default())
         .manage(AppNotices::new(vec![
@@ -219,6 +224,15 @@ pub fn run() {
                     }
                 }
             }
+            // Tao may apply its own size after delivering WM_DPICHANGED.
+            // Recheck that resize against main's physical monitor, too.
+            #[cfg(windows)]
+            if label == shell::MAIN_WINDOW
+                || (label == shell::window_pages::GUIDE.label
+                    && matches!(event, tauri::WindowEvent::Resized(_)))
+            {
+                shell::guide::follow(app, false);
+            }
             desktop::capture_geometry_changed(app, &label);
         }
         RunEvent::WindowEvent {
@@ -237,6 +251,7 @@ pub fn run() {
             event: tauri::WindowEvent::Destroyed,
             ..
         } if label == shell::MAIN_WINDOW => {
+            onboarding::record(app, onboarding::Action::MainClosed);
             active_on_resize = false;
             run_log::record(kinshoko_core::diagnostics::LogEvent::WindowClosed {
                 window: kinshoko_core::diagnostics::WindowKind::Main,
