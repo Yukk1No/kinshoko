@@ -21,6 +21,9 @@ export default {
     group: "通用",
     autostart: "开机启动",
     autostartHint: "在托盘里待命",
+    closeToTray: "关闭后留在右下角",
+    closeToTrayOn: "钉图留在桌面，截图快捷键照常用",
+    closeToTrayOff: "关闭窗口就退出，钉图也收起",
     language: "界面语言",
     languageHint: "跟随系统时，中文系统用简体中文，其他用英文",
     /** 选项名，键是 `InterfaceLanguageChoice`；语言名用它自己的文字写，两种界面里一样。 */

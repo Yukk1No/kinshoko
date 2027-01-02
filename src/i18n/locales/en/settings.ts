@@ -22,6 +22,9 @@ const settings: Translation<typeof zh> = {
     group: "General",
     autostart: "Start at sign-in",
     autostartHint: "Wait in the tray",
+    closeToTray: "Keep running after closing",
+    closeToTrayOn: "Pins stay up and the capture shortcut still works",
+    closeToTrayOff: "Closing the window quits and puts pins away",
     language: "Language",
     languageHint: "Follow system: Simplified Chinese on Chinese systems, English on others",
     languages: {

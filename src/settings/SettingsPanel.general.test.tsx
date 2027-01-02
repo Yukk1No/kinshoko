@@ -52,6 +52,25 @@ describe("设置：常驻与快捷键", () => {
     expect(within(screen.getByRole("listitem", { name: "安全模式" })).queryByRole("button")).toBeNull();
   });
 
+  it("“关闭后留在右下角”写明关窗后会怎样，改动存进本机设置", async () => {
+    let view: ShellSettingsView = { ...defaults, closeToTray: true };
+    const changes: unknown[] = [];
+    backend({
+      shell_settings: () => view,
+      change_setting: ({ change }: { change: { kind: string; on: boolean } }) => {
+        changes.push(change);
+        return (view = { ...view, closeToTray: change.on });
+      },
+    });
+    render(<SettingsPanel />);
+    const toggle = await screen.findByRole("switch", { name: "关闭后留在右下角" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText("钉图留在桌面，截图快捷键照常用")).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(await screen.findByText("关闭窗口就退出，钉图也收起")).toBeTruthy();
+    expect(changes).toEqual([{ kind: "closeToTray", on: false }]);
+  });
+
   it("通用页的“反馈问题”在浏览器里打开 GitHub 的反馈表单", async () => {
     backend();
     render(<SettingsPanel />);

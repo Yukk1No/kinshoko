@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { useTranslation } from "react-i18next";
-import { MessageCircle, Pin, Power, Scaling, Tags } from "kubai-icons-react/line";
+import { MessageCircle, PanelBottomClose, Pin, Power, Scaling, Tags } from "kubai-icons-react/line";
 import type { SettingsSource } from "../bindings/SettingsSource";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { ShortcutAction } from "../bindings/ShortcutAction";
@@ -220,6 +220,12 @@ export function SettingsPanel({
                 <>
                   <SettingsGroup label={t("general.group")}>
                     {toggle("autostart", Power, t("general.autostart"), t("general.autostartHint"))}
+                    {toggle(
+                      "closeToTray",
+                      PanelBottomClose,
+                      t("general.closeToTray"),
+                      view.closeToTray ? t("general.closeToTrayOn") : t("general.closeToTrayOff"),
+                    )}
                     <InterfaceLanguageSetting onError={setError} />
                     {uiScale !== undefined && onUiScale && (
                       <SettingsRow
