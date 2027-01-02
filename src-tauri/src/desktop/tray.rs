@@ -1,13 +1,12 @@
-//! Native tray menu. Snapshot on right release, before Windows starts tracking.
+//! Native tray menu. Snapshot on right release; `look` turns it into the window the artist sees.
 use super::*;
 
+mod look;
 mod model;
-pub(super) use model::Action;
+use model::Action;
 pub use model::ClipboardSource;
-#[cfg(windows)]
-pub(super) use model::Row;
 
-fn show(app: &AppHandle, x: i32, y: i32) {
+fn show(app: &AppHandle, icon: tray_menu::Rect, since: std::time::Instant) {
     // A hotkey rebind can be waiting for the UI thread. Never take ShellState there.
     let bindings = {
         let state = app.state::<shell::ShellState>();
@@ -15,19 +14,24 @@ fn show(app: &AppHandle, x: i32, y: i32) {
         shell.shortcuts.bindings(&shell.settings)
     };
     let pins = pins::open_pins(app);
-    let hidden = (!pins.is_empty()).then(|| {
+    let out = {
         let edge = lock(&state(app).edge);
-        pins.iter().all(|p| edge.is_hidden(&p.id))
-    });
+        pins.iter().filter(|p| !edge.is_hidden(&p.id)).count()
+    };
+    let hidden = (!pins.is_empty()).then_some(out == 0);
     let image = image_actions::has_image();
     let lang = kinshoko_core::interface_lang::current();
     let badge = *lock(&state(app).tray_news);
     // The badge refresh after a mode change runs asynchronously.
     let current = crate::library::effective_safe_mode(app, false).on;
+    let news = model::visible_news(badge, current);
+    // Prototype screenshots only: no account on the capture machine has new images.
+    #[cfg(debug_assertions)]
+    let news = std::env::var("KINSHOKO_TRAY_NEWS").map_or(news, |n| n.parse().unwrap_or(news));
     let rows = model::rows(
         hidden,
         image,
-        model::visible_news(badge, current),
+        news,
         |key| crate::ui_text::in_lang(lang, key),
         |action| {
             let shortcut = match action {
@@ -43,13 +47,11 @@ fn show(app: &AppHandle, x: i32, y: i32) {
                 .clone()
         },
     );
-    #[cfg(windows)]
-    let selected = win32::tray_popup(&rows, x, y);
-    #[cfg(not(windows))]
-    let selected: Option<Action> = {
-        let _ = (rows, x, y);
-        None
+    let counts = look::Counts {
+        pins: if out == 0 { pins.len() } else { out } as u32,
+        news,
     };
+    let selected = look::popup(&rows, hidden == Some(true), &counts, icon, since);
     match selected {
         Some(Action::Open) => shell::open_main_window(app),
         Some(Action::News) => shell::open_subscriptions(app),
@@ -69,7 +71,7 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             if let TrayIconEvent::Click {
                 button,
                 button_state: MouseButtonState::Up,
-                position,
+                rect,
                 ..
             } = event
             {
@@ -77,9 +79,19 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
                     MouseButton::Left => shell::open_main_window(tray.app_handle()),
                     MouseButton::Right => {
                         let app = tray.app_handle().clone();
-                        std::thread::spawn(move || {
-                            show(&app, position.x as i32, position.y as i32)
-                        });
+                        let since = std::time::Instant::now();
+                        // The icon, not the pointer: the menu key reports wherever the mouse was left.
+                        let (at, size) = (
+                            rect.position.to_physical::<i32>(1.0),
+                            rect.size.to_physical::<i32>(1.0),
+                        );
+                        let icon = tray_menu::Rect {
+                            left: at.x,
+                            top: at.y,
+                            right: at.x + size.width,
+                            bottom: at.y + size.height,
+                        };
+                        std::thread::spawn(move || show(&app, icon, since));
                     }
                     _ => {}
                 }

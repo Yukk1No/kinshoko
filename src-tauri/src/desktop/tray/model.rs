@@ -96,7 +96,10 @@ fn tray_rows_follow_the_current_desktop() {
         empty[4],
         (Toggle, "No pins on the desktop\tCtrl+F8".into(), false)
     );
-    assert_eq!(empty[5], (Clipboard, "No image\tF3".into(), false));
+    assert_eq!(
+        empty[5],
+        (Clipboard, "No image in clipboard\tF3".into(), false)
+    );
     assert_eq!(
         menu(Some(true), true, 0)[4],
         (Toggle, "Show pins\tCtrl+F8".into(), true)

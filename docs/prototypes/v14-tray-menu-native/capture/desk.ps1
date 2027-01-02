@@ -32,10 +32,33 @@ public static class Desk {
   // Steps away from the recommended scale of this screen.
   public static bool Scale(int steps) { return SystemParametersInfo(0x9F, steps, IntPtr.Zero, 1); }
   public static void ThemeChanged() { IntPtr r; SendMessageTimeout(new IntPtr(0xffff), 0x1A, IntPtr.Zero, "ImmersiveColorSet", 2, 2000, out r); }
+  [StructLayout(LayoutKind.Sequential)] struct CursorInfo { public int Size, Flags; public IntPtr Cursor; public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] struct IconInfo { public bool Icon; public int HotX, HotY; public IntPtr Mask, Color; }
+  [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CursorInfo c);
+  [DllImport("user32.dll")] static extern bool GetIconInfo(IntPtr c, out IconInfo i);
+  [DllImport("user32.dll")] static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr icon, int w, int h, uint step, IntPtr brush, uint flags);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfo(uint a, int p, string v, uint f);
+  public static void Wallpaper(string file) { SystemParametersInfo(20, 0, file, 3); }
+  public static void Drag(int x, int y, int dx, int dy) {
+    SetCursorPos(x, y); Thread.Sleep(80); mouse_event(2, 0, 0, 0, IntPtr.Zero); Thread.Sleep(80);
+    for (int i = 1; i <= 20; i++) { SetCursorPos(x + dx * i / 20, y + dy * i / 20); Thread.Sleep(12); }
+    Thread.Sleep(80); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(300);
+  }
+  // An unhurried hand: eases from where the pointer is.
+  public static void Glide(int x, int y, int ms) {
+    var p = System.Windows.Forms.Cursor.Position; var t = System.Diagnostics.Stopwatch.StartNew();
+    while (t.ElapsedMilliseconds < ms) { double k = (double)t.ElapsedMilliseconds / ms; k = k * k * (3 - 2 * k); SetCursorPos((int)(p.X + (x - p.X) * k), (int)(p.Y + (y - p.Y) * k)); Thread.Sleep(7); }
+    SetCursorPos(x, y);
+  }
+  static void Pointer(Graphics g, int x, int y) {
+    var c = new CursorInfo(); c.Size = Marshal.SizeOf(c); IconInfo i;
+    if (!GetCursorInfo(ref c) || c.Flags == 0 || !GetIconInfo(c.Cursor, out i)) return;
+    IntPtr dc = g.GetHdc(); DrawIconEx(dc, c.X - i.HotX - x, c.Y - i.HotY - y, c.Cursor, 0, 0, 0, IntPtr.Zero, 3); g.ReleaseHdc(dc);
+  }
   public static void Shot(string file, int x, int y, int w, int h) {
     DwmFlush();
     using (var b = new Bitmap(w, h, PixelFormat.Format24bppRgb)) {
-      using (var g = Graphics.FromImage(b)) g.CopyFromScreen(x, y, 0, 0, b.Size);
+      using (var g = Graphics.FromImage(b)) { g.CopyFromScreen(x, y, 0, 0, b.Size); Pointer(g, x, y); }
       b.Save(file, ImageFormat.Png);
     }
   }

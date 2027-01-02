@@ -2706,6 +2706,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tempfile",
+ "tray-menu",
  "uuid",
  "webview2-com",
  "wgpu",
