@@ -36,7 +36,7 @@ const sidebars: Record<string, { all: number; trash: number; folders: Folder[] }
   L2: { all: 356, trash: 0, folders: [folder("G1", "色彩", 120), folder("G2", "质感", 77)] },
 };
 
-/** `?import=running|finished|failed`：导入任务停在哪一步，看进度卡与结果卡。 */
+/** `?import=running|finished|failed|moved|sealed`：导入任务停在哪一步，看进度卡、结果卡与要回答的问题。 */
 type ImportTask = import("../../../src/bindings/ImportTaskSnapshot").ImportTaskSnapshot;
 type ImportItem = import("../../../src/bindings/ImportItem").ImportItem;
 const importTask = (state: string | null): ImportTask[] => {
@@ -50,7 +50,7 @@ const importTask = (state: string | null): ImportTask[] => {
   return [{
     taskId: `import-${state}`, destination: { libraryId: "L1", folderId: null }, libraryName: "工作参考", folderName: null,
     progress: { done: running ? 128 : 6, total: running ? 300 : 6 }, finishing: false, warnings: [],
-    report: running ? null : { sealedDuplicates: false, privateSummary: false, trashDuplicates: false, cancelled: false, fromEagle: false, eagleMissing: 0, eagleRelocations: [], items: [...imported, ...rest] },
+    report: running ? null : { sealedDuplicates: state === "sealed", privateSummary: false, trashDuplicates: false, cancelled: false, fromEagle: state === "moved", eagleMissing: 0, eagleRelocations: state === "moved" ? [{ sourceId: "E1", from: "D:\\素材\\参考.library", to: "E:\\备份\\素材\\参考.library", overlapPercent: 92 }] : [], items: [...imported, ...rest] },
   }];
 };
 let importing = importTask(params.get("import"));
