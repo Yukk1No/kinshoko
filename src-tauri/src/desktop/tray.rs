@@ -52,7 +52,7 @@ fn show(app: &AppHandle, x: i32, y: i32) {
     };
     match selected {
         Some(Action::Open) => shell::open_main_window(app),
-        Some(Action::News) => shell::open_subscriptions(app),
+        Some(Action::News) => request_open(app, OpenInKinshoko::Subscriptions),
         Some(Action::Capture) => capture::start(app),
         Some(Action::Clipboard) => pins::pin_clipboard_in_background(app, ClipboardSource::Tray),
         Some(Action::Toggle) => edge::toggle_in_background(app),

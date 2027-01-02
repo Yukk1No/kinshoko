@@ -1,3 +1,4 @@
+import { useEffect, useEffectEvent, useRef } from "react";
 import type { OpenInKinshoko } from "../bindings/OpenInKinshoko";
 import { onOpenRequest, takeOpenRequest, workspaceCard } from "../ipc";
 import { usePendingRequest } from "../ipc/usePendingRequest";
@@ -11,9 +12,18 @@ export function referenceCard(libraryId: string, imageId: string, safe: boolean)
   return workspaceCard(libraryId, imageId, safe);
 }
 
-/**
- * 主窗口接住钉图菜单“在 Kinshoko 中打开”（#106），交给查看器或截图侧栏。
- */
-export function useOpenInKinshoko(handle: (request: OpenInKinshoko) => void) {
-  usePendingRequest(onOpenRequest, takeOpenRequest, handle);
+/** 托盘请求可能早于第一次订阅状态。只等这一份，后来的打开请求取代它。 */
+export function useOpenInKinshoko(handle: (request: OpenInKinshoko) => void, subscriptionsLoading = false) {
+  const pending = useRef(false);
+  const deliver = useEffectEvent(handle);
+  usePendingRequest(onOpenRequest, takeOpenRequest, (request) => {
+    pending.current = request.kind === "subscriptions" && subscriptionsLoading;
+    if (!pending.current) handle(request);
+  });
+  useEffect(() => {
+    if (!subscriptionsLoading && pending.current) {
+      pending.current = false;
+      deliver({ kind: "subscriptions" });
+    }
+  }, [subscriptionsLoading]);
 }

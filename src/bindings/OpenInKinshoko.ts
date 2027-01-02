@@ -2,6 +2,6 @@
 
 /**
  * 钉图菜单“在 Kinshoko 中打开”请主窗口打开什么：资料库钉图的参考图（查看器，参考视图），
- * 或截图钉图所在的截图历史。
+ * 截图钉图所在的截图历史，或托盘请求的订阅页。
  */
-export type OpenInKinshoko = { "kind": "reference", libraryId: string, imageId: string, } | { "kind": "capture", captureId: string, };
+export type OpenInKinshoko = { "kind": "subscriptions" } | { "kind": "reference", libraryId: string, imageId: string, } | { "kind": "capture", captureId: string, };

@@ -198,11 +198,13 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
 
   const { referenceRequest, openPinnedReference, showCollectedCapture } = useReferenceNavigation(setSection);
 
-  // 钉图菜单“在 Kinshoko 中打开”（#106）：参考图在查看器里打开，截图在截图侧栏里找出那一张（#149）。
+  // 钉图菜单与托盘共用主窗口的打开请求。
   useOpenInKinshoko((request) => {
-    if (request.kind === "capture") requestCapture("reveal", request.captureId);
+    if (request.kind === "subscriptions") {
+      if (subscriptions.status?.enabled) setSection("subscriptions");
+    } else if (request.kind === "capture") requestCapture("reveal", request.captureId);
     else openPinnedReference(request.libraryId, request.imageId);
-  });
+  }, subscriptions.loading);
 
   useEffect(() => {
     let alive = true;

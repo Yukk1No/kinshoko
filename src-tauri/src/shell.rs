@@ -341,18 +341,7 @@ pub(crate) fn app_origin(config: &tauri::utils::config::Config) -> tauri::Url {
 ///
 /// 新建的窗口先不显示，套上界面缩放再显示，首帧就是保存的档位。
 pub fn open_main_window(app: &AppHandle) {
-    open_main(app, None);
-}
-
-pub(crate) fn open_subscriptions(app: &AppHandle) {
-    open_main(app, Some(include_str!("desktop/tray/subscriptions.js")));
-}
-
-fn open_main(app: &AppHandle, navigation: Option<&'static str>) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-        if let Some(script) = navigation {
-            let _ = window.eval(script);
-        }
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -409,17 +398,6 @@ fn open_main(app: &AppHandle, navigation: Option<&'static str>) {
                 .initialization_script(
                     "navigation.addEventListener('navigate', e => { if (e.navigationType === 'traverse') e.preventDefault(); });",
                 );
-        }
-        if let Some(script) = navigation {
-            // Run once for the new document, never on a later reload.
-            let pending = std::sync::atomic::AtomicBool::new(true);
-            b = b.on_page_load(move |window, payload| {
-                if payload.event() == tauri::webview::PageLoadEvent::Finished
-                    && pending.swap(false, std::sync::atomic::Ordering::Relaxed)
-                {
-                    let _ = window.eval(script);
-                }
-            });
         }
         b.visible(false)
             .maximized(placement.maximized && position.is_none())
