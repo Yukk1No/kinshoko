@@ -27,7 +27,7 @@ const clearShot = (t) => movePin(t, 1, [1170, 120]);
 const frame = async (t, from, to) => { await t.wait(700); await t.drag(from, to); await t.wait(300); };
 
 /** 照教程说的词找图。 */
-const find = async (t) => { const word = await t.word(); if (!(await t.search().isVisible())) { await t.app.locator(".search-find").click(); await t.wait(400); } await t.search().fill(word); await t.search().press("Enter"); return word; };
+const find = async (t) => { const word = await t.word(); if (!(await t.search().isVisible())) { await t.app.locator(".search-find").first().click(); await t.wait(400); } await t.search().fill(word); await t.search().press("Enter"); return word; };
 const settingsIcon = (t) => t.app.locator(".rail-foot .rail-btn").last();
 const guideRow = (t, name) => t.app.locator(".k-set-row", { hasText: name }).getByRole("button").first();
 /** 设置页滚到某一组。 */
@@ -70,8 +70,7 @@ const SECTIONS = {
     await app.locator(".k-btn", { hasText: "清除条件" }).click(); await t.word(); await t.wait(1500);
     await card(2).dblclick(); await t.says("按 P"); await t.shot("22-viewer-also-works", 1500);
     await page.keyboard.press("Escape"); await t.wait(900);
-    await card(1).click({ button: "right" }); await t.says("选“钉住整图”"); await t.shot("22b-context-menu"); await page.keyboard.press("Escape"); await t.wait(500);
-    await card(1).click(); await t.says("按 P");
+    await card(1).click({ button: "right" }); await app.locator(".guide-card h2", { hasText: "选“钉住整图”" }).waitFor(); await t.shot("22b-context-menu"); await page.keyboard.press("Escape"); await t.says("按 P"); await t.wait(500);
     await card(1).press("k"); await t.says("刚才按的是"); await t.shot("23-wrong-key");
     await card(1).press("p"); await t.says("拖到画旁边"); await t.shot("24-pinned-before-finding");
     const box = await pinOf(t).boundingBox();
