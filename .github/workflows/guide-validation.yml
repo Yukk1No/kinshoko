@@ -1,51 +1,54 @@
-name: Guide integration probe
+name: Verify guide evidence
 on:
   push:
     branches: [spike/v14-guide-window]
-    paths: [validation.rs, style.rs, .github/workflows/guide-validation.yml]
+    paths: [.github/workflows/guide-validation.yml]
 permissions:
+  actions: read
   contents: read
 jobs:
-  validate:
-    runs-on: windows-2025
-    timeout-minutes: 40
-    env:
-      TAURI_CONFIG: '{"identifier":"dev.kinshoko.guidevalidation"}'
-      CARGO_PROFILE_DEV_DEBUG: '0'
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          path: subject
-          ref: c3b6bd313c83aa3d8b8a1a277acb976d027c0bed
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: subject
-          save-if: false
-      - working-directory: subject
-        timeout-minutes: 35
+      - name: Fetch the disposable Windows desktop evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: timeout 90 gh run download 53240227053 --repo Yukk1No/kinshoko --name debug-guide-windows --dir evidence
+      - name: Check original PNGs and every GIF frame
         run: |
-          $env:KINSHOKO_DATA_DIR = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
-          npm ci
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          npm run vite:build
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $src='src-tauri/src'
-          Add-Content "$src/desktop/win32/mod.rs" (Get-Content -Raw ../style.rs)
-          Add-Content "$src/desktop/capture/mod.rs" (Get-Content -Raw ../validation.rs)
-          Add-Content "$src/desktop/mod.rs" 'pub(crate) use capture::validate_guide;'
-          $entry=(Get-Content -Raw "$src/lib.rs").Replace('shell::yield_shortcuts_to_games(handle);','shell::yield_shortcuts_to_games(handle); desktop::validate_guide(handle.clone());')
-          Set-Content "$src/lib.rs" $entry
-          cargo build --locked -p kinshoko --features tauri/custom-protocol
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          mkdir evidence
-          $env:PROBE_OUTPUT = (Resolve-Path evidence).Path
-          $p=Start-Process target/debug/kinshoko.exe -NoNewWindow -PassThru
-          if (!$p.WaitForExit(150000)) { $p.Kill(); throw 'probe timeout' }
-          exit $p.ExitCode
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: debug-guide-windows
-          path: subject/evidence
-          retention-days: 14
+          python3 -c "from PIL import Image" || timeout 60 python3 -m pip install --user pillow
+          timeout 85 python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          root = Path("evidence")
+          files = sorted(root.glob("*.png"))
+          assert len(files) == 15
+          pixels = {}
+          x, y = 175, 596
+          for path in files:
+              with Image.open(path) as image:
+                  image.load()
+                  assert image.format == "PNG"
+                  width, height = image.size
+                  value = image.getpixel((x, y))[:3]
+                  print(path.name, image.size, value)
+                  pixels[path.stem] = value
+          magenta, cyan = (255, 0, 255), (0, 255, 255)
+          assert pixels["04-marker"] == pixels["06-restored"] == magenta
+          assert pixels["05-capture"] != magenta
+          assert pixels["06b-notified"] == cyan
+          assert pixels["03-moved"] == pixels["07-main-closed"] != pixels["01-before"]
+          assert pixels["09-dismissed"] == pixels["01-before"]
+          with Image.open(root / "guide.gif") as video:
+              assert video.format == "GIF" and video.n_frames == 46
+              marker = notified = 0
+              for i in range(video.n_frames):
+                  video.seek(i)
+                  frame = video.convert("RGB")
+                  r, g, b = frame.getpixel((x*frame.width//width, y*frame.height//height))
+                  marker += (r > 200 and b > 200 and g < 50)
+                  notified += (r < 50 and g > 200 and b > 200)
+              print("GIF", video.size, "decoded", video.n_frames, "magenta", marker, "cyan", notified)
+              assert marker and notified
+          PY
