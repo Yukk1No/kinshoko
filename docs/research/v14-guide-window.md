@@ -165,3 +165,39 @@ placements, 14,400 fit the full gap and 7,200 required clamping because
 even the minimum main height would not leave enough room. Physical
 multi-monitor movement, Explorer UI and the maintainer's latency and
 memory measurements remain open as described above.
+
+## First close after #1694
+
+Merged main b1cc75d4 into the onboarding shell (cd72d625) and brought
+that base into the draft. The [debug replay](https://github.com/Yukk1No/kinshoko/actions/runs/53246287937/job/164892997485)
+ran 8992c6ea. The only change in f899ca5d was moving an existing HWND
+test to avoid a conflict with #1695. The tray menu source is unchanged.
+
+On Windows Server 2025 the probe launched six fresh debug processes with
+identifier dev.kinshoko.guideclosetest and separate temporary data roots.
+It enabled event emission in the runner copy of the blank strip and sent
+the same `guide-to-window` messages as the interface branch. It counted
+entries to the Win32 notification function and read settings.json after
+each exit. It did not simulate the return value from Windows.
+
+| Close case | Win32 calls | Saved trayHintShown |
+| --- | ---: | --- |
+| Residency off via change_setting, close lesson active | 0 | false |
+| Closing during stayAsk | 0 | true |
+| Closing during stayClose, then an ordinary close after reopening | 0 | true |
+| Guide sent gone | 1 | true |
+| Guide destroyed without gone | 1 | true |
+| Closed early during pinPick | 1 | true |
+
+Every process exited 0. Autostart stayed off. The opt-out case used the
+real backup-aware exit path. Other runs ended explicitly after assertions.
+WebView2 logged class unregister error 1412 during teardown. The runner
+shows whether the process requested a notification and Windows accepted
+it. Check actual presentation on Windows 11, including Do Not Disturb.
+
+The same build repeated the five actions and native 73 px drag. Main kept
+focus, the strip stayed 10 px below it and the frozen pixel again matched
+the unobstructed desktop. [Review ZIP](https://github.com/Yukk1No/kinshoko/actions/runs/53246287937/artifacts/18444278126)
+expires 2027-01-16 UTC. [Read-back](https://github.com/Yukk1No/kinshoko/actions/runs/53247164571/job/164895802877)
+verified 15 screenshots and all 46 GIF frames. Magenta and cyan are
+test markers. The production placeholder is empty.
