@@ -228,7 +228,7 @@
   z-index: var(--z-task);
   display: grid;
   grid-template-columns: 104px minmax(0, 1fr);
-  width: min(376px, calc(100vw - 24px));
+  width: min(392px, calc(100vw - 24px));
   min-height: 132px;
   overflow: hidden;
   border-radius: var(--r-l);
@@ -308,7 +308,7 @@
   color: var(--ink-2);
   font-size: 13px;
   line-height: 20px;
-  text-wrap: balance;
+  text-wrap: pretty;
 }
 /* 刚做成了什么、刚出了什么岔子 */
 .guide-note {
@@ -318,6 +318,7 @@
   font-size: 13px;
   line-height: 20px;
   font-weight: 600;
+  text-wrap: pretty;
 }
 .guide-note[data-kind="back"] {
   color: var(--ink);
@@ -328,6 +329,7 @@
 .guide-card-foot {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 6px;
   min-height: 32px;
@@ -419,6 +421,7 @@
 }
 .guide-end-body dd {
   margin: 0;
+  text-wrap: pretty;
   color: var(--ink-2);
 }
 @media (width < 560px) {
