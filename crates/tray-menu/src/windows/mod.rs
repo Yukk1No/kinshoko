@@ -628,22 +628,22 @@ fn menu_button() -> VIRTUAL_KEY {
     }
 }
 
-/// Opened with Win+B and the menu key or Shift F10, so start on a row. The notification area may move the pointer onto
-/// the icon first, so its place alone does not tell.
+/// Opened with Win+B and the menu key or Shift F10, so start on a row. The notification area puts the pointer on the
+/// middle of the icon first, so there it takes a key pressed since the last look to tell it from a mouse.
 fn by_keyboard(icon: Rect) -> bool {
     let mut at = POINT::default();
+    // SAFETY: `at` is a local.
+    if unsafe { GetCursorPos(&mut at) }.is_err() {
+        return false;
+    }
     let slack = icon.bottom - icon.top;
-    // SAFETY: `at` is a local, the rest are plain calls. Any bit means "held, or pressed since the last look".
-    let (known, used) = unsafe {
-        (
-            GetCursorPos(&mut at).is_ok(),
-            [menu_button(), VK_APPS, VK_F10].map(|k| GetAsyncKeyState(k.0.into()) != 0),
-        )
-    };
-    let away = known
-        && (!(icon.left - slack..icon.right + slack).contains(&at.x)
-            || !(icon.top - slack..icon.bottom + slack).contains(&at.y));
-    away || (!used[0] && (used[1] || used[2]))
+    let away = !(icon.left - slack..icon.right + slack).contains(&at.x)
+        || !(icon.top - slack..icon.bottom + slack).contains(&at.y);
+    let middle = (at.x - (icon.left + icon.right) / 2).abs() <= 1
+        && (at.y - (icon.top + icon.bottom) / 2).abs() <= 1;
+    // SAFETY: no pointers. Both are read, so that an old press is forgotten.
+    let keys = [VK_APPS, VK_F10].map(|k| unsafe { GetAsyncKeyState(k.0.into()) } != 0);
+    away || (middle && keys.contains(&true))
 }
 
 enum Next {

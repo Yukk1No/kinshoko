@@ -73,13 +73,13 @@
 
 **每一项点下去**：都从真实的小图标点过一遍。截图打开了截图画面，画面里没有菜单（[图](shots/did-capture.jpg)）；钉住剪贴板钉出了三张图；收起、显示都生效；订阅新图打开主窗口的订阅页（[图](shots/did-news.jpg)）；打开 Kinshoko 显示主窗口；退出后进程结束。
 
-**从菜单截图不比按 F1 慢**：应用全新启动后，从菜单和按 F1 各触发 6 次，截图画面都在 0.45 到 0.85 秒内出现。例外是这台机器第一次启动网页组件（WebView2），用了 5.8 秒。
+**从菜单截图不比按 F1 慢**：应用全新启动后，从菜单和按 F1 各触发 6 次，从开始截图到画面出现都在 0.45 到 0.85 秒之间。例外是这台机器第一次启动网页组件（WebView2），用了 5.8 秒。时间取自应用自己的截图耗时记录，不含菜单消失的那一两帧。
 
 出图时有一轮没等到截图画面：点“截图”后 7 秒没有出现，再右键 5 秒内也没有菜单。之后没有再遇到。应用第一次建网页窗口时界面线程在忙，右键要等它，这一点和以前一样；那一轮多半是同一个原因，但没有当场的证据。
 
 ## 图
 
-放大的单张是原始像素的 PNG，带桌面的整图存成 JPG。
+单张是原始像素的 PNG，带桌面的整图存成 JPG。要看大图，看 150% 和 175% 的单张，那是 Windows 按更大的尺寸重新画的；[normal-2x](shots/normal-2x.png) 是把 100% 的每个像素放大一倍。菜单旁边的 “Test Mode / Windows Server 2025” 是这台机器的桌面水印。机器没有接鼠标，系统不显示指针，图里的箭头由截图脚本按指针的真实位置补上。
 
 | 情形 | 单张 | 整个桌面 |
 | --- | --- | --- |
@@ -88,6 +88,7 @@
 | 指到收起钉图 | [hover](shots/hover.png) | [hover-desktop](shots/hover-desktop.jpg) |
 | 指到退出 | [hover-quit](shots/hover-quit.png) | |
 | 没有钉图，剪贴板没有图片 | [empty](shots/empty.png) | [empty-desktop](shots/empty-desktop.jpg) |
+| 有钉图，剪贴板没有图片 | [no-image](shots/no-image.png) | |
 | 钉图已收起 | [hidden](shots/hidden.png) | [hidden-desktop](shots/hidden-desktop.jpg) |
 | 订阅有新图 | [news](shots/news.png) | [news-desktop](shots/news-desktop.jpg) |
 | 夜间 | [night](shots/night.png) | [night-desktop](shots/night-desktop.jpg) |
@@ -109,11 +110,12 @@
 - **读屏软件**：查过系统无障碍接口里的名称、快捷键和焦点，没有听过“讲述人”实际怎么读。
 - **高对比度**：写了配色，没有看过真图。
 - **数位笔**：没有试过菜单开着时用笔点钉图或画布，菜单会不会关。
+- **很快地连点右键**：上一个菜单还没收完时，新的右键会被忽略（`popup.rs` 的规则），要再点一次。只测过按下 40 毫秒的第二次右键，能重新打开。
 - **正式构建**：时间和内存都来自 debug 构建，云端虚拟机，没有独立显卡。
 - **订阅新图的数量**：出图的机器没有登录订阅，数字由环境变量 `KINSHOKO_TRAY_NEWS` 给出，只在 debug 构建里有效。
 
 ## 并回去
 
 1. 保留 `crates/tray-menu/`、`look.rs`、`tray.rs` 和根目录 `Cargo.toml` 的改动。`feat/v14-tray-menu` 到 `cde6761` 的修复已经合在里面，菜单用的是那边的 `popup.rs`：一次只开一个，退出时先关菜单。
-2. 删掉 `.github/workflows/tray-menu-proto.yml`、`tray.rs` 里的 `KINSHOKO_TRAY_NEWS`，以及 `tray.rs`、`look.rs` 里打印耗时的两行。
+2. 删掉 `.github/workflows/tray-menu-proto.yml`、`tray.rs` 里的 `KINSHOKO_TRAY_NEWS`，以及 `look.rs` 里打印首帧耗时的那一行。
 3. `docs/prototypes/v14-tray-menu-native/` 是否保留由维护者决定；`capture/` 只给这次出图用。

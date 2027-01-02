@@ -103,6 +103,9 @@ try {
     [void](Open-Menu); Point-At -2; [Desk]::Click($false); Start-Sleep 2
     [Desk]::Drag(960, 516, $s[1], $s[2])
   }
+  [Windows.Forms.Clipboard]::SetText('not an image')
+  $r = Open-Menu; Shoot 'no-image' $r; Close-Menu
+  Put-Image 'a08.jpg'
   $r = Open-Menu; Say (Get-Spoken); Shoot 'normal' $r
   Point-At -3; Shoot 'hover-capture' $r
   Point-At -1; Shoot 'hover' $r
@@ -123,7 +126,9 @@ try {
   Say "open after a second right click: $([bool](Get-Panel))"; Close-Menu
   Say "closed again: $(-not (Get-Panel))"
   # From the keyboard alone: Win+B goes to the notification area, the menu key opens the menu
+  # An ordinary right click on the desktop before that must not pass for the one that opens the menu.
   [void][Desk]::SetCursorPos(600, 500)
+  [Desk]::Click($true); Start-Sleep -Milliseconds 600; [Desk]::Key(0x1B); Start-Sleep -Milliseconds 300
   [Desk]::Chord(0x5B, 0x42); Start-Sleep -Milliseconds 500
   foreach ($try in 1..5) {
     [Desk]::Key(0x5D); Start-Sleep -Milliseconds 600
