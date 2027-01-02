@@ -18,6 +18,7 @@ import { useBackendMirror } from "../ipc/useBackendMirror";
 import { smartFoldersMirror } from "../state/smartFolders";
 import { useImportReceipts } from "./useImportReceipts";
 import { importPhase } from "./importReceipts";
+import { importOwner } from "./ImportBarParts";
 import { useEagleReconversion } from "./useEagleReconversion";
 
 /**
@@ -162,7 +163,7 @@ export function ImportMenu({
           options={tasks.map((entry) => ({
             value: entry.taskId,
             label: t("taskOption", {
-              owner: t("owner", { library: entry.libraryName, folder: entry.folderName ?? t("unassigned") }),
+              owner: importOwner(entry, entry.report),
               state: t(importPhase(entry) === "finished" ? "taskFinished" : "taskRunning"),
             }),
           }))}
@@ -210,7 +211,7 @@ export function ImportMenu({
         taskSwitcher={switcher}
         cardNotes={notes}
         onSelectTask={receipts.select}
-        ownerLabel={task ? t("owner", { library: task.libraryName, folder: task.folderName ?? t("unassigned") }) : null}
+        ownerLabel={task ? importOwner(task, task.report) : null}
         onStarted={(id, fixed) => {
           if (!fixed) {
             receipts.started(id, null);
