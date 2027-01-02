@@ -9,6 +9,7 @@ import { DialogShell } from "../ui/DialogShell";
 import { ObjectSummary } from "../ui/ObjectSummary";
 import { MaintenanceError } from "./MaintenanceError";
 import { libraryFolderPreview, NewLibraryFields } from "./CreateLibrary";
+import { Progress } from "../ui/Progress";
 
 type Copying = { token: string; progress: PackageProgress | null; cancelling: boolean };
 
@@ -145,12 +146,7 @@ export function MoveLibrary({
             {job && (
               <>
                 <span role="status">{switching ? t("switching") : t("moving")}</span>
-                <progress
-                  className="k-task-progress"
-                  aria-label={t("moving")}
-                  max={progress?.totalBytes ?? 1}
-                  value={progress?.doneBytes}
-                />
+                <Progress label={t("moving")} max={progress?.totalBytes ?? 1} value={progress?.doneBytes} />
                 {progress && (
                   <span className="k-list-meta">
                     {formatBytes(progress.doneBytes)} / {formatBytes(progress.totalBytes)}

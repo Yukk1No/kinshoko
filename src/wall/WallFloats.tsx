@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode 
 import { AnimatePresence, motion } from "motion/react";
 import { SelectionBar } from "../library/SelectionBar";
 import { arcSpring } from "../ui/motion";
+import { claimNotice, releaseNotice, writeNotice } from "../ui/noticeDock";
 import { useReducedMotion } from "../ui/reducedMotion";
 import { DensityIsland } from "./DensityIsland";
 import { densityMorphRises, selectionBarCompact, selectionBarPlacement } from "./selectionBarPlacement";
@@ -150,43 +151,6 @@ export function badgePlacement({
     barWidth > 0 &&
     selectionBarPlacement({ wallWidth, barWidth, cornerLeft: knobLeft - BADGE }).hideCorner;
   return { raised, cornerLeft: action && !raised ? knobLeft - BADGE : knobLeft, lift: raised && rising ? RISE : 0 };
-}
-
-/** 通知停靠的位置写到根元素上（--k-notice-right、--k-notice-bottom、--k-notice-max），toast.css 与导入任务卡按它定位。 */
-export const NOTICE_VARS = ["--k-notice-right", "--k-notice-bottom", "--k-notice-max"] as const;
-
-/** 通知定位现在归哪一页（根元素的 `data-notice-host`）：只有它写、清通知的根变量，退场页的晚回调不抢。 */
-export const noticeOwner = () => document.documentElement.dataset.noticeHost;
-
-/** 接管通知定位。 */
-export function claimNotice(owner: string) {
-  document.documentElement.dataset.noticeHost = owner;
-}
-
-/** 交还通知定位：只有现在的主人（或没有主人时）才去掉根变量，通知回到窗口右下角。 */
-export function releaseNotice(owner: string) {
-  const root = document.documentElement;
-  const now = noticeOwner();
-  if (now !== undefined && now !== owner) return;
-  if (now === owner) delete root.dataset.noticeHost;
-  for (const name of NOTICE_VARS) root.style.removeProperty(name);
-}
-
-/**
- * 写通知的根变量；别的页拥有定位时不写。根元素上的自定义属性一变，整页都要重算样式，
- * 所以和根上现在的值一样时不写（比的是根上的值，不是上次写的：交还或别的页会改掉它们）。
- */
-export function writeNotice(owner: string, anchor: { right: number; bottom: number; maxWidth: number }) {
-  const now = noticeOwner();
-  if (now !== undefined && now !== owner) return;
-  const root = document.documentElement.style;
-  // 多出的空地不改变通知宽度，侧栏开合时也就不用为它重算整页样式。
-  const limit = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--notice-max-w"));
-  const maxWidth = Math.min(anchor.maxWidth, limit || anchor.maxWidth);
-  const values = [`${anchor.right}px`, `${anchor.bottom}px`, `${maxWidth}px`];
-  NOTICE_VARS.forEach((name, i) => {
-    if (root.getPropertyValue(name) !== values[i]) root.setProperty(name, values[i]);
-  });
 }
 
 /** 图片墙右下角之外，还要算进底排的浮动件：单独升起的打标圆钮、多选悬浮栏。 */

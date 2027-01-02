@@ -4,7 +4,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { resize } from "../test/platform";
 import { fakeBackend } from "../test/backend";
 import { TaggingFeedbackProvider, type TaggingSlot } from "../tagging/TaggingFeedbackProvider";
-import { claimNotice } from "../wall/WallFloats";
+import { claimNotice } from "../ui/noticeDock";
 import { PixivInspectorProvider } from "./PixivInspector";
 import { PixivNoticeAnchor } from "./PixivNoticeAnchor";
 import type { Collecting } from "./useCollect";

@@ -113,7 +113,7 @@ describe.runIf(browserAvailable())("visual polish rendered geometry", () => {
     const at = "position:fixed;left:100px;top:100px;width:240px;height:80px;margin:0;transform:none;translate:none";
     const markup = `
       <div class="k-toasts" style="left:60px;top:60px;right:auto;bottom:auto;height:300px;transition:none">
-        <div class="k-toast" id="toast" style="left:0;top:0;right:auto;bottom:auto;width:320px;height:160px;transform:none"></div>
+        <div class="k-notice k-toast" id="toast" style="left:0;top:0;right:auto;bottom:auto;width:320px;height:160px;transform:none"></div>
       </div>
       <div class="k-positioner" id="menu" style="${at}"></div>
       <div class="k-dialog" id="dialog" style="position:fixed;left:40px;top:40px;width:500px;height:400px;margin:0;transform:none;translate:none"></div>`;
@@ -136,12 +136,12 @@ describe.runIf(browserAvailable())("visual polish rendered geometry", () => {
         .slice(0, count)
         .map((height, index) => {
           const offset = heights.slice(0, index).reduce((sum, h) => sum + h, 0);
-          return `<div class="k-toast" ${index === 0 ? "data-front" : ""} ${expanded ? "data-expanded" : ""}
+          return `<div class="k-notice k-toast" ${index === 0 ? "data-front" : ""} ${expanded ? "data-expanded" : ""}
             style="--toast-index:${index};--toast-offset-y:${offset}px;--toast-height:${height}px;--toast-swipe-movement-x:0px;--toast-swipe-movement-y:0px">
-            <div class="k-toast-content" ${expanded ? "data-expanded" : index ? "data-behind" : ""}>
-              <span class="k-toast-icon"></span>
-              <div class="k-toast-text"><h2 class="k-toast-title">4 个旧名称待确认</h2></div>
-              <button class="k-toast-action">逐个确认</button>
+            <div class="k-notice-row k-toast-content" ${expanded ? "data-expanded" : index ? "data-behind" : ""}>
+              <span class="k-notice-icon k-toast-icon"></span>
+              <div class="k-notice-text k-toast-text"><h2 class="k-notice-title k-toast-title">4 个旧名称待确认</h2></div>
+              <button class="k-notice-action is-main k-toast-action">逐个确认</button>
             </div></div>`;
         })
         .join("");

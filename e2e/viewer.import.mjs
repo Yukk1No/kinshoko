@@ -38,7 +38,7 @@ export async function createAndImport({ wd, until, find, click, exec, check, bas
   await click("开始导入");
   await until("导入完成", () =>
     exec(
-      "return [...document.querySelectorAll('.k-toast')].some(t=>t.querySelector('.k-toast-title')?.textContent==='导入完成'&&t.querySelector('.k-toast-stats')?.textContent.includes('新增 41'));",
+      "return [...document.querySelectorAll('.k-toast')].some(t=>t.querySelector('.k-toast-title')?.textContent==='导入完成'&&t.querySelector('.k-notice-stats')?.textContent.includes('新增 41'));",
     ),
   );
   // 导入结束是一条轻提示（#388），没有回执卡可关；收起提示，免得盖住右下角。

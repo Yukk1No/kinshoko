@@ -10,11 +10,20 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Toast } from "@base-ui/react/toast";
-import { CircleAlert, CircleCheck, Info, Undo, XSmall } from "kubai-icons-react/line";
+import { CircleAlert, CircleCheck, Info } from "kubai-icons-react/line";
 import { escapeKey } from "../keymap/escape";
+import {
+  closeIcon,
+  noticeActionClass,
+  type NoticeProgress,
+  type NoticeTone,
+  undoIcon,
+  useNoticeLane,
+} from "./NoticeCard";
+import { Progress } from "./Progress";
 import { Tip } from "./Tip";
 
-export type ToastTone = "success" | "info" | "alert" | "error";
+export type ToastTone = NoticeTone;
 /**
  * Choosing an action closes the toast, unless `keepOpen` (the caller then updates it in place, e.g. 安装 → 正在下载).
  * 撤销 is `{ kind: "undo" }`: an icon button whose name (aria-label and hover tip) is the one shared `shell:toast.undo`.
@@ -26,6 +35,8 @@ export type ToastOptions = {
   title: ReactNode;
   description?: ReactNode;
   tone?: ToastTone;
+  /** A progress bar under the text, for work the same toast reports on (e.g. a download). Pass it again with `update`. */
+  progress?: NoticeProgress;
   /** ms; 0 keeps it until dismissed. Errors default to 0 so a real failure is never lost. */
   timeout?: number;
   action?: ToastAction;
@@ -71,7 +82,7 @@ const keepFocusOnUndo = (event: MouseEvent) => {
   if (active instanceof HTMLElement && active.hasAttribute("data-keep-focus-on-undo")) event.preventDefault();
 };
 
-function content({ title, description, tone = "info", timeout, action, undo }: ToastOptions) {
+function content({ title, description, tone = "info", timeout, action, undo, progress }: ToastOptions) {
   const error = tone === "error";
   return {
     title,
@@ -79,7 +90,7 @@ function content({ title, description, tone = "info", timeout, action, undo }: T
     type: tone,
     timeout: timeout ?? (error ? 0 : action || undo ? ACTION_TIMEOUT : 5000),
     priority: error ? ("high" as const) : ("low" as const),
-    data: action && "kind" in action ? { undo: action.onClick } : { action, undo },
+    data: action && "kind" in action ? { undo: action.onClick, progress } : { action, undo, progress },
   };
 }
 
@@ -145,14 +156,25 @@ function Stack() {
   const shown = toasts.filter((toast) => toast.transitionStatus !== "ending" && !toast.limited);
   const [front] = shown;
   const stack = (front?.height ?? 0) + shown.length * 8;
+  /** Fanned out (hovered or focused): every card at its own height. The notice cards above make way for it (notice.css). */
+  const open = shown.reduce((sum, toast) => sum + (toast.height ?? 0) + 8, 0);
   useLayoutEffect(() => {
     document.documentElement.style.setProperty("--k-toast-stack", `${stack}px`);
-  }, [stack]);
-  useLayoutEffect(() => () => void document.documentElement.style.removeProperty("--k-toast-stack"), []);
+    document.documentElement.style.setProperty("--k-toast-stack-open", `${open}px`);
+  }, [stack, open]);
+  useLayoutEffect(
+    () => () => {
+      for (const name of ["--k-toast-stack", "--k-toast-stack-open"])
+        document.documentElement.style.removeProperty(name);
+    },
+    [],
+  );
   return toasts.map((toast) => {
     const Icon = icons[(toast.type as ToastTone | undefined) ?? "info"] ?? Info;
     const error = toast.type === "error";
-    const { action, undo } = toast.data ?? {};
+    const { action, undo, progress } = toast.data ?? {};
+    // 出错与要留意的提示里，操作是白底细边；浅樱粉底留给做完之后的下一步。
+    const kind = error || toast.type === "alert" ? undefined : "main";
     const runAction =
       (run: () => void, keepOpen = false) =>
       () => {
@@ -164,12 +186,12 @@ function Stack() {
       <Tip label={error ? t("toast.gotIt") : t("toast.dismiss")} side="top">
         <button
           type="button"
-          className="k-toast-close"
+          className="k-notice-close k-toast-close"
           aria-label={error ? t("toast.gotIt") : t("toast.dismissLabel")}
           onClick={() => close(toast.id)}
           data-kubai-trigger
         >
-          <XSmall size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+          {closeIcon}
         </button>
       </Tip>
     );
@@ -177,7 +199,7 @@ function Stack() {
       <Toast.Root
         key={toast.id}
         toast={toast}
-        className="k-toast"
+        className="k-notice k-toast"
         onKeyDown={(event) => {
           if (event.key === "Escape" && !escapeKey(event)) event.preventBaseUIHandler();
         }}
@@ -185,29 +207,33 @@ function Stack() {
         data-front={toast === front || undefined}
       >
         {/* Content clips a taller toast to the frontmost one's height while the stack is collapsed. */}
-        <Toast.Content className="k-toast-content">
-          <span className="k-toast-icon">
+        <Toast.Content className="k-notice-row k-toast-content">
+          <span className="k-notice-icon k-toast-icon">
             <Icon size={16} strokeWidth={1.75} trigger="none" aria-hidden="true" />
           </span>
-          <div className="k-toast-text">
-            <Toast.Title className="k-toast-title" />
-            <Toast.Description className="k-toast-desc" />
+          <div className="k-notice-text k-toast-text">
+            <Toast.Title className="k-notice-title k-toast-title" />
+            <Toast.Description className="k-notice-desc k-toast-desc" />
+            {progress && <Progress {...progress} />}
           </div>
           {action && (
-            <Toast.Action className="k-toast-action" onClick={runAction(action.onClick, action.keepOpen)}>
+            <Toast.Action
+              className={`${noticeActionClass(kind)} k-toast-action`}
+              onClick={runAction(action.onClick, action.keepOpen)}
+            >
               {action.label}
             </Toast.Action>
           )}
           {undo && (
             <Tip label={t("toast.undo")} side="top">
               <Toast.Action
-                className="k-toast-action is-icon"
+                className={`${noticeActionClass(kind)} k-toast-action is-icon`}
                 aria-label={t("toast.undo")}
                 data-kubai-trigger
                 onMouseDown={keepFocusOnUndo}
                 onClick={runAction(undo)}
               >
-                <Undo size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
+                {undoIcon}
               </Toast.Action>
             </Tip>
           )}
@@ -219,19 +245,22 @@ function Stack() {
 }
 
 /**
- * Toast stack (Base UI Toast) replacing the sticky red banners: bottom-right, collapsed behind the newest toast until
+ * The window's one notification corner (design/ui-system/notifications.md): toasts, and above them the lane that
+ * `NoticeCard`s dock in. Toast stack (Base UI Toast) replacing the sticky red banners: bottom-right, collapsed behind the newest toast until
  * hovered or focused, auto-dismissing for confirmations, persistent for real errors. While a dialog is open toast.css moves it
  * to the top centre, clear of the dialog's footer. Mount once around the window's content.
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation("shell");
+  const { provide, lane } = useNoticeLane();
   return (
     <Toast.Provider limit={4}>
-      <Bridge>{children}</Bridge>
+      {provide(<Bridge>{children}</Bridge>)}
       <Toast.Portal>
         <Toast.Viewport className="k-toasts" aria-label={t("toast.label")}>
           <Stack />
         </Toast.Viewport>
+        {lane}
       </Toast.Portal>
     </Toast.Provider>
   );

@@ -1,29 +1,12 @@
-/* Toasts (design system Toast), split out of ui.css; tokens live in src/styles/tokens.css. */
+/* 轻提示怎么叠、怎么展开（design system Toast）。停在哪和长什么样在 notice.css，与通知卡共用一份。 */
 
-/* ---- Toasts ---- */
-/* A frosted card like the Dock (design system Toast). The stack collapses behind the newest toast, each older one
-   peeking 8 px above it a step smaller, and fans out while the stack is hovered or focused (Base UI's --toast-* variables). */
-/* 停在哪（#609）：在图片墙里时右边与右下角那一组对齐、底边在底排浮动件上方（WallFloats 量好写在根元素上，
-   规则见 src/wall/noticeAnchor.ts 与 interaction-flows.md）；不在图片墙时回到窗口右下角。
-   容器不接指针，只有卡片接：空出来的地方不挡下面的界面。
+/* The stack collapses behind the newest toast, each older one peeking 8 px above it a step smaller, and fans out while
+   the stack is hovered or focused (Base UI's --toast-* variables).
    --k-toast-dir 是一摞往哪边叠、往哪边展开：-1 往上（停在下面时），1 往下（让到顶上时）。 */
-/* 详情浮起后先借用墙左边的空位，仍放不下才向右挪。保留窗口两边各 18 px，通知和任务卡一起移动。 */
-:is(.k-toasts, .k-task-cards) {
-  right: 0;
-  bottom: 0;
-  --notice-x: min(var(--k-notice-right, 18px), max(18px, 100vw - 18px - var(--notice-min-w)));
-  transform: translate(calc(0px - var(--notice-x)), calc(0px - var(--notice-y)));
-  transition: transform var(--motion-toast);
-  max-width: min(100vw - 36px, max(var(--notice-min-w), var(--k-notice-max, 100vw)));
-}
 .k-toasts {
-  container: toast-stack / inline-size;
   --k-toast-dir: -1;
-  position: fixed;
   --notice-y: var(--k-notice-bottom, 18px);
   z-index: var(--z-toast);
-  width: var(--notice-max-w);
-  pointer-events: none;
   outline: 0;
 }
 /* 对话框开着时让到窗口顶部居中，不压它底栏的按钮；对话框一开始关就回到原来的位置（副本和正在退场的不算开着）。
@@ -56,15 +39,8 @@ body:has(> [data-base-ui-portal] .k-dialog:not([data-ending-style], .is-k-ghost)
   min-width: min(var(--notice-min-w), 100%);
   width: fit-content;
   max-width: 100%;
-  pointer-events: auto;
   z-index: calc(100 - var(--toast-index));
-  box-sizing: border-box;
   height: var(--height);
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  color: var(--ink);
-  border-radius: var(--r-l);
-  box-shadow: var(--shadow-toast);
   outline: 0;
   user-select: none;
   transform-origin: 50% 100%;
@@ -81,6 +57,10 @@ body:has(> [data-base-ui-portal] .k-dialog:not([data-ending-style], .is-k-ghost)
     transform var(--t-toast) var(--spring),
     translate var(--motion-toast),
     opacity var(--motion-standard);
+}
+/* 上面有通知卡时和它同宽，两边对齐成一列 */
+.k-toasts:has(~ .k-notice-lane .k-notice) .k-toast {
+  min-width: 100%;
 }
 /* Base UI renders newest first. Resolve the folded width in the same layout as the front card. */
 .k-toast[data-front] {
@@ -124,12 +104,7 @@ body:has(> [data-base-ui-portal] .k-dialog:not([data-ending-style], .is-k-ghost)
   outline-offset: var(--focus-offset);
 }
 .k-toast-content {
-  box-sizing: border-box;
   height: 100%;
-  display: flex;
-  align-items: center;
-  gap: var(--notice-gap);
-  padding: var(--notice-pad);
   overflow: hidden;
   border-radius: inherit;
   transition: opacity var(--motion-slide);
@@ -140,153 +115,9 @@ body:has(> [data-base-ui-portal] .k-dialog:not([data-ending-style], .is-k-ghost)
 .k-toast-content[data-expanded] {
   opacity: 1;
 }
-/* the icon sits in a well, like the exact-match slot in the search field; only an error tints it */
-.k-toast-icon {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r-s);
-  background: var(--sunken);
-  box-shadow: var(--notice-icon-inset);
-  color: var(--ink-2);
-}
-.k-toast[data-tone="alert"] .k-toast-icon,
-.k-toast[data-tone="error"] .k-toast-icon {
-  color: var(--danger);
-}
-.k-toast-text {
-  flex: 1;
-  min-width: 0;
-}
-/* 标题折行时两行差不多长，末行不剩一个字 */
-.k-toast-title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 20px;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
-}
-.k-toast-desc {
-  margin: 0;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--ink-2);
-  overflow-wrap: anywhere;
-}
-.k-toast-desc:empty {
-  display: none;
-}
-/* a description in parts (e.g. an import's destination over its counts): one line each; counts sit apart by spacing, not dots */
-.k-toast-line {
-  display: block;
-}
-.k-toast-line.is-warn {
-  color: var(--warn);
-}
-.k-toast-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 12px;
-}
-.k-toast-stats b {
-  color: var(--ink);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-.k-toast-stats .is-danger,
-.k-toast-stats .is-danger b {
-  color: var(--danger);
-}
-.k-toast-action {
-  flex: none;
-  height: var(--h-sm);
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--r-s);
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  transition: background var(--t-fast);
-}
-.k-toast-action:hover {
-  background: color-mix(in srgb, var(--accent) 24%, transparent);
-}
-/* 撤销 is a square icon button the size of the icon well on the left; an invisible 8 px margin around it (out to the
-   card's edge) keeps the target at 44 × 44, no smaller than the text “撤销” / “Undo” button was */
-.k-toast-action.is-icon {
-  position: relative;
-  width: var(--h-sm);
-  padding: 0;
-  display: grid;
-  place-items: center;
-}
-.k-toast-action.is-icon::after {
-  content: "";
-  position: absolute;
-  inset: -8px;
-}
-/* 到了最小宽度，给正文留下约七个字；文字操作与撤销并存时，放不下的操作另起一行。 */
-@container toast-stack (max-width: 220px) {
-  .k-toast-content {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 8px;
-  }
-  .k-toast-text {
-    flex: 1 1 100px;
-  }
-  .k-toast-action:not(.is-icon) {
-    max-width: 100%;
-    height: auto;
-    min-height: var(--h-sm);
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-}
-/* an error's action (重试) is a plain small button: the sakura pill is for undoing a confirmation */
-.k-toast:is([data-tone="error"], [data-tone="alert"]) .k-toast-action {
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-  color: var(--ink);
-}
-.k-toast:is([data-tone="error"], [data-tone="alert"]) .k-toast-action:hover {
-  background: var(--surface-2);
-}
-/* Outside the row so showing the close button cannot rewrap the text (#388). */
+/* 关闭键平时藏着，悬停或聚焦时出现；出错和要留意的一直在。收起叠在后面的几条一律藏起。 */
 .k-toast-close {
-  padding: 0;
-  border: 0;
-  display: grid;
-  place-items: center;
-  transition-property: opacity, background, color;
-  transition-duration: var(--t-fast);
-  position: absolute;
-  top: -6px;
-  left: -6px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--surface);
-  box-shadow:
-    0 0 0 1px var(--line-2),
-    var(--shadow-pop);
-  color: var(--ink-2);
   opacity: 0;
-}
-.k-toast-close:hover {
-  background: var(--surface-2);
-  color: var(--ink);
-}
-/* a 28 × 28 target around the 20 px button */
-.k-toast-close::after {
-  content: "";
-  position: absolute;
-  inset: -4px;
 }
 .k-toast:is(:hover, :focus-within) .k-toast-close {
   opacity: 1;
@@ -297,9 +128,4 @@ body:has(> [data-base-ui-portal] .k-dialog:not([data-ending-style], .is-k-ghost)
 .k-toast:not([data-front], [data-expanded]) .k-toast-close {
   opacity: 0;
   pointer-events: none;
-}
-.k-toast-action:focus-visible,
-.k-toast-close:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
 }

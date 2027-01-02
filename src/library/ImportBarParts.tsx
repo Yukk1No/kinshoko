@@ -8,7 +8,6 @@ import {
   FolderOpen,
   Images,
   Library,
-  XSmall,
 } from "kubai-icons-react/line";
 import type { ImportFolder } from "../bindings/ImportFolder";
 import type { ImportOptions } from "../bindings/ImportOptions";
@@ -23,6 +22,7 @@ import { Disclosure } from "../ui/Disclosure";
 import { ObjectSummary } from "../ui/ObjectSummary";
 import { ScrollArea } from "../ui/ScrollArea";
 import { WarnIcon } from "../ui/WarnIcon";
+import { NoticeCard, NoticeLine, NoticeStats, type NoticeAction } from "../ui/NoticeCard";
 import type { ToastOptions } from "../ui/Toast";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n/instance";
@@ -193,8 +193,8 @@ export function importNotice(
             timeout: stays ? 0 : undefined,
             description: (
               <>
-                {owner && <span className="k-toast-line">{i18n.t("importing:ownerLine", { owner })}</span>}
-                <span className="k-toast-stats">
+                {owner && <NoticeLine>{i18n.t("importing:ownerLine", { owner })}</NoticeLine>}
+                <NoticeStats>
                   {report.privateSummary && <span>{t("private")}</span>}
                   {shown.map(([label, n]) => (
                     <span key={label}>
@@ -206,12 +206,12 @@ export function importNotice(
                       {t("rejected")} <b>{t("amount", { count: counts.rejected.length })}</b>
                     </span>
                   )}
-                </span>
+                </NoticeStats>
                 {warnings.map((warning, index) => (
-                  <span key={index} className="k-toast-line is-warn">
+                  <NoticeLine key={index} tone="warn">
                     <WarnIcon />
                     {warning}
-                  </span>
+                  </NoticeLine>
                 ))}
               </>
             ),
@@ -232,10 +232,10 @@ function RejectedFiles({ items }: { items: ImportReport["items"] }) {
   const list = useId();
   return (
     <>
-      <div className="k-task-stats">
+      <NoticeStats>
         <button
           type="button"
-          className="k-task-toggle is-danger"
+          className="import-files-toggle is-danger"
           aria-expanded={open}
           aria-controls={list}
           onClick={() => setOpen((value) => !value)}
@@ -246,10 +246,10 @@ function RejectedFiles({ items }: { items: ImportReport["items"] }) {
           </span>
           <ChevronRight size={11} aria-hidden="true" trigger="parent" strokeWidth={2} />
         </button>
-      </div>
-      <div id={list} className="k-task-more" hidden={!open}>
+      </NoticeStats>
+      <div id={list} className="import-files" hidden={!open}>
         {open && (
-          <ScrollArea className="k-task-more-area">
+          <ScrollArea className="import-files-area">
             <ul>
               {items.map((item) => (
                 <li key={item.path}>
@@ -305,33 +305,37 @@ export function ImportResultCard({
     !report.folders &&
     (report.privateSummary || counts.imported + counts.merged > 0);
   const Icon = result === "cancelled" ? CircleSlash : result === "noneImported" ? CircleAlert : CircleCheck;
+  const actions: NoticeAction[] = [];
+  if (canUndo) actions.push({ kind: "undo", onClick: () => onUndo(target.libraryId) });
+  if (counts.failed.length > 0)
+    actions.push({
+      label: t("retry"),
+      name: t("retryLabel", { count: counts.failed.length }),
+      disabled: busy,
+      onClick: () =>
+        void begin(
+          counts.failed,
+          false,
+          finished ? optionsByTask.current.get(finished.taskId) : undefined,
+          finished?.destination,
+        ),
+    });
   return (
-    <section className="k-task" aria-label={t("label")}>
-      <div className="k-task-top">
-        <Icon
-          size={16}
-          className={result === "noneImported" ? "k-task-icon is-error" : "k-task-icon"}
-          aria-hidden="true"
-          trigger="none"
-          strokeWidth={1.75}
-        />
-        <b>{t(result)}</b>
-        <button
-          type="button"
-          className="k-icon-btn is-sm"
-          aria-label={t("close")}
-          onClick={onDismissReport}
-          data-kubai-trigger
-        >
-          <XSmall size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
-        </button>
-      </div>
-      {owner && <p className="k-task-sub">{i18n.t("importing:ownerLine", { owner })}</p>}
+    <NoticeCard
+      label={t("label")}
+      icon={<Icon size={16} trigger="none" strokeWidth={1.75} />}
+      tone={result === "noneImported" ? "alert" : result === "cancelled" ? "info" : "success"}
+      title={t(result)}
+      actions={actions}
+      onClose={onDismissReport}
+      closeLabel={t("close")}
+    >
+      {owner && <NoticeLine>{i18n.t("importing:ownerLine", { owner })}</NoticeLine>}
       {taskSwitcher}
       {report.privateSummary ? (
-        <p className="k-task-sub">{t("private")}</p>
+        <NoticeLine>{t("private")}</NoticeLine>
       ) : (
-        <p className="k-task-stats">
+        <NoticeStats>
           <span>
             {t("imported")} <b>{t("amount", { count: counts.imported })}</b>
           </span>
@@ -352,12 +356,12 @@ export function ImportResultCard({
                 </Tip>
               ),
           )}
-        </p>
+        </NoticeStats>
       )}
       {counts.rejected.length > 0 && <RejectedFiles key={finished?.taskId} items={counts.rejected} />}
       {cardNotes}
       {counts.skippedDeleted.length > 0 && (
-        <p className="k-task-sub">
+        <NoticeLine>
           {t("skippedDeleted")}
           <button
             type="button"
@@ -367,46 +371,19 @@ export function ImportResultCard({
           >
             {t("importAnyway")}
           </button>
-        </p>
+        </NoticeLine>
       )}
       {(counts.trashDuplicate || report.trashDuplicates) && (
-        <p className="k-task-sub">
+        <NoticeLine>
           {t("inTrash")}
           {onOpenTrash && (
             <button type="button" className="k-link" onClick={() => onOpenTrash?.(finished?.libraryId ?? libraryId)}>
               {t("openTrash")}
             </button>
           )}
-        </p>
+        </NoticeLine>
       )}
-      {(canUndo || counts.failed.length > 0) && (
-        <div className="k-task-acts">
-          {canUndo && (
-            <button type="button" className="k-btn is-sm is-quiet" onClick={() => onUndo(target.libraryId)}>
-              <span className="k-label">{i18n.t("shell:toast.undo")}</span>
-            </button>
-          )}
-          {counts.failed.length > 0 && (
-            <button
-              type="button"
-              className="k-btn is-sm"
-              aria-label={t("retryLabel", { count: counts.failed.length })}
-              disabled={busy}
-              onClick={() =>
-                void begin(
-                  counts.failed,
-                  false,
-                  finished ? optionsByTask.current.get(finished.taskId) : undefined,
-                  finished?.destination,
-                )
-              }
-            >
-              <span className="k-label">{t("retry")}</span>
-            </button>
-          )}
-        </div>
-      )}
-    </section>
+    </NoticeCard>
   );
 }
 
@@ -476,8 +453,8 @@ export function ImportPlanDialog({
             }
             title={plan.paths.length === 1 ? baseName(plan.paths[0]) : t("paths", { count: plan.paths.length })}
           >
-            <Disclosure label={t("from")} className="k-task-more">
-              <ScrollArea className="k-task-more-area">
+            <Disclosure label={t("from")} className="import-files">
+              <ScrollArea className="import-files-area">
                 <ul>
                   {plan.paths.map((path) => (
                     <li key={path}>

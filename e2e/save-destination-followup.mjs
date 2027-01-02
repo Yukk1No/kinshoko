@@ -195,7 +195,7 @@ try {
   assert(
     await until("visible running card", () =>
       session.exec(
-        "const card=document.evaluate(arguments[0],document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;return !!card&&card.getClientRects().length>0&&[...card.querySelectorAll('.k-task-sub')].some(n=>n.textContent.includes('放到 保存库 B / B 最终目录'));",
+        "const card=document.evaluate(arguments[0],document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;return !!card&&card.getClientRects().length>0&&[...card.querySelectorAll('.k-notice-line')].some(n=>n.textContent.includes('放到 保存库 B / B 最终目录'));",
         [runningCard],
       ),
     ),

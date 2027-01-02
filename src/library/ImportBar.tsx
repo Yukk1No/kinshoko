@@ -1,12 +1,11 @@
 import { SealedImportPreview } from "./SealedImportPreview";
 import type { SaveDestination } from "../bindings/SaveDestination";
 import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { formatNumber, percentOf } from "../i18n/format";
+import { formatNumber } from "../i18n/format";
 import { useToast } from "../ui/Toast";
 import { FileDragTracker } from "./fileDrag";
-import { ScrollArea } from "../ui/ScrollArea";
+import { NoticeCard, NoticeLine } from "../ui/NoticeCard";
 import { Download } from "kubai-icons-react/line";
 import { SealLock } from "../ui/SealLock";
 import type { ImportFolder } from "../bindings/ImportFolder";
@@ -362,8 +361,6 @@ export function ImportBar({
       : running?.libraryName
         ? importOwner({ libraryName: running.libraryName, folderName: running.folderName })
         : null);
-  // 扫描阶段总数还是 0，进度条停在 0；数到的比总数多时也不超过 100%。
-  const percent = percentOf(done, total);
   const sealed = report?.sealedDuplicates && finished;
 
   const { undo, unavailable } = useImportUndo(onDismissReport);
@@ -397,47 +394,34 @@ export function ImportBar({
         />
       ))}
       {running && !minimized && (
-        <section className="k-task" aria-label={t("progress.label")}>
-          <div className="k-task-top">
-            <Download size={16} className="k-task-icon" aria-hidden="true" trigger="none" strokeWidth={1.75} />
-            <b>{t("progress.title")}</b>
-            <span className="k-task-count tabular">
-              {formatNumber(done)} / {formatNumber(total)}
-            </span>
-          </div>
-          {owner && <p className="k-task-sub">{t("ownerLine", { owner })}</p>}
-          {taskSwitcher}
-          <progress
-            className="k-task-progress"
-            max={Math.max(total, 1)}
-            value={Math.min(done, Math.max(total, 1))}
-            aria-label={t("progress.label")}
-            aria-valuemin={0}
-            aria-valuemax={total}
-            aria-valuenow={Math.min(done, total)}
-            style={{ ["--p" as string]: `${percent}%` }}
-          />
-          {cardNotes}
-          <div className="k-task-acts">
-            <button
-              type="button"
-              className="k-btn is-sm"
-              aria-label={t("progress.cancelLabel")}
-              disabled={!running.taskId || running.finalizing}
-              onClick={() =>
+        <NoticeCard
+          label={t("progress.label")}
+          icon={<Download size={16} trigger="none" strokeWidth={1.75} />}
+          title={t("progress.title")}
+          meta={`${formatNumber(done)} / ${formatNumber(total)}`}
+          progress={{ label: t("progress.label"), value: done, max: total }}
+          actions={[
+            {
+              kind: "quiet",
+              label: t("progress.background"),
+              onClick: () => setBackground(running.taskId ?? ""),
+            },
+            {
+              label: t("progress.cancel"),
+              name: t("progress.cancelLabel"),
+              disabled: !running.taskId || running.finalizing,
+              onClick: () =>
                 running.taskId &&
                 cancelImport(running.libraryId ?? libraryId, running.taskId).catch(
                   (e) => latest.current && toast.error(t("failed.cancel", { error: errorText(e) })),
-                )
-              }
-            >
-              <span className="k-label">{t("progress.cancel")}</span>
-            </button>
-            <button type="button" className="k-btn is-sm is-quiet" onClick={() => setBackground(running.taskId ?? "")}>
-              <span className="k-label">{t("progress.background")}</span>
-            </button>
-          </div>
-        </section>
+                ),
+            },
+          ]}
+        >
+          {owner && <NoticeLine>{t("ownerLine", { owner })}</NoticeLine>}
+          {taskSwitcher}
+          {cardNotes}
+        </NoticeCard>
       )}
       {report && receiptOpen && (
         <ImportResultCard
@@ -473,32 +457,26 @@ export function ImportBar({
         />
       )}
       {sealed && receiptOpen && (
-        <section className="k-task is-row sealed-import-prompt" aria-label={t("sealed.label")}>
-          {/* #78 规定的原文：不点名内容类别，不给数量。 */}
-          <SealLock size={10} />
-          <span className="k-grow">{t("sealed.prompt")}</span>
-          <button
-            type="button"
-            className="k-btn is-sm"
-            aria-label={t("sealed.expandLabel")}
-            onClick={() => setPreview({ taskId: sealed.taskId, contextKey })}
-          >
-            <span className="k-label">{t("sealed.expand")}</span>
-          </button>
-        </section>
+        // #78 规定的原文：不点名内容类别，不给数量。
+        <NoticeCard
+          label={t("sealed.label")}
+          icon={<SealLock size={10} />}
+          title={t("sealed.prompt")}
+          actions={[
+            {
+              label: t("sealed.expand"),
+              name: t("sealed.expandLabel"),
+              onClick: () => setPreview({ taskId: sealed.taskId, contextKey }),
+            },
+          ]}
+        />
       )}
     </>
   );
 
   return (
     <div className="import-bar">
-      {/* 右下角的进度与结果卡片挂在 body 上。 */}
-      {createPortal(
-        <ScrollArea lane="menu" className="k-task-cards">
-          <div className="k-task-cards-list">{cards}</div>
-        </ScrollArea>,
-        document.body,
-      )}
+      {cards}
       <ImportPlanDialog
         plan={plan}
         setPlan={setPlan}

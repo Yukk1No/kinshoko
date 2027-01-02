@@ -23,6 +23,7 @@ const EXPECTED: Record<string, string> = {
   "./ui/spinner.css": "ui",
   "./ui/ui-dock.css": "ui",
   "./ui/menu.css": "ui",
+  "./ui/notice.css": "ui",
   "./ui/toast.css": "ui",
   "./ui/fields.css": "ui",
   "./ui/row.css": "ui",

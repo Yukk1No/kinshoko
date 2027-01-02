@@ -174,7 +174,7 @@ try {
   await click("开始导入");
   await until("导入完成", () =>
     exec(
-      "return [...document.querySelectorAll('.k-toast')].some(t=>t.querySelector('.k-toast-title')?.textContent==='导入完成'&&t.querySelector('.k-toast-stats')?.textContent.includes('新增 43'));",
+      "return [...document.querySelectorAll('.k-toast')].some(t=>t.querySelector('.k-toast-title')?.textContent==='导入完成'&&t.querySelector('.k-notice-stats')?.textContent.includes('新增 43'));",
     ),
   );
   check(true, "导入 43 张测试参考图，未下载打标模型");

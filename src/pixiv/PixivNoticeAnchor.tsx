@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { useTaggingFeedback } from "../tagging/TaggingFeedbackProvider";
 import { noticeAnchor, rowTopOf } from "../wall/noticeAnchor";
-import { claimNotice, releaseNotice, writeNotice } from "../wall/WallFloats";
+import { claimNotice, releaseNotice, writeNotice } from "../ui/noticeDock";
 import { usePixivInspectorContext } from "./PixivInspector";
 
 /** 右下角那一组（图片大小浮岛与打标圆钮）与单独升起或单独放的打标圆钮；让开时（`data-away`）不算。 */

@@ -22,6 +22,7 @@
 @import "./ui/spinner.css" layer(ui);
 @import "./ui/ui-dock.css" layer(ui);
 @import "./ui/menu.css" layer(ui);
+@import "./ui/notice.css" layer(ui);
 @import "./ui/toast.css" layer(ui);
 @import "./ui/fields.css" layer(ui);
 @import "./ui/row.css" layer(ui);

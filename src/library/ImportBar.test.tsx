@@ -99,7 +99,7 @@ describe("导入栏：Eagle 迁入后的标签外部对应", () => {
     const plan = await screen.findByRole("dialog", { name: "从 Eagle 导入" });
     const summary = within(plan).getByText("来自").closest("summary")!;
     const details = summary.closest("details")!;
-    expect(details.className).toBe("k-more k-task-more");
+    expect(details.className).toBe("k-more import-files");
     expect(summary.querySelector("svg.kubai-icon-chevron-right")).toBeTruthy();
     expect(details.open).toBe(false);
     fireEvent.click(summary);
@@ -428,7 +428,7 @@ describe("导入对话框与右下角卡片（#98）", () => {
     expect(screen.getByText(title)).toBeTruthy();
     const card = await openReceipt();
     expect(within(card).getByText(title)).toBeTruthy();
-    expect(card.querySelector(".k-task-icon.is-error")).toBeNull();
+    expect(card.dataset.tone).not.toBe("alert");
     expect(within(card).queryByRole("button", { name: "撤销" })).toBeNull();
   });
 
@@ -448,7 +448,7 @@ describe("导入对话框与右下角卡片（#98）", () => {
     const receipt = await openReceipt();
     const card = within(receipt);
     expect(card.getByText("未导入图片")).toBeTruthy();
-    expect(receipt.querySelector(".k-task-icon.is-error")).toBeTruthy();
+    expect(receipt.dataset.tone).toBe("alert");
     expect(card.queryByText("导入完成")).toBeNull();
     fireEvent.click(card.getByRole("button", { name: "未导入 1 张" }));
     expect(card.getByText("bad.png").closest("li")?.textContent).toBe("bad.png读取失败：被占用");

@@ -30,6 +30,7 @@ import { i18n } from "../i18n/instance";
 import { formatBytes, percentOf } from "../i18n/format";
 import { useTranslation } from "react-i18next";
 import { useToast } from "../ui/Toast";
+import { Progress } from "../ui/Progress";
 
 const t = i18n.getFixedT(null, "tagging", "settings");
 const deviceName = (device: Device) => i18n.t(`tagging:device.${device}`);
@@ -333,7 +334,7 @@ function TaggingStatusRow({
           {pause}
           {button(t("cancelDownload"), taggingCancelDownload)}
         </>,
-        <progress className="k-task-progress" max={100} value={done} aria-label={t("progress")} aria-valuenow={done} />,
+        <Progress label={t("progress")} max={100} value={done} />,
       );
     }
     case "noDevice":

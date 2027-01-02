@@ -3,6 +3,7 @@ import type { UnregisteredRestore } from "../bindings/UnregisteredRestore";
 import { i18n } from "../i18n/instance";
 import { retryRestoreRegistration } from "../ipc";
 import { describeCommandError, errorText } from "../ipc/commandError";
+import { NoticeLine } from "../ui/NoticeCard";
 import { useToast, type ToastApi } from "../ui/Toast";
 
 type Libraries = UnregisteredRestore["libraries"];
@@ -16,8 +17,8 @@ const names = (libraries: Libraries) => libraries.map((l) => l.name).join(i18n.t
 /** 提示里标题只说结果；下面一行是哪几个图库，再一行是原因，各占一行，不挤在标题里折行。 */
 export const waitingLines = (libraries: Libraries, reason: string) => (
   <>
-    <span className="k-toast-line">{names(libraries)}</span>
-    <span className="k-toast-line is-warn">{reason}</span>
+    <NoticeLine>{names(libraries)}</NoticeLine>
+    <NoticeLine tone="warn">{reason}</NoticeLine>
   </>
 );
 

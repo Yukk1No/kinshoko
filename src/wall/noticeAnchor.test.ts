@@ -8,7 +8,8 @@ import { ToastProvider } from "../ui/Toast";
 import { cssRule } from "../ui/cssRule";
 import { noticeAnchor } from "./noticeAnchor";
 import floatsCss from "./wall-floats.css?raw";
-import { badgePlacement, claimNotice, noticeOwner, releaseNotice, useNoticeAnchor, writeNotice } from "./WallFloats";
+import { claimNotice, noticeOwner, releaseNotice, writeNotice } from "../ui/noticeDock";
+import { badgePlacement, useNoticeAnchor } from "./WallFloats";
 
 describe("通知跟着图片墙停靠（#609）", () => {
   const viewport = { width: 1600, height: 900 };

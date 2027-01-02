@@ -64,7 +64,9 @@
 | 几个固定短值里选一个 | `Select`（`src/ui/Select.tsx`） |
 | 打字查找再选（标签、作者） | `Combobox`（`src/ui/Combobox.tsx`） |
 | 选项要写成一句话或说明后果的单选 | `ChoiceGroup`（`src/ui/ChoiceGroup.tsx`，见 [radio.md](radio.md)“带说明的单选”）。原生单选只在它里面画，`src/ui/popupWizard.guard.test.ts` 只长期登记这一处 |
-| 轻提示 | `Toast` |
+| 做完、没做成、等画师处理的一句话 | 轻提示：`useToast`、`usePersistentToast`（见 [notifications.md](notifications.md)） |
+| 右下角的任务进度、要回答的问题、要细看的结果 | `NoticeCard`（同上） |
+| 进度条 | `Progress` |
 | 图标提示 | `Tooltip` |
 | 标签分组、详情面板的标签（出处浮层） | `Popover` |
 | 详情面板的添加标签 | `Combobox` |
@@ -318,13 +320,10 @@
 - 列表宽度够，图库照旧是写着“收进”的按钮，未订阅的照写“未订阅”，按钮保留文字“订阅”。
 - 多选描边写在卡片根元素的 `data-selected` 上，与浮纸投影分层叠加，不破坏圆角裁切。
 
-## 轻提示
+## 轻提示与通知卡
 
-- 可撤销，自动消失。不用常驻红字横幅。
+- 右下角的通知都用 `useToast`、`usePersistentToast` 或 `NoticeCard`，业务里不写固定定位，也不另画卡片。用哪一种、长什么样、几条一起时怎么排，见 [notifications.md](notifications.md)。
 - 一次性的结果与出错都走轻提示（导入结束、导入出错、备份没有完成），不另画卡片或横幅。
-- 有事等画师处理的常驻提示也走轻提示（`usePersistentToast`）：不自动消失，关掉后设置里还有入口。
-- 导入进度与导入前要回答的问题是右下角的任务卡，停在轻提示上方。
-- 对话框打开时轻提示让到窗口顶部居中，见 [interaction-flows.md](interaction-flows.md#通知)。
 
 ## 图标提示
 

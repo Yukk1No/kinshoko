@@ -20,6 +20,54 @@
   color: var(--accent-strong);
 }
 
+/* 没进来的文件与原因、这次选中的来源：点开才列。列表在滚动区里（src/ui/ScrollArea.tsx），右边留 16，字不落在滑块的命中区下。 */
+.import-files {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.import-files-area {
+  margin-top: 4px;
+}
+.import-files ul {
+  margin: 0;
+  padding: 0 16px;
+  max-height: 120px;
+  overflow: auto;
+}
+.import-files .import-report-reason {
+  margin-left: 6px;
+  color: var(--danger);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.import-files-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--danger);
+  font: inherit;
+  cursor: pointer;
+}
+.import-files-toggle:hover {
+  background: var(--surface-2);
+}
+.import-files-toggle:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+.import-files-toggle svg {
+  transition: transform var(--t);
+}
+.import-files-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
 /* 标签的外部对应（EagleTagStep）：三份列表各是正文里的一组；行间一道从文字起点开始的淡线，原因在名称下一行。
    正文整段会滚，列表不再自己限高。 */
 .eagle-tag-step ul {
@@ -138,13 +186,6 @@
   width: 100%;
   max-height: 58vh;
   object-fit: contain;
-}
-
-.sealed-import-prompt {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
 }
 
 /* 导入按钮与它的任务回执浮层。 */

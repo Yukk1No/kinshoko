@@ -1,72 +1,76 @@
 import tokens from "../styles/tokens.css?raw";
 import { describe, expect, it } from "vitest";
 import css from "./toast.css?raw";
-import dialogsCss from "./dialogsCss";
+import noticeCss from "./notice.css?raw";
 import { cssRule } from "./cssRule";
 
 /** 有对话框开着：正在退场的和留下缩回按钮的副本（src/ui/dialogOrigin.ts）不算。真实结构对不对得上见 Toast.test.tsx。 */
 const DIALOG_OPEN = "body:has(> [data-base-ui-portal] .k-dialog:not([data-ending-style], .is-k-ghost))";
 
 const rule = (selector: string) => cssRule(css, selector);
+/** 轻提示与通知卡共用的外观和停靠。 */
+const shared = (selector: string) => cssRule(noticeCss, selector);
+const DOCK = ":is(.k-toasts, .k-notice-lane.k-scroll)";
 
 // 设计系统 v3（Toast）：右下角的磨砂卡片，与 Dock 同一种材质；图标放在凹槽里，语气只落在出错的图标颜色上，文字始终是 ink / ink-2。
 // 几条提示收起叠在最新一条后面，悬停或聚焦时展开。
 describe("轻提示是磨砂卡片（设计系统 v3）", () => {
   const toast = rule(".k-toast");
 
-  it("所有轻提示共用宽度范围，与任务卡共用上限、内边距和间距", () => {
+  it("轻提示与通知卡共用宽度范围、内边距和间距", () => {
     expect(cssRule(tokens.replace(/\/\*[\s\S]*?\*\//g, ""), ":root")).toMatchObject({
       "--notice-min-w": "220px",
       "--notice-max-w": "340px",
       "--notice-pad": "8px",
       "--notice-gap": "12px",
     });
-    expect(rule(".k-toasts").width).toBe("var(--notice-max-w)");
-    expect(cssRule(dialogsCss, ".k-task-cards").width).toBe("var(--notice-max-w)");
+    expect(shared(DOCK).width).toBe("var(--notice-max-w)");
     expect(toast).toMatchObject({
       "min-width": "min(var(--notice-min-w), 100%)",
       width: "fit-content",
       "max-width": "100%",
     });
-    expect(rule(".k-toast-content")).toMatchObject({ padding: "var(--notice-pad)", gap: "var(--notice-gap)" });
-    expect(cssRule(dialogsCss, ".k-task").padding).toBe("var(--notice-pad)");
-    for (const selector of [".k-task.is-row", ".k-task-top"])
-      expect(cssRule(dialogsCss, selector).gap).toBe("var(--notice-gap)");
+    expect(shared(".k-notice-row")).toMatchObject({ padding: "var(--notice-pad)", gap: "var(--notice-gap)" });
+  });
+
+  it("有通知卡在上面时，轻提示与它同宽", () => {
+    expect(rule(".k-toasts:has(~ .k-notice-lane .k-notice) .k-toast")["min-width"]).toBe("100%");
   });
 
   it("浮动详情只留下窄缝时按通知可用宽度折行，撤销仍有完整命中区", () => {
-    expect(rule(".k-toasts").container).toBe("toast-stack / inline-size");
-    const compact = css.split("@container toast-stack (max-width: 220px) {")[1] ?? "";
-    expect(cssRule(compact, ".k-toast-content")["flex-wrap"]).toBe("wrap");
-    expect(cssRule(compact, ".k-toast-text").flex).toBe("1 1 100px");
-    expect(rule(".k-toast-action").flex).toBe("none");
-    expect(rule(".k-toast-action.is-icon").width).toBe("var(--h-sm)");
-    expect(rule(".k-toast-action.is-icon::after").inset).toBe("-8px");
+    expect(shared(DOCK).container).toBe("notice / inline-size");
+    const compact = noticeCss.split("@container notice (max-width: 220px) {")[1] ?? "";
+    expect(cssRule(compact, ".k-notice-row")["flex-wrap"]).toBe("wrap");
+    expect(cssRule(compact, ".k-notice-text").flex).toBe("1 1 100px");
+    expect(shared(".k-notice-action").flex).toBe("none");
+    expect(shared(".k-notice-action.is-icon").width).toBe("var(--h-sm)");
+    expect(shared(".k-notice-action.is-icon::after").inset).toBe("-8px");
   });
 
   it("关闭按钮在左上角，不占行内空间，悬停或聚焦时不挤窄文字（#388）", () => {
-    expect(rule(".k-toast-close")).toMatchObject({
+    expect(shared(".k-notice-close")).toMatchObject({
       position: "absolute",
       top: "-6px",
       left: "-6px",
       width: "20px",
       height: "20px",
       "border-radius": "50%",
-      opacity: "0",
     });
-    expect(rule(".k-toast-close::after").inset).toBe("-4px");
+    expect(rule(".k-toast-close").opacity).toBe("0");
+    expect(shared(".k-notice-close::after").inset).toBe("-4px");
     expect(rule(".k-toast:is(:hover, :focus-within) .k-toast-close")).toEqual({ opacity: "1" });
   });
 
   const failure = '.k-toast:is([data-tone="error"], [data-tone="alert"])';
 
-  it("error 和 alert 的操作都用白底细边，悬停时换底色", () => {
-    expect(rule(`${failure} .k-toast-action`)).toMatchObject({
+  it("操作默认是白底细边，悬停时换底色；顺手的下一步用浅樱粉底", () => {
+    expect(shared(".k-notice-action")).toMatchObject({
       background: "var(--surface)",
       "box-shadow": "inset 0 0 0 1px var(--line-2)",
       color: "var(--ink)",
     });
-    expect(rule(`${failure} .k-toast-action:hover`).background).toBe("var(--surface-2)");
+    expect(shared(".k-notice-action:hover:not(:disabled)").background).toBe("var(--surface-2)");
+    expect(shared(".k-notice-action.is-main").background).toBe("var(--accent-soft)");
   });
 
   it("error 和 alert 常显关闭按钮，叠在后面的提示收起时例外", () => {
@@ -77,22 +81,26 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
     expect(css.indexOf(behind)).toBeGreaterThan(css.indexOf(error));
   });
 
-  it("和导入任务卡同一处停靠，按图片墙量出的位置；底排浮动件不靠 body:has 写死让位（#388、#609）", () => {
-    const shared = rule(":is(.k-toasts, .k-task-cards)");
-    expect(shared["--notice-x"]).toBe(
-      "min(var(--k-notice-right, 18px), max(18px, 100vw - 18px - var(--notice-min-w)))",
-    );
-    expect(shared["max-width"]).toBe("min(100vw - 36px, max(var(--notice-min-w), var(--k-notice-max, 100vw)))");
-    for (const stack of [rule(".k-toasts"), cssRule(dialogsCss, ".k-task-cards")]) {
-      expect(stack.right).toBeUndefined();
-      expect(stack["max-width"]).toBeUndefined();
+  it("轻提示与通知卡停在同一处，按图片墙量出的位置；底排浮动件不靠 body:has 写死让位（#388、#609）", () => {
+    const dock = shared(DOCK);
+    expect(dock["--notice-x"]).toBe("min(var(--k-notice-right, 18px), max(18px, 100vw - 18px - var(--notice-min-w)))");
+    expect(dock["max-width"]).toBe("min(100vw - 36px, max(var(--notice-min-w), var(--k-notice-max, 100vw)))");
+    for (const lane of [rule(".k-toasts"), shared(".k-notice-lane")]) {
+      expect(lane.right).toBeUndefined();
+      expect(lane["max-width"]).toBeUndefined();
     }
     expect(rule(".k-toasts")["--notice-y"]).toBe("var(--k-notice-bottom, 18px)");
-    expect(cssRule(dialogsCss, ".k-task-cards")["--notice-y"]).toBe(
+    expect(css + noticeCss).not.toContain("body:has(.selbar-float)");
+    expect(css + noticeCss).not.toContain("body:has(.viewer-dock)");
+  });
+
+  it("通知卡排在轻提示上面：收起时让出一摞，展开时让出整列，不互相盖住", () => {
+    expect(shared(".k-notice-lane")["--notice-y"]).toBe(
       "calc(var(--k-notice-bottom, 18px) + var(--k-toast-stack, 0px))",
     );
-    expect(css + dialogsCss).not.toContain("body:has(.selbar-float)");
-    expect(css + dialogsCss).not.toContain("body:has(.viewer-dock)");
+    expect(shared(".k-toasts[data-expanded] ~ .k-notice-lane")["--notice-y"]).toBe(
+      "calc(var(--k-notice-bottom, 18px) + var(--k-toast-stack-open, 0px))",
+    );
   });
 
   it("对话框开着时让到窗口顶部居中，一摞改往下叠；平时的一摞仍往上叠", () => {
@@ -109,7 +117,7 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
     expect(toast.transform).toContain("var(--k-toast-dir)");
     expect(rule(".k-toast[data-starting-style]").transform).toContain("var(--k-toast-dir)");
     // 容器与卡片用同一档时长和曲线，整张卡片连着移过去。
-    const dock = rule(":is(.k-toasts, .k-task-cards)");
+    const dock = shared(DOCK);
     expect(dock).toMatchObject({
       right: "0",
       bottom: "0",
@@ -122,25 +130,24 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
     expect(toast.transition).toContain("translate var(--motion-toast)");
   });
 
-  it("导入任务卡和轻提示同一套外观：磨砂底、圆角、阴影、图标凹槽与标题字号（#388）", () => {
-    const task = cssRule(dialogsCss, ".k-task");
+  it("外观只有 notice.css 一份：磨砂底、圆角、阴影都不在 toast.css 里另写（#388）", () => {
+    expect(shared(".k-notice")).toMatchObject({
+      background: "var(--glass-bg)",
+      "backdrop-filter": "var(--glass-blur)",
+      "box-shadow": "var(--shadow-toast)",
+    });
     for (const key of ["background", "backdrop-filter", "border-radius", "box-shadow"])
-      expect(task[key]).toBe(toast[key]);
-    const icon = cssRule(dialogsCss, ".k-task-icon"),
-      toastIcon = rule(".k-toast-icon");
-    for (const key of ["background", "box-shadow", "border-radius", "color"]) expect(icon[key]).toBe(toastIcon[key]);
-    expect(cssRule(dialogsCss, ".k-task-top b")["font-size"]).toBe(rule(".k-toast-title")["font-size"]);
-    expect(cssRule(dialogsCss, ".k-task-top b")["font-weight"]).toBe(rule(".k-toast-title")["font-weight"]);
+      expect(toast[key]).toBeUndefined();
   });
 
   it("容器不接指针，只有看得见的卡片接：空处与藏起来的几条不挡下面的菜单", () => {
-    expect(rule(".k-toasts")["pointer-events"]).toBe("none");
-    expect(toast["pointer-events"]).toBe("auto");
+    expect(shared(DOCK)["pointer-events"]).toBe("none");
+    expect(shared(".k-notice")["pointer-events"]).toBe("auto");
     expect(rule(".k-toast[data-limited]")).toEqual({ opacity: "0", "pointer-events": "none" });
   });
 
   it("不写死颜色", () => {
-    const block = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const block = (css + noticeCss).replace(/\/\*[\s\S]*?\*\//g, "");
     expect(block).not.toMatch(/#[0-9a-f]{3,8}|rgba?\(/i);
   });
 });

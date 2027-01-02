@@ -29,7 +29,7 @@
 | `--r-xs` | 4 | 最内层的小块 |
 | `--r-s` | 8 | 菜单项、分段项、开关 |
 | `--r` | 12 | 主窗口的输入框、按钮、面板、浮层 |
-| `--r-l` | 16 | 轻提示、任务卡 |
+| `--r-l` | 16 | 轻提示、通知卡 |
 | `--r-xl` | 20 | dock 与它的托盘、拖入提示 |
 | `--r-2xl` | 32 | 对话框 |
 | `--r-pill` | 999 | 胶囊、圆形 |
@@ -99,20 +99,18 @@
 
 组间是组内的 2 倍，由对话框外壳给（`src/ui/ui-dock.css`），各对话框不再自己写竖排间距。规则见 [layout-rules.md](layout-rules.md)。
 
-## 右下角浮卡（轻提示与任务卡）
+## 右下角通知
 
 | 令牌 | px | 用途 |
 | --- | ---: | --- |
 | `--notice-min-w` | 220 | 轻提示最小宽度，接近图片大小滑条浮岛 |
-| `--notice-max-w` | 340 | 轻提示与任务卡的最大宽度 |
-| `--notice-pad` | 8 | 浮卡内边距 |
+| `--notice-max-w` | 340 | 轻提示的最大宽度，通知卡的宽度 |
+| `--notice-pad` | 8 | 通知内边距 |
 | `--notice-gap` | 12 | 行首图标、文字与行末操作之间的间距 |
 
 行首图标的底是一个浅槽：`--sunken` 底加 `--notice-icon-inset`（见 [tokens.md](tokens.md)“字段”）。
 
-所有轻提示都按内容在 `--notice-min-w` 到 `--notice-max-w` 之间伸缩，可用空间更窄时随容器收窄。出错、没有操作、带撤销图标或带查看、打开、重试、安装等文字按钮的提示都用这套尺寸。行末操作离右边和图标槽离左边都是 `--notice-pad`。
-
-关闭 × 在左上角，不占行内空间。出错时常显，其余在悬停或聚焦时出现。收起叠放时，后面各条的 × 一律隐藏。
+轻提示按内容在 `--notice-min-w` 到 `--notice-max-w` 之间伸缩，与通知卡同时在时拉到一样宽；通知卡总是最大宽度。可用空间更窄时随容器收窄。行末操作离右边和图标槽离左边都是 `--notice-pad`。用哪一种、怎么排见 [notifications.md](notifications.md)。
 
 ## 层级
 
@@ -123,8 +121,8 @@
 | 窄窗口浮出的详情面板 | 30 | `--z-pane-float` | `.inspector[data-float]`（`src/shell/inspector.css`） |
 | 窄窗口顶栏下的临时侧栏 | 31 | `--z-sidebar-float` | `.sidebar-slot[data-float]`（`src/shell/sidebar.css`） |
 | 界面特效层 | 38 | `--z-fx` | `.fx-layer`（`src/shell/seal-fx.css`） |
-| 任务卡 | 50 | `--z-task` | `.k-task-cards`（`src/ui/dialogs-tasks.css`） |
-| 拖入提示 | 80 | `--z-drop` | `.k-drop-hint`（同上） |
+| 通知卡 | 50 | `--z-task` | `.k-notice-lane`（`src/ui/notice.css`） |
+| 拖入提示 | 80 | `--z-drop` | `.k-drop-hint`（`src/ui/dialogs-tasks.css`） |
 | 对话框与它的遮罩 | 91 | `--z-dialog` | `.k-backdrop`、`.k-dialog`（`src/ui/ui-dock.css`）。两者同层，按打开的先后叠放，后开的遮罩因此盖住先开的对话框 |
 | 轻提示 | 93（每条 `100 − 序号` 叠在容器内） | `--z-toast` | `.k-toasts`（`src/ui/toast.css`） |
 | 浮层（菜单、下拉、选择浮层、气泡、悬停提示） | 95 | `--z-popup` | `.k-positioner`（`src/ui/ui.css`） |
@@ -143,7 +141,7 @@
 
 一种配方：底色 `--glass-bg`（`--surface` 的 86%），模糊 `--glass-blur`（`blur(18px) saturate(1.2)`）。
 
-用它的：dock、dock 托盘、图片大小浮岛、订阅页顶行的玻璃岛、打标进度、轻提示、任务卡。顶行玻璃岛贴着窗沿常驻，投影用比 `--shadow-pop` 轻一档的 `--island-lift`。钉图上的墨色提示条（`src/desktop/capture.css`）只用模糊，底色仍是墨色。
+用它的：dock、dock 托盘、图片大小浮岛、订阅页顶行的玻璃岛、打标进度、轻提示、通知卡。顶行玻璃岛贴着窗沿常驻，投影用比 `--shadow-pop` 轻一档的 `--island-lift`。钉图上的墨色提示条（`src/desktop/capture.css`）只用模糊，底色仍是墨色。
 
 菜单、下拉、可搜索下拉与气泡统一用 `.k-popup`：12 圆角、6 内边距、1 px `--pop-edge` 描边、`--paper-0` 底（`--surface` 的别名）、`--shadow-float` 双层投影，模糊取 `--popup-blur`（`blur(18px) saturate(135%)`）。这一外形与半透明浮动面板分开。
 
@@ -215,7 +213,8 @@
 | 分段控件 | 主窗口里普通的 `Segmented`（`.k-seg`）；纸面上纸感的 `SegmentedControl`、`Segmented` 加 `paper`（`.k-seg.is-paper`） | `src/ui/ui.css`、`src/ui/paper-controls.css` |
 | 开关 | `Switch`（`.k-switch`） | `src/ui/` |
 | 悬停提示 | `Tip`（`.k-tip`）与 Dock（`.k-dock-tip`）共用纸面、墨字、6 / 10 内边距 | `src/ui/ui-dock.css` |
-| 轻提示 | `Toast`（`.k-toast`） | `src/ui/toast.css` |
+| 右下角通知 | `useToast`、`NoticeCard`，见 [notifications.md](notifications.md) | `src/ui/notice.css`、`src/ui/toast.css` |
+| 进度条 | `Progress`（`.k-progress`） | `src/ui/ui.css` |
 | 对话框 | `.k-dialog`、`DialogHeight` | `src/ui/ui-dock.css` |
 | 设置行 | `SettingsList`（`.k-set-row`），宽度与对齐见 [layout-rules.md](layout-rules.md)“设置行” | `src/settings/settings.css` |
 | 折叠的少用内容（“详情”“进阶选项”） | `Disclosure`（`.k-more`）：原生 `details`，不用浏览器的三角；行首 12 px `ChevronRight`、`--ink-3`，展开时用 `--t` 转 90 度，开关最小高 24（`--h-xs`），展开的说明文字与开关的文字左对齐，字段与箭头左对齐 | `src/ui/Disclosure.tsx`、`src/settings/settings.css` |
