@@ -1,3 +1,4 @@
+import type { GuideStep } from "../bindings/GuideStep";
 import type { GuideAction } from "../bindings/GuideAction";
 import type { GuideView } from "../bindings/GuideView";
 import type { SettingChange } from "../bindings/SettingChange";
@@ -25,6 +26,8 @@ export function updateGuide(action: GuideAction) {
 export function confirmGuideSetting(
   settings: ShellSettings,
   change: Extract<SettingChange, { kind: "autostart" | "closeToTray" }>,
+  step: GuideStep,
 ) {
+  if (step !== "stay") return Promise.resolve(false);
   return settings.submit(change);
 }

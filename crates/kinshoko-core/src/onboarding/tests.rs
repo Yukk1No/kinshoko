@@ -2,23 +2,16 @@ use super::*;
 use GuideStep::*;
 
 #[test]
-fn first_launch_and_upgrade() {
+fn first_launch_starts_with_pictures() {
     let state = GuideState::default();
-    assert_eq!(state.next_step(), Some(AddFirstLibrary));
+    assert_eq!(state.next_step(), Some(Add));
     assert_eq!(state.completed_count(), 0);
-    let upgraded = state.with_existing_library();
-    assert_eq!(upgraded.status(AddFirstLibrary), StepStatus::Skipped);
-    assert_eq!(upgraded.next_step(), Some(BrowseOrFilterImages));
-    assert_eq!(upgraded.completed_count(), 0);
 }
 
 #[test]
 fn completion_wins_and_reopening_resumes() {
-    let state = GuideState::default()
-        .skip(AddFirstLibrary)
-        .complete(AddFirstLibrary);
-    assert_eq!(state.clone().complete(AddFirstLibrary), state);
-    assert_eq!(state.clone().with_existing_library(), state);
+    let state = GuideState::default().skip(Add).complete(Add);
+    assert_eq!(state.clone().complete(Add), state);
     assert_eq!(state.completed_count(), 1);
     let hidden = state.clone().dismiss();
     assert_eq!(hidden.next_step(), None);
@@ -35,15 +28,15 @@ fn legacy_and_future_progress_survives_updates() {
     let mut json = serde_json::json!({
         "guide_version": 4,
         "steps": {
-            "AddFirstLibrary": "Completed",
+            "add": "Completed",
             "FutureStep": {"x": 42},
-            "PinReferenceImage": "Deferred"
+            "pin": "Deferred"
         },
         "extra": [1, 2]
     });
     let state: GuideState = serde_json::from_value(json.clone()).unwrap();
     assert_eq!(state.completed_count(), 1);
-    assert_eq!(state.status(PinReferenceImage), StepStatus::Pending);
+    assert_eq!(state.status(Pin), StepStatus::Pending);
     json["dismissed"] = true.into();
     assert_eq!(serde_json::to_value(state.dismiss()).unwrap(), json);
 }
@@ -59,7 +52,7 @@ fn missing_empty_and_corrupt_files_recover() {
         let loaded = store.load();
         assert_eq!(loaded.state, GuideState::default());
         assert!(loaded.failure.is_some());
-        let updated = loaded.state.complete(AddFirstLibrary);
+        let updated = loaded.state.complete(Add);
         store.save(&updated).unwrap();
         let saved = store.load();
         assert!(saved.failure.is_none());
@@ -91,18 +84,18 @@ fn concurrent_replacements_publish_only_complete_snapshots() {
 }
 
 #[test]
-fn automatic_upgrade_preserves_future_first_step_status() {
+fn a_later_step_preserves_future_first_step_status() {
     let json = serde_json::json!({
         "guide_version": 3,
-        "steps": {"AddFirstLibrary": {"deferred": true}}
+        "steps": {"add": {"deferred": true}}
     });
     let state: GuideState = serde_json::from_value(json.clone()).unwrap();
-    let upgraded = state.with_existing_library();
+    let upgraded = state.complete(Shot);
     assert_eq!(
-        serde_json::to_value(&upgraded).unwrap()["steps"],
-        json["steps"]
+        serde_json::to_value(&upgraded).unwrap()["steps"]["add"],
+        json["steps"]["add"]
     );
-    assert_eq!(upgraded.complete(AddFirstLibrary).completed_count(), 1);
+    assert_eq!(upgraded.complete(Add).completed_count(), 2);
 }
 
 #[test]
@@ -216,4 +209,30 @@ fn failed_offer_initialization_does_not_prevent_launch() {
         })
         .unwrap();
     assert!(GuideStore::new(&path).read_view().unwrap().should_open);
+}
+
+#[test]
+fn five_actions_in_prototype_order_do_not_inherit_old_goals() {
+    let state: GuideState = serde_json::from_value(serde_json::json!({
+        "steps": {"AddFirstLibrary":"Completed", "PinReferenceImage":"Completed"}
+    }))
+    .unwrap();
+    let steps = state.view(false).steps;
+    assert_eq!(
+        serde_json::to_value(steps.iter().map(|item| item.step).collect::<Vec<_>>()).unwrap(),
+        serde_json::json!(["add", "find", "pin", "shot", "stay"])
+    );
+    assert!(steps.iter().all(|item| item.status == StepStatus::Pending));
+    let action: GuideAction =
+        serde_json::from_value(serde_json::json!({"kind":"complete","step":"shot"})).unwrap();
+    let GuideAction::Complete { step } = action else {
+        panic!()
+    };
+    let saved = serde_json::to_value(state.complete(step)).unwrap();
+    assert_eq!(
+        saved["steps"],
+        serde_json::json!({
+            "AddFirstLibrary":"Completed", "PinReferenceImage":"Completed", "shot":"Completed"
+        })
+    );
 }

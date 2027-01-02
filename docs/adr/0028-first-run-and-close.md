@@ -31,3 +31,15 @@ the guide has no settings side effects.
 ADR 0004 remains the default. With close-to-tray disabled, destroying the main
 window uses tray Quit's backup and exit path. Auxiliary windows never choose
 the process lifetime. Both preferences stay on the device during restore.
+
+The guide records five actions in order (add, find, pin, shot, stay).
+Opening or creating a library does not prove it contains pictures. Keep
+the earlier goals as unknown keys on disk, without crediting the new
+actions or dropping a later version's payloads.
+
+Ask about starting with Windows and staying in the notification area
+when teaching close and reopen (stay), before inviting a close. This
+replaces the prototype's final settings card. The guide can submit
+explicit changes only at this step. An artist who declines residency
+must not be told that closing will leave pins running. Settings itself
+remains available independently.

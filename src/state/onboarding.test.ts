@@ -16,7 +16,7 @@ it("loads lazily, accepts writes over late reads and never submits settings on s
   const stop = onboardingMirror.subscribe("guide", () => {});
   try {
     await vi.waitFor(() => expect(backend.calls("read_guide")).toHaveLength(1));
-    await updateGuide({ kind: "skip", step: "AddFirstLibrary" });
+    await updateGuide({ kind: "skip", step: "add" });
     await updateGuide({ kind: "close" });
     late.resolve(visible);
     await vi.waitFor(() => expect(onboardingMirror.snapshot("guide").refreshing).toBe(false));
@@ -44,7 +44,7 @@ it.each(["autostart", "closeToTray"] as const)("confirms %s through the shared s
   const view = shellSettings({ [kind]: true });
   const backend = fakeBackend({ [`change_setting:${kind}`]: view });
   const settings = createShellSettings();
-  expect(await confirmGuideSetting(settings, { kind, on: true })).toBe(true);
+  expect(await confirmGuideSetting(settings, { kind, on: true }, "stay")).toBe(true);
   expect(settings.state().view).toEqual(view);
   expect(backend.calls(`change_setting:${kind}`)).toHaveLength(1);
 });
@@ -60,8 +60,17 @@ it("keeps the last accepted settings on the same rejected change from either ent
   const settings = createShellSettings();
   await settings.load();
   const intent = { kind: "autostart", on: true } as const;
-  expect(await confirmGuideSetting(settings, intent)).toBe(false);
+  expect(await confirmGuideSetting(settings, intent, "stay")).toBe(false);
   expect(await settings.submit(intent)).toBe(false);
   expect(settings.state().view).toEqual(view);
   expect(backend.calls("change_setting:autostart").map((call) => call.args)).toEqual([{ on: true }, { on: true }]);
+});
+
+it("only confirms device choices while teaching close and reopen", async () => {
+  const backend = fakeBackend({ "change_setting:autostart": shellSettings({ autostart: true }) });
+  const settings = createShellSettings();
+  for (const step of ["add", "find", "pin", "shot"] as const) {
+    expect(await confirmGuideSetting(settings, { kind: "autostart", on: true }, step)).toBe(false);
+  }
+  expect(backend.calls()).toEqual([]);
 });

@@ -12,22 +12,17 @@ mod tests;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[ts(export)]
+#[serde(rename_all = "lowercase")]
 pub enum GuideStep {
-    AddFirstLibrary,
-    BrowseOrFilterImages,
-    CreateSmartFolder,
-    TryColorOrVisualSearch,
-    PinReferenceImage,
+    Add,
+    Find,
+    Pin,
+    Shot,
+    Stay,
 }
 
 impl GuideStep {
-    pub const ALL: [Self; 5] = [
-        Self::AddFirstLibrary,
-        Self::BrowseOrFilterImages,
-        Self::CreateSmartFolder,
-        Self::TryColorOrVisualSearch,
-        Self::PinReferenceImage,
-    ];
+    pub const ALL: [Self; 5] = [Self::Add, Self::Find, Self::Pin, Self::Shot, Self::Stay];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -102,17 +97,6 @@ impl GuideState {
             );
         }
         self
-    }
-
-    pub fn with_existing_library(self) -> Self {
-        // Automatic migration must not replace a status written by a newer guide.
-        if matches!(
-            self.steps.get(&StoredId::Known(GuideStep::AddFirstLibrary)),
-            Some(StoredStatus::Unknown(_))
-        ) {
-            return self;
-        }
-        self.skip(GuideStep::AddFirstLibrary)
     }
 
     pub fn dismiss(mut self) -> Self {
