@@ -177,7 +177,10 @@ try {
   # What each row does, once, with the real pages. The main window starts WebView2, so this comes after the memory numbers.
   Start-App 'zh-CN' 12
   $r = Open-Menu; Point-At 2; Shoot 'news' $r; Say (Get-Spoken); Close-Menu
-  $r = Open-Menu; Point-At -3; [Desk]::Click($false); Start-Sleep 7
+  $r = Open-Menu; Point-At -3; [Desk]::Click($false)
+  # The first WebView2 of this machine can take a while to start.
+  for ($i = 0; $i -lt 400 -and [Desk]::Titles($app.Id) -notmatch ' 1920x10'; $i++) { Start-Sleep -Milliseconds 100 }
+  Start-Sleep 1
   [Desk]::Shot("$Out/did-capture.png", 0, 0, 1920, 1080); Say "after capture: $([Desk]::Titles($app.Id))"; [Desk]::Key(0x1B); Start-Sleep 1
   [void](Open-Menu); Point-At 2; [Desk]::Click($false); Start-Sleep 7
   [Desk]::Shot("$Out/did-news.png", 0, 0, 1920, 1080); Say "after news: $([Desk]::Titles($app.Id))"

@@ -66,6 +66,9 @@ jobs:
           npm run vite:build
           cargo build --locked -p kinshoko --features tauri/custom-protocol
       - shell: powershell
+        run: ./docs/prototypes/v14-tray-menu-native/capture/launch.ps1 -Out app/launch
+      - if: always()
+        shell: powershell
         run: ./docs/prototypes/v14-tray-menu-native/capture/app.ps1 -Out app
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
