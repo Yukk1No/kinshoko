@@ -36,6 +36,10 @@ jobs:
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
           New-Item -ItemType Directory C:\pictures | Out-Null
           python -c "from PIL import Image; import json; names={o['id']:o['name'] for o in json.load(open('evidence/harness/art/catalog.json',encoding='utf-8'))}; [Image.open(f'evidence/harness/art/{i}.webp').convert('RGB').save('C:/pictures/'+names[i],quality=92) for i in ('a19','a40','a12','a23','a35','a50')]"
+          # 提权运行时 WebView2 不认环境变量，只认本机策略。
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $policy -Force | Out-Null
+          New-ItemProperty -Path $policy -Name '*' -Value '--remote-debugging-port=9222' -PropertyType String -Force | Out-Null
           Get-Process kinshoko -ErrorAction SilentlyContinue | Stop-Process -Force
           python evidence/windows/drive.py $env:EXE C:\pictures src/guide/art out
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
