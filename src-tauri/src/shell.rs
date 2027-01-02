@@ -292,6 +292,26 @@ pub fn observe_main_window(app: &AppHandle, save: bool) {
     }
 }
 
+/// 第一次关主窗口：提示软件还在托盘里，以后不再提示。
+///
+/// 要等 [`ShellState`] 的锁，不能在主线程上调用。
+pub fn show_tray_hint_once(app: &AppHandle) {
+    if crate::backup::quitting(app) {
+        return;
+    }
+    // 取托盘句柄要派发到主线程，先取好再拿锁。
+    let Some(tray) = desktop::tray_window(app) else {
+        return;
+    };
+    let state = app.state::<ShellState>();
+    let saved = crate::sync::lock(&state.0)
+        .settings
+        .show_tray_hint_once(|| desktop::show_tray_hint(tray));
+    if let Err(error) = saved {
+        crate::run_log::warn("save tray hint", error);
+    }
+}
+
 /// 核心预先写给页面的值（#147）：窗口清单里这个页面要的那几项，作为建窗口时的
 /// `initialization_script`。页面首帧就按它们排版、取文案，不等命令往返；英文界面的辅助窗口
 /// 因此不先闪一下中文。

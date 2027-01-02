@@ -182,8 +182,8 @@ export const replies: Record<string, Reply> = {
   save_memory: () => ({ importDestination: null, newLibraryParent: null }),
   recovery: () => ({ interrupted: [], orphans: [], discardedStaging: 0 }),
   // ?notices：模型待下载、有新版本，看通知停在哪（#609）。
-  // ?tagging=300：正在自动加标签，还剩这么多张（整理颜色见 colors.ts 的 pending）。
-  tagging_status: () => tagging ? { state: "running", model: "PixAI Tagger v1.0", device: "directMl", gpu: "RX 6500 XT", tagged: 1640, done: 128, remaining: tagging } : notices ? { state: "needsDownload", model: "PixAI Tagger v1.0", size: 992_916_002, downloaded: 0, fallback: null, cancelled: false } : ({ state: "idle", model: "PixAI Tagger v1.0", device: "gpu", gpu: null, tagged: 1640, unknown: 0, failed: { count: 0, sample: [] } }),
+  // ?tagging=300：正在自动加标签，还剩这么多张；加 &cpu 是没有用显卡、数清了张数的一轮（整理颜色见 colors.ts 的 pending）。
+  tagging_status: () => tagging && params.has("cpu") ? { state: "running", model: "PixAI Tagger v1.0", device: "cpu", gpu: null, tagged: 58 - tagging, done: 58 - tagging, remaining: tagging, feedback: { revision: 100 - tagging, wave: { id: "cpu", inputOpen: false, tagged: 58 - tagging, progress: 1 - tagging / 58 }, last: null } } : tagging ? { state: "running", model: "PixAI Tagger v1.0", device: "directMl", gpu: "RX 6500 XT", tagged: 1640, done: 128, remaining: tagging } : notices ? { state: "needsDownload", model: "PixAI Tagger v1.0", size: 992_916_002, downloaded: 0, fallback: null, cancelled: false } : ({ state: "idle", model: "PixAI Tagger v1.0", device: "gpu", gpu: null, tagged: 1640, unknown: 0, failed: { count: 0, sample: [] } }),
   capture_history: () => [],
   take_collection_request: () => null,
   reference_groups: () => [],

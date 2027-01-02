@@ -64,6 +64,9 @@ export default {
   },
   notice: {
     downloaded: "已下载自动标签模型",
+    /** 没有用显卡、要等很久时说一次；`time` 是 `activity.eta*`。 */
+    wait: "自动标签还需{{time}}",
+    waitNote_other: "还剩 {{count, number}} 张，期间可以照常使用",
     failed: "自动标签出错：{{reason}}",
     retrying: "稍后会自动重试",
     tagged_other: "自动标签：已完成 {{count, number}} 张",
@@ -105,6 +108,8 @@ export default {
     pause: "暂停",
     loadingModel: "正在加载模型…",
     running_other: "已完成 {{count, number}} 张，还剩 {{remaining, number}} 张（{{device}}）",
+    /** `text` 是上面“还剩 N 张”或已暂停那一句，`eta` 是 `activity.eta*`。 */
+    withEta: "{{text}}，{{eta}}",
     paused: "已暂停",
     resume: "继续",
     pausedTagged_other: "已暂停，已完成 {{count, number}} 张",

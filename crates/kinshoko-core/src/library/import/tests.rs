@@ -49,6 +49,7 @@ fn restage_merge(remove_source: bool) {
         decoding: Mutex::new(()),
         cancel: None,
         placement: None,
+        subfolders: Arc::default(),
     };
     // 准备时同库已有这份内容：判定为合并，不暂存。
     let prepared = prepare_file(inner, &png, ImportOptions::default(), &context);

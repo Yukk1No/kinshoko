@@ -24,8 +24,8 @@ use sha2::{Digest, Sha256};
 use super::events::LibraryEvent;
 use super::placement::{self, CollectPlacement};
 use super::types::{
-    EagleDeletedContentChoice, ImportItem, ImportOptions, ImportOutcome, ImportProgress,
-    ImportReport, ImportSource,
+    EagleDeletedContentChoice, ImportFolder, ImportItem, ImportOptions, ImportOutcome,
+    ImportProgress, ImportReport, ImportSource,
 };
 use super::{
     Error, Inner, ORIGINALS_DIR, STAGING_DIR, SaveDestination, SubscriptionPage, eagle, fault,
@@ -52,6 +52,8 @@ pub(crate) struct ImportExtras {
     pub(crate) track: bool,
     pub(crate) palettes: Option<PaletteSender>,
     pub(super) placement: Option<Arc<CollectPlacement>>,
+    /// 重试时沿用原来那次所选的文件夹，失败的文件才能回到自己的子文件夹。
+    pub(crate) folders: Vec<ImportFolder>,
 }
 
 /// 来源标记：普通文件导入。
@@ -263,10 +265,15 @@ fn run(
         track,
         placement,
         palettes,
+        folders,
     } = extras;
     let capture = palettes.is_some();
     let library_id = inner.info.id.clone();
-    let mut report = ImportReport::default();
+    let subfolders = Arc::new(Subfolders::new(inner, folders, &source.paths));
+    let mut report = ImportReport {
+        folders: subfolders.roots().to_vec(),
+        ..Default::default()
+    };
     let mut files = Vec::with_capacity(source.paths.len());
     timed(
         |s| &mut s.scan,
@@ -274,8 +281,10 @@ fn run(
     );
 
     // An unchanged list contains only direct selections. Recheck mixed/rejected inputs.
+    // A retried file goes to its subfolder, which the undo journal does not cover.
     let track = track
         && !report.from_eagle
+        && report.folders.is_empty()
         && (files == source.paths || !source.paths.iter().any(|path| path.is_dir()));
     drop(source);
     let mut progress = ImportProgress {
@@ -306,6 +315,7 @@ fn run(
             decoding: Mutex::new(()),
             cancel: Some(cancel.clone()),
             placement: placement.clone(),
+            subfolders: subfolders.clone(),
         })
         .collect();
     // 读取、解码校验、哈希、暂存与生成占位图互不依赖，由几个工作线程并行做（#120）；
@@ -403,6 +413,7 @@ fn run(
     drop(files);
     drop(contexts);
     drop(created);
+    report.subfolders = subfolders.any_used();
 
     timed(
         |s| &mut s.finish,
@@ -427,6 +438,7 @@ mod collect;
 mod commit;
 mod originals;
 mod prepare;
+mod subfolders;
 pub(super) use collect::contains_eagle;
 use collect::*;
 use commit::*;
@@ -435,6 +447,7 @@ use originals::{abandon, publish, stage};
 pub(super) use originals::{import_package_original, import_subscription_original};
 pub(super) use prepare::ext;
 use prepare::*;
+use subfolders::Subfolders;
 
 #[cfg(test)]
 mod projection_tests;

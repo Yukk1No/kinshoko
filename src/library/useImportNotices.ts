@@ -5,7 +5,7 @@ import { useToast } from "../ui/Toast";
 import { useTranslation } from "react-i18next";
 import type { FinishedImport } from "./ImportBar";
 import type { SaveDestination } from "../bindings/SaveDestination";
-import { importNotice } from "./ImportBarParts";
+import { importNotice, importOwner } from "./ImportBarParts";
 import { noticedTasks, rememberNotice } from "./importNoticeHistory";
 import type { ImportCompletion } from "./importReceipts";
 import type { LibraryRecovery } from "./useImportRecovery";
@@ -125,7 +125,7 @@ export function useImportNotices({
           ? importNotice(
               entry.report,
               entry.libraryName
-                ? t("owner", { library: entry.libraryName, folder: entry.folderName ?? t("unassigned") })
+                ? importOwner({ libraryName: entry.libraryName, folderName: entry.folderName }, entry.report)
                 : null,
               entry.warnings.map(describeCommandError),
               directTasks.has(taskId) ? entry.folderName?.split(" / ").at(-1) : undefined,

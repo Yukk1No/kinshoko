@@ -822,6 +822,7 @@ fn imported_frame_is_cached_byte_for_byte_only_under_the_original_grant() {
                 },
                 ImportSource { paths: vec![path] },
                 Default::default(),
+                Default::default(),
             )
             .unwrap();
         if stale {

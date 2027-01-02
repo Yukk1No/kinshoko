@@ -1,21 +1,43 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import type { TaggingSnapshot } from "../bindings/TaggingSnapshot";
 import type { TaggingStatus } from "../bindings/TaggingStatus";
 import { AutoTaggingSettings } from "./AutoTaggingSettings";
+import { TaggingFeedbackProvider } from "../tagging/TaggingFeedbackProvider";
 import { useTaggingStatus } from "../tagging/useTaggingStatus";
 import { chooseOption, optionNames } from "../test/select";
 import { backend, choice, hardware, running, statusRow } from "./AutoTaggingSettings.fixtures";
 
 afterEach(() => {
   delete window.__KINSHOKO_TEST_PICKS__;
+  localStorage.clear();
+  vi.restoreAllMocks();
 });
 
 function StatusObserver() {
   useTaggingStatus();
   return null;
 }
+
+it("写出大概还要多久，暂停时留着", async () => {
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  backend({ status: running });
+  render(
+    <TaggingFeedbackProvider onOpenSettings={() => {}}>
+      <AutoTaggingSettings hasLibrary />
+    </TaggingFeedbackProvider>,
+  );
+  await screen.findByText("自动：当前用 CPU");
+  expect(within(statusRow()).getByText("已完成 5 张，还剩 138 张（CPU）")).toBeTruthy();
+  await act(async () => {});
+  now = 12_000;
+  await act(() => emit("tagging-status", { ...running, tagged: 6, done: 6, remaining: 137 }));
+  expect(within(statusRow()).getByText("已完成 6 张，还剩 137 张（CPU），约 28 分钟")).toBeTruthy();
+  await act(() => emit("tagging-status", { state: "paused" }));
+  expect(within(statusRow()).getByText("已暂停，还剩 137 张，约 28 分钟")).toBeTruthy();
+});
 
 describe("remembered tagging status", () => {
   it.each([

@@ -340,6 +340,50 @@ describe("导入对话框与右下角卡片（#98）", () => {
     expect(within(card).getByRole("button", { name: "重试失败的 1 项" }).textContent).toBe("重新导入");
   });
 
+  it("导入文件夹后重试失败的文件，带上原来所选的文件夹；这样的导入没有“撤销”", async () => {
+    backend();
+    const started: unknown[] = [];
+    fakeBackend.typed({
+      import_backups: [],
+      import_contains_eagle: false,
+      start_import: (args) => {
+        started.push(args);
+        return "task-2";
+      },
+    });
+    const folders = [{ path: "D:\\参考", named: false }];
+    const path = "D:\\参考\\人物\\b.png";
+    const destination = { libraryId: "L1", folderId: "F1" };
+    render(
+      <ImportBar
+        enabled
+        libraryId="L1"
+        libraryName="参考"
+        running={null}
+        finished={{
+          taskId: "task-1",
+          destination,
+          report: {
+            ...report,
+            folders,
+            subfolders: true,
+            items: [
+              { path: "D:\\参考\\人物\\a.png", outcome: { kind: "imported", imageId: "a" } },
+              { path, outcome: { kind: "readFailed", reason: { code: "message", message: "被占用" } } },
+            ],
+          },
+        }}
+        onStarted={() => {}}
+        onDismissReport={() => {}}
+      />,
+    );
+    const card = await openReceipt();
+    expect(within(card).queryByRole("button", { name: "撤销" })).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: "重试失败的 1 项" }));
+    await waitFor(() => expect(started).toHaveLength(1));
+    expect(started[0]).toMatchObject({ source: { paths: [path] }, folders, destination });
+  });
+
   it.each(["C:\\参考\\selected.png", "C:\\参考\\selected-folder"])(
     "在导入回执里用中文说明找不到 %s，并只显示一次原路径",
     async (path) => {

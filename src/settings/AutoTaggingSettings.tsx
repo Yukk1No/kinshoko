@@ -216,7 +216,9 @@ function TaggingStatusRow({
 }) {
   const toast = useToast();
   const { remaining } = useTaggingMemory();
-  const ring = useTaggingFeedback()?.view?.ring;
+  const view = useTaggingFeedback()?.view;
+  const ring = view?.ring;
+  const withEta = (text: string) => (view?.eta ? t("withEta", { text, eta: view.eta }) : text);
   const row = (desc: ReactNode, action?: ReactNode, below?: ReactNode) => (
     <SettingsRow
       label={t("status")}
@@ -260,11 +262,13 @@ function TaggingStatusRow({
       return row(
         pending
           ? t("working", { count: wave.tagged, device: deviceName(status.device) })
-          : t("running", {
-              count: wave?.tagged ?? status.tagged,
-              remaining: status.remaining,
-              device: deviceName(status.device),
-            }),
+          : withEta(
+              t("running", {
+                count: wave?.tagged ?? status.tagged,
+                remaining: status.remaining,
+                device: deviceName(status.device),
+              }),
+            ),
         pause,
       );
     case "paused":
@@ -273,7 +277,7 @@ function TaggingStatusRow({
           ? t("pausedTagged", { count: wave.tagged })
           : remaining === null
             ? t("paused")
-            : t("pausedRemaining", { count: remaining }),
+            : withEta(t("pausedRemaining", { count: remaining })),
         button(t("resume"), taggingResume),
       );
     // 有全屏程序（游戏）或演示模式时自动让出显卡（#212），不是卡住或出错。系统的通知状态报告不了

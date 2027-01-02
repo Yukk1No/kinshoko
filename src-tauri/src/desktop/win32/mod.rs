@@ -2,7 +2,7 @@
 //! 光标位置（贴边隐藏，#63）；一次调用同时改窗口的位置与尺寸（#64）；诊断日志用的系统版本、
 //! 处理器、内存、显卡与显示器色彩模式（#70）；冻结截图时盖在参考图上的窗口（含 DWM 云化与
 //! 分层透明度，#125）；还没有窗口时的启动错误提示（#145）；关掉钉图菜单窗口的系统显示、隐藏过渡（#194），把它标成工具窗口（#275）；
-//! 前台窗口属于哪个程序、等前台切换（ADR 0027）。
+//! 前台窗口属于哪个程序、等前台切换（ADR 0027）；从托盘图标弹出系统通知。
 //!
 //! 这些信息只有 Win32 函数提供，没有安全的 Rust 封装，所以本模块是应用壳里唯一允许
 //! `unsafe` 的地方。每处调用都只传本函数自己持有的缓冲区，句柄在同一函数内创建并释放
@@ -29,6 +29,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     RGNDATAHEADER,
 };
 use windows_sys::Win32::UI::ColorSystem::GetICMProfileW;
+use windows_sys::Win32::UI::Shell::{
+    NIF_INFO, NIIF_LARGE_ICON, NIIF_USER, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GW_HWNDNEXT, GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetLayeredWindowAttributes,
     GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
@@ -75,6 +78,35 @@ pub fn show_error(title: &str, text: &str) {
             title.as_ptr(),
             MB_OK | MB_ICONERROR,
         );
+    }
+}
+
+/// 从 `tray` 窗口上的托盘图标弹出系统通知；返回系统是否收下了它。
+///
+/// tray-icon 不公开图标编号，只公开它的窗口。一个窗口上只挂一个图标，编号从 1 递增，
+/// 系统只认对得上的那个，所以逐个试到收下为止。
+pub fn tray_notification(tray: isize, title: &str, text: &str) -> bool {
+    let mut data = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: tray as HWND,
+        uFlags: NIF_INFO,
+        dwInfoFlags: NIIF_USER | NIIF_LARGE_ICON,
+        ..Default::default()
+    };
+    copy_wide(&mut data.szInfoTitle, title);
+    copy_wide(&mut data.szInfo, text);
+    (1..=8).any(|id| {
+        data.uID = id;
+        // SAFETY：`data` 是本函数持有的完整结构，大小如实写入；窗口或编号对不上时返回 0。
+        unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) != 0 }
+    })
+}
+
+/// 写进定长的 UTF-16 缓冲区，末尾留一个 0，放不下的截掉。
+fn copy_wide(out: &mut [u16], text: &str) {
+    let room = out.len() - 1;
+    for (slot, unit) in out[..room].iter_mut().zip(text.encode_utf16()) {
+        *slot = unit;
     }
 }
 
