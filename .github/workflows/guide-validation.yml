@@ -1,0 +1,51 @@
+name: Guide integration probe
+on:
+  push:
+    branches: [spike/v14-guide-window]
+    paths: [validation.rs, style.rs, .github/workflows/guide-validation.yml]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      TAURI_CONFIG: '{"identifier":"dev.kinshoko.guidevalidation"}'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: subject
+          ref: c3b6bd313c83aa3d8b8a1a277acb976d027c0bed
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: subject
+          save-if: false
+      - working-directory: subject
+        timeout-minutes: 35
+        run: |
+          $env:KINSHOKO_DATA_DIR = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run vite:build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $src='src-tauri/src'
+          Add-Content "$src/desktop/win32/mod.rs" (Get-Content -Raw ../style.rs)
+          Add-Content "$src/desktop/capture/mod.rs" (Get-Content -Raw ../validation.rs)
+          Add-Content "$src/desktop/mod.rs" 'pub(crate) use capture::validate_guide;'
+          $entry=(Get-Content -Raw "$src/lib.rs").Replace('shell::yield_shortcuts_to_games(handle);','shell::yield_shortcuts_to_games(handle); desktop::validate_guide(handle.clone());')
+          Set-Content "$src/lib.rs" $entry
+          cargo build --locked -p kinshoko --features tauri/custom-protocol
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          mkdir evidence
+          $env:PROBE_OUTPUT = (Resolve-Path evidence).Path
+          $p=Start-Process target/debug/kinshoko.exe -NoNewWindow -PassThru
+          if (!$p.WaitForExit(150000)) { $p.Kill(); throw 'probe timeout' }
+          exit $p.ExitCode
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: debug-guide-windows
+          path: subject/evidence
+          retention-days: 14
