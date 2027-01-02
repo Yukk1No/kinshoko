@@ -1,0 +1,305 @@
+/* 右下角通知（design/ui-system/notifications.md）：轻提示（toast.css 管叠放）与通知卡（src/ui/NoticeCard.tsx）
+   共用这一份外观。业务样式表不写 .k-notice*、.k-toast*、.k-task*，由 src/ui/notice.guard.test.ts 看着。 */
+
+/* ---- 停在哪 ---- */
+/* 两条道停在同一个角上：轻提示在下，通知卡在它上面。在图片墙或订阅页里，右边与右下角那一组圆钮对齐、底边在底排
+   浮动件上方 12 px（那一页量好写在根元素上，src/ui/noticeDock.ts）；别处回到窗口右下角。
+   详情浮起后先借用墙左边的空位，仍放不下才向右挪。容器不接指针，只有卡片接：空出来的地方不挡下面的界面。 */
+:is(.k-toasts, .k-notice-lane.k-scroll) {
+  container: notice / inline-size;
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  --notice-x: min(var(--k-notice-right, 18px), max(18px, 100vw - 18px - var(--notice-min-w)));
+  width: var(--notice-max-w);
+  max-width: min(100vw - 36px, max(var(--notice-min-w), var(--k-notice-max, 100vw)));
+  transform: translate(calc(0px - var(--notice-x)), calc(0px - var(--notice-y)));
+  transition: transform var(--motion-toast);
+  pointer-events: none;
+}
+/* 通知卡让出收起的那一摞轻提示；轻提示展开时再让出整列，不互相盖住（两个高度由 Toast.tsx 量好写在根元素上）。 */
+.k-notice-lane {
+  --notice-y: calc(var(--k-notice-bottom, 18px) + var(--k-toast-stack, 0px));
+  z-index: var(--z-task);
+  max-height: max(96px, calc(100vh - 82px - var(--notice-y)));
+}
+.k-toasts[data-expanded] ~ .k-notice-lane {
+  --notice-y: calc(var(--k-notice-bottom, 18px) + var(--k-toast-stack-open, 0px));
+}
+.k-notice-lane:not(:has(.k-notice)) {
+  display: none;
+}
+.k-notice-lane > .k-scrollbar {
+  pointer-events: auto;
+}
+/* 卡片多到放不下时在这里滚。视口往外多留 32 px：卡片的投影和左上角的 × 画在这一圈里，不被裁掉。 */
+.k-notice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: -32px;
+  padding: 32px;
+  overflow: auto;
+}
+.k-notice-lane.k-scroll[data-lane="menu"] {
+  --k-bar-reach: 0px;
+}
+.k-notice-lane.k-scroll[data-lane="menu"][data-overflow] > .k-notice-list {
+  padding-right: 48px;
+}
+
+/* ---- 一张通知 ---- */
+/* 磨砂卡片，与 Dock 同一种材质。图标槽 | 标题与正文 | 一个操作；内容多时操作在卡片最下面一行，同样靠右。 */
+.k-notice {
+  box-sizing: border-box;
+  border-radius: var(--r-l);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-toast);
+  color: var(--ink);
+  pointer-events: auto;
+}
+/* 通知卡：在滚动的一列里排，不缩；新出现的从下面浮上来。 */
+.k-task {
+  position: relative;
+  flex: none;
+  transition:
+    opacity var(--motion-standard),
+    translate var(--motion-toast);
+}
+@starting-style {
+  .k-task {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+.k-notice-row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--notice-gap);
+  padding: var(--notice-pad);
+}
+/* 图标坐在浅槽里，与标题那一行齐；只有出错和要留意的才把图标染红 */
+.k-notice-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-s);
+  background: var(--sunken);
+  box-shadow: var(--notice-icon-inset);
+  color: var(--ink-2);
+}
+.k-notice:is([data-tone="error"], [data-tone="alert"]) .k-notice-icon {
+  color: var(--danger);
+}
+.k-notice-text {
+  flex: 1;
+  min-width: 0;
+  padding-block: 4px;
+}
+.k-notice-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.k-notice-head > .k-notice-title {
+  flex: 1;
+  min-width: 0;
+}
+/* 标题折行时两行差不多长，末行不剩一个字 */
+.k-notice-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.k-notice-meta {
+  flex: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+/* 正文：一句话一行；张数之间用间距隔开，不用圆点 */
+.k-notice-desc,
+.k-notice-line {
+  display: block;
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.k-notice-desc:empty {
+  display: none;
+}
+.k-notice-line.is-warn {
+  color: var(--warn);
+}
+.k-notice-line.is-danger {
+  color: var(--danger);
+}
+/* 接在一句话后面的文字链接：和前面的字隔开 */
+.k-notice-line > button {
+  margin-left: 10px;
+}
+.k-notice-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ink-2);
+}
+.k-notice-stats b {
+  color: var(--ink);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.k-notice-stats .is-danger,
+.k-notice-stats .is-danger b {
+  color: var(--danger);
+}
+/* 卡片里的一个选择（切换任务）：名称在左，控件占满余下的宽 */
+.k-notice-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 6px 2px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.k-notice-field > .k-select {
+  flex: 1;
+  min-width: 0;
+}
+.k-notice-text > .k-progress {
+  margin-block: 8px 4px;
+}
+
+/* ---- 操作与关闭 ---- */
+/* 行末的操作离右边、离底边都是 --notice-pad，与图标槽离左边相同；多行时停在最下面一行。 */
+.k-notice-action {
+  flex: none;
+  align-self: flex-end;
+  height: var(--h-sm);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background var(--t-fast);
+}
+.k-notice-action:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+/* 做完之后顺手的下一步（打开、撤销、安装）：浅樱粉底 */
+.k-notice-action.is-main {
+  background: var(--accent-soft);
+  box-shadow: none;
+  color: var(--accent-strong);
+}
+.k-notice-action.is-main:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+/* 先放下不管（后台进行、不恢复）：平时没有底 */
+.k-notice-action.is-quiet {
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-2);
+}
+.k-notice-action.is-quiet:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+.k-notice-action:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
+/* 不可用的无底操作留一圈细线，看得出它是按钮 */
+.k-notice-action.is-quiet:disabled {
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+/* 撤销 is a square icon button the size of the icon well on the left; an invisible 8 px margin around it (out to the
+   card's edge) keeps the target at 44 × 44, no smaller than the text “撤销” / “Undo” button was */
+.k-notice-action.is-icon {
+  position: relative;
+  width: var(--h-sm);
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.k-notice-action.is-icon::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.k-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 8px 0 -4px;
+}
+/* 到了最小宽度，给正文留下约七个字；文字操作与撤销并存时，放不下的操作另起一行。 */
+@container notice (max-width: 220px) {
+  .k-notice-row {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .k-notice-text {
+    flex: 1 1 100px;
+  }
+  .k-notice-action:not(.is-icon) {
+    max-width: 100%;
+    height: auto;
+    min-height: var(--h-sm);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+/* 压在左上角，不占行内空间：出现时不挤窄文字（#388）。通知卡一直显示，轻提示的出现时机见 toast.css。 */
+.k-notice-close {
+  padding: 0;
+  border: 0;
+  display: grid;
+  place-items: center;
+  transition-property: opacity, background, color;
+  transition-duration: var(--t-fast);
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--line-2),
+    var(--shadow-pop);
+  color: var(--ink-2);
+}
+.k-notice-close:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+/* a 28 × 28 target around the 20 px button */
+.k-notice-close::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+.k-notice-action:focus-visible,
+.k-notice-close:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}

@@ -829,3 +829,25 @@
   opacity: var(--disabled-opacity);
   cursor: default;
 }
+
+/* 进度条（src/ui/Progress.tsx）：通知、对话框与设置共用一种；外边距由放它的地方给 */
+.k-progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-top: 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  background: var(--sunken);
+}
+.k-progress::-webkit-progress-bar {
+  background: var(--sunken);
+  border-radius: var(--r-pill);
+}
+.k-progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: var(--r-pill);
+  transition: width var(--t);
+}

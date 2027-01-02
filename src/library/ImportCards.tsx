@@ -16,7 +16,7 @@ import {
   unreadableText,
   useSnapshotRestoreSession,
 } from "../settings/SnapshotRestore";
-import { Tip } from "../ui/Tip";
+import { NoticeCard, NoticeLine, type NoticeAction } from "../ui/NoticeCard";
 import { useToast } from "../ui/Toast";
 
 function eaglePathLabel(path: string): string {
@@ -36,28 +36,28 @@ export function RelocationCard({
 }) {
   const { t } = useTranslation("importing");
   return (
-    <section className="k-task" role="alert" aria-label={t("relocation.title")}>
-      <div className="k-task-top">
-        <MapPinned size={16} strokeWidth={1.75} trigger="none" className="k-task-icon" aria-hidden="true" />
-        <b>{t("relocation.title")}</b>
-      </div>
-      <p className="k-task-sub">{t("relocation.overlap", { percent: relocation.overlapPercent })}</p>
-      <p className="k-task-sub import-report-path">{t("relocation.to", { path: eaglePathLabel(relocation.to) })}</p>
-      <p className="k-task-sub import-report-path">{t("relocation.from", { path: eaglePathLabel(relocation.from) })}</p>
-      <div className="k-task-acts">
-        <button
-          type="button"
-          className="k-btn is-sm"
-          disabled={busy}
-          onClick={() => onConfirm({ kind: "moved", sourceId: relocation.sourceId })}
-        >
-          <span className="k-label">{t("relocation.same")}</span>
-        </button>
-        <button type="button" className="k-btn is-sm" disabled={busy} onClick={() => onConfirm({ kind: "separate" })}>
-          <span className="k-label">{t("relocation.separate")}</span>
-        </button>
-      </div>
-    </section>
+    <NoticeCard
+      role="alert"
+      label={t("relocation.title")}
+      icon={<MapPinned size={16} strokeWidth={1.75} trigger="none" />}
+      title={t("relocation.title")}
+      actions={[
+        {
+          label: t("relocation.same"),
+          disabled: busy,
+          onClick: () => onConfirm({ kind: "moved", sourceId: relocation.sourceId }),
+        },
+        { label: t("relocation.separate"), disabled: busy, onClick: () => onConfirm({ kind: "separate" }) },
+      ]}
+    >
+      <NoticeLine>{t("relocation.overlap", { percent: relocation.overlapPercent })}</NoticeLine>
+      <NoticeLine>
+        <span className="import-report-path">{t("relocation.to", { path: eaglePathLabel(relocation.to) })}</span>
+      </NoticeLine>
+      <NoticeLine>
+        <span className="import-report-path">{t("relocation.from", { path: eaglePathLabel(relocation.from) })}</span>
+      </NoticeLine>
+    </NoticeCard>
   );
 }
 
@@ -107,59 +107,53 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
     const choices = session.listed?.source.key === path ? session.listed.list : undefined;
     const restoringThis = session.restoringKey === path;
     const locked = session.busy || session.pendingKey === path;
+    // 正在恢复时这几个日期收起，进度与取消写在正文里。
+    const restore: NoticeAction[] = restoringThis
+      ? []
+      : choices === undefined
+        ? [
+            {
+              label: t("backup.restore"),
+              hint: t("backup.hint"),
+              disabled: locked,
+              onClick: () => void session.open(folderSnapshotSource(path)),
+            },
+          ]
+        : choices.snapshots.map((snapshot) => {
+            const at = stampText(snapshot.createdAt);
+            return {
+              label: at,
+              hint: i18n.t("backup:restore.snapshotLabel", { at }),
+              disabled: locked,
+              onClick: () => void session.restore(snapshot.id),
+            };
+          });
     return (
-      <section key={path} className="k-task" role="alert" aria-label={t("backup.title")}>
-        <div className="k-task-top">
-          <ArchiveRestore size={16} className="k-task-icon" aria-hidden="true" />
-          <b>{t("backup.title")}</b>
-        </div>
-        <p className="k-task-sub import-report-path">{path}</p>
+      <NoticeCard
+        key={path}
+        role="alert"
+        label={t("backup.title")}
+        icon={<ArchiveRestore size={16} />}
+        title={t("backup.title")}
+        actions={[
+          { kind: "quiet", label: t("backup.dismiss"), disabled: restoringThis, onClick: () => dismiss(path) },
+          ...restore,
+        ]}
+      >
+        <NoticeLine>
+          <span className="import-report-path">{path}</span>
+        </NoticeLine>
         {choices?.unreadable.map((u) => (
-          <p key={u.id} className="k-task-sub is-danger">
+          <NoticeLine key={u.id} tone="danger">
             {unreadableText(u)}
-          </p>
+          </NoticeLine>
         ))}
-        <div className="k-task-acts">
-          {restoringThis ? (
+        {restoringThis && (
+          <NoticeLine>
             <RestoreProgress busyText={t("backup.busy")} onError={failed} />
-          ) : choices === undefined ? (
-            <Tip label={t("backup.hint")} side="top">
-              <button
-                type="button"
-                className="k-btn is-sm"
-                disabled={locked}
-                onClick={() => void session.open(folderSnapshotSource(path))}
-              >
-                <span className="k-label">{t("backup.restore")}</span>
-              </button>
-            </Tip>
-          ) : (
-            choices.snapshots.map((snapshot) => {
-              const at = stampText(snapshot.createdAt);
-              return (
-                <Tip key={snapshot.id} label={i18n.t("backup:restore.snapshotLabel", { at })} side="top">
-                  <button
-                    type="button"
-                    className="k-btn is-sm"
-                    disabled={locked}
-                    onClick={() => void session.restore(snapshot.id)}
-                  >
-                    <span className="k-label">{at}</span>
-                  </button>
-                </Tip>
-              );
-            })
-          )}
-          <button
-            type="button"
-            className="k-btn is-sm is-quiet import-backup-dismiss"
-            disabled={restoringThis}
-            onClick={() => dismiss(path)}
-          >
-            <span className="k-label">{t("backup.dismiss")}</span>
-          </button>
-        </div>
-      </section>
+          </NoticeLine>
+        )}
+      </NoticeCard>
     );
   });
 }

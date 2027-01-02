@@ -4,6 +4,7 @@ import type { ShareProgress } from "../bindings/ShareProgress";
 import { formatBytes, percentOf } from "../i18n/format";
 import { errorText, isErrorCode } from "../ipc/commandError";
 import { cancelSharePackage, onSharePackageProgress, type SharePackageProgressEvent } from "../ipc/sharePackage";
+import { Progress } from "../ui/Progress";
 
 /**
  * 导出或导入图库文件的那一次写入：编号、只认这一次的进度、取消与失败。`view` 是写入期间的进度条，没在写时为 `null`。
@@ -87,13 +88,7 @@ export function useShareTransfer(
   const percent = progress && progress.totalBytes > 0 ? percentOf(progress.doneBytes, progress.totalBytes) : 0;
   const view = transfer && (
     <div className="k-field" role="group" aria-label={t(`${text}.progress`)}>
-      <progress
-        className="k-task-progress"
-        max={100}
-        value={percent}
-        aria-label={t(`${text}.progress`)}
-        aria-valuenow={percent}
-      />
+      <Progress label={t(`${text}.progress`)} max={100} value={percent} />
       <p className="k-list-desc">
         {progress
           ? t(`${text}.progressBytes`, {

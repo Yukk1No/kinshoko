@@ -83,6 +83,15 @@ function progressText(p: UpdateProgress | null): string {
 const installingNotice = (version: string, progress: UpdateProgress | null) => () => ({
   title: i18n.t("update:notice.installing", { version }),
   description: progressText(progress),
+  // 服务器没说有多大时只写已下载多少，不画走不到头的条。
+  progress:
+    progress?.total === null
+      ? undefined
+      : {
+          label: i18n.t("update:notice.installing", { version }),
+          value: progress?.downloaded ?? 0,
+          max: progress?.total ?? 1,
+        },
   timeout: 0,
 });
 

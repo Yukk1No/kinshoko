@@ -1,6 +1,7 @@
 import { isTrashScope } from "../library/trashScope";
 import { useCallback, useImperativeHandle, useRef, useState, type ComponentProps, type Ref } from "react";
 import { ImportBar, type ImportActions } from "./ImportBar";
+import { NoticeField, NoticeLine } from "../ui/NoticeCard";
 import { usePersistentToast } from "../ui/Toast";
 import { ImportButton } from "../ui/ImportButton";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
@@ -135,27 +136,22 @@ export function ImportMenu({
   const notes = (
     <>
       {problem && (
-        <p className="k-task-sub is-danger" role="alert">
+        <NoticeLine tone="danger" role="alert">
           {problem}
-        </p>
+        </NoticeLine>
       )}
-      {running?.finalizing && (
-        <p className="k-task-sub" role="status">
-          {t("finishing")}
-        </p>
-      )}
+      {running?.finalizing && <NoticeLine role="status">{t("finishing")}</NoticeLine>}
       {warnings?.map((warning, index) => (
-        <p className="k-task-sub is-warn" role="alert" key={index}>
+        <NoticeLine tone="warn" role="alert" key={index}>
           <WarnIcon />
           {warning}
-        </p>
+        </NoticeLine>
       ))}
     </>
   );
   const switcher =
     tasks.length > 1 ? (
-      <div className="k-task-switch">
-        {t("tasks")}
+      <NoticeField label={t("tasks")}>
         <Select
           label={t("tasks")}
           value={task?.taskId ?? ""}
@@ -168,7 +164,7 @@ export function ImportMenu({
             }),
           }))}
         />
-      </div>
+      </NoticeField>
     ) : null;
   return (
     <div className="import-menu">
