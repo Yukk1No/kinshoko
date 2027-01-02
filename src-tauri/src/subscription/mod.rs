@@ -276,11 +276,10 @@ pub(crate) fn on_notice(app: &AppHandle, notice: &AppNotice) {
 }
 
 fn status<R: Runtime>(app: &AppHandle<R>, state: &SubscriptionState) -> SubscriptionStatus {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the tray count has no view lens, only the setting"
-    )]
-    let safe = crate::library::saved_safe_mode(app);
+    status_for(state, crate::library::effective_safe_mode(app, false).on)
+}
+
+fn status_for(state: &SubscriptionState, safe: bool) -> SubscriptionStatus {
     SubscriptionStatus {
         enabled: state.account.enabled(),
         login: state.account.state(),
@@ -306,9 +305,14 @@ fn publish<R: Runtime>(app: &AppHandle<R>) {
     let Some(state) = app.try_state::<SubscriptionState>() else {
         return;
     };
-    let status = status(app, &state);
+    let safe = crate::library::effective_safe_mode(app, false).on;
+    let status = status_for(&state, safe);
+    if safe != crate::library::effective_safe_mode(app, false).on {
+        // A mode change schedules its own refresh.
+        return;
+    }
     let count = if status.enabled { status.new_count } else { 0 };
-    crate::desktop::set_tray_badge(app, count);
+    crate::desktop::set_tray_badge(app, count, safe);
     publish_notice(app, AppNotice::SubscriptionStatus(status));
     // 订阅名单不论从哪个入口改都会推订阅状态；目录按版本号决定要不要重读。
     if let Ok(epoch) = state.account.request_epoch() {

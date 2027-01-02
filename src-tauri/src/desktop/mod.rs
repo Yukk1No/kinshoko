@@ -48,7 +48,6 @@ use kinshoko_core::desktop::{
 };
 use kinshoko_core::reference_groups::{Desk, ReferenceGroups};
 use tauri::http::{Response, StatusCode, header};
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
@@ -90,6 +89,7 @@ pub struct DesktopState {
     thumb_cache: CaptureThumbCache,
     pending_collection: Mutex<Option<String>>,
     /// 钉图菜单“在 Kinshoko 中打开”留给主窗口的请求（#106）。
+    tray_news: Mutex<(u32, bool)>,
     pending_open: Mutex<Option<OpenInKinshoko>>,
     /// 钉图的菜单窗口（#106）。
     menu: Mutex<menu::MenuState>,
@@ -126,6 +126,7 @@ impl DesktopState {
             thumb_cache: CaptureThumbCache::new(captures_dir),
             history: Mutex::new(history),
             pending_collection: Mutex::new(None),
+            tray_news: Mutex::new((0, true)),
             pending_open: Mutex::new(None),
             menu: Mutex::default(),
             game_in_front: Default::default(),
@@ -385,7 +386,9 @@ async fn edge_hide(app: AppHandle) {
 pub fn on_shortcut(app: &AppHandle, action: ShortcutAction) {
     match action {
         ShortcutAction::Capture => capture::start(app),
-        ShortcutAction::PinClipboard => pins::pin_clipboard_in_background(app),
+        ShortcutAction::PinClipboard => {
+            pins::pin_clipboard_in_background(app, ClipboardSource::Pointer)
+        }
         ShortcutAction::HideAllPins => edge::toggle_in_background(app),
     }
 }
