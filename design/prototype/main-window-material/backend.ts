@@ -36,6 +36,25 @@ const sidebars: Record<string, { all: number; trash: number; folders: Folder[] }
   L2: { all: 356, trash: 0, folders: [folder("G1", "色彩", 120), folder("G2", "质感", 77)] },
 };
 
+/** `?import=running|finished|clean|failed|backup`：导入任务停在哪一步，看进度卡、结果与询问（src/ui/NoticeCard.tsx）。 */
+type ImportTask = import("../../../src/bindings/ImportTaskSnapshot").ImportTaskSnapshot;
+type ImportItem = import("../../../src/bindings/ImportItem").ImportItem;
+const importTask = (state: string | null): ImportTask[] => {
+  if (!state) return [];
+  const imported: ImportItem[] = Array.from({ length: 6 }, (_, i) => ({ path: `D:\\新图\\${i}.png`, outcome: { kind: "imported", imageId: `p${i + 1}` } }));
+  const rest: ImportItem[] = state === "failed" ? [
+    { path: "D:\\新图\\草稿-终版.psd", outcome: { kind: "unsupported" } },
+    { path: "D:\\新图\\逆光.png", outcome: { kind: "readFailed", reason: { code: "importFileMissing" } as never } },
+  ] : state === "finished" ? [{ path: "D:\\新图\\旧图.png", outcome: { kind: "merged", imageId: "p9" } }] : [];
+  const running = state === "running";
+  return [{
+    taskId: `import-${state}`, destination: { libraryId: "L1", folderId: null }, libraryName: "工作参考", folderName: null,
+    progress: { done: running ? 128 : 6, total: running ? 300 : 6 }, finishing: false, warnings: [],
+    report: running ? null : { sealedDuplicates: false, privateSummary: false, trashDuplicates: false, cancelled: false, fromEagle: false, eagleMissing: 0, eagleRelocations: [], items: [...imported, ...rest] },
+  }];
+};
+let importing = importTask(params.get("import"));
+
 const language = {
   choice: "system",
   current() {
@@ -177,7 +196,9 @@ export const replies: Record<string, Reply> = {
   shell_settings: () => settings,
   change_setting: () => settings,
   ui_scale: () => 100,
-  import_tasks: () => [],
+  import_tasks: () => importing,
+  dismiss_import: () => { importing = []; return null; },
+  cancel_import: () => null,
   import_contains_eagle: () => false,
   save_memory: () => ({ importDestination: null, newLibraryParent: null }),
   recovery: () => ({ interrupted: [], orphans: [], discardedStaging: 0 }),
@@ -219,6 +240,9 @@ Object.assign(window, {
     status.revision = `prototype-${++moves}`;
     void emit("workspace-changed", { ...status });
     void emit(STATE_CHANGED_EVENT, { topics: ["workspace"] });
+  },
+  setImport(state: string | null) {
+    importing = importTask(state);
   },
   setTagging(remaining: number) {
     tagging = remaining;
