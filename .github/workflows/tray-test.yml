@@ -34,6 +34,8 @@ jobs:
           cargo build --locked -p kinshoko --features tauri/custom-protocol
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item target/debug/kinshoko.exe package/
+          Copy-Item target/debug/DirectML.dll package/
+          Copy-Item LICENSE,LICENSE-EXCEPTION package/
           $env:SOURCE | Set-Content package/SOURCE.txt
           Get-FileHash package/kinshoko.exe | Format-List
           $cmd = @'
