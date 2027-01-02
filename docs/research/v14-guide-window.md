@@ -1,0 +1,118 @@
+# First-run guide strip on Windows
+
+Compared main dee602e0, #1693 db6d3240 and the approved prototype 0eee949b
+(README, DESIGN, REAL-APP §5, guide/flow.ts and host/ui.ts). The maintainer's
+close-step decision supersedes the prototype finale.
+
+## Window and cost
+
+Build one small, unowned top-level Tauri WebView on demand. Share the
+application WebView2 profile through data_dirs::SharedWebview. Give it its
+own entry, label, language seed and minimal capability like the registries
+in src/entries/windows.ts and src-tauri/src/shell/window_pages.rs require.
+No startup warmup. Destroy it on dismissal. Closing main leaves the strip
+at its last position. Only the application decides when to exit, including
+#1693's backup-aware Quit path if residency is off. ADR 0004 stays in force.
+
+Reuse desktop/menu.rs and desktop/capture/mod.rs for hidden, undecorated,
+shadowless, topmost construction and skip_taskbar. Do not copy their
+set_focus. Use focused(false), focusable(false), WS_EX_TOOLWINDOW and
+WS_EX_NOACTIVATE, clear WS_EX_APPWINDOW and show with SWP_NOACTIVATE.
+desktop/win32 already disables transitions and places an HWND in one
+SetWindowPos. Tao can rewrite styles on visibility changes (#275).
+Keep Win32 calls in that module. A screen-sized layer risks the occlusion
+and fullscreen bugs in ADRs 0011 and 0013.
+
+Use main's outer position and size, its current monitor work area and its
+scale. Scale only the strip and margins. Recalculate on move, resize, DPI
+change and successful show. Ignore minimized geometry. Reserve room on
+initial normal placement where possible. Follow host/ui.ts when dragged
+too low or maximized, clamping above the taskbar even if that means overlap.
+Don't persist a new window policy.
+
+Synthetic desktop calculation, work area 1920 × 1400, main origin (40,20)
+logical relative to work area, height 760 logical, gap 10. All six below
+and in bounds. Second origin is physical (-1920,0).
+
+| Scale | Size px | Primary x,y | Left monitor x,y |
+| --- | --- | --- | --- |
+| 100% | 640 × 108 | 40,790 | -1880,790 |
+| 125% | 800 × 135 | 50,988 | -1870,988 |
+| 150% | 960 × 162 | 60,1185 | -1860,1185 |
+
+## Notification area
+
+**Words only. No ring around either the icon or the chevron.** Our tray
+is registered as main in desktop/tray.rs. Tauri 2.12.1 TrayIcon::rect
+returns an optional rectangle. tray-icon 0.25.1 get_tray_rect returns
+None for anything except S_OK. Microsoft's
+[Shell_NotifyIconGetRect contract](https://learn.microsoft.com/windows/win32/api/shellapi/nf-shellapi-shell_notifyicongetrect)
+returns a RECT on success and specifies no overflow membership, visibility
+state or chevron bounds. A click location arrives too late. Inferring state
+from Explorer internals or rectangle position is unreliable across layouts.
+
+## Real actions
+
+Keep a process-owned snapshot and notify via state-changed. Read it when
+attaching and on invalidation. Retain successes independently of the
+current step so a later cancel, window recreation or late listener cannot
+lose an earlier action. Keep private content out of broadcasts.
+
+| Action | Existing source | Missing differentiation |
+| --- | --- | --- |
+| Add | library-event taskProgress/taskFinished, task-progress/task-finished topics and import_tasks | save_destination::begin owns the real job before progress (scan precedes progress). Keep busy for outstanding jobs through publication. forward.rs strips success details. Use the visibility-checked receipt, never a toast, generic list change or total. |
+| Find | LibraryWorkspace, useSearchTree and useWallResults | Report committed text/condition or color filter and current result readiness, including zero and clear. Only matches count. No global search event. |
+| Pick | useWallChoice including frozen selection and viewer | Report selection state separately. Picking early can lead straight to pinning. |
+| Pin | wall, frozen actions and viewer converge at pin_reference_here. Native Effect::Shown and Saved exist. desktop://desk-changed and reference-groups are broad invalidations. | Correlate new library pins by ID with a real drag (including group movement). Restores, zoom, automatic layout, clipboard and capture are different. |
+| Shot | capture-session targets the overlay. capture-history also changes for other reasons. | Observe finish_capture success (pin versus copy) and accepted cancel_capture by session token. Stale cancellation and failures never complete shot. |
+| Stay | lib.rs main Destroyed, both branches of shell::open_main_window. MainWindowActivated includes focus and resize. | Pair actual close then successful show, including tray click, menu and second launch. No credit for initial show, minimize or focus. A future hide path must send the same closed signal. |
+
+## Backend corrections
+
+#1693's AddFirstLibrary, BrowseOrFilterImages, CreateSmartFolder,
+TryColorOrVisualSearch and PinReferenceImage are the old syllabus.
+Use the prototype wire IDs add, find, pin, shot, stay in that order.
+Preserve old/unknown entries, retire the existing-library auto-skip
+(an empty library has no pictures), update ts-rs bindings and fixtures.
+Keep read_guide and update_guide with complete/skip/close/reopen, the
+first-run evidence and explicit Settings submitter. At the point of
+teaching close, before asking for X, let the artist choose autostart
+and closeToTray. Do not ask at welcome or finale. Skip, close and
+background credit never submit settings. If residency is declined,
+do not instruct a destructive close as though it would leave pins up.
+The interface and policy for presenting those choices are separate work.
+
+## Windows evidence and limits
+
+[Debug probe 3200cc2c, job log](https://github.com/Yukk1No/kinshoko/actions/runs/53225362642/job/164825597378)
+on Server 2025, one desktop at 100%, dev.kinshoko.guideprobe, unique
+RUNNER_TEMP data root. Two minimal Tauri pages shared one WebView2 data
+directory. The temporary workflow and probe are confined to spike history.
+
+- Foreground HWND 0x4006e (main) before and after. Main bottom 419 px,
+  strip at (10,419). EXSTYLE 0x08040118 → 0x08000198, including TOPMOST,
+  TOOLWINDOW and NOACTIVATE without APPWINDOW. After main.destroy(),
+  main absent, IsWindowVisible(guide) = 1 and same flags.
+- xcap's monitor.capture_image at (100,449) saw RGBA (255,0,255,255)
+  with affinity 0 and (12,12,12,255) with WDA_EXCLUDEFROMCAPTURE (17).
+  Both calls succeeded. That proves absence of magenta, not fidelity of
+  underlying pixels. For Kinshoko's own capture hide on the UI thread
+  before sampling, flush DWM on the grab worker, restore without focus
+  when the session returns to idle. This also removes the strip from
+  hit testing and reference-source occlusion during selection. Avoid
+  excluding the strip from unrelated screen recordings.
+- One warm-profile build took 76.0523 ms (builder return, not first paint).
+  Probe + all msedgewebview2 processes 7 → 8. Private bytes
+  97,087,488 → 126,062,592 (+27.6 MiB), summed working sets
+  301,117,440 → 359,305,216 (+55.5 MiB, includes shared pages).
+  Single sample with blank pages, no estimate of retained main memory.
+  WebView2 logged a Chrome_WidgetWin_0 unregister error at teardown,
+  process exited 0.
+
+On the maintainer's Windows 11 PC check actual taskbar and Alt+Tab lists,
+keyboard focus, real overflow and promoted icon, mixed-DPI dragging
+between physical monitors at 100/125/150%, maximized and short screens,
+capture over a known pattern, cancel/retry, and close/reopen with pins.
+Compare memory and reopen-to-ready latency for main separately before
+reconsidering ADR 0004. Use debug only with a different identifier and
+temporary KINSHOKO_DATA_DIR. Record screenshots and a video before merge.
