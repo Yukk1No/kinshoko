@@ -13,8 +13,8 @@ export type Ui = {
   tray: boolean;
   trayMenu: boolean;
   start: boolean;
-  /** 教程条的小窗口开着。 */
-  strip: boolean;
+  /** 桌面小提示开着。 */
+  hint: boolean;
   front: "app" | "paint";
   paint: "open" | "minimized";
   notes: Record<string, string>;
@@ -28,7 +28,7 @@ export type Ui = {
   flash: string | null;
 };
 export let ui: Ui = {
-  picker: null, capture: null, menu: null, tray: false, trayMenu: false, start: false, strip: false, front: "app", paint: "open",
+  picker: null, capture: null, menu: null, tray: false, trayMenu: false, start: false, hint: false, front: "app", paint: "open",
   notes: {}, focusPin: null, appReady: false, session: 0, files: [], flash: null,
 };
 const listeners = new Set<() => void>();
@@ -47,36 +47,24 @@ export const pointer = { x: innerWidth / 2, y: innerHeight / 2 };
 addEventListener("pointermove", (event) => Object.assign(pointer, { x: event.clientX, y: event.clientY }), { capture: true });
 
 export const TASKBAR = 48;
-/** 教程条的尺寸：和图库窗口最窄时一样宽，换窗口大小不用换排法。 */
-export const BAR = {
-  w: 640,
-  /** 屏幕矮时换成一行高（src-tauri/src/shell/guide/layout.rs）。 */
-  get h() {
-    return innerHeight - TASKBAR < 640 ? 62 : 108;
-  },
-  gap: 10,
-};
-export const barShown = () => ui.strip;
-/** 主窗口默认 1280 × 800（与正式程序相同），屏幕放不下时按屏幕缩小，给右边的画布留一条，给下面的教程条留一行。 */
+/** 桌面小提示：右下角，^ 弹出来的那一格的左边，不挡图标。 */
+export function hintBox() {
+  const w = 360;
+  const h = 84;
+  return { x: innerWidth - w - 200, y: innerHeight - TASKBAR - h - 12, w, h };
+}
+/** 主窗口默认 1280 × 800（与正式程序相同），屏幕放不下时按屏幕缩小，给右边的画布留一条。 */
 export function frameOf() {
   const { frame, maximized } = now();
   const w = innerWidth;
   const h = innerHeight - TASKBAR;
-  const foot = BAR.h + BAR.gap * 2;
-  if (maximized) return { x: 0, y: 0, w, h: barShown() ? h - foot : h };
+  if (maximized) return { x: 0, y: 0, w, h };
   const fit = {
     w: Math.max(640, Math.min(1280, Math.round(w * 0.785))),
-    h: Math.max(480, Math.min(800, h - foot - 12)),
+    h: Math.max(480, Math.min(800, h - 40)),
   };
-  const base = frame ?? { x: Math.max(0, Math.min(40, Math.round(w * 0.025))), y: Math.max(0, Math.round((h - foot - fit.h) / 2) + 6), ...fit };
+  const base = frame ?? { x: Math.max(0, Math.min(40, Math.round(w * 0.025))), y: Math.max(0, Math.round((h - fit.h) / 2)), ...fit };
   // 换了更小的屏幕也要够得着标题栏。
-  const size = { w: Math.min(base.w, Math.max(640, w)), h: Math.min(base.h, Math.max(480, barShown() ? h - foot - Math.max(0, Math.min(base.y, 40)) : h)) };
+  const size = { w: Math.min(base.w, Math.max(640, w)), h: Math.min(base.h, Math.max(480, h)) };
   return { ...size, x: Math.min(Math.max(base.x, 80 - size.w), w - 80), y: Math.min(Math.max(base.y, 0), Math.max(0, h - 40)) };
-}
-/** 教程条贴在图库窗口下面；窗口拖得太低时停在任务栏上面。 */
-export function barBox() {
-  const frame = frameOf();
-  const w = Math.min(BAR.w, innerWidth - 16);
-  const x = now().maximized ? (innerWidth - w) / 2 : Math.min(Math.max(frame.x, 8), innerWidth - w - 8);
-  return { x, y: Math.min(frame.y + frame.h + BAR.gap, innerHeight - TASKBAR - BAR.h - 8), w, h: BAR.h };
 }

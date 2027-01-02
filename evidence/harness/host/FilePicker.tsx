@@ -4,7 +4,6 @@ import { type ChangeEvent, type MouseEvent, useEffect, useRef, useState } from "
 import { filesUnder } from "../world/backend";
 import { putOnDisk } from "../world/files";
 import { OLD_LIBRARY, PLACES, USER, useWorld } from "../world/store";
-import { barShown } from "./ui";
 import { focusApp } from "./desk";
 import { type Picker, setUi } from "./ui";
 
@@ -104,7 +103,7 @@ export function FilePicker({ picker }: { picker: Picker }) {
   };
   const shown = chosen.map(nameOf);
   return (
-    <div className="d-picker-back" data-nosnap="" data-bar={barShown() || undefined}>
+    <div className="d-picker-back" data-nosnap="">
       <div
         ref={root}
         className="d-picker"

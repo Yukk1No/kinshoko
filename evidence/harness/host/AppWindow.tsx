@@ -2,7 +2,7 @@
 import { type PointerEvent, useEffect, useRef } from "react";
 import { change, useWorld } from "../world/store";
 import { focusApp } from "./desk";
-import { BAR, barShown, frameOf, setUi, TASKBAR, useUi } from "./ui";
+import { frameOf, setUi, TASKBAR, useUi } from "./ui";
 
 const EDGES = ["n", "e", "s", "w", "ne", "se", "sw", "nw"] as const;
 const MIN = { w: 640, h: 480 };
@@ -32,7 +32,7 @@ export function AppWindow() {
     const dy = event.clientY - held.y;
     const next = { ...from };
     if (edge.includes("e")) next.w = Math.max(MIN.w, from.w + dx);
-    if (edge.includes("s")) next.h = Math.min(innerHeight - TASKBAR - from.y - (barShown() ? BAR.h + BAR.gap * 2 : 0), Math.max(MIN.h, from.h + dy));
+    if (edge.includes("s")) next.h = Math.min(innerHeight - TASKBAR - from.y, Math.max(MIN.h, from.h + dy));
     if (edge.includes("w")) {
       next.w = Math.max(MIN.w, from.w - dx);
       next.x = from.x + from.w - next.w;

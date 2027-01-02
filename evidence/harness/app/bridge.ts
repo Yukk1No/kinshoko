@@ -15,9 +15,9 @@ type Internals = { __TAURI_INTERNALS__: { convertFileSrc: (path: string, protoco
 
 export function connectWindow(kind: WindowKind) {
   document.documentElement.dataset.theme = host.theme();
-  mockWindows(kind === "window" ? "main" : kind === "strip" ? "guide" : kind);
+  mockWindows(kind === "window" ? "main" : kind === "hint" ? "guide" : kind);
   mockIPC(async (command, args) => host.invoke(kind, command, args, window), { shouldMockEvents: true });
-  // 页面里的 emit 默认只在本页转；教程条和主窗口要互相听见，所以 guide-* 交给外层分给各页。
+  // 页面里的 emit 默认只在本页转；教程教到关窗时要告诉外壳，所以 guide-* 交给外层。
   const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: (...args: unknown[]) => Promise<unknown> } }).__TAURI_INTERNALS__;
   const inner = internals.invoke.bind(internals);
   let delivering = false;

@@ -100,7 +100,7 @@ export default defineConfig({
     copyPublicDir: true,
     chunkSizeWarningLimit: 4000,
     reportCompressedSize: false,
-    rollupOptions: { input: ["index", "window", "capture", "menu", "strip", "strips"].map((page) => `${art}../${page}.html`) },
+    rollupOptions: { input: ["index", "window", "capture", "menu", "hint", "cards"].map((page) => `${art}../${page}.html`) },
   },
   preview: { host: "127.0.0.1", port: 1435, strictPort: false, open: process.env.NO_OPEN ? false : "/" },
   optimizeDeps: {

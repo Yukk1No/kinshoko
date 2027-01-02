@@ -39,7 +39,7 @@ export type Desk = {
   /** 教程要知道画师做了什么。 */
   importing: (busy: boolean) => void;
   imported: (count: number) => void;
-  guide: { activity: () => GuideActivity; workspace: (workspace: GuideWorkspace) => void; show: () => void; hide: () => void };
+  guide: { activity: () => GuideActivity; workspace: (workspace: GuideWorkspace) => void; hide: () => void };
   stageFile: (bytes: Uint8Array, name: string) => Promise<string>;
   takeOpen: () => CommandMap["take_open_request"]["reply"];
 };
@@ -51,7 +51,7 @@ export const MODEL = "PixAI Tagger v1.0";
 /** 与 crates/kinshoko-core/src/tagging/models/mod.rs 里登记的模型大小一致。 */
 export const MODEL_SIZE = 992_916_002;
 
-const guideView = () => {
+export const guideView = () => {
   const { offer, manual, dismissed, steps } = world.guide;
   const left = STEPS.some((step) => steps[step] === "Pending");
   return { shouldOpen: (offer || manual) && !dismissed && left, dismissed, steps: STEPS.map((step) => ({ step, status: steps[step] })) };
@@ -301,7 +301,6 @@ export function createBackend(desk: Desk) {
     read_guide: () => guideView(),
     read_guide_activity: () => desk.guide.activity(),
     report_guide_workspace: ({ workspace }) => (void desk.guide.workspace(workspace), null),
-    show_guide: () => (void desk.guide.show(), null),
     hide_guide: () => (void desk.guide.hide(), null),
     update_guide: ({ action }) => {
       change((draft) => {

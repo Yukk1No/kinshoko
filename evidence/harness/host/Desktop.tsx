@@ -6,7 +6,7 @@ import { FilePicker } from "./FilePicker";
 import { PaintWindow } from "./PaintWindow";
 import { Pins } from "./Pins";
 import { Taskbar } from "./Taskbar";
-import { barBox, setUi, useUi } from "./ui";
+import { hintBox, setUi, useUi } from "./ui";
 
 /** 截图和钉图菜单各是一个盖满屏幕的透明窗口，用的是正式程序的页面；平时藏着。 */
 function Overlay({ page, shown }: { page: string; shown: boolean }) {
@@ -17,14 +17,14 @@ function Overlay({ page, shown }: { page: string; shown: boolean }) {
   return <iframe ref={frame} title={page} src={`./${page}.html`} className="d-overlay" data-shown={shown || undefined} data-nosnap="" />;
 }
 
-/** 教程条的小窗口：位置和大小照 docs/research/v14-guide-window.md，里面是 src/guide/GuideStrip.tsx。 */
-function StripWindow() {
-  const box = barBox();
+/** 图库关着时的桌面小提示，里面是 src/guide/GuideHint.tsx。位置和出来的时机是替身定的，正式的由 #1697 接。 */
+function HintWindow() {
+  const box = hintBox();
   return (
     <iframe
-      title="strip"
-      src="./strip.html"
-      className="d-strip"
+      title="hint"
+      src="./hint.html"
+      className="d-hint"
       data-nosnap=""
       style={{ left: box.x, top: box.y, width: box.w, height: box.h, visibility: useUi().capture ? "hidden" : undefined }}
     />
@@ -75,7 +75,7 @@ export function Desktop() {
       <div className="d-wall" aria-hidden="true" />
       <PaintWindow />
       {world.window !== "closed" && <AppWindow key={ui.session} />}
-      {ui.strip && <StripWindow />}
+      {ui.hint && <HintWindow />}
       <Taskbar />
       <Pins />
       {ui.picker && <FilePicker picker={ui.picker} />}

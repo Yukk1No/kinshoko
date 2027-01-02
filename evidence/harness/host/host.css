@@ -607,12 +607,6 @@ button {
   display: grid;
   place-items: center;
 }
-.d-picker-back[data-bar] {
-  bottom: 176px;
-}
-.d-picker-back[data-bar] .d-picker {
-  height: min(520px, calc(100vh - 200px));
-}
 .d-picker {
   width: min(860px, 92vw);
   height: min(560px, 82vh);
@@ -853,4 +847,4 @@ button {
     animation: none;
   }
 }
-.d-strip { position: absolute; z-index: 45; border: 0; border-radius: 12px; background: transparent; box-shadow: 0 12px 32px rgba(20, 14, 34, 0.32); }
+.d-hint { position: absolute; z-index: 45; border: 0; border-radius: 12px; background: transparent; box-shadow: 0 12px 32px rgba(20, 14, 34, 0.32); }

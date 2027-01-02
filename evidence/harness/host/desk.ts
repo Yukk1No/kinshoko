@@ -1,6 +1,6 @@
 // 替身外壳：真实产品里由 Tauri 外壳、钉图进程和 Windows 做的事。窗口页面的命令从这里进来。
 import type { PinMenu } from "../../../src/bindings/PinMenu";
-import { createBackend, type Desk } from "../world/backend";
+import { createBackend, type Desk, guideView } from "../world/backend";
 import type { Attached, HostBridge, WindowKind } from "../world/bridge";
 import { putOnDisk, savePicture } from "../world/files";
 import * as store from "../world/store";
@@ -178,10 +178,9 @@ export const backend = createBackend({
     activity: () => activity,
     workspace: (workspace: GuideWorkspace) =>
       count({ workspace, found: activity.found || workspace.search === "matched", picked: activity.picked || workspace.selected }),
-    show: () => world.window === "open" && setUi({ strip: true }),
     hide() {
-      pages.delete("strip");
-      setUi({ strip: false });
+      pages.delete("hint");
+      setUi({ hint: false });
     },
   },
   async stageFile(bytes, name) {
@@ -283,7 +282,8 @@ function endCapture() {
 export function openApp() {
   const closed = world.window === "closed";
   const starting = !world.running;
-  setUi({ front: "app", tray: false, trayMenu: false, start: false, ...(closed && { session: ui.session + 1, appReady: false }) });
+  pages.delete("hint");
+  setUi({ hint: false, front: "app", tray: false, trayMenu: false, start: false, ...(closed && { session: ui.session + 1, appReady: false }) });
   change((draft) => {
     draft.running = true;
     draft.window = "open";
@@ -305,7 +305,8 @@ export function closeApp() {
     draft.window = "closed";
     if (!stay) draft.running = false;
   });
-  setUi({ appReady: false, ...(!stay && { strip: false }) });
+  // 教程还没做完时关掉图库：留一条小提示说怎么再打开。正式程序里这一步由后端做（#1697，还没接）。
+  setUi({ appReady: false, hint: stay && guideView().shouldOpen });
   if (stay) count({ closed: true, workspace: NO_ACTIVITY.workspace });
   backend.pinsChanged();
 }
@@ -315,7 +316,7 @@ export function quitApp() {
     draft.window = "closed";
     draft.running = false;
   });
-  setUi({ tray: false, trayMenu: false, appReady: false, strip: false });
+  setUi({ tray: false, trayMenu: false, appReady: false, hint: false });
 }
 
 const plugins: Record<string, () => unknown> = {

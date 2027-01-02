@@ -1,5 +1,5 @@
 // 外层桌面交给各窗口页面的接口。真实产品里这一层是 Tauri 外壳与 Windows。
-export type WindowKind = "window" | "capture" | "desktop-menu" | "strip";
+export type WindowKind = "window" | "capture" | "desktop-menu" | "hint";
 export type Attached = { window: Window; emit: (event: string, payload: unknown) => void };
 export type HostBridge = {
   theme: () => "light" | "dark";
@@ -13,6 +13,6 @@ export type HostBridge = {
   dropFiles: (files: File[], request: string) => Promise<void>;
   /** 教程与设置里新增的几行要用的状态。 */
   world: typeof import("./store");
-  /** 页面之间的事件：教程条和主窗口靠它说话。 */
+  /** 主窗口里的教程发给外壳的消息（src/guide/lesson.ts）。 */
   relay: (event: string, payload: unknown) => void;
 };
