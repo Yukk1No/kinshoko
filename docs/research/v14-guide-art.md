@@ -47,6 +47,7 @@
 ### 1. Anastasia Majzhegisheva《Lubov’ in Love》（A 首选）
 
 - **许可原文**：“Artwork by Anastasia Majzhegisheva (Morevna Project). License: Creative Commons Attribution 4.0.” 写在作品的[发布页](https://morevnaproject.org/2017/08/30/new-artwork-lubov-love/)上，是纯文字，没有附许可链接。
+- **许可由谁声明**：由 Morevna Project 在自己的网站上声明，这是作品的原始发布页，作者是该项目的主画师。没有找到她本人网站上的同一声明。
 - **再分发、修改、商用**：都允许，见上节。
 - **原创性**：Lubov’ 是 Morevna Project 自己的角色，另有[角色设计稿](https://morevnaproject.org/2017/08/27/new-artwork-developing-new-character-lubov/)，同为 CC BY 4.0。作品发布于 2017 年，附有逐层的 KRA。
 - **文件**：KRA 约 13.8 MB，2355 × 2073，已下载并打开。
@@ -89,13 +90,13 @@
 
 > I, of course, can't force everyone reusing, hosting or resharing my work to apply my new "AI derivation prohibited" rule retroactively on their CC Revoy's artworks (before the 8 October 2026) used/republished/derivated on their content or platform. Be safe. It was still "vanilla" CC before this date.
 
-同一篇文章说，他正在为以后的作品考虑换用别的许可。声明针对的是 AI 生成或实质替代创作的衍生作品。Kinshoko 的自动打标和向量搜索只分析图片、不生成图片，文章没有提到这类用途。是否接受，由维护者决定；想稳妥可以先写信问作者。
+同一篇文章说，他正在为以后的作品考虑换用别的许可。声明针对的是 AI 生成或实质替代创作的衍生作品。Kinshoko 有自动打标（见 [tagger-integration.md](tagger-integration.md)），也调研过向量搜索（见 [local-embedding-search.md](local-embedding-search.md)）；文章没有提到这类只分析图片的用途。是否接受，由维护者决定；想稳妥可以先写信问作者。
 
 ### 4. Morevna Project 其余作品
 
 - **只认逐篇写明的许可。** [About 页](https://morevnaproject.org/about/)说动画正片及源文件用 CC BY-SA：“The new episode of Morevna … will be released under the Creative Commons Attribution-ShareAlike license”；首页只说 “Creative Commons”，没有版本。所以没有单独写许可的画作不能直接当作 CC BY。
 - 用网站公开接口读了全部 675 篇文章。带 KRA 或 ORA 文件、且正文写明 CC BY 的有 29 篇，其中两篇链接到同一个文件。
-- 去掉草稿、黑白稿、战斗场面、接吻画面和设定稿后，适合示例库的约 12 张。
+- 去掉草稿、黑白稿、战斗与灾难场面、衣着较少的画和设定稿后，适合示例库的约 12 张。
 
 ### 5. FALLiNG_AiR
 
@@ -110,7 +111,7 @@
 - **许可原文**：“Content on this website (including external copies) is dual-licensed under the Mulan Open Works License Attribution-ShareAlike (MulanOWL BY-SA) and the Creative Commons License Attribution-ShareAlike (CC BY-SA), unless stated otherwise. You are free to reproduce, use, modify, and disseminate this content, provided you credit the original author and license derivatives under the same license(s).”（[作品页页脚](https://tysontan.com/gallery/gallery-mascots/kiki-splash-2026/)）
 - 再分发、修改、商用都允许。**裁切或改动后的图必须同样以 BY-SA 发布**，因此排在 CC BY 之后。
 - [《Kiki Paints Over the Waves》源文件](https://tysontan.com/wp-content/uploads/electrichearts_20250824A_kiki.zip)可下载。图层按人物、小艇、海、天空等物件分组，没有线稿、明暗、平涂的阶段，所以不适合 A。
-- Kiki 是 Krita 的吉祥物。[Krita 的吉祥物页](https://krita.org/en/about/mascot/)鼓励画师画自己的版本，但没有说明能否打包进别的应用。避开 Kiki，用作者的原创角色更稳妥。他的 Freedom Planet 作品是别人角色的同人，不可用。
+- Kiki 是 Krita 的吉祥物，官方页面给了同样的许可：“Kiki and Tyson Tan's artworks on this page are dual-licensed under GNU GPL and Creative Commons BY-SA.”（[Krita 吉祥物页](https://krita.org/en/about/mascot/)）BY-SA 允许打包进应用；但她代表 Krita，用时不能让人以为两个项目有合作。他的 Freedom Planet 作品是别人角色的同人，不可用。
 
 ### 7. LisadiKaprio
 
@@ -122,7 +123,9 @@
 
 建议 12 张动漫风加 14 张场景，共 26 张，另有 FALLiNG_AiR 的合影作补充。
 
-**Morevna（作者均为 Anastasia Majzhegisheva，逐页写明 CC BY）**
+**Morevna（作者均为同一人，逐页写明 CC BY）**
+
+署名照各页的拼法：2018 年 2 月及以前的页面写 Majzhegisheva，2018 年 5 月起写 Mayzhegisheva。
 
 | 作品 | 内容 | 备注 |
 |---|---|---|
@@ -156,7 +159,7 @@
 [Cozy](https://www.peppercarrot.com/en/viewer/artworks__2023-11-22_Cozy_by-David-Revoy.html)（室内读书） ·
 [Run](https://www.peppercarrot.com/en/viewer/artworks__2017-10-11_run_by-David-Revoy.html)（树怪与猫）
 
-如果不想用 Revoy，可以改用芝加哥艺术博物馆标为 CC0 的浮世绘补足风景，馆方允许 “for any purpose, including commercial and noncommercial uses, free of charge and without additional permission from the museum”（[图片许可页](https://www.artic.edu/image-licensing)）。这不是二次元画风，只解决题材和颜色变化。
+如果不想用 Revoy，可以改用芝加哥艺术博物馆标为 CC0 的浮世绘补足风景，馆方允许 “for any purpose, including commercial and noncommercial uses, free of charge and without additional permission from the museum”（[图片许可页](https://www.artic.edu/image-licensing)）。这不是二次元画风，只解决题材和颜色变化。具体作品还没有逐件挑选和核对。
 
 ## 否决的候选
 
@@ -167,7 +170,7 @@
 | CLIP STUDIO ASSETS | “It is prohibited to give away downloaded materials to others.” 示例库会把原图交给用户 | [官方说明](https://support.clip-studio.com/en-us/faq/articles/20190003) |
 | Live2D 示例模型 | 按使用者年销售额（1000 万日元）和角色类别分别设限，另有各角色条款，不是可自由再分发的许可 | [Free Material License Agreement](https://www.live2d.com/eula/live2d-free-material-license-agreement_en.html) |
 | Morevna 网站上 Anya Erogova 的画 | 同人图，且页面没有写许可 | [发布页](https://morevnaproject.org/2016/10/22/fan-art-anya-erogova/) |
-| 《Inner Light》《Sorry》《Poster for Morevna Episode 4》 | 许可合格，内容不适合示例库：裸背、接吻与爆炸、火场伤者 | [1](https://morevnaproject.org/2018/01/25/inner-light/) · [2](https://morevnaproject.org/2017/07/19/new-artwork-sorry/) · [3](https://morevnaproject.org/2017/02/17/poster-morevna-episode-4/) |
+| 《Inner Light》《Sorry》《Poster for Morevna Episode 4》 | 许可合格，内容不适合示例库：上身衣着很少、爆炸背景、火场伤者 | [1](https://morevnaproject.org/2018/01/25/inner-light/) · [2](https://morevnaproject.org/2017/07/19/new-artwork-sorry/) · [3](https://morevnaproject.org/2017/02/17/poster-morevna-episode-4/) |
 | madameberry《Visual Novel Style Characters》 | CC0，但是换装用的人物模板，没有绘画阶段，也不像示例作品 | [OpenGameArt](https://opengameart.org/content/visual-novel-style-characters) |
 
 ## 无法确认
