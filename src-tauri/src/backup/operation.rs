@@ -144,6 +144,11 @@ impl OperationSlot {
         })
     }
 
+    /// 正在退出：点过托盘“退出”，可能还在等备份结束。
+    pub fn exiting(&self) -> bool {
+        lock(&self.state).exiting
+    }
+
     /// 领取许可。返回 `Ok` 时许可已经是调用方的，别的领取得到 `Busy(这张的种类)`。
     /// 备份许可领到时进度为 0/0（与原先 `run` 一开始推送的相同），恢复许可没有进度。
     pub fn try_begin(self: &Arc<Self>, kind: OperationKind) -> Result<BackupOperation, Busy> {

@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import { i18n } from "../i18n/instance";
 import type { ImportReport } from "../bindings/ImportReport";
 import type { ImportItem } from "../bindings/ImportItem";
-import { importNotice, summarizeImport } from "./ImportBarParts";
+import { importNotice, importOwner, summarizeImport } from "./ImportBarParts";
 
 const report = (items: ImportItem[], cancelled = false): ImportReport => ({
   sealedDuplicates: false,
@@ -127,4 +127,12 @@ it("不可变报告只分类一次，提示与回执复用数据，仍可变的�
   const summary = summarizeImport(r);
   importNotice(r, null);
   expect(summarizeImport(r)).toBe(summary);
+});
+
+it("图放进了子文件夹时，去向写原来的子文件夹，不说在未归类", () => {
+  const done = report(imported(1));
+  const kept = { ...done, subfolders: true };
+  expect(importOwner({ libraryName: "图库" }, done)).toBe("图库 / 未归类");
+  expect(importOwner({ libraryName: "图库" }, kept)).toBe("图库 / 原来的子文件夹");
+  expect(importOwner({ libraryName: "图库", folderName: "收集" }, kept)).toBe("图库 / 收集 / 原来的子文件夹");
 });

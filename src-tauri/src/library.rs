@@ -72,9 +72,9 @@ use kinshoko_core::approx::{ApproxRelation, BuiltinApproxTable};
 use kinshoko_core::diagnostics::{LibraryNo, LogEvent};
 use kinshoko_core::library::{
     EagleDiscoveryOptions, EagleLibraryCandidate, EagleTagMapping, ExternalVocabulary, ImageDetail,
-    ImageEdit, ImportOptions, ImportSource, LibraryEvent, LibraryInfo, MappedExternal,
-    PermanentDeletePreview, RecoveryReport, ReferenceLens, SafeMode, SafeModeScope, Sidebar,
-    TagAlias, TagEdit, TagGroupView, TagNamespace, TagTranslations, Vocabulary,
+    ImageEdit, ImportFolder, ImportOptions, ImportSource, LibraryEvent, LibraryInfo,
+    MappedExternal, PermanentDeletePreview, RecoveryReport, ReferenceLens, SafeMode, SafeModeScope,
+    Sidebar, TagAlias, TagEdit, TagGroupView, TagNamespace, TagTranslations, Vocabulary,
     discover_eagle_libraries as discover_eagle,
 };
 use kinshoko_core::library_batch::{

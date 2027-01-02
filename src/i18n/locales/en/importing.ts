@@ -5,6 +5,7 @@ const importing: Translation<typeof zh> = {
   owner: "{{library}} / {{folder}}",
   ownerLine: "Into {{owner}}",
   unassigned: "Unsorted",
+  subfolders: "original subfolders",
   folderUnavailable: "Target folder unavailable",
   noLibraryChosen: "No library chosen yet",
   busyClipboard: "An import is running. Import from the clipboard once it finishes",

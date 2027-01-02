@@ -219,6 +219,7 @@ pub(super) fn begin<R: Runtime>(
     app: &AppHandle<R>,
     destination: SaveDestination,
     source: ImportSource,
+    folders: Vec<ImportFolder>,
     options: ImportOptions,
 ) -> Result<String, CommandError> {
     let state = app.state::<LibraryState>();
@@ -228,7 +229,7 @@ pub(super) fn begin<R: Runtime>(
         let events = library.events();
         let (id, palettes) = state
             .session
-            .start_import_with_palettes(destination.clone(), source, options)
+            .start_import_with_palettes(destination.clone(), source, folders, options)
             .map_err(CommandError::from)?;
         Ok((library, events, id, palettes))
     })?;
@@ -517,6 +518,7 @@ mod tests {
                 folder_id: None,
             },
             ImportSource { paths: vec![png] },
+            vec![],
             ImportOptions::default(),
         )
         .unwrap();

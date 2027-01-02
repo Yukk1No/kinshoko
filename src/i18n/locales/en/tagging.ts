@@ -68,6 +68,9 @@ const tagging: Translation<typeof zh> = {
   },
   notice: {
     downloaded: "Auto-tagging model downloaded",
+    wait: "{{time}} of auto-tagging left",
+    waitNote_one: "{{count, number}} image left. You can keep working",
+    waitNote_other: "{{count, number}} images left. You can keep working",
     failed: "Auto-tagging failed: {{reason}}",
     retrying: "Retries automatically in a while",
     tagged_one: "Auto-tagged {{count, number}} image",
@@ -108,6 +111,7 @@ const tagging: Translation<typeof zh> = {
     loadingModel: "Loading the model…",
     running_one: "Tagged {{count, number}} image, {{remaining, number}} left ({{device}})",
     running_other: "Tagged {{count, number}} images, {{remaining, number}} left ({{device}})",
+    withEta: "{{text}}. {{eta}}",
     paused: "Paused",
     resume: "Resume",
     pausedTagged_one: "Paused, {{count, number}} image done",
