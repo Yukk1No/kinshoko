@@ -9,7 +9,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 45
     env:
-      SOURCE: 264f6869ab68637afd6149c29e856b4c9e06fc38
+      SOURCE: a7170549806b57af6df517fd7b03894e9b7158d8
       CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
