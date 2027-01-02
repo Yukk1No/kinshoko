@@ -27,6 +27,8 @@ type LibraryTopic =
 
 /** 与 `src-tauri/src/window_events.rs` 的 `state_topics` 一一对应。 */
 export type StateTopic =
+  | "guide-activity"
+  | "guide"
   | "writable-library"
   | "organize-waiting"
   | "workspace"

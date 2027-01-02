@@ -233,6 +233,9 @@ pub(super) fn begin<R: Runtime>(
             .map_err(CommandError::from)?;
         Ok((library, events, id, palettes))
     })?;
+    // Scanning can take seconds before the first TaskProgress. Register
+    // before the owner can deliver even an immediately finished task.
+    crate::onboarding::record(app, crate::onboarding::Action::ImportStarted(id.clone()));
     let (worker, task_id) = (app.clone(), id.clone());
     if let Err(error) = std::thread::Builder::new()
         .name("kinshoko-import-owner".into())
@@ -244,6 +247,7 @@ pub(super) fn begin<R: Runtime>(
             if wait_for_import(events, &task_id, input) {
                 let failure = publish_definitions(&worker, &library).err();
                 complete(&worker, &library.info().id, &task_id, failure);
+                report_finished_import(&worker, &task_id);
             }
         })
     {
@@ -258,11 +262,72 @@ pub(super) fn begin<R: Runtime>(
     Ok(id)
 }
 
+// Only call on receipts projected for the current safety lens. The raw
+// TaskFinished event is unsuitable even when every item succeeded.
+fn guide_outcome(receipt: &ImportTaskSnapshot) -> Option<bool> {
+    use kinshoko_core::library::ImportOutcome;
+    if receipt.finishing {
+        return None;
+    }
+    let report = receipt.report.as_ref()?;
+    Some(
+        !report.private_summary
+            && report.items.iter().any(|item| {
+                matches!(
+                    item.outcome,
+                    ImportOutcome::Imported { .. }
+                        | ImportOutcome::NewVersion { .. }
+                        | ImportOutcome::Merged { .. }
+                        | ImportOutcome::Refreshed { .. }
+                )
+            }),
+    )
+}
+
+// Main and its receipt poller may already be gone. TaskFinished can precede
+// the worker's return by a scheduling turn. Retry outside all locks, then
+// leave a stale lens or a still-processing task to the normal receipt reads.
+fn report_finished_import<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    use crate::onboarding::{Action, awaits_import, record};
+    let state = app.state::<LibraryState>();
+    for delay in [0, 10, 50] {
+        if !awaits_import(app, id) {
+            return;
+        }
+        if delay > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+        }
+        let receipt = state
+            .session
+            .with_current_lens(lens_changed, |w, d, c, safe| {
+                w.import_receipt(d, c, safe, id)
+            });
+        if let Ok(Some(receipt)) = receipt
+            && let Some(visible) = guide_outcome(&receipt)
+        {
+            record(app, Action::ImportFinished(id, visible));
+            return;
+        }
+    }
+}
+
 #[tauri::command]
 pub(super) async fn import_tasks<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<Vec<ImportTaskSnapshot>, CommandError> {
-    blocking::command(move || import_preview::receipts(&app)).await
+    blocking::command(move || {
+        let receipts = import_preview::receipts(&app)?;
+        use crate::onboarding::{Action, awaits_import, record};
+        for receipt in &receipts {
+            if awaits_import(&app, &receipt.task_id)
+                && let Some(visible) = guide_outcome(receipt)
+            {
+                record(&app, Action::ImportFinished(&receipt.task_id, visible));
+            }
+        }
+        Ok(receipts)
+    })
+    .await
 }
 #[tauri::command]
 pub(super) async fn dismiss_import<R: Runtime>(
@@ -431,5 +496,79 @@ mod tests {
             [("state-changed", json!({"topics": ["capture-history"]}))],
         );
         assert!(workspace_wake_count_for_test(app) > wake_before_saved);
+    }
+
+    #[test]
+    fn a_real_import_completes_with_no_main_window_polling_receipts() {
+        use crate::onboarding::read_guide_activity;
+        use kinshoko_core::onboarding::activity::Activity;
+        use std::time::{Duration, Instant};
+
+        let fixture = command_fixture(true, &[1]);
+        let app = fixture.handle();
+        app.manage(std::sync::Mutex::new(Activity::default()));
+        let png = fixture._dir.path().join("second.png");
+        image::RgbaImage::from_pixel(4, 4, image::Rgba([9, 3, 2, 255]))
+            .save(&png)
+            .unwrap();
+        begin(
+            &app,
+            SaveDestination {
+                library_id: fixture.library_id.clone(),
+                folder_id: None,
+            },
+            ImportSource { paths: vec![png] },
+            vec![],
+            ImportOptions::default(),
+        )
+        .unwrap();
+        let until = Instant::now() + Duration::from_secs(15);
+        while read_guide_activity(app.clone()).importing {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let facts = read_guide_activity(app);
+        assert_eq!(facts.imports_finished, 1);
+        assert!(facts.added);
+    }
+
+    #[test]
+    fn the_guide_waits_for_a_projected_receipt_and_counts_only_available_content() {
+        use kinshoko_core::library::{ImportItem, ImportOutcome, ImportReport};
+        let mut receipt = ImportTaskSnapshot {
+            task_id: "task".into(),
+            destination: SaveDestination {
+                library_id: "lib".into(),
+                folder_id: None,
+            },
+            library_name: String::new(),
+            folder_name: None,
+            progress: Default::default(),
+            report: None,
+            finishing: false,
+            warnings: vec![],
+        };
+        assert_eq!(guide_outcome(&receipt), None);
+        let report = ImportReport {
+            items: vec![ImportItem {
+                path: "a".into(),
+                outcome: ImportOutcome::Imported {
+                    image_id: "a".into(),
+                },
+            }],
+            ..Default::default()
+        };
+        receipt.report = Some(report.clone());
+        receipt.finishing = true;
+        assert_eq!(guide_outcome(&receipt), None);
+        receipt.finishing = false;
+        assert_eq!(guide_outcome(&receipt), Some(true));
+        receipt.report = Some(report.without_content_details());
+        assert_eq!(guide_outcome(&receipt), Some(false));
+        receipt.report = Some(ImportReport {
+            cancelled: true,
+            ..Default::default()
+        });
+        assert_eq!(guide_outcome(&receipt), Some(false));
     }
 }

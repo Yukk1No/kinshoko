@@ -485,3 +485,20 @@ fn a_revoked_grab_waiting_to_place_cannot_move_the_new_selection() {
     });
     assert!(read_in(&capture, |s| s.page_ready("new")));
 }
+
+#[test]
+fn guide_remains_hidden_across_the_entire_queued_capture() {
+    let mut s = Session::Idle;
+    assert!(s.guide_allowed());
+    s.start("a");
+    assert!(!s.guide_allowed());
+    let hide = s
+        .begin_hide(Some(uuid::Uuid::new_v4()), |s| s.cancel("a"))
+        .unwrap();
+    assert!(!s.guide_allowed());
+    s.start("b");
+    s.hidden(&hide);
+    assert!(!s.guide_allowed());
+    s.end("b");
+    assert!(s.guide_allowed());
+}

@@ -3,7 +3,34 @@ use std::sync::Mutex;
 use kinshoko_core::onboarding::{GuideAction, GuideStore, GuideView};
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::{blocking, command_error::CommandError, sync::command_lock};
+use crate::{AppNotice, blocking, command_error::CommandError, publish, sync::command_lock};
+pub(crate) use kinshoko_core::onboarding::activity::{Action, CaptureResult};
+use kinshoko_core::onboarding::activity::{Activity, GuideActivity, GuideWorkspace};
+
+pub(crate) fn record<R: Runtime>(app: &AppHandle<R>, action: Action<'_>) {
+    let Some(activity) = app.try_state::<Mutex<Activity>>() else {
+        return;
+    };
+    let changed = crate::sync::lock(&activity).record(action);
+    if changed {
+        publish(app, AppNotice::GuideActivityChanged);
+    }
+}
+
+pub(crate) fn awaits_import<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
+    app.try_state::<Mutex<Activity>>()
+        .is_some_and(|activity| crate::sync::lock(&activity).awaits_import(id))
+}
+
+#[tauri::command]
+pub fn read_guide_activity<R: Runtime>(app: AppHandle<R>) -> GuideActivity {
+    crate::sync::lock(&app.state::<Mutex<Activity>>()).view()
+}
+
+#[tauri::command]
+pub fn report_guide_workspace<R: Runtime>(app: AppHandle<R>, workspace: GuideWorkspace) {
+    record(&app, Action::Workspace(workspace));
+}
 
 // Hold one lock across the entire read-modify-replace, including manual reopen.
 pub(crate) struct Progress(pub Mutex<GuideStore>);
@@ -24,7 +51,9 @@ pub async fn update_guide<R: Runtime>(
 ) -> Result<GuideView, CommandError> {
     blocking::command(move || {
         let progress = app.state::<Progress>();
-        Ok(command_lock(&progress.0)?.apply(action)?)
+        let view = command_lock(&progress.0)?.apply(action)?;
+        publish(&app, AppNotice::GuideProgressChanged);
+        Ok(view)
     })
     .await
 }
@@ -35,6 +64,9 @@ fn upgrade_reads_and_manual_resume_use_blocking_dispatch() {
     use tauri::test::{mock_builder, mock_context, noop_assets};
     let dir = tempfile::tempdir().unwrap();
     let app = mock_builder()
+        .manage(crate::AppNotices::<tauri::test::MockRuntime>::new(vec![
+            crate::window_events::on_notice,
+        ]))
         .manage(Progress(Mutex::new(GuideStore::new(dir.path()))))
         .build(mock_context(noop_assets()))
         .unwrap();
@@ -71,4 +103,30 @@ fn upgrade_reads_and_manual_resume_use_blocking_dispatch() {
         assert!(actions.iter().any(|action| action.contains(name)));
     }
     assert!(!dir.path().join("settings.json").exists());
+}
+
+#[cfg(test)]
+#[test]
+fn a_new_reader_observes_work_before_the_strip_existed() {
+    use kinshoko_core::onboarding::activity::GuideSearch;
+    use tauri::test::{mock_builder, mock_context, noop_assets};
+    let app = mock_builder()
+        .manage(crate::AppNotices::<tauri::test::MockRuntime>::new(vec![
+            crate::window_events::on_notice,
+        ]))
+        .manage(Mutex::new(Activity::default()))
+        .build(mock_context(noop_assets()))
+        .unwrap();
+    let app = app.handle();
+    report_guide_workspace(
+        app.clone(),
+        GuideWorkspace {
+            search: GuideSearch::Matched,
+            selected: true,
+        },
+    );
+    record(app, Action::MainClosed);
+    let activity = read_guide_activity(app.clone());
+    assert!(activity.found && activity.picked && activity.closed);
+    assert_eq!(activity.workspace, GuideWorkspace::default());
 }

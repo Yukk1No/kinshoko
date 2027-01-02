@@ -103,10 +103,11 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         live.extend_gesture(now, duration_ms);
         let update = match save {
             SaveField::Opacity => super::PinSave::opacity(&live.key, live.pin.opacity),
-            SaveField::Placement | SaveField::Turn(_) => {
+            SaveField::Drag | SaveField::Placement | SaveField::Turn(_) => {
                 // A drag back to the same target is still a new placement.
                 live.layout_offer = None;
                 let mut update = super::PinSave::placement(&live.key, live.pin.placement);
+                update.dragged = matches!(save, SaveField::Drag);
                 if let SaveField::Turn(trace) = save {
                     update.trace = trace;
                 }

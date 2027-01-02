@@ -106,6 +106,17 @@ pub async fn finish_capture(
         let origin = pending.frame.origin;
         let mut saved = false;
         let result = finish_blocking(&app, pending, region, action, request, &mut saved);
+        if let Ok(pin) = &result {
+            use crate::onboarding::{Action, CaptureResult, record};
+            record(
+                &app,
+                Action::Capture(if pin.is_some() {
+                    CaptureResult::Pinned
+                } else {
+                    CaptureResult::Copied
+                }),
+            );
+        }
         if let Ok(Some(pin)) = &result {
             pins::wait_shown(&app, pin, Duration::from_secs(5));
             // 框选窗口关掉时系统把激活交还给原来的窗口；它若是置顶窗口就会盖住新钉图。

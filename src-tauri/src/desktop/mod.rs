@@ -146,6 +146,11 @@ impl DesktopState {
     }
 }
 
+#[cfg(windows)]
+pub(crate) fn guide_allowed(app: &AppHandle) -> bool {
+    lock(&state(app).capture).guide_allowed()
+}
+
 fn state<R: tauri::Runtime>(app: &AppHandle<R>) -> &DesktopState {
     app.state::<DesktopState>().inner()
 }

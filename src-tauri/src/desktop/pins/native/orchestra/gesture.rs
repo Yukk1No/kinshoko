@@ -178,7 +178,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                         let placement = (live.pin.placement.x, live.pin.placement.y);
                         if to != placement && live.pin.move_to(to.0, to.1) {
                             live.anchor = None;
-                            self.changed(p.pin, 0, SaveField::Placement);
+                            self.changed(p.pin, 0, SaveField::Drag);
                         }
                     }
                     Grab::Zoom { origin, start } => {

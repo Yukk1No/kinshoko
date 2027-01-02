@@ -31,6 +31,12 @@ impl WindowPage {
     }
 }
 
+pub const GUIDE: WindowPage = WindowPage {
+    label: "guide",
+    page: "guide.html",
+    seeds: &[Seed::Lang],
+};
+
 /// 主窗口。它按 `tauri.conf.json` 的配置建，配置不写 `url`，打开的就是这里的页面。
 pub const MAIN: WindowPage = WindowPage {
     label: "main",
@@ -60,7 +66,7 @@ pub const FIDELITY_GATE: WindowPage = WindowPage {
 };
 
 #[cfg(test)]
-const WINDOWS: [&WindowPage; 4] = [&MAIN, &CAPTURE, &DESKTOP_MENU, &FIDELITY_GATE];
+const WINDOWS: [&WindowPage; 5] = [&GUIDE, &MAIN, &CAPTURE, &DESKTOP_MENU, &FIDELITY_GATE];
 
 #[cfg(test)]
 mod tests {

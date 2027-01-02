@@ -27,6 +27,8 @@ mod onboarding;
 mod package;
 mod run_log;
 mod shell;
+#[cfg(windows)]
+pub use shell::guide::{close_guide, open_guide};
 mod subscription;
 mod sync;
 mod tagging;
@@ -103,6 +105,10 @@ pub fn run() {
                 })
                 .build(),
         )
+        .manage(std::sync::Mutex::new(
+            kinshoko_core::onboarding::activity::Activity::default(),
+        ))
+        .manage(shell::CloseLesson::default())
         .manage(backup::OpenedFiles::default())
         .manage(fidelity_gate::GateState::default())
         .manage(AppNotices::new(vec![
@@ -219,6 +225,15 @@ pub fn run() {
                     }
                 }
             }
+            // Tao may apply its own size after delivering WM_DPICHANGED.
+            // Recheck that resize against main's physical monitor, too.
+            #[cfg(windows)]
+            if label == shell::MAIN_WINDOW
+                || (label == shell::window_pages::GUIDE.label
+                    && matches!(event, tauri::WindowEvent::Resized(_)))
+            {
+                shell::guide::follow(app, false);
+            }
             desktop::capture_geometry_changed(app, &label);
         }
         RunEvent::WindowEvent {
@@ -237,6 +252,9 @@ pub fn run() {
             event: tauri::WindowEvent::Destroyed,
             ..
         } if label == shell::MAIN_WINDOW => {
+            // Publishing MainClosed can immediately advance the strip to a different cue.
+            let hint = app.state::<shell::CloseLesson>().at_close();
+            onboarding::record(app, onboarding::Action::MainClosed);
             active_on_resize = false;
             run_log::record(kinshoko_core::diagnostics::LogEvent::WindowClosed {
                 window: kinshoko_core::diagnostics::WindowKind::Main,
@@ -244,7 +262,7 @@ pub fn run() {
             desktop::clear_viewer_reference(app);
             commands::resume_shortcuts(app);
             library::revoke_import_preview_context(app);
-            backup::on_main_window_closed(app);
+            backup::on_main_window_closed(app, hint);
         }
         _ => {}
     });

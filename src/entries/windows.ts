@@ -19,6 +19,7 @@ export interface WindowPage {
 }
 
 export const WINDOWS = [
+  { label: "guide", html: "guide.html", view: "guide", seeds: ["lang"] },
   { label: "main", html: "index.html", view: "main", seeds: ["uiScale", "lang"] },
   { label: "capture", html: "capture.html", view: "capture", seeds: ["lang"] },
   { label: "desktop-menu", html: "desktop-menu.html", view: "desktop-menu", seeds: ["lang"] },
