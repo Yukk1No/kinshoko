@@ -78,6 +78,16 @@ const RADII: Exemption[] = [
   },
 ];
 
+// 字号只有三档；写在档位外的是长期例外，各写理由。
+const TYPE: Exemption[] = [
+  {
+    file: "src/guide/guide.css",
+    scope: ".guide-open-words h1",
+    prop: "font-size",
+    reason: "第一次打开的整页开场，一生只见一次，标题随窗口放大",
+  },
+];
+
 function stripComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, "");
 }
@@ -179,7 +189,7 @@ describe("档位令牌", () => {
 
   it("全站字号只用 12 / 13 / 16 px，字重只用 400 / 500 / 600", () => {
     const hits = allDecls(repoFiles(sheets, "src/styles")).filter(outsideTypeScale);
-    expect(hits.map(show)).toEqual([]);
+    expect(settle(hits, TYPE)).toEqual({ fresh: [], stale: [] });
   });
 
   it("简写也检查字重和字号，不把行高或可变字体的范围当成排版档位", () => {

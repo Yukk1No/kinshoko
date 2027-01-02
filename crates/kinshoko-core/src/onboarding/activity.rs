@@ -32,7 +32,10 @@ pub struct GuideActivity {
     pub picked: bool,
     pub found: bool,
     pub pinned: bool,
+    /// New references shown so far, so that practising the step again can tell a new pin from an old one.
+    pub pins: u32,
     pub moved: bool,
+    pub moves: u32,
     pub captures_finished: u32,
     pub capture: Option<CaptureResult>,
     pub shot: bool,
@@ -97,11 +100,19 @@ impl Activity {
             }
             Action::Shown(id) => {
                 if let Some(shown) = self.references.get_mut(id) {
+                    if !*shown {
+                        self.view.pins = self.view.pins.saturating_add(1);
+                    }
                     *shown = true;
                     self.view.pinned = true;
                 }
             }
-            Action::Dragged(id) => self.view.moved |= self.references.get(id) == Some(&true),
+            Action::Dragged(id) => {
+                if self.references.get(id) == Some(&true) {
+                    self.view.moved = true;
+                    self.view.moves = self.view.moves.saturating_add(1);
+                }
+            }
             Action::Removed(id) => {
                 self.references.remove(id);
                 self.view.pinned = self.references.values().any(|v| *v);
@@ -172,6 +183,22 @@ mod tests {
         assert!(!a.view().pinned);
         a.record(Action::Shown("b"));
         assert!(a.view().moved);
+    }
+    #[test]
+    fn a_second_pin_and_drag_are_told_apart_from_the_first() {
+        let mut a = Activity::default();
+        a.record(Action::ReferenceCreated("a".into()));
+        a.record(Action::Shown("a"));
+        assert!(
+            !a.record(Action::Shown("a")),
+            "showing it again is not a new pin"
+        );
+        a.record(Action::Dragged("a"));
+        a.record(Action::ReferenceCreated("b".into()));
+        a.record(Action::Shown("b"));
+        a.record(Action::Dragged("b"));
+        a.record(Action::Dragged("old"));
+        assert_eq!((a.view().pins, a.view().moves), (2, 2));
     }
     #[test]
     fn a_pick_before_search_and_a_match_before_clear_are_remembered() {

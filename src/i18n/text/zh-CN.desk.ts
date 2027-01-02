@@ -3,6 +3,7 @@ import update from "../locales/zh-CN/update";
 import errors from "../locales/zh-CN/errors";
 import shell from "../locales/zh-CN/shell";
 import desktop from "../locales/zh-CN/desktop";
+import guide from "../locales/zh-CN/guide";
 import pins from "../locales/zh-CN/pins";
 
-export default { update, errors, shell, desktop, pins };
+export default { update, errors, shell, desktop, guide, pins };

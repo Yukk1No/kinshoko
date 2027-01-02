@@ -3,6 +3,14 @@ export async function viewerNavigation({ session, wd, until, assert, elementKey 
   await until("设置已关闭", () => session.exec("return !document.querySelector('.k-settings-dialog');"));
   await wd("POST", `${session.base}/window/rect`, { width: 872, height: 800 });
   const middleCard = await session.waitFor("中间一张参考图", "(//*[@data-wall-item and @data-id])[2]");
+  // 新手教程还开着：教程卡、提示都不能盖在图上，不然双击落不到图。
+  await until("中间一张参考图没有被盖住", () =>
+    session.exec(
+      `const { left, top, width, height } = arguments[0].getBoundingClientRect();
+       return arguments[0].contains(document.elementFromPoint(left + width / 2, top + height / 2));`,
+      [{ [elementKey]: middleCard }],
+    ),
+  );
   await wd("POST", `${session.base}/actions`, {
     actions: [
       {

@@ -283,7 +283,7 @@ export function rustTestLines(shape) {
  */
 const NOT_UI_MARKER = /^\s*\/\/\s*不上界面[：:]\s*\S/;
 
-export function rustMarkedLines(original, shape) {
+export function markedLines(original, shape) {
   const lines = new Set();
   const starts = [0];
   for (let i = 0; i < shape.length; i++) if (shape[i] === "\n") starts.push(i + 1);
@@ -390,7 +390,8 @@ export function findHardcodedText(text, path) {
   const shape = stripped.shape;
   const code = lang === "rs" ? maskRustNonUiText(stripped.code, shape) : stripped.code;
   const original = normalized.split("\n");
-  const skipped = lang === "rs" ? new Set([...rustTestLines(shape), ...rustMarkedLines(original, shape)]) : new Set();
+  const skipped = markedLines(original, shape);
+  if (lang === "rs") for (const line of rustTestLines(shape)) skipped.add(line);
   const hits = [];
   code.split("\n").forEach((line, index) => {
     if (CJK.test(line) && !skipped.has(index + 1)) {

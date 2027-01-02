@@ -2,4 +2,8 @@
 import type { CaptureResult } from "./CaptureResult";
 import type { GuideWorkspace } from "./GuideWorkspace";
 
-export type GuideActivity = { importing: boolean, added: boolean, importsFinished: number, workspace: GuideWorkspace, picked: boolean, found: boolean, pinned: boolean, moved: boolean, capturesFinished: number, capture: CaptureResult | null, shot: boolean, closed: boolean, reopened: boolean, };
+export type GuideActivity = { importing: boolean, added: boolean, importsFinished: number, workspace: GuideWorkspace, picked: boolean, found: boolean, pinned: boolean, 
+/**
+ * New references shown so far, so that practising the step again can tell a new pin from an old one.
+ */
+pins: number, moved: boolean, moves: number, capturesFinished: number, capture: CaptureResult | null, shot: boolean, closed: boolean, reopened: boolean, };

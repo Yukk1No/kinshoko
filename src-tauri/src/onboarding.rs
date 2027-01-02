@@ -32,6 +32,16 @@ pub fn report_guide_workspace<R: Runtime>(app: AppHandle<R>, workspace: GuideWor
     record(&app, Action::Workspace(workspace));
 }
 
+/// Lets the desktop hint close itself; the guide inside main never opens this window.
+#[tauri::command]
+pub async fn hide_guide(app: AppHandle) -> Result<(), CommandError> {
+    #[cfg(windows)]
+    crate::shell::guide::close_guide(&app).map_err(CommandError::system)?;
+    #[cfg(not(windows))]
+    let _ = app;
+    Ok(())
+}
+
 // Hold one lock across the entire read-modify-replace, including manual reopen.
 pub(crate) struct Progress(pub Mutex<GuideStore>);
 

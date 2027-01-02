@@ -117,6 +117,7 @@ it("渲染日志只接受已有区域，未知值每次都降级为固定事件"
     "create-library-dialog",
     "settings-dialog",
     "legacy-name-wizard",
+    "guide",
   ] as const;
   for (const surface of surfaces) logRenderError(surface);
   const unknownSurfaces: unknown[] = [

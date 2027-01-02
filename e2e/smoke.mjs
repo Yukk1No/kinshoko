@@ -236,6 +236,8 @@ try {
 
   // 建库
   session = await Session.start();
+  // 全新的安装先出新手教程的开场整页，盖住欢迎页；从“打开已有的图库”让开，才好指定图库放在哪里。
+  await session.click(await session.waitFor("教程开场", button("打开已有的图库")));
   await session.waitFor("欢迎页", "//button[@aria-labelledby='welcome-create']");
   await session.click(await session.find("//button[@aria-labelledby='welcome-create']")); // #172：欢迎页先选“新建图库”
   await session.waitFor("建库引导", button("新建图库"));

@@ -1,0 +1,498 @@
+/* 新手教程：开场整页、主窗口里的教程卡和红铅笔、走完的对话框，以及图库关着时桌面上的小提示。
+   纸、墨、按钮都用正式令牌；只有红铅笔和画布有自己的令牌（--guide-*，在 tokens.css）。 */
+/* 那张画 */
+.guide-painting {
+  position: relative;
+  display: block;
+  aspect-ratio: 1000 / 907;
+}
+.guide-painting img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity var(--t-progress) var(--ease);
+}
+.guide-painting img[data-shown] {
+  opacity: 1;
+}
+.guide-painting img[data-layer="shade"] {
+  mix-blend-mode: multiply;
+}
+/* 背景分两步出来：快画完时只有淡淡一层 */
+.guide-painting[data-done="4"] img[data-layer="back"] {
+  opacity: 0.4;
+}
+/* 夜间画布是深的：还只有线稿时，线换成浅色；上了色以后仍用原来的深线 */
+:root[data-theme="dark"] .guide-painting[data-done="0"] img[data-layer="line"] {
+  filter: invert(1) sepia(0.3);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .guide-painting[data-done="0"] img[data-layer="line"] {
+    filter: invert(1) sepia(0.3);
+  }
+}
+
+/* 开场：盖住整个窗口，包括左边的图标栏 */
+.guide-open {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dialog);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr);
+  color: var(--ink);
+  background: var(--surface);
+}
+.guide-open-drag {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--page-topbar-h);
+}
+.guide-open-controls {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+}
+.guide-open-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: safe center;
+  min-height: 0;
+  padding: 56px clamp(24px, 5vw, 72px) 28px;
+  overflow: hidden;
+}
+.guide-open-brand {
+  position: absolute;
+  top: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.guide-open-words h1 {
+  margin: 0;
+  font-size: clamp(24px, 3.1vw, 36px);
+  line-height: 1.3;
+  font-weight: 600;
+  white-space: pre-line;
+}
+.guide-open-lead {
+  max-width: 32em;
+  margin: 12px 0 0;
+  color: var(--ink-2);
+  font-size: 16px;
+  line-height: 1.6;
+  text-wrap: balance;
+}
+.guide-open-go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 28px;
+}
+.guide-open-words > .k-error-text {
+  margin: 12px 0 0;
+}
+.guide-open-place {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 12px 16px;
+  width: 100%;
+  margin: 36px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.guide-open-place > div {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+}
+.guide-open-place dt {
+  color: var(--ink-2);
+}
+.guide-open-place dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  min-width: 0;
+  margin: 0;
+}
+/* 没有底色的按钮排在行首时，字和上下的文字对齐。 */
+.guide-open-place dd > .k-btn:first-child {
+  margin-inline-start: -10px;
+}
+.guide-open-canvas {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 48px 32px 32px;
+  background: var(--guide-canvas);
+  overflow: hidden;
+}
+.guide-open-canvas .guide-painting {
+  width: min(100%, 720px);
+  max-height: 100%;
+}
+.guide-return {
+  position: fixed;
+  left: 76px;
+  bottom: 20px;
+  z-index: var(--z-task);
+}
+@media (width < 720px) {
+  .guide-open {
+    grid-template-columns: minmax(0, 1fr) 34%;
+  }
+  .guide-open-words {
+    padding-inline: 24px 16px;
+  }
+  .guide-open-go {
+    margin-top: 20px;
+  }
+  .guide-open-place {
+    margin-top: 24px;
+  }
+  .guide-open-place > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .guide-open-canvas {
+    padding: 48px 12px 12px;
+  }
+}
+
+/* 主窗口里：红铅笔盖在一切之上，但不挡点击 */
+.guide-over {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drag);
+  pointer-events: none;
+}
+.guide-pencil {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.guide-stroke {
+  fill: none;
+  stroke: var(--guide-red);
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: guide-draw var(--t-pop) var(--ease) forwards;
+}
+.guide-stroke.is-line {
+  animation-duration: var(--t-fast);
+  animation-delay: var(--t-fast);
+}
+.guide-stroke.is-head {
+  animation-duration: var(--t-fast);
+  animation-delay: var(--t-pop);
+}
+@keyframes guide-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.guide-tag {
+  position: absolute;
+  margin: 0;
+  padding: 3px 10px;
+  border-radius: var(--r);
+  color: var(--guide-red-text);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+/* 教程卡：跟着要点的地方走。在对话框和菜单下面、大图上面，和右下角的任务卡同层但不同角 */
+.guide-card {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-task);
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  width: min(392px, calc(100vw - 24px));
+  min-height: 132px;
+  overflow: hidden;
+  border-radius: var(--r-l);
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  visibility: hidden;
+  user-select: none;
+}
+/* 窗口窄（或界面放得很大）时收起那张画：不压到左边的图标栏，也给右下角的通知留出地方。 */
+@media (width < 720px) {
+  .guide-card {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(280px, calc(100vw - 88px));
+    min-height: 0;
+  }
+  .guide-card > .guide-card-art {
+    display: none;
+  }
+}
+.guide-card[data-placed] {
+  visibility: visible;
+  transition: translate var(--t-slow) var(--ease);
+  animation: guide-card-in var(--t) var(--ease);
+}
+@keyframes guide-card-in {
+  from {
+    opacity: 0;
+  }
+}
+.guide-card-art {
+  align-self: stretch;
+  aspect-ratio: auto;
+  overflow: hidden;
+  background: var(--guide-canvas);
+}
+/* 只取脸那一块，这么小也看得清画到哪一步。 */
+.guide-card-art img {
+  inset: auto;
+  left: 50%;
+  top: 46%;
+  width: 250px;
+  height: auto;
+  max-width: none;
+  translate: -47% -42%;
+}
+.guide-card-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 12px 12px 16px;
+}
+.guide-card-x {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+.guide-say {
+  animation: guide-say var(--t) var(--ease);
+}
+@keyframes guide-say {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+.guide-say :is(h1, h2) {
+  margin: 0;
+  padding-inline-end: 24px;
+  line-height: 24px;
+  text-wrap: balance;
+}
+.guide-say > p:not(.guide-note) {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 20px;
+  text-wrap: pretty;
+}
+/* 刚做成了什么、刚出了什么岔子 */
+.guide-note {
+  margin: 0 0 4px;
+  padding-inline-end: 24px;
+  color: var(--guide-red-text);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  text-wrap: pretty;
+}
+.guide-note[data-kind="back"] {
+  color: var(--ink);
+}
+.guide-note[data-kind="oops"] {
+  color: var(--danger);
+}
+.guide-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+}
+.guide-ticks {
+  display: flex;
+  gap: 4px;
+}
+.guide-ticks i {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+  box-shadow: inset 0 0 0 1.5px var(--ink-3);
+}
+.guide-ticks i[data-state="done"] {
+  background: var(--guide-red);
+  box-shadow: none;
+}
+.guide-ticks i[data-state="now"] {
+  width: 18px;
+  background: var(--ink);
+  box-shadow: none;
+}
+/* 关掉以后怎么办：两项各占一行，说明写在名称下面 */
+.guide-choice {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  margin-top: 10px;
+}
+.guide-choice label {
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 20px;
+}
+.guide-choice small {
+  grid-column: 2;
+}
+/* 键帽：点它和按键盘一样，下沿厚一点 */
+.guide-key {
+  min-width: 36px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--ink) 30%, var(--surface));
+  border-bottom-width: 4px;
+  border-radius: var(--r-s);
+  color: var(--ink);
+  background: var(--surface);
+  font: 600 13px / 1 var(--font);
+  cursor: pointer;
+}
+.guide-key:hover {
+  background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+}
+.guide-key:active {
+  border-bottom-width: 1px;
+  padding-top: 3px;
+}
+:is(.guide-card, .guide-open, .guide-hint) :focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* 走完了 */
+.guide-end {
+  width: min(560px, calc(100vw - 32px));
+}
+.guide-end-body {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-items: center;
+  gap: 20px;
+}
+.guide-end-body .guide-painting {
+  border-radius: var(--r-group);
+  background: var(--guide-canvas);
+  overflow: hidden;
+}
+.guide-end-body dl {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+.guide-end-body dt {
+  font-weight: 500;
+}
+.guide-end-body dd {
+  margin: 0;
+  text-wrap: pretty;
+  color: var(--ink-2);
+}
+@media (width < 560px) {
+  .guide-end-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .guide-end-body .guide-painting {
+    display: none;
+  }
+}
+
+/* 桌面小提示：铺满它自己的小窗口 */
+.guide-hint {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  overflow: hidden;
+  border-radius: var(--r);
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  user-select: none;
+}
+.guide-hint .guide-say {
+  padding: 0 12px 0 16px;
+}
+
+/* 设置里的“新手教程”页 */
+.guide-page-head {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.guide-page-head .guide-painting {
+  flex: none;
+  width: 148px;
+  border-radius: var(--r-group);
+  background: var(--guide-canvas);
+  overflow: hidden;
+}
+.guide-page-head p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.guide-credits {
+  line-height: 1.7;
+}
+.guide-credits :is(p, ul) {
+  margin: 4px 0;
+}
+.guide-credits ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.guide-credits :is(li, p) > span {
+  margin-left: 6px;
+}
+.guide-link {
+  padding: 0;
+  border: 0;
+  color: var(--accent-strong);
+  background: none;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}

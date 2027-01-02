@@ -3,6 +3,7 @@ import update from "../locales/en/update";
 import errors from "../locales/en/errors";
 import shell from "../locales/en/shell";
 import desktop from "../locales/en/desktop";
+import guide from "../locales/en/guide";
 import pins from "../locales/en/pins";
 
-export default { update, errors, shell, desktop, pins };
+export default { update, errors, shell, desktop, guide, pins };

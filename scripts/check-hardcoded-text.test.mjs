@@ -14,6 +14,19 @@ describe("前端组件", () => {
     expect(lines(source, "src/A.tsx")).toEqual([1, 2, 3]);
   });
 
+  it("“不上界面”标记只豁免紧跟着的一个条目，没写原因的不算", () => {
+    const source = [
+      "function words() {",
+      "  // 不上界面：只用来切词",
+      "  const loose = /^[的了]|[的了]$/;",
+      '  const after = "照查";',
+      "  // 不上界面：",
+      '  const noReason = "照查";',
+      "}",
+    ].join("\n");
+    expect(lines(source, "src/words.ts")).toEqual([4, 6]);
+  });
+
   it("不算注释里的中文", () => {
     const source = [
       "// 行注释",
