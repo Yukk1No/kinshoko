@@ -187,6 +187,7 @@ describe("两层错误边界集成", () => {
       status: null,
       setStatus: () => {},
       onRef: { current: true },
+      loading: false,
       page: section === "subscriptions" ? ({ enabled: true } as never) : null,
       rail: { newCount: 0 } as never,
       settings: null,

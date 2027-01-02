@@ -143,7 +143,9 @@ pub enum OpenInKinshoko {
         image_id: String,
     },
     #[serde(rename_all = "camelCase")]
-    Capture { capture_id: String },
+    Capture {
+        capture_id: String,
+    },
 }
 
 impl OpenInKinshoko {
