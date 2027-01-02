@@ -40,6 +40,16 @@ it("同一句话说着的时候不动；挡住了才换地方", () => {
   expect(placeCard({ card, view, ring, last, avoid: [{ x: 520, y: 320, w: 100, h: 100 }] })).not.toEqual(last);
 });
 
+it("窗口小时不贴着查找框放，中间的图还点得到", () => {
+  // 872 × 800 的窗口放大到 200%：第二张图的正中在 (237, 184)，冒烟测试就点这里。
+  const small = { w: 436, h: 400 };
+  const ring = { x: 108, y: 16, w: 40, h: 40 };
+  const stuck = { x: 23, y: 110 };
+  const spot = placeCard({ card, view: small, ring, last: stuck });
+  expect(hits(spot, { x: 237, y: 184, w: 1, h: 1 })).toBe(false);
+  expect(spot.y).toBe(240);
+});
+
 it("最小的窗口里也整张看得见", () => {
   const small = { w: 640, h: 480 };
   for (const ring of [null, { x: 596, y: 8, w: 32, h: 32 }, { x: 240, y: 200, w: 160, h: 40 }]) {

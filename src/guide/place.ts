@@ -1,5 +1,6 @@
 // 教程卡放在哪里：贴着要点的地方，留出画箭头的空；没有要点的地方、或旁边放不下时，回到左下角。
 // 永远不盖住要点的东西和刚打开的菜单；同一句话说着的时候，放得住就不动。
+// 窗口小（或界面放得很大）时只待在角上：贴着查找框放会盖住正中间的图，点不到也看不见。
 import type { Box } from "./Pencil";
 
 type Size = { w: number; h: number };
@@ -10,6 +11,9 @@ const EDGE = 12;
 const GAP = 54;
 /** 左下角的老位置：图标栏右边，和右下角的通知、图片大小浮岛错开。 */
 const HOME = { left: 76, bottom: 20 };
+
+/** 比这还小的窗口里，卡片不贴过去。 */
+const ROOMY = { w: 560, h: 520 };
 
 const overlaps = (a: Box, b: Box, gap = 0) =>
   a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
@@ -45,11 +49,12 @@ export function placeCard({
     x: clamp(spot.x, EDGE, view.w - card.w - EDGE),
     y: clamp(spot.y, EDGE, view.h - card.h - EDGE),
   });
-  if (last && fits(last)) return last;
+  const roomy = view.w >= ROOMY.w && view.h >= ROOMY.h;
+  if (roomy && last && fits(last)) return last;
 
   const home = within({ x: HOME.left, y: view.h - card.h - HOME.bottom });
   const beside: Spot[] = [];
-  if (ring && near) {
+  if (ring && near && roomy) {
     const [cx, cy] = [ring.x + ring.w / 2, ring.y + ring.h / 2];
     // 靠着窗口哪一边，就往窗口里面多放一点，箭头斜着过去。
     const x = clamp(cx - card.w * (cx > view.w / 2 ? 0.72 : 0.28), EDGE, view.w - card.w - EDGE);
