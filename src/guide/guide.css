@@ -303,9 +303,7 @@
   white-space: nowrap;
 }
 .guide-say h1 {
-  font-size: 16px;
   line-height: 26px;
-  font-weight: 600;
 }
 .guide-say p {
   color: var(--ink-2);

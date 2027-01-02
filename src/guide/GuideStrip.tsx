@@ -166,7 +166,7 @@ export function GuideStripView({
             <StayChoices sight={sight} onSetting={onSetting} />
           ) : (
             <>
-              <h1>
+              <h1 className="k-title">
                 {scene.swatch && <i className="guide-swatch" style={{ background: scene.swatch.hex }} />}
                 {say}
               </h1>
