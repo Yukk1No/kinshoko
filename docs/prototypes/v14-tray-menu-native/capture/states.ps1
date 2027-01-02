@@ -7,10 +7,10 @@ try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "resolutio
 Start-Sleep 2
 $exe = Resolve-Path 'target/debug/examples/states.exe'
 $log = "$Out/log.txt"
-function Say($t) { $t | Out-String | Tee-Object -FilePath $log -Append | Write-Host }
+function Say($t) { $t | Out-File $log -Append -Encoding utf8; $t | Out-String | Write-Host }
 $screen = [Windows.Forms.Screen]::PrimaryScreen
 Say "screen $($screen.Bounds) work $($screen.WorkingArea) dpi $([Desk]::GetDpiForSystem())"
-Say "taskbar $([Desk]::FindWindow('Shell_TrayWnd', $null)) explorer $((Get-Process explorer -ErrorAction SilentlyContinue).Id)"
+Say "taskbar $([Desk]::FindWindow('Shell_TrayWnd', [NullString]::Value)) explorer $((Get-Process explorer -ErrorAction SilentlyContinue).Id)"
 
 function Take($name, $words, $row, [scriptblock]$then) {
   $s = [Windows.Forms.Screen]::PrimaryScreen
@@ -20,7 +20,7 @@ function Take($name, $words, $row, [scriptblock]$then) {
   $info = New-Object Diagnostics.ProcessStartInfo $exe, "$words hold=12 x=$x y=$y"
   $info.UseShellExecute = $false; $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true
   $p = [Diagnostics.Process]::Start($info)
-  $r = Wait-Panel
+  try { $r = Wait-Panel } catch { Say "$name did not open"; if (-not $p.HasExited) { $p.Kill() }; Say ($p.StandardOutput.ReadToEnd() + $p.StandardError.ReadToEnd()); return }
   Start-Sleep -Milliseconds 500
   if ($null -ne $row) {
     [void][Desk]::SetCursorPos([int](($r.L + $r.R) / 2) - 30, [int]($r.T + ($r.B - $r.T) * $row))
@@ -30,7 +30,7 @@ function Take($name, $words, $row, [scriptblock]$then) {
   $m = 48
   [Desk]::Shot("$pwd/$Out/$name.png", $r.L - $m, $r.T - $m, $r.R - $r.L + 2 * $m, [Math]::Min($r.B - $r.T + 2 * $m + 20, $b.Bottom - $r.T + $m))
   if ($name -eq 'normal') { [Desk]::Shot("$pwd/$Out/$name-screen.png", 0, 0, $b.Width, $b.Height) }
-  Say "$name panel $($r.L),$($r.T) $($r.R - $r.L)x$($r.B - $r.T) foreground $([Desk]::GetForegroundWindow() -eq [Desk]::FindWindow('KinshokoTrayMenu', $null))"
+  Say "$name panel $($r.L),$($r.T) $($r.R - $r.L)x$($r.B - $r.T) foreground $([Desk]::GetForegroundWindow() -eq [Desk]::FindWindow('KinshokoTrayMenu', [NullString]::Value))"
   [Desk]::Key(0x1B)
   if (-not $p.WaitForExit(2000)) { Say "Esc did not close $name"; $p.Kill() }
   Say ($p.StandardOutput.ReadToEnd() + $p.StandardError.ReadToEnd())

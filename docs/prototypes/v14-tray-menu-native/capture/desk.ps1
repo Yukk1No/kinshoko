@@ -52,7 +52,7 @@ function Set-Night([bool]$night) {
   Start-Sleep -Milliseconds 1500
 }
 function Get-Panel {
-  $h = [Desk]::FindWindow('KinshokoTrayMenu', $null)
+  $h = [Desk]::FindWindow('KinshokoTrayMenu', [NullString]::Value)
   if ($h -eq [IntPtr]::Zero -or -not [Desk]::IsWindowVisible($h)) { return $null }
   $r = New-Object Desk+Rect
   [void][Desk]::GetWindowRect($h, [ref]$r)
@@ -70,7 +70,7 @@ function Wait-Panel([int]$ms = 5000) {
 # Everything a screen reader gets from the open menu.
 function Get-Spoken {
   Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-  $h = [Desk]::FindWindow('KinshokoTrayMenu', $null)
+  $h = [Desk]::FindWindow('KinshokoTrayMenu', [NullString]::Value)
   $root = [Windows.Automation.AutomationElement]::FromHandle($h)
   "$($root.Current.ControlType.ProgrammaticName) '$($root.Current.Name)' $($root.Current.BoundingRectangle)"
   foreach ($e in $root.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) {
