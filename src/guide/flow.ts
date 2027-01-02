@@ -114,6 +114,7 @@ export type SceneId =
   | "practiced"
   | "ended"
   | "endedPart"
+  | "endedSamples"
   | "waiting";
 
 export type Scene = {
@@ -163,6 +164,10 @@ export type Course = {
   closed: boolean;
   /** 点过“用示例图”：图进来以后，放图这一步记成跳过，没有自己放过。 */
   samples: boolean;
+  /** 点了“用示例图”，那次导入还没完（或还没开始）。 */
+  placing: boolean;
+  /** 找图已经算做成，张数还没从主窗口传来。 */
+  countOwed: boolean;
   /** 画师说钉图放在这里就行。 */
   placed: boolean;
   /** 两项设置已经问过。 */
@@ -190,6 +195,8 @@ export function startCourse({ view, activity, sight }: GuideInput, practice: Gui
     pinnedAt: NO_ACTIVITY,
     closed: activity.closed,
     samples: false,
+    placing: false,
+    countOwed: false,
     placed: false,
     asked: false,
     understood: false,
@@ -264,11 +271,14 @@ const doneNote = (course: Course, { sight }: GuideInput, step: GuideStep): Note 
 export function advance(course: Course, input: GuideInput): { course: Course; credits: Credit[] } {
   const { view, activity } = input;
   const pinned = activity.pins > course.last.pins;
+  const settled =
+    !activity.importing && (course.last.importing || activity.importsFinished > course.last.importsFinished);
   const next: Course = {
     ...course,
     last: activity,
     closed: course.closed || activity.closed,
     ...(pinned && { pinnedAt: activity, placed: false }),
+    ...(settled && { placing: false }),
   };
   const credits: Credit[] = [];
   const waiting = course.practice ? (course.practiced ? [] : [course.practice]) : pendingSteps(view);
@@ -277,8 +287,24 @@ export function advance(course: Course, input: GuideInput): { course: Course; cr
     if (!achieved(next, input, step)) continue;
     credits.push({ kind: step === "add" && course.samples ? "skip" : "complete", step });
     if (course.practice) next.practiced = true;
-    next.note = doneNote(course, input, step) ?? next.note;
-    next.noteScene = null;
+    // 没话可说时不碰原来那句，换幕时它自己会收走。
+    const done = doneNote(course, input, step);
+    if (done) {
+      next.note = done;
+      next.noteScene = null;
+    }
+    if (step === "find") next.countOwed = !foundNow(course, input.sight);
+  }
+  // 示例图那次导入没放进来：以后自己放的，不算示例。
+  if (settled && course.placing && !activity.added) next.samples = false;
+  // 找到的消息比张数先到：还在挑图时补上那句，去做别的了就算了。
+  if (next.countOwed && credits.length === 0) {
+    if (at !== "pin" || input.sight.selected || pinned) next.countOwed = false;
+    else if (foundNow(course, input.sight)) {
+      next.countOwed = false;
+      next.note = doneNote(course, input, "find");
+      next.noteScene = null;
+    }
   }
   // 还没找图就先钉了一张：跟着画师走，不再回头催他找。
   if (!course.practice && pinned && waiting.includes("find") && !waiting.includes("add")) {
@@ -306,6 +332,9 @@ export function advance(course: Course, input: GuideInput): { course: Course; cr
   return { course: next, credits };
 }
 
+/** 图正在放进来，或示例图刚点、还没开始放：都不再叫人放一次。 */
+const filling = (course: Course, { activity }: GuideInput) => activity.importing || course.placing;
+
 /** 图库窗口不在眼前，而这一步要用它。 */
 function summon({ activity, sight }: GuideInput, step: GuideStep): Scene | null {
   if (activity.closed) return { id: "windowClosed", step };
@@ -331,10 +360,10 @@ const pinKey = (sight: GuideSight): Scene | null =>
       : null;
 
 const SCENES: Record<GuideStep, (course: Course, input: GuideInput) => Scene> = {
-  add(_, input) {
-    const { activity, sight } = input;
+  add(course, input) {
+    const { sight } = input;
     // 从确认到图出现之间，不再叫人导入一次。
-    if (activity.importing) return { id: "addBusy", step: "add" };
+    if (filling(course, input)) return { id: "addBusy", step: "add" };
     const gone = summon(input, "add");
     if (gone) return gone;
     if (sight.confirming) return { id: "addStart", step: "add", ring: "importStart" };
@@ -354,7 +383,10 @@ const SCENES: Record<GuideStep, (course: Course, input: GuideInput) => Scene> = 
     if (gone) return gone;
     const early = course.practice === null ? pinKey(sight) : null;
     if (early) return early;
-    if (sight.page === "wall" && sight.empty) return { id: "noPictures", step: "find", actions: ["samples"] };
+    if (sight.page === "wall" && sight.empty)
+      return filling(course, input)
+        ? { id: "addBusy", step: "find" }
+        : { id: "noPictures", step: "find", actions: ["samples"] };
     const elsewhere = away(sight, "find");
     if (elsewhere) return elsewhere;
     if (sight.found?.count === 0) return { id: "findNone", step: "find", ring: "clear" };
@@ -370,7 +402,10 @@ const SCENES: Record<GuideStep, (course: Course, input: GuideInput) => Scene> = 
     if (gone) return gone;
     const chosen = pinKey(sight);
     if (chosen) return chosen;
-    if (sight.page === "wall" && sight.empty) return { id: "noPictures", step: "pin", actions: ["samples"] };
+    if (sight.page === "wall" && sight.empty)
+      return filling(course, input)
+        ? { id: "addBusy", step: "pin" }
+        : { id: "noPictures", step: "pin", actions: ["samples"] };
     return away(sight, "pin") ?? { id: "pinPick", step: "pin", ring: "picture" };
   },
   // 框选时教程条会藏起来，免得被截进去；回来时要么钉好了，要么说刚才取消了。
@@ -399,8 +434,15 @@ export function sceneOf(course: Course, input: GuideInput): Scene {
     const gone = summon(input, "stay");
     return gone ?? away(input.sight, "stay") ?? { id: "endAsk", step: "stay", actions: ["asked"] };
   }
-  const all = input.view.steps.every((one) => one.status === "Completed");
-  return { id: all ? "ended" : "endedPart", step: "stay", actions: ["finish"], end: true };
+  const left = input.view.steps.filter((one) => one.status !== "Completed");
+  // 图是用示例图放的：他没跳过什么，只差知道以后怎么放自己的。
+  const samplesOnly = course.samples && left.every((one) => one.step === "add");
+  return {
+    id: left.length === 0 ? "ended" : samplesOnly ? "endedSamples" : "endedPart",
+    step: "stay",
+    actions: ["finish"],
+    end: true,
+  };
 }
 
 /** 那句话跟着出来的第一幕；换到下一幕就收走。界面正在换时先不动。 */

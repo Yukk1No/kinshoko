@@ -110,12 +110,20 @@ export function GuideHost({ ready, hasLibrary, browsing, settings, onBrowse, pra
       onBrowse();
     }
   });
+  const placing = useRef(false);
   const samples = useEffectEvent(() => {
     const library = providers[0]?.registration.library.id;
-    if (library)
-      void importSamples(library).catch((error) => {
+    // 图库还没打开，放不进去：让教程条把按钮还给他。
+    if (!library) return void tellStrip({ kind: "samplesFailed" });
+    if (placing.current) return;
+    placing.current = true;
+    void importSamples(library)
+      .catch((error) => {
         toast.error(t("samplesFailed", { error: errorText(error) }));
         tellStrip({ kind: "samplesFailed" });
+      })
+      .finally(() => {
+        placing.current = false;
       });
   });
   const set = useEffectEvent((change: GuideSetting) => {

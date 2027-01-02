@@ -70,6 +70,7 @@ const guide: Translation<typeof zh> = {
     awayPage: { say: "Go back to your pictures", more: "Click the first icon on the left" },
     ended: { say: "That's all five", more: "More features are under Tutorial in Settings" },
     endedPart: { say: "End of the tutorial", more: "Practice skipped steps under Tutorial in Settings" },
+    endedSamples: { say: "That's the tutorial", more: "To add your own, use the import button by the search box" },
     practiced: { say: "You've got it", more: "" },
     waiting: { say: "", more: "" },
   },

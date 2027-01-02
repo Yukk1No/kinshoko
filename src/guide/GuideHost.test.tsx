@@ -131,3 +131,9 @@ it("带我回去：没有对话框时回到图片页", async () => {
   expect(onBrowse).toHaveBeenCalledOnce();
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+it("图库还没打开时点示例图，告诉教程条没放成", async () => {
+  const { tell } = await host();
+  await tell({ kind: "samples" });
+  await waitFor(() => expect(heard.some((one) => one.kind === "samplesFailed")).toBe(true));
+});

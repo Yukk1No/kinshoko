@@ -75,3 +75,11 @@ it("图库窗口关掉后，它最后报的样子作废，两项设置留着", (
     captureKey: "F2",
   });
 });
+
+it("点了示例图马上换成正在导入；没放成就能再点", () => {
+  const engine = begin();
+  engine.samples(true);
+  expect(engine.state()!.scene.id).toBe("addBusy");
+  engine.samples(false);
+  expect(engine.state()!.scene.actions).toEqual(["samples"]);
+});

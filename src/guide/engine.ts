@@ -120,7 +120,7 @@ export function createGuideEngine({ credit, leave }: Ports) {
     asked: () => change({ asked: true }),
     say: (note: Note) => change({ note, noteScene: null }),
     /** 示例图正在放；没放成就撤回，别把后来自己导入的也算成示例。 */
-    samples: (on: boolean) => change({ samples: on }),
+    samples: (on: boolean) => change({ samples: on, placing: on }),
     act(action: Extract<GuideAction, "placed" | "understood" | "finish">) {
       if (action === "finish") leave(false, course?.practice != null);
       else change(action === "placed" ? { placed: true } : { understood: true });

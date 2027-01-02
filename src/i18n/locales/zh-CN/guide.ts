@@ -66,6 +66,7 @@ export default {
     awayPage: { say: "回到图片页，接着做", more: "点左边第一个图标" },
     ended: { say: "五步都会了", more: "别的功能写在设置的“新手教程”里" },
     endedPart: { say: "教程到这里", more: "跳过的几步，能在设置的“新手教程”里单独练" },
+    endedSamples: { say: "教程做完了", more: "要放自己的图，点查找框右边的导入按钮" },
     practiced: { say: "这步会了", more: "" },
     waiting: { say: "", more: "" },
   },
