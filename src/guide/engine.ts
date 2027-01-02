@@ -1,0 +1,127 @@
+// 教程条的状态：把进度、信号和主窗口此刻的样子合起来，算出现在这一幕，并把做成的事写进后端。
+import type { GuideStep } from "../bindings/GuideStep";
+import type { GuideView } from "../bindings/GuideView";
+import {
+  advance,
+  type Course,
+  type Credit,
+  currentStep,
+  type GuideAction,
+  type GuideSight,
+  type GuideSignals,
+  NO_SIGHT,
+  type Note,
+  type Scene,
+  sceneOf,
+  settleNote,
+  startCourse,
+} from "./flow";
+
+export type GuideState = {
+  scene: Scene;
+  note: Note | null;
+  view: GuideView;
+  practice: GuideStep | null;
+  sight: GuideSight;
+};
+
+type Ports = {
+  credit: (credit: Credit) => void;
+  /** 收起教程条。`early`：没做完就收的。 */
+  leave: (early: boolean, practice: boolean) => void;
+};
+
+export function createGuideEngine({ credit, leave }: Ports) {
+  let view: GuideView | null = null;
+  let signals: GuideSignals | null = null;
+  let sight = NO_SIGHT;
+  let course: Course | null = null;
+  let state: GuideState | null = null;
+  /** 已经写出去、后端还没读回来的进度：先算作做完，免得那句“做成了”被旧的一幕收走。 */
+  let written: Credit[] = [];
+  const listeners = new Set<() => void>();
+
+  const merged = (base: GuideView): GuideView => ({
+    ...base,
+    steps: base.steps.map((item) => {
+      const mine = written.find((one) => one.step === item.step);
+      return mine && item.status === "Pending"
+        ? { ...item, status: mine.kind === "complete" ? "Completed" : "Skipped" }
+        : item;
+    }),
+  });
+  const write = (credits: readonly Credit[]) => {
+    for (const one of credits) {
+      written = [...written.filter((other) => other.step !== one.step), one];
+      credit(one);
+    }
+  };
+
+  function run() {
+    if (!view || !signals || !course) return;
+    const step = advance(course, { view: merged(view), signals, sight });
+    write(step.credits);
+    const input = { view: merged(view), signals, sight };
+    const scene = sceneOf(step.course, input);
+    course = settleNote(step.course, scene);
+    // 页面正在换（刚重开、遮罩还在）时，接着显示上一句，不闪一条空的。
+    const shown = scene.id === "waiting" && state ? state.scene : scene;
+    state = { scene: shown, note: course.note, view: input.view, practice: course.practice, sight };
+    for (const listener of [...listeners]) listener();
+  }
+
+  const change = (patch: Partial<Course>) => {
+    if (!course) return;
+    course = { ...course, ...patch };
+    run();
+  };
+
+  return {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    state: () => state,
+    started: () => course !== null,
+    setView(next: GuideView) {
+      view = next;
+      run();
+    },
+    setSignals(next: GuideSignals) {
+      // 图库窗口关掉了，它最后报的样子就不算数了；设置和快捷键留着。
+      if (next.window === "closed" && signals?.window !== "closed")
+        sight = { ...NO_SIGHT, closeToTray: sight.closeToTray, captureKey: sight.captureKey, found: sight.found };
+      signals = next;
+      run();
+    },
+    setSight(next: GuideSight) {
+      sight = next;
+      run();
+    },
+    /** 开始一程；单独练一步时带上它。走着整套时不重来。 */
+    start(practice: GuideStep | null) {
+      if (!view || !signals || (course && practice === null && course.practice === null)) return;
+      written = [];
+      course = startCourse({ view, signals, sight }, practice);
+      run();
+    },
+    asked: () => change({ asked: true }),
+    say: (note: Note) => change({ note, noteScene: null }),
+    /** 示例图正在放；没放成就撤回，别把后来自己导入的也算成示例。 */
+    samples: (on: boolean) => change({ samples: on }),
+    act(action: Extract<GuideAction, "placed" | "understood" | "finish">) {
+      if (action === "finish") leave(false, course?.practice != null);
+      else change(action === "placed" ? { placed: true } : { understood: true });
+    },
+    skip() {
+      if (!course || !view || !signals) return;
+      if (course.practice) return leave(false, true);
+      const step = currentStep(course, { view: merged(view), signals, sight });
+      if (step) write([{ kind: "skip", step }]);
+      // 跳过的是最后一步，就不再追问那两项。
+      change({ note: null, noteScene: null, ...(step === "stay" && { asked: true }) });
+    },
+    close: () => leave(!state?.scene.end, course?.practice != null),
+  };
+}
+export type GuideEngine = ReturnType<typeof createGuideEngine>;

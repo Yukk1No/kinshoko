@@ -160,7 +160,8 @@ export type NoteId =
   | "pinClosed"
   | "copied"
   | "cancelled"
-  | "wrongKey";
+  | "wrongKey"
+  | "ime";
 export type Note = { id: NoteId; kind: "done" | "back" | "oops"; count?: number; key?: string };
 
 /** 一次教程：从打开教程条到收起。进度存在后端，这里只放这一程的记忆。 */
@@ -369,9 +370,7 @@ const SCENES: Record<GuideStep, (course: Course, input: GuideInput) => Scene> = 
     if (!course.asked) return away(sight, "stay") ?? { id: "stayAsk", step: "stay" };
     // 关窗就退出的人，不叫他点 ×：钉图和教程会一起没了。
     if (!sight.closeToTray) return { id: "stayQuit", step: "stay", actions: ["understood"] };
-    return (
-      away(sight, "stay") ?? { id: "stayClose", step: "stay", ring: "close", tag: "closeKeepsPins" }
-    );
+    return away(sight, "stay") ?? { id: "stayClose", step: "stay", ring: "close", tag: "closeKeepsPins" };
   },
 };
 

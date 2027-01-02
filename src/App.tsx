@@ -23,6 +23,7 @@ import { i18n } from "./i18n";
 import { ToastProvider, useToast } from "./ui/Toast";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
 import { MainSettingsDialog } from "./shell/MainSettingsDialog";
+import type { GuideStep } from "./bindings/GuideStep";
 import type { AppInfo } from "./bindings/AppInfo";
 import type { ShellSettingsView } from "./bindings/ShellSettingsView";
 import type { LibraryInfo } from "./bindings/LibraryInfo";
@@ -30,6 +31,7 @@ import type { WorkspaceCard } from "./bindings/WorkspaceCard";
 import { openLastLibrary, registerLibrary, changeSetting } from "./ipc";
 import { useBackendMirror } from "./ipc/useBackendMirror";
 import { workspaceStatusKey, workspaceStatusMirror } from "./state/library";
+import { onboardingMirror } from "./state/onboarding";
 import { useOpenInKinshoko } from "./desktop/openInKinshoko";
 import { useCaptureRequest } from "./shell/useCaptureRequest";
 import { useReferenceNavigation } from "./shell/useReferenceNavigation";
@@ -38,6 +40,8 @@ import { useDeskGroupStarted } from "./desktop/useDeskGroupStarted";
 import { CreateLibraryDialog } from "./library/CreateLibrary";
 import { LegacyNameMigrationNotice, LegacyNameWizard } from "./library/LegacyNameMigrationPanel";
 import { EagleSmartFolderReports } from "./library/EagleSmartFolderReport";
+import { GuideHost } from "./guide/GuideHost";
+import { GuideOpening } from "./guide/GuideOpening";
 import { LibraryPicker } from "./library/LibraryPicker";
 import { LibraryMaintenance } from "./library/LibraryMaintenance";
 import { Rail, type Section } from "./shell/Rail";
@@ -276,6 +280,17 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
   useEffect(() => {
     if (opened && empty) releaseStartup();
   }, [opened, empty]);
+  // 新手教程：还没有图库时是开场整页，有了图库以后由教程条接着（src/guide/）。
+  const { value: guide } = useBackendMirror(onboardingMirror, "guide");
+  const [practice, setPractice] = useState<{ step: GuideStep | null } | null>(null);
+  const practise = useCallback((step: GuideStep | null) => {
+    setShowSettings(false);
+    setPractice({ step });
+  }, []);
+  const browseForGuide = useCallback(() => {
+    setShowSettings(false);
+    setSection("browse");
+  }, []);
   const navigation = useNavigationHistory(
     section,
     setSection,
@@ -440,6 +455,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                     uiScale={uiScalePercent}
                     onUiScale={(percent) => void chooseUiScale(percent)}
                     subscriptions={subscriptions.settings}
+                    onPractise={practise}
                     onShowUnfinishedTagging={() => {
                       setShowSettings(false);
                       setUnfinishedRequest((n) => n + 1);
@@ -471,6 +487,17 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                     <BackupReminder />
                   </>
                 )}
+                <ErrorBoundary surface="guide" resetKey={practice} fallback={() => null}>
+                  {opened && hasProviders === false && guide?.shouldOpen && <GuideOpening onCreated={changed} />}
+                  <GuideHost
+                    ready={ready}
+                    hasLibrary={!!hasProviders}
+                    browsing={section === "browse"}
+                    settings={shellSettingsStore}
+                    onBrowse={browseForGuide}
+                    practice={practice}
+                  />
+                </ErrorBoundary>
                 <StartupSplash onGone={() => setSplashGone(true)} />
               </div>
             </div>

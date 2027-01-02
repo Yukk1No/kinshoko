@@ -57,9 +57,9 @@ describe("设置：常驻与快捷键", () => {
     const changes: unknown[] = [];
     backend({
       shell_settings: () => view,
-      change_setting: ({ change }: { change: { kind: string; on: boolean } }) => {
+      change_setting: ({ change }) => {
         changes.push(change);
-        return (view = { ...view, closeToTray: change.on });
+        return (view = { ...view, closeToTray: change.kind === "closeToTray" && change.on });
       },
     });
     render(<SettingsPanel />);

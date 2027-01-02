@@ -16,6 +16,7 @@ import tagging from "./locales/zh-CN/tagging";
 import tagGroups from "./locales/zh-CN/tagGroups";
 import legacyNames from "./locales/zh-CN/legacyNames";
 import desktop from "./locales/zh-CN/desktop";
+import guide from "./locales/zh-CN/guide";
 import subscriptions from "./locales/zh-CN/subscriptions";
 import importing from "./locales/zh-CN/importing";
 import settings from "./locales/zh-CN/settings";
@@ -39,6 +40,7 @@ import enTagging from "./locales/en/tagging";
 import enTagGroups from "./locales/en/tagGroups";
 import enLegacyNames from "./locales/en/legacyNames";
 import enDesktop from "./locales/en/desktop";
+import enGuide from "./locales/en/guide";
 import enSubscriptions from "./locales/en/subscriptions";
 import enImporting from "./locales/en/importing";
 import enSettings from "./locales/en/settings";
@@ -69,6 +71,7 @@ export const zhCN = {
   legacyNames,
   subscriptions,
   desktop,
+  guide,
   importing,
   settings,
   tagSettings,
@@ -96,6 +99,7 @@ export const resources = {
     tagGroups: enTagGroups,
     legacyNames: enLegacyNames,
     desktop: enDesktop,
+    guide: enGuide,
     importing: enImporting,
     settings: enSettings,
     tagSettings: enTagSettings,

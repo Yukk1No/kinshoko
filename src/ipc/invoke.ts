@@ -23,6 +23,7 @@ const renderSurfaces = [
   "create-library-dialog",
   "settings-dialog",
   "legacy-name-wizard",
+  "guide",
 ] as const;
 export type RenderSurface = (typeof renderSurfaces)[number];
 
