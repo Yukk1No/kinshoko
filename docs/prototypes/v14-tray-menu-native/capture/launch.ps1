@@ -1,21 +1,11 @@
 # Is the menu to blame when the screenshot is slow to appear? The same cold start, asked from the menu and from F1 in turn.
-param([string]$Out = 'launch', [int]$Rounds = 8)
+param([string]$Out = 'launch', [int]$Rounds = 12)
 . "$PSScriptRoot/desk.ps1"
 New-Item $Out -ItemType Directory -Force | Out-Null
 $Out = (Resolve-Path $Out).Path
 function Say($t) { $t | Out-File "$Out/log.txt" -Append -Encoding utf8; $t | Out-String | Write-Host }
 Get-Process kinshoko -ErrorAction SilentlyContinue | Stop-Process -Force
 $exe = (Resolve-Path 'target/debug/kinshoko.exe').Path
-function Find-Icon {
-  $w = [Desk]::FindWindow('tray_icon_app', [NullString]::Value)
-  if ($w -eq [IntPtr]::Zero) { return }
-  foreach ($id in 0..6) {
-    $i = New-Object Desk+IconId
-    $i.Size = [Runtime.InteropServices.Marshal]::SizeOf($i); $i.Window = $w; $i.Id = $id
-    $r = New-Object Desk+Rect
-    if ([Desk]::Shell_NotifyIconGetRect([ref]$i, [ref]$r) -eq 0 -and $r.R -gt $r.L) { return $r }
-  }
-}
 function Wait-For([int]$ms, [scriptblock]$what) {
   $c = [Diagnostics.Stopwatch]::StartNew()
   while ($c.ElapsedMilliseconds -lt $ms) { if (& $what) { return $c.ElapsedMilliseconds }; Start-Sleep -Milliseconds 30 }
@@ -26,7 +16,7 @@ foreach ($n in 1..$Rounds) {
   $env:KINSHOKO_DATA_DIR = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid())
   $env:KINSHOKO_CAPTURE_TIMING_LOG = "$Out/timing-$n.txt"
   $app = Start-Process $exe -ArgumentList '--autostart' -PassThru -RedirectStandardOutput "$Out/out-$n.txt" -RedirectStandardError "$Out/err-$n.txt"
-  [void](Wait-For 20000 { Find-Icon }); Start-Sleep 2
+  [void](Wait-For 20000 { Find-Icon }); Show-Icon; Start-Sleep 3
   [Desk]::HideConsoles()
   if ($by -eq 'menu') {
     $t = Find-Icon; [void][Desk]::SetCursorPos([int](($t.L + $t.R) / 2), [int](($t.T + $t.B) / 2)); Start-Sleep -Milliseconds 200

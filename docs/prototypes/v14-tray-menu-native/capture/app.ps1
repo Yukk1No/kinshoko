@@ -30,22 +30,6 @@ function Start-App([string]$lang = 'zh-CN', [int]$news = 0) {
   Say "icon $($tray.L),$($tray.T) $($tray.R - $tray.L)x$($tray.B - $tray.T)"
 }
 function Stop-App { if (-not $app.HasExited) { $app.Kill(); [void]$app.WaitForExit(5000) }; Start-Sleep -Milliseconds 500 }
-function Find-Icon {
-  $w = [Desk]::FindWindow('tray_icon_app', [NullString]::Value)
-  if ($w -eq [IntPtr]::Zero) { return }
-  foreach ($id in 0..6) {
-    $i = New-Object Desk+IconId
-    $i.Size = [Runtime.InteropServices.Marshal]::SizeOf($i); $i.Window = $w; $i.Id = $id
-    $r = New-Object Desk+Rect
-    if ([Desk]::Shell_NotifyIconGetRect([ref]$i, [ref]$r) -eq 0 -and $r.R -gt $r.L) { return $r }
-  }
-}
-# Windows hides a new icon in the overflow flyout; show it on the taskbar, as an artist would.
-function Show-Icon {
-  foreach ($k in Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue) {
-    if ((Get-ItemProperty $k.PSPath).ExecutablePath -like '*kinshoko.exe') { Set-ItemProperty $k.PSPath IsPromoted 1 -Type DWord }
-  }
-}
 function Wait-Icon {
   for ($i = 0; $i -lt 100; $i++) {
     Start-Sleep -Milliseconds 300

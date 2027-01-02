@@ -146,3 +146,19 @@ function Get-Spoken {
     "  $($c.ControlType.ProgrammaticName) '$($c.Name)' keys='$($c.AcceleratorKey)' enabled=$($c.IsEnabled) focus=$($c.HasKeyboardFocus) $($c.BoundingRectangle)"
   }
 }
+function Find-Icon {
+  $w = [Desk]::FindWindow('tray_icon_app', [NullString]::Value)
+  if ($w -eq [IntPtr]::Zero) { return }
+  foreach ($id in 0..6) {
+    $i = New-Object Desk+IconId
+    $i.Size = [Runtime.InteropServices.Marshal]::SizeOf($i); $i.Window = $w; $i.Id = $id
+    $r = New-Object Desk+Rect
+    if ([Desk]::Shell_NotifyIconGetRect([ref]$i, [ref]$r) -eq 0 -and $r.R -gt $r.L) { return $r }
+  }
+}
+# Windows hides a new icon in the overflow flyout; show it on the taskbar, as an artist would.
+function Show-Icon {
+  foreach ($k in Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue) {
+    if ((Get-ItemProperty $k.PSPath).ExecutablePath -like '*kinshoko.exe') { Set-ItemProperty $k.PSPath IsPromoted 1 -Type DWord }
+  }
+}
