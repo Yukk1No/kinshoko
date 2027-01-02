@@ -11,10 +11,6 @@ pub enum Text {
     TrayCapture,
     TrayPinClipboard,
     TrayEdgeHide,
-    TrayShow,
-    TrayEmpty,
-    TrayNoImage,
-    TrayNews,
     TrayQuit,
     /// 托盘提示：正在备份。
     TrayBackingUp,
@@ -62,17 +58,13 @@ pub fn text(key: Text) -> &'static str {
     in_lang(interface_lang::current(), key)
 }
 
-pub(crate) fn in_lang(lang: &str, key: Text) -> &'static str {
+fn in_lang(lang: &str, key: Text) -> &'static str {
     let en = lang == interface_lang::EN;
     match key {
         Text::TrayOpen => pick(en, "打开 Kinshoko", "Open Kinshoko"),
         Text::TrayCapture => pick(en, "截图", "Screenshot"),
         Text::TrayPinClipboard => pick(en, "钉住剪贴板", "Pin clipboard"),
-        Text::TrayEdgeHide => pick(en, "收起钉图", "Hide pins"),
-        Text::TrayShow => pick(en, "显示钉图", "Show pins"),
-        Text::TrayEmpty => pick(en, "桌面上没有钉图", "No pins on the desktop"),
-        Text::TrayNoImage => pick(en, "剪贴板没有图片", "No image"),
-        Text::TrayNews => pick(en, "订阅新图", "New images"),
+        Text::TrayEdgeHide => pick(en, "收起 / 显示钉图", "Hide or show pins"),
         Text::TrayQuit => pick(en, "退出", "Quit"),
         Text::TrayBackingUp => pick(en, "Kinshoko：正在备份…", "Kinshoko: backing up…"),
         Text::TrayBackupFailed => pick(

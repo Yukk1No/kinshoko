@@ -130,7 +130,7 @@ pub async fn clipboard_has_image() -> Result<bool, CommandError> {
 }
 
 #[cfg(windows)]
-pub(super) fn has_image() -> bool {
+fn has_image() -> bool {
     use clipboard_win::formats::{CF_BITMAP, CF_DIB, CF_DIBV5};
     [CF_DIB, CF_DIBV5, CF_BITMAP]
         .into_iter()
@@ -139,7 +139,7 @@ pub(super) fn has_image() -> bool {
 }
 
 #[cfg(not(windows))]
-pub(super) fn has_image() -> bool {
+fn has_image() -> bool {
     arboard::Clipboard::new()
         .and_then(|mut c| c.get_image())
         .is_ok()
