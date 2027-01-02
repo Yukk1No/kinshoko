@@ -35,9 +35,10 @@ public static class Desk {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr after, string cls, string title);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
-  // A notice of the build machine about its paging file.
+  // A notice of the build machine about its paging file, and the windows it leads to.
   public static void CloseNotices() { EnumWindows((h, l) => { var s = new StringBuilder(128); GetWindowText(h, s, 128);
-    if (IsWindowVisible(h) && s.ToString() == "System Properties") PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); return true; }, IntPtr.Zero); }
+    var t = s.ToString();
+    if (IsWindowVisible(h) && (t == "System Properties" || t == "Performance Options" || t == "Virtual Memory")) PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); return true; }, IntPtr.Zero); }
   // What "Show desktop icons" in the desktop's own menu does.
   public static void ToggleIcons() { EnumWindows((h, l) => { var v = FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null);
     if (v == IntPtr.Zero) return true; PostMessage(v, 0x111, new IntPtr(0x7402), IntPtr.Zero); return false; }, IntPtr.Zero); }

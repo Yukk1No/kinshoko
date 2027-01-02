@@ -62,6 +62,7 @@ function Point-At([int]$row) {
   Start-Sleep -Milliseconds 550
 }
 function Shoot($name, $r) {
+  [Desk]::CloseNotices(); Start-Sleep -Milliseconds 100
   $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds
   [Desk]::Shot("$Out/$name-desktop.png", 0, 0, $s.Width, $s.Height)
   $m = [int](44 * ($r.R - $r.L) / 264)
@@ -101,6 +102,7 @@ try {
   foreach ($s in $spots) {
     Put-Image $s[0]
     [void](Open-Menu); Point-At -2; [Desk]::Click($false); Start-Sleep 2
+    [Desk]::CloseNotices(); Start-Sleep -Milliseconds 300
     [Desk]::Drag(960, 516, $s[1], $s[2])
   }
   [Windows.Forms.Clipboard]::SetText('not an image')
@@ -128,7 +130,9 @@ try {
   # From the keyboard alone: Win+B goes to the notification area, the menu key opens the menu
   # An ordinary right click on the desktop before that must not pass for the one that opens the menu.
   [void][Desk]::SetCursorPos(600, 500)
-  [Desk]::Click($true); Start-Sleep -Milliseconds 600; [Desk]::Key(0x1B); Start-Sleep -Milliseconds 300
+  [Desk]::Click($true); Start-Sleep -Milliseconds 1200; [Desk]::Key(0x1B); Start-Sleep -Milliseconds 300
+  # Esc alone can miss the desktop's menu, which then swallows the keys below and stays in every later picture.
+  [void][Desk]::SetCursorPos(1850, 500); [Desk]::Click($false); Start-Sleep -Milliseconds 400
   # Every try starts over from Win+B: an Esc in between can take the focus out of the notification area.
   foreach ($right in 1, 0, 2, 1, 3, 1, 2) {
     [Desk]::Chord(0x5B, 0x42); Start-Sleep -Milliseconds 600
@@ -150,7 +154,7 @@ try {
   # Film at 150%: open, look around, hide the pins, bring them back, close by clicking elsewhere
   [void][Desk]::Scale(2); Start-Sleep 2; Set-Night $false
   Start-Sleep 1
-  [void][Desk]::SetCursorPos(1150, 700)
+  [Desk]::CloseNotices(); [void][Desk]::SetCursorPos(1150, 700)
   [Desk]::Roll("$Out/film", 640, 360, 1280, 720, 30)
   Start-Sleep -Milliseconds 500
   function Film-Open { $t = Find-Icon; [Desk]::Glide([int](($t.L + $t.R) / 2), [int](($t.T + $t.B) / 2), 700); Start-Sleep -Milliseconds 250; [Desk]::Click($true); [void](Wait-Panel); Start-Sleep -Milliseconds 700 }
