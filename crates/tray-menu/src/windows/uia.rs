@@ -130,12 +130,20 @@ impl Tree {
         raise(&self.root.to_interface(), UIA_MenuOpenedEventId);
     }
 
-    pub fn focus(&self, row: usize) {
-        self.facts.focus.store(row as isize, Ordering::Release);
-        raise(
-            &item(&self.facts, row).to_interface(),
-            UIA_AutomationFocusChangedEventId,
-        );
+    pub fn focus(&self, row: Option<usize>) {
+        self.facts
+            .focus
+            .store(row.map_or(-1, |i| i as isize), Ordering::Release);
+        let target = match row {
+            Some(i) => item(&self.facts, i).to_interface(),
+            None => self.root.to_interface(),
+        };
+        raise(&target, UIA_AutomationFocusChangedEventId);
+    }
+
+    #[cfg(test)]
+    pub(super) fn focused_row(&self) -> Option<usize> {
+        usize::try_from(self.facts.focus.load(Ordering::Acquire)).ok()
     }
 }
 

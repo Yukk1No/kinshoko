@@ -374,8 +374,8 @@ impl<'a, A> Popup<'a, A> {
             let _ = SetFocus(Some(self.panel.0));
         }
         self.with_tree(|t| t.opened());
-        if let Some(i) = self.hot {
-            self.with_tree(|t| t.focus(i));
+        if self.hot.is_some() {
+            self.with_tree(|t| t.focus(self.hot));
         }
 
         // Forget the click that opened the menu.
@@ -535,12 +535,12 @@ impl<'a, A> Popup<'a, A> {
             *h = if i == to { 1.0 } else { 0.0 };
         }
         self.dirty = true;
-        self.with_tree(|t| t.focus(to));
     }
 
     fn point(&mut self, to: Option<usize>) {
         if self.hot != to {
             self.hot = to;
+            self.with_tree(|t| t.focus(to));
             if let Some(i) = to {
                 self.clock[i] = 0.0;
             }
@@ -920,6 +920,12 @@ fn polling_between_a_press_and_its_queued_release_preserves_the_choice() {
         .area;
     let x = (area.x + area.w * 0.5) * panel.painter.scale;
     let y = (area.y + area.h * 0.5) * panel.painter.scale;
+    panel.walk(0);
+    panel.handle(Happened::Move(x, y));
+    panel.with_tree(|tree| assert_eq!(tree.focused_row(), panel.hot));
+    assert!(matches!(panel.key(VK_RETURN), Next::Pick(Role::Tool(0))));
+    panel.handle(Happened::Gone);
+    panel.with_tree(|tree| assert_eq!(tree.focused_row(), None));
     panel.handle(Happened::Down(x, y));
     assert!(!panel.clicked_elsewhere());
     assert!(matches!(
