@@ -1,17 +1,29 @@
-//! Native tray menu. Snapshot on right release, before Windows starts tracking.
+//! 托盘图标与托盘菜单。
 use super::*;
 
 mod model;
+pub(super) mod popup;
 pub(super) use model::Action;
 pub use model::ClipboardSource;
 #[cfg(windows)]
 pub(super) use model::Row;
 
-fn show(app: &AppHandle, x: i32, y: i32) {
-    // A hotkey rebind can be waiting for the UI thread. Never take ShellState there.
+/// 右键松开时取当前状态。快捷键改绑可能持锁等主线程，退出时不能反过来等它。
+fn show(app: &AppHandle, session: &popup::Session, x: i32, y: i32) {
     let bindings = {
         let state = app.state::<shell::ShellState>();
-        let shell = lock(&state.0);
+        let shell = loop {
+            if session.stopped() {
+                return;
+            }
+            match state.0.try_lock() {
+                Ok(shell) => break shell,
+                Err(std::sync::TryLockError::Poisoned(e)) => break e.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    std::thread::sleep(std::time::Duration::from_millis(5))
+                }
+            }
+        };
         shell.shortcuts.bindings(&shell.settings)
     };
     let pins = pins::open_pins(app);
@@ -22,7 +34,7 @@ fn show(app: &AppHandle, x: i32, y: i32) {
     let image = image_actions::has_image();
     let lang = kinshoko_core::interface_lang::current();
     let badge = *lock(&state(app).tray_news);
-    // The badge refresh after a mode change runs asynchronously.
+    // 安全模式变化后异步更新角标，旧数量不能显示在菜单里。
     let current = crate::library::effective_safe_mode(app, false).on;
     let rows = model::rows(
         hidden,
@@ -44,23 +56,35 @@ fn show(app: &AppHandle, x: i32, y: i32) {
         },
     );
     #[cfg(windows)]
-    let selected = win32::tray_popup(&rows, x, y);
+    let selected = win32::tray_popup(session, &rows, x, y);
     #[cfg(not(windows))]
     let selected: Option<Action> = {
         let _ = (rows, x, y);
         None
     };
-    match selected {
-        Some(Action::Open) => shell::open_main_window(app),
-        Some(Action::News) => request_open(app, OpenInKinshoko::Subscriptions),
-        Some(Action::Capture) => capture::start(app),
-        Some(Action::Clipboard) => pins::pin_clipboard_in_background(app, ClipboardSource::Tray),
-        Some(Action::Toggle) => edge::toggle_in_background(app),
-        Some(Action::Quit) => crate::backup::quit(app),
-        _ => {}
+    if let Some(action) = selected {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if !state(&handle).tray_popup.stopped() {
+                dispatch(&handle, action);
+            }
+        });
     }
 }
 
+fn dispatch(app: &AppHandle, action: Action) {
+    match action {
+        Action::Open => shell::open_main_window(app),
+        Action::News => request_open(app, OpenInKinshoko::Subscriptions),
+        Action::Capture => capture::start(app),
+        Action::Clipboard => pins::pin_clipboard_in_background(app, ClipboardSource::Tray),
+        Action::Toggle => edge::toggle_in_background(app),
+        Action::Quit => crate::backup::quit(app),
+        Action::Separator => {}
+    }
+}
+
+/// 常驻托盘：单击图标或菜单“打开 Kinshoko”回到主窗口，“退出”结束常驻进程。
 pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("Kinshoko")
@@ -77,9 +101,13 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
                     MouseButton::Left => shell::open_main_window(tray.app_handle()),
                     MouseButton::Right => {
                         let app = tray.app_handle().clone();
-                        std::thread::spawn(move || {
-                            show(&app, position.x as i32, position.y as i32)
-                        });
+                        if let Err(error) =
+                            state(tray.app_handle()).tray_popup.open(move |session| {
+                                show(&app, session, position.x as i32, position.y as i32)
+                            })
+                        {
+                            crate::run_log::warn("tray popup", error);
+                        }
                     }
                     _ => {}
                 }
