@@ -77,6 +77,10 @@
   --danger-strong: light-dark(#8d2525, #f6a6a6);
   --danger-soft: light-dark(rgba(178, 58, 58, 0.1), rgba(240, 138, 138, 0.14));
   --on-solid: #ffffff;
+  /* 新手教程：红铅笔、红铅笔写的字，和画那张画的纸。线稿是深色的，纸在夜间也是浅的。 */
+  --guide-red: light-dark(#cf3527, #ff7a68);
+  --guide-red-text: light-dark(#a92b1f, #ffa294);
+  --guide-canvas: #f4ecdd;
   /* amber, apart from the manual gold and the danger red (#482); always beside a warning icon, since the hue sits close to red */
   --warn: light-dark(#a14f12, #ec9a56);
   --warn-strong: light-dark(#7c3a0e, #f6b885);
