@@ -45,7 +45,7 @@ export function GuideOpening({ onCreated }: { onCreated: (library: LibraryInfo) 
   if (existing)
     return (
       <button type="button" className="guide-return k-btn" onClick={() => setExisting(false)} data-kubai-trigger>
-        <ChevronLeft size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
+        <ChevronLeft size={13} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
         {t("open.back")}
       </button>
     );

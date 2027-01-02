@@ -1,6 +1,6 @@
 // 教程条：贴在主窗口下面的独立小窗口里。三件东西：那张画，现在做什么，能点的按钮。
 // 它不抢焦点，主窗口关掉也还在，所以整套流程在这里跑（./engine.ts）。
-import { X } from "kubai-icons-react/line";
+import { XSmall } from "kubai-icons-react/line";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { startCapture } from "../ipc/desktop";
@@ -191,7 +191,7 @@ export function GuideStripView({
               onClick={onClose}
               data-kubai-trigger
             >
-              <X size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
+              <XSmall size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
             </button>
           )}
         </div>
