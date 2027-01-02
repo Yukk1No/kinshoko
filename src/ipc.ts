@@ -3,6 +3,7 @@ import { commands } from "./bindings/commands";
 import type { PackageProgress } from "./bindings/PackageProgress";
 import type { DeletedFolders } from "./bindings/DeletedFolders";
 import type { SaveDestination } from "./bindings/SaveDestination";
+import type { ImportFolder } from "./bindings/ImportFolder";
 import type { ImportOptions } from "./bindings/ImportOptions";
 import type { LibraryTarget } from "./bindings/LibraryTarget";
 import type { LibraryDeletePreview } from "./bindings/LibraryDeletePreview";
@@ -201,16 +202,18 @@ export async function moveFolder(
   await commands.organize.moveFolder({ libraryId, folderId, parent, position });
 }
 
-/** 开始导入，立即返回任务 id；进度与结果经 onLibraryEvent 推送。 */
+/** 开始导入，立即返回任务 id；进度与结果经 onLibraryEvent 推送。`folders` 是重试时原来那次所选的文件夹。 */
 export function startImport(
   libraryId: string,
   paths: string[],
   options?: ImportOptions,
   destination?: SaveDestination,
+  folders?: ImportFolder[],
 ): Promise<string> {
   return commands.imports.startImport({
     libraryId,
     source: { paths },
+    ...(folders ? { folders } : {}),
     ...(options ? { options } : {}),
     ...(destination ? { destination } : {}),
   });

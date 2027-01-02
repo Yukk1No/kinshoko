@@ -129,14 +129,38 @@ pub(super) fn create(inner: &Inner, name: &str, parent: Option<&str>) -> Result<
         if let Some(p) = &parent {
             ensure_folder(tx, p)?;
         }
-        let id = uuid::Uuid::now_v7().simple().to_string();
-        tx.prepare_cached(
-            "INSERT INTO folder (id, name, parent_id, ord, created_at)
-             SELECT ?1, ?2, ?3, coalesce(max(ord) + 1, 0), ?4 FROM folder WHERE parent_id IS ?3",
-        )?
-        .execute(params![id, name, parent, now_ms()])?;
-        Ok(id)
+        insert(tx, &name, parent.as_deref())
     })
+}
+
+/// 排在同级最后。
+fn insert(conn: &Connection, name: &str, parent: Option<&str>) -> Result<String, Error> {
+    let id = uuid::Uuid::now_v7().simple().to_string();
+    conn.prepare_cached(
+        "INSERT INTO folder (id, name, parent_id, ord, created_at)
+             SELECT ?1, ?2, ?3, coalesce(max(ord) + 1, 0), ?4 FROM folder WHERE parent_id IS ?3",
+    )?
+    .execute(params![id, name, parent, now_ms()])?;
+    Ok(id)
+}
+
+/// `parent` 下面叫这个名字的文件夹，没有就新建；有几个同名的取排在最前的。
+pub(super) fn child_named(
+    conn: &Connection,
+    parent: Option<&str>,
+    name: &str,
+) -> Result<String, Error> {
+    let existing = conn
+        .prepare_cached(
+            "SELECT id FROM folder WHERE parent_id IS ?1 AND name = ?2
+             ORDER BY ord, created_at, id LIMIT 1",
+        )?
+        .query_row(params![parent, name], |row| row.get(0))
+        .optional()?;
+    match existing {
+        Some(id) => Ok(id),
+        None => insert(conn, name, parent),
+    }
 }
 
 pub(super) fn rename(inner: &Inner, id: &str, name: &str) -> Result<(), Error> {

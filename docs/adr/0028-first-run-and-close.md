@@ -31,6 +31,8 @@ the guide has no settings side effects.
 ADR 0004 remains the default. With close-to-tray disabled, destroying the main
 window uses tray Quit's backup and exit path. Auxiliary windows never choose
 the process lifetime. Both preferences stay on the device during restore.
+Only a resident close can show or consume the device's first tray hint.
+Turning residency off leaves the hint available if it is later enabled.
 
 The guide records five actions in order (add, find, pin, shot, stay).
 Opening or creating a library does not prove it contains pictures. Keep

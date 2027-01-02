@@ -10,6 +10,7 @@ import {
   Library,
   XSmall,
 } from "kubai-icons-react/line";
+import type { ImportFolder } from "../bindings/ImportFolder";
 import type { ImportOptions } from "../bindings/ImportOptions";
 import type { ImportOutcome } from "../bindings/ImportOutcome";
 import type { ImportReport } from "../bindings/ImportReport";
@@ -29,7 +30,7 @@ import { Tip } from "../ui/Tip";
 import { useLingering } from "../ui/useLingering";
 import { EmptyState } from "../ui/EmptyState";
 
-export type ImportPlan = { paths: string[]; options: ImportOptions; eagle: boolean };
+export type ImportPlan = { paths: string[]; options: ImportOptions; eagle: boolean; folders?: ImportFolder[] };
 type Begin = (paths: string[], fromEagle?: boolean, options?: ImportOptions, fixed?: SaveDestination) => Promise<void>;
 
 function reason(outcome: ImportOutcome): string | null {
@@ -43,6 +44,18 @@ function reason(outcome: ImportOutcome): string | null {
     default:
       return null;
   }
+}
+
+/** 导入任务的去向。有图放进子文件夹时写明，不说成都在“未归类”或所选文件夹里。 */
+export function importOwner(
+  task: { libraryName: string; folderName?: string | null },
+  report?: ImportReport | null,
+): string {
+  const t = i18n.getFixedT(null, "importing");
+  const folder = report?.subfolders
+    ? [task.folderName, t("subfolders")].filter(Boolean).join(" / ")
+    : (task.folderName ?? t("unassigned"));
+  return t("owner", { library: task.libraryName, folder });
 }
 
 type Summary = {
@@ -283,10 +296,14 @@ export function ImportResultCard({
   const { t } = useTranslation("importing", { keyPrefix: "result" });
   const counts = summarizeImport(report);
   const result = importResultTitle(report, counts);
-  // 只有普通文件放进指定文件夹才会登记撤销批次。封印项沿用轻提示的粗略判断。
+  // 只有普通文件放进指定文件夹才会登记撤销批次，选了文件夹的不登记。封印项沿用轻提示的粗略判断。
   const target = finished?.destination;
   const canUndo =
-    onUndo && target?.folderId && !report.fromEagle && (report.privateSummary || counts.imported + counts.merged > 0);
+    onUndo &&
+    target?.folderId &&
+    !report.fromEagle &&
+    !report.folders &&
+    (report.privateSummary || counts.imported + counts.merged > 0);
   const Icon = result === "cancelled" ? CircleSlash : result === "noneImported" ? CircleAlert : CircleCheck;
   return (
     <section className="k-task" aria-label={t("label")}>

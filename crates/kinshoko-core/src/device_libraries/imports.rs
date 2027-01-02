@@ -272,6 +272,7 @@ impl DeviceLibraries {
         self.start_owned_import(
             destination,
             source,
+            Vec::new(),
             options,
             Publication::Resolved(None),
             None,
@@ -285,23 +286,32 @@ impl DeviceLibraries {
         source: ImportSource,
         options: ImportOptions,
     ) -> Result<String, DeviceLibraryError> {
-        self.start_publishing_import(destination, source, options, None)
+        self.start_publishing_import(destination, source, Vec::new(), options, None)
     }
 
     pub(crate) fn start_publishing_import(
         &mut self,
         destination: SaveDestination,
         source: ImportSource,
+        folders: Vec<crate::library::ImportFolder>,
         options: ImportOptions,
         palettes: Option<crate::library::PaletteSender>,
     ) -> Result<String, DeviceLibraryError> {
-        self.start_owned_import(destination, source, options, Publication::Pending, palettes)
+        self.start_owned_import(
+            destination,
+            source,
+            folders,
+            options,
+            Publication::Pending,
+            palettes,
+        )
     }
 
     fn start_owned_import(
         &mut self,
         destination: SaveDestination,
         source: ImportSource,
+        folders: Vec<crate::library::ImportFolder>,
         options: ImportOptions,
         publication: Publication,
         palettes: Option<crate::library::PaletteSender>,
@@ -353,7 +363,7 @@ impl DeviceLibraries {
             .as_ref()
             .map(|_| Arc::downgrade(&library));
         let task = library
-            .import_owned(palettes, source, options, &destination)
+            .import_owned(palettes, folders, source, options, &destination)
             .map_err(DeviceLibraryError::Library)?;
         let id = task.id().to_owned();
         self.tasks.insert(

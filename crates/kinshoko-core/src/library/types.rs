@@ -148,6 +148,17 @@ pub struct ImportOptions {
     pub recovery_retry: Option<bool>,
 }
 
+/// 一次导入里选中的文件夹：里面的子文件夹在保存位置下面照样保留。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ImportFolder {
+    #[ts(type = "string")]
+    pub path: PathBuf,
+    /// 连同这个文件夹自己的名字保留：同时选了几项时才这样，只选一个文件夹时里面的内容直接放进保存位置。
+    pub named: bool,
+}
+
 /// 导入进度：已处理几项、共几项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -253,6 +264,14 @@ pub struct ImportReport {
     pub from_eagle: bool,
     pub eagle_missing: u32,
     pub eagle_relocations: Vec<EagleRelocation>,
+    /// 这次选中的文件夹；重试失败的文件时带上，让它们回到自己的子文件夹。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<ImportFolder>>")]
+    pub folders: Vec<ImportFolder>,
+    /// 有图放进了保存位置下面的子文件夹。
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub subfolders: bool,
 }
 
 /// 新位置疑似已登记的 Eagle 来源搬了家：已绑定条目至少一半出现在新位置。只是提议。

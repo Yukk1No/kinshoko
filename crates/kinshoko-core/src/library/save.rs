@@ -46,6 +46,7 @@ impl Library {
     pub(crate) fn import_owned(
         &self,
         palettes: Option<super::PaletteSender>,
+        folders: Vec<super::ImportFolder>,
         source: ImportSource,
         options: ImportOptions,
         destination: &SaveDestination,
@@ -58,6 +59,7 @@ impl Library {
             super::import::ImportExtras {
                 track: destination.folder_id.is_some(),
                 palettes,
+                folders,
                 ..Default::default()
             },
         )
