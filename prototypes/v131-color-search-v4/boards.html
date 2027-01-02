@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>按颜色找图第四轮，截图拼版</title>
+    <link rel="stylesheet" href="vendor/app-styles.css" />
+    <style>
+      html, body { height: auto; overflow: visible; margin: 0; }
+      body { width: max-content; background: #e6e1d6; color: #2b2747; font: 400 16px/24px var(--font); }
+      main { padding: 36px 40px 44px; }
+      h1 { margin: 0; font-size: 28px; line-height: 36px; font-weight: 600; }
+      h2 { margin: 0; font-size: 19px; line-height: 28px; font-weight: 600; }
+      p { margin: 2px 0 0; color: #56506d; }
+      header { margin-bottom: 26px; }
+      .grid { display: grid; gap: 26px 24px; align-items: start; }
+      figure { margin: 0; }
+      figcaption { margin-bottom: 8px; color: #56506d; white-space: nowrap; }
+      figcaption b { color: #2b2747; font-weight: 600; margin-right: 10px; }
+      iframe, img { display: block; border: 0; border-radius: 10px; box-shadow: 0 0 0 1px rgba(43, 39, 71, 0.18), 0 12px 30px rgba(43, 39, 71, 0.14); }
+      .way { display: flex; align-items: baseline; gap: 14px; }
+      .way b { font-size: 26px; line-height: 34px; font-weight: 600; }
+      .way em { font-style: normal; font-size: 13px; line-height: 22px; padding: 0 10px; border-radius: 11px; background: #2b2747; color: #fffdf8; }
+      .grid + .grid { margin-top: 20px; }
+      section + section { margin-top: 38px; padding-top: 30px; border-top: 1px solid rgba(43, 39, 71, 0.16); }
+      section > div:first-child { margin-bottom: 14px; }
+      .cut { overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 1px rgba(43, 39, 71, 0.18), 0 12px 30px rgba(43, 39, 71, 0.14); }
+      .cut > iframe { transform-origin: 0 0; max-width: none; }
+      .cut > * { border-radius: 0; box-shadow: none; }
+    </style>
+  </head>
+  <body><main></main><script src="boards.js"></script></body>
+</html>
