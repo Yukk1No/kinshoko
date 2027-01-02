@@ -58,7 +58,7 @@ function Get-Rows {
 function Point-At([int]$row) {
   $rows = Get-Rows
   $b = if ($row -lt 0) { $rows[$rows.Count + $row] } else { $rows[$row] }
-  [Desk]::Glide([int]($b.X + $b.Width * 0.45), [int]($b.Y + $b.Height * 0.55), 260)
+  [Desk]::Glide([int]($b.X + $b.Width * 0.7), [int]($b.Y + $b.Height * 0.55), 260)
   Start-Sleep -Milliseconds 550
 }
 function Shoot($name, $r) {
