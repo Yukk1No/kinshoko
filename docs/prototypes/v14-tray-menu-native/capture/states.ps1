@@ -40,14 +40,15 @@ Set-Night $false
 Take normal 'zh'
 Take hover-toggle 'zh' 0.88
 Take hover-open 'zh' 0.17
+Take hover-quit 'zh' 0.31
 Take twice 'zh twice'
-Take hover 'zh' 0.62 { Say (Get-Spoken) }
+Take hover 'zh' 0.72 { Say (Get-Spoken) }
 Take news 'zh news' 0.12
 Take empty 'zh empty text'
 Take keys 'zh' $null { [Desk]::Key(0x28); Start-Sleep -Milliseconds 200; Say (Get-Spoken) }
 Take english 'en news hidden' 0.9
 Set-Night $true
-Take night 'zh news' 0.5
-foreach ($step in 2, 3) { Say "scale step $step $([Desk]::Scale($step))"; Start-Sleep 2; Say "dpi $([Windows.Forms.Screen]::PrimaryScreen.WorkingArea)"; Take "night-step$step" 'zh' 0.6 }
+Take night 'zh news' 0.62
+foreach ($step in 2, 3) { Say "scale step $step $([Desk]::Scale($step))"; Start-Sleep 2; Say "dpi $([Windows.Forms.Screen]::PrimaryScreen.WorkingArea)"; Take "night-step$step" 'zh' 0.72 }
 [void][Desk]::Scale(0)
 exit 0

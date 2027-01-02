@@ -109,7 +109,7 @@ try {
   $r = Open-Menu; Say (Get-Spoken); Shoot 'normal' $r
   Point-At -3; Shoot 'hover-capture' $r
   Point-At -1; Shoot 'hover' $r
-  Point-At 1; Shoot 'hover-quit' $r
+  Point-At -4; Shoot 'hover-quit' $r
   # Hide the pins with the menu, then look again
   Point-At -1; [Desk]::Click($false); Start-Sleep 2
   $r = Open-Menu; Shoot 'hidden' $r; Close-Menu
@@ -153,7 +153,7 @@ try {
   Start-Sleep -Milliseconds 500
   function Film-Open { $t = Find-Icon; [Desk]::Glide([int](($t.L + $t.R) / 2), [int](($t.T + $t.B) / 2), 700); Start-Sleep -Milliseconds 250; [Desk]::Click($true); [void](Wait-Panel); Start-Sleep -Milliseconds 700 }
   function Film-Point($row) { $b = (Get-Rows)[$row]; [Desk]::Glide([int]($b.X + $b.Width * 0.5), [int]($b.Y + $b.Height * 0.55), 300); Start-Sleep -Milliseconds 350 }
-  Film-Open; 4, 3, 2, 0, 1, 2, 3, 4 | ForEach-Object { Film-Point $_ }
+  Film-Open; 4, 3, 2, 1, 0, 2, 3, 4 | ForEach-Object { Film-Point $_ }
   [Desk]::Click($false); Start-Sleep -Milliseconds 1300
   Film-Open; Film-Point 4; [Desk]::Click($false); Start-Sleep -Milliseconds 1300
   Film-Open; Film-Point 3; [Desk]::Glide(1000, 640, 500); Start-Sleep -Milliseconds 200; [Desk]::Click($false); Start-Sleep -Milliseconds 900
@@ -165,16 +165,17 @@ try {
   Stop-App
   # What each row does, once, with the real pages. The main window starts WebView2, so this comes after the memory numbers.
   Start-App 'zh-CN' 12
-  $r = Open-Menu; Point-At 2; Shoot 'news' $r; Say (Get-Spoken); Close-Menu
+  $r = Open-Menu; Point-At 1; Shoot 'news' $r; Say (Get-Spoken); Close-Menu
   $r = Open-Menu; Point-At -3; [Desk]::Click($false)
   # The first WebView2 of this machine can take a while to start.
   for ($i = 0; $i -lt 400 -and [Desk]::Titles($app.Id) -notmatch ' 1920x10'; $i++) { Start-Sleep -Milliseconds 100 }
   Start-Sleep 1
   [Desk]::Shot("$Out/did-capture.png", 0, 0, 1920, 1080); Say "after capture: $([Desk]::Titles($app.Id))"; [Desk]::Key(0x1B); Start-Sleep 1
-  [void](Open-Menu); Point-At 2; [Desk]::Click($false); Start-Sleep 7
+  [void](Open-Menu); Point-At 1; [Desk]::Click($false); Start-Sleep 7
   [Desk]::Shot("$Out/did-news.png", 0, 0, 1920, 1080); Say "after news: $([Desk]::Titles($app.Id))"
   [void](Open-Menu); Point-At 0; [Desk]::Click($false); Start-Sleep 2; Say "after open: $([Desk]::Titles($app.Id))"
-  [void](Open-Menu); Point-At 1; [Desk]::Click($false)
+  # The news are seen by then or not; quit is the row before the three tools either way.
+  [void](Open-Menu); Point-At -4; [Desk]::Click($false)
   Say "quit ended the app: $($app.WaitForExit(15000))"
   Stop-App
   Start-App 'en' 12
