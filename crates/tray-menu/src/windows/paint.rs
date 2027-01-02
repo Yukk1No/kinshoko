@@ -621,8 +621,17 @@ impl Painter {
                     }
                 }
                 if let Some(keys) = &texts.keys {
-                    let x = a.x + a.w - layout::KEYS_RIGHT - texts.widths.keys;
-                    put(x, SMALL, keys, tone(p.ink_2, p.hot_ink));
+                    let span = texts.widths.key_span(a.w);
+                    if span > 0.0 {
+                        // Only compress an overflowing hint. Keep the baseline and right edge fixed.
+                        t.SetTransform(&Matrix3x2 {
+                            M11: span / texts.widths.keys,
+                            M31: self.snap(a.x + a.w - layout::KEYS_RIGHT - span),
+                            ..Matrix3x2::identity()
+                        });
+                        put(0.0, SMALL, keys, tone(p.ink_2, p.hot_ink));
+                        t.SetTransform(&Matrix3x2::identity());
+                    }
                 }
             }
             t.EndDraw(None, None)

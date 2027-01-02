@@ -82,18 +82,31 @@ pub struct Widths {
     pub keys: f32,
 }
 
+impl Widths {
+    fn content(self) -> f32 {
+        LABEL_LEFT
+            + self.label
+            + if self.count > 0.0 {
+                COUNT_GAP + self.count
+            } else {
+                0.0
+            }
+    }
+
+    /// Preserve the label, count and gap when the menu hits its width limit.
+    pub fn key_span(self, row: f32) -> f32 {
+        self.keys
+            .min((row - self.content() - KEYS_GAP - KEYS_RIGHT).max(0.0))
+    }
+}
+
 /// `tools_last`: the taskbar is below (or beside) the menu, so the tools go to the bottom, where the pointer is.
 pub fn arrange<A>(menu: &Menu<A>, tools_last: bool, measure: impl Fn(Role) -> Widths) -> Layout {
     let places = (0..menu.places.len()).map(Role::Place);
     let tools = (0..menu.tools.len()).map(Role::Tool);
     let row = |w: Widths| {
-        let count = if w.count > 0.0 {
-            COUNT_GAP + w.count
-        } else {
-            0.0
-        };
         let keys = if w.keys > 0.0 { KEYS_GAP + w.keys } else { 0.0 };
-        LABEL_LEFT + w.label + count + keys + KEYS_RIGHT
+        w.content() + keys + KEYS_RIGHT
     };
     let inner = [Role::Open, Role::Quit]
         .into_iter()
@@ -310,6 +323,22 @@ pub(crate) mod tests {
             order(false, true),
             ["open", "quit", "capture", "clipboard", "toggle"]
         );
+    }
+
+    #[test]
+    fn long_shortcuts_leave_space_for_the_label_and_count() {
+        for count in [0.0, 22.0] {
+            let w = Widths {
+                label: 146.0,
+                keys: 175.0,
+                count,
+            };
+            let row = MAX_WIDTH - 2.0 * PAD;
+            let left = row - KEYS_RIGHT - w.key_span(row);
+            assert!(left >= LABEL_LEFT + w.label + count + KEYS_GAP);
+            assert!(w.key_span(row) > 0.0);
+            assert_eq!(w.key_span(600.0), w.keys);
+        }
     }
 
     #[test]
