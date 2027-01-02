@@ -1,0 +1,128 @@
+name: Isolated tray debug build
+on:
+  push:
+    branches: [spike/v14-tray-test]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      SOURCE: e6bdb1c3ea97ac0f8287bf1b93bb49744b08eaed
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - name: Bundle the interface and build both identifiers
+        run: |
+          if ((git rev-parse HEAD) -ne $env:SOURCE) { throw 'Wrong source' }
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run vite:build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -Type Directory control,package
+          cargo build --locked -p kinshoko --features tauri/custom-protocol
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item target/debug/kinshoko.exe control/
+          $env:TAURI_CONFIG='{"identifier":"dev.kinshoko.traytest"}'
+          cargo build --locked -p kinshoko --features tauri/custom-protocol
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item target/debug/kinshoko.exe package/
+          $env:SOURCE | Set-Content package/SOURCE.txt
+          Get-FileHash package/kinshoko.exe | Format-List
+          $cmd = @'
+          @echo off
+          setlocal
+          set "root=%TEMP%\Kinshoko-Tray-%RANDOM%-%RANDOM%-%RANDOM%"
+          mkdir "%root%" || exit /b 1
+          set "KINSHOKO_DATA_DIR=%root%\data"
+          set "APPDATA=%root%\Roaming"
+          set "LOCALAPPDATA=%root%\Local"
+          mkdir "%APPDATA%" "%LOCALAPPDATA%" "%KINSHOKO_DATA_DIR%" || exit /b 1
+          echo Test folder: %root%
+          cd /d "%~dp0" || exit /b 1
+          "%~dp0kinshoko.exe"
+          '@
+          $cmd.Replace("`r`n","`n").Replace("`n","`r`n") | Set-Content -Encoding ascii package/Start-Tray-Test.cmd
+      - name: Check Run, data roots, single-instance windows and bundled UI
+        timeout-minutes: 5
+        run: |
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public class Probe {
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c,string n);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w,out uint p);
+            [DllImport("advapi32.dll")] public static extern int RegNotifyChangeKeyValue(IntPtr key,bool subtree,uint filter,IntPtr signal,bool asyncFlag);
+          }
+          '@
+          function Get-InstanceOwner([string]$name) {
+            $window=[Probe]::FindWindow("$name-sic","$name-siw")
+            [uint32]$owner=0
+            [void][Probe]::GetWindowThreadProcessId($window,[ref]$owner)
+            return $owner
+          }
+          function Get-Snapshot {
+            Get-ChildItem -Recurse control/data -File | Sort-Object FullName | ForEach-Object {
+              "$($_.FullName) $($_.Length) $($_.LastWriteTimeUtc.Ticks)"
+            }
+          }
+          $control=Start-Process control/kinshoko.exe -ArgumentList '--autostart' -PassThru
+          try {
+            Start-Sleep 8
+            if ((Get-InstanceOwner 'dev.kinshoko') -ne $control.Id) { throw 'Missing production identifier' }
+            $before=Get-Snapshot
+            if (!$before) { throw 'No production data' }
+            $markers=foreach ($dir in $env:APPDATA,$env:LOCALAPPDATA) {
+              $legacy=Join-Path $dir 'dev.kinshoko/subscriptions'
+              New-Item -ItemType Directory -Force $legacy | Out-Null
+              $marker=Join-Path $legacy 'pixiv-webview.remove'
+              Set-Content $marker 'legacy'
+              $marker
+            }
+            $key=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Microsoft\Windows\CurrentVersion\Run')
+            $signal=[Threading.ManualResetEvent]::new($false)
+            if ([Probe]::RegNotifyChangeKeyValue($key.Handle.DangerousGetHandle(),$false,4,$signal.SafeWaitHandle.DangerousGetHandle(),$true)) {throw 'Run monitor failed'}
+            $launch=Start-Process cmd.exe -ArgumentList '/d /c package\Start-Tray-Test.cmd' -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\out.log" -RedirectStandardError "$env:RUNNER_TEMP\err.log"
+            for ($i=0;$i -lt 60;$i++) {
+              Start-Sleep 1
+              $who=Get-InstanceOwner 'dev.kinshoko.traytest'
+              if ($who -and (Get-Process -Id $who).MainWindowTitle -eq 'Kinshoko') {break}
+              if ($launch.HasExited) {break}
+            }
+            Start-Sleep 6
+            Get-Content "$env:RUNNER_TEMP\out.log" -TotalCount 3
+            Get-Content "$env:RUNNER_TEMP\err.log" -Tail 8
+            $who=Get-InstanceOwner 'dev.kinshoko.traytest'
+            if (!$who -or $who -eq $control.Id) {throw 'No independent test instance'}
+            $test=Get-Process -Id $who
+            if ($test.Path -ne (Resolve-Path package/kinshoko.exe).Path) {throw 'Wrong executable'}
+            foreach ($id in 'dev.kinshoko','dev.kinshoko.traytest') {
+              $mutex=[Threading.Mutex]::OpenExisting("$id-sim")
+              $mutex.Dispose()
+              Write-Host "$id independent mutex and window owner $(Get-InstanceOwner $id)"
+            }
+            $root=((Get-Content "$env:RUNNER_TEMP\out.log" -First 1) -replace '^Test folder: ','')
+            if (!(Test-Path "$root/data/webview") -or (Test-Path package/data)) {throw 'Wrong data directory'}
+            if ($control.HasExited -or (Get-InstanceOwner 'dev.kinshoko') -ne $control.Id -or (Test-Path control/data/webview)) {throw 'Control activated or closed'}
+            if ($signal.WaitOne(0)) {throw 'HKCU Run was written'}
+            if (Compare-Object $before (Get-Snapshot)) {Compare-Object $before (Get-Snapshot);throw 'Control data changed'}
+            foreach ($m in $markers) {if ((Get-Content $m) -ne 'legacy') {throw 'Legacy data changed'}}
+            Write-Host "HKCU Run unchanged, production data and legacy markers unchanged, distinct PIDs, WebView under $root/data"
+            Get-ChildItem package
+          } finally {
+            if ($test -and !$test.HasExited) {$test.Kill()}
+            if (!$control.HasExited) {$control.Kill()}
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kinshoko-tray-test-${{ env.SOURCE }}
+          path: package/
+          if-no-files-found: error
+          retention-days: 14
