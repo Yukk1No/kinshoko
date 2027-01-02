@@ -33,6 +33,15 @@ will choose when to advance, skip or replay a lesson through ADR 0028's
 durable progress commands. Collecting session facts alone never enrolls
 an upgrade, writes preferences or opens a window.
 
+A resident close needs only one explanation. Observe the live strip's
+`guide-to-window` cue while it is asking about residency (`stayAsk`) or
+inviting the close (`stayClose`), including practice. Snapshot it before
+publishing the close. The worker records `trayHintShown` for that device
+without calling Windows in these cases. Dismissal, native destruction,
+a different lesson or simply having pending steps cannot suppress a
+future hint. An ordinary resident close still retries a rejected notice.
+A close that exits never shows or consumes the hint (ADR 0028).
+
 Use words for finding the tray icon. Shell_NotifyIconGetRect has no
 documented overflow membership or chevron bounds.
 
