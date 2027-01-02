@@ -109,7 +109,7 @@ const SECTIONS = {
     await scrollTo(t, '.guide-page .k-set-row:has-text("参考组")'); await t.shot("43b-settings-features-more");
     await scrollTo(t, ".guide-credits"); await t.shot("44-settings-credits");
     await app.getByRole("button", { name: "练一次：截图" }).click(); await t.says("框一块屏幕"); await t.shot("45-practise-one");
-    await t.page.keyboard.press("F1"); await frame(t, ...(await onPicture(t)));
+    await t.page.keyboard.press("F1"); await frame(t, [470, 250], [700, 400]);
     await capture(t).locator('button[aria-label*="钉"]').first().click(); await t.says("这步会了"); await t.shot("46-practised");
     const old = await open(b, { scale: SCALE, out, query: "?at=old" });
     await old.ready(); await old.app.locator(".wall .card").first().waitFor(); await old.shot("47-upgraded-user-sees-nothing", 2500);
@@ -184,6 +184,7 @@ const SECTIONS = {
       const bad = t.log.filter((line) => !/favicon|DevTools|ResizeObserver/.test(line));
       console.log(name, "走完", bad.length ? `\n  ${bad.slice(0, 6).join("\n  ")}` : "");
     } catch (error) {
+      for (const c of b.contexts()) for (const p of c.pages()) await p.screenshot({ path: `${out}/fail-${name}.png` }).catch(() => {});
       console.log(name, "失败", String(error.stack).slice(0, 900));
       process.exitCode = 1;
     }
