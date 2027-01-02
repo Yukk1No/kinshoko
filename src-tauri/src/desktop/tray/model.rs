@@ -1,106 +1,11 @@
-use crate::ui_text::Text;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::desktop) enum Action {
     Quit,
-    Separator,
     Open,
     News,
     Toggle,
     Clipboard,
     Capture,
-}
-
-pub(in crate::desktop) type Row = (Action, String, bool);
-
-// 没有钉图时传 None；只收起一部分时，和 F4 一样收起剩下的钉图。
-pub(super) fn rows(
-    hidden: Option<bool>,
-    image: bool,
-    news: u32,
-    label: impl Fn(Text) -> &'static str,
-    key: impl Fn(Action) -> Option<String>,
-) -> Vec<Row> {
-    use Action::*;
-    let item = |action, title, enabled| {
-        let mut name = label(title).to_owned();
-        if let Some(binding) = key(action) {
-            name.push('\t');
-            name.push_str(&binding);
-        }
-        (action, name, enabled)
-    };
-    let sep = (Separator, String::new(), false);
-    let mut menu = vec![
-        item(Quit, Text::TrayQuit, true),
-        sep.clone(),
-        item(Open, Text::TrayOpen, true),
-    ];
-    if news > 0 {
-        menu.push((News, format!("{} ({news})", label(Text::TrayNews)), true));
-    }
-    let toggle = match hidden {
-        None => Text::TrayEmpty,
-        Some(true) => Text::TrayShow,
-        Some(false) => Text::TrayEdgeHide,
-    };
-    menu.extend([
-        sep,
-        item(Toggle, toggle, hidden.is_some()),
-        item(
-            Clipboard,
-            if image {
-                Text::TrayPinClipboard
-            } else {
-                Text::TrayNoImage
-            },
-            image,
-        ),
-        item(Capture, Text::TrayCapture, true),
-    ]);
-    menu
-}
-
-#[test]
-fn tray_rows_follow_the_current_desktop() {
-    use Action::*;
-    let menu = |pins, image, news| {
-        rows(
-            pins,
-            image,
-            news,
-            |key| crate::ui_text::in_lang("en", key),
-            |a| match a {
-                Toggle => Some("Ctrl+F8".into()),
-                Clipboard => Some("F3".into()),
-                _ => None,
-            },
-        )
-    };
-    assert_eq!(
-        menu(Some(false), true, 12),
-        vec![
-            (Quit, "Quit".into(), true),
-            (Separator, String::new(), false),
-            (Open, "Open Kinshoko".into(), true),
-            (News, "New images (12)".into(), true),
-            (Separator, String::new(), false),
-            (Toggle, "Hide pins\tCtrl+F8".into(), true),
-            (Clipboard, "Pin clipboard\tF3".into(), true),
-            (Capture, "Screenshot".into(), true)
-        ]
-    );
-    let empty = menu(None, false, 0);
-    assert_eq!(empty.len(), 7);
-    assert_eq!(
-        empty[4],
-        (Toggle, "No pins on the desktop\tCtrl+F8".into(), false)
-    );
-    assert_eq!(empty[5], (Clipboard, "No image\tF3".into(), false));
-    assert_eq!(
-        menu(Some(true), true, 0)[4],
-        (Toggle, "Show pins\tCtrl+F8".into(), true)
-    );
 }
 
 #[test]

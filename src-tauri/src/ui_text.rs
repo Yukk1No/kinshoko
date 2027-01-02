@@ -71,7 +71,7 @@ pub(crate) fn in_lang(lang: &str, key: Text) -> &'static str {
         Text::TrayEdgeHide => pick(en, "收起钉图", "Hide pins"),
         Text::TrayShow => pick(en, "显示钉图", "Show pins"),
         Text::TrayEmpty => pick(en, "桌面上没有钉图", "No pins on the desktop"),
-        Text::TrayNoImage => pick(en, "剪贴板没有图片", "No image"),
+        Text::TrayNoImage => pick(en, "剪贴板没有图片", "No image in clipboard"),
         Text::TrayNews => pick(en, "订阅新图", "New images"),
         Text::TrayQuit => pick(en, "退出", "Quit"),
         Text::TrayBackingUp => pick(en, "Kinshoko：正在备份…", "Kinshoko: backing up…"),

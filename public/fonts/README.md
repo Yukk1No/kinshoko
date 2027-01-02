@@ -10,3 +10,12 @@
 | `SourceHanSansSC-VF.ttf.woff2` | [Source Han Sans 2.005R](https://raw.githubusercontent.com/adobe-fonts/source-han-sans/2.005R/Variable/WOFF2/TTF/SourceHanSansSC-VF.ttf.woff2) | `cfec773cdc2ea964de8713471c6fd20774bc40617f5567f92efeeccaca6604b0` |
 
 版权与 SIL Open Font License 1.1 原文随字体保留在 `Inter-LICENSE.txt`、`SourceHanSans-LICENSE.txt`，构建与分发时一并复制。
+
+## 托盘菜单
+
+原生菜单将 `crates/tray-menu/assets/` 下三个改名后的子集编进程序。它们由同目录的 `subset.py` 用上表中的文件生成，也按 SIL Open Font License 1.1 分发。
+
+| 子集 | 字体名称 | 来源与许可 |
+|---|---|---|
+| `latin-400.ttf`、`latin-500.ttf` | Kinshoko Menu Latin | Inter Regular、Medium，[Inter-LICENSE.txt](Inter-LICENSE.txt) |
+| `han-500.ttf` | Kinshoko Menu Han | Source Han Sans SC VF，固定字重 500，[SourceHanSans-LICENSE.txt](SourceHanSans-LICENSE.txt) |

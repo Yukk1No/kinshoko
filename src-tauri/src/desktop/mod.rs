@@ -388,6 +388,8 @@ async fn edge_hide(app: AppHandle) {
 /// 全局快捷键按下时在主线程上调用。不能阻塞，也不能加 [`shell::ShellState`] 的锁；
 /// 耗时的工作（截图、读剪贴板）放到别的线程。
 pub fn on_shortcut(app: &AppHandle, action: ShortcutAction) {
+    // 快捷键会改变菜单显示的状态，先关掉已打开的菜单。
+    tray_menu::dismiss();
     match action {
         ShortcutAction::Capture => capture::start(app),
         ShortcutAction::PinClipboard => {

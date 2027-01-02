@@ -292,14 +292,14 @@ fn a_foreground_change_ends_the_wait_at_once() {
 
 #[test]
 fn shutdown_cancels_the_native_tray_menu_and_destroys_its_owner() {
-    use crate::desktop::tray::{Action, popup::Popup};
+    use crate::desktop::tray::{look, popup::Popup};
     use std::time::{Duration, Instant};
 
     let popup = Popup::default();
     assert!(
         popup
             .open(|session| {
-                let _ = tray_popup(session, &[(Action::Open, "Open".into(), true)], 100, 100);
+                look::open_for_test(session);
             })
             .unwrap()
     );

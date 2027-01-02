@@ -389,82 +389,8 @@ fn visibility_rewrites_restore_only_the_tool_window_bit() {
 /// 退出时通知菜单所在的线程取消跟踪。调用方持登记锁，窗口不会同时销毁。
 pub(super) fn cancel_tray_popup(owner: isize) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CANCELMODE};
-    // SAFETY: 句柄来自下方登记的窗口，消息不携带指针。
+    // SAFETY: 句柄来自菜单登记的窗口，消息不携带指针。
     unsafe {
         PostMessageW(owner as HWND, WM_CANCELMODE, 0, 0);
-    }
-}
-
-/// 主窗口可能尚未创建。用临时窗口接收菜单消息，快捷键只是制表符后的文字。
-pub(super) fn tray_popup(
-    session: &super::tray::popup::Session,
-    rows: &[super::tray::Row],
-    x: i32,
-    y: i32,
-) -> Option<super::tray::Action> {
-    use super::tray::Action;
-    use windows_sys::Win32::UI::WindowsAndMessaging::*;
-    // SAFETY: 窗口和菜单都由本线程创建，跟踪结束后再销毁。
-    // AppendMenuW 在调用期间复制以零结尾的字符串。
-    unsafe {
-        let owner = CreateWindowExW(
-            WS_EX_TOOLWINDOW,
-            windows_sys::w!("STATIC"),
-            ptr::null(),
-            WS_POPUP,
-            0,
-            0,
-            0,
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null(),
-        );
-        if owner.is_null() {
-            return None;
-        }
-        let menu = CreatePopupMenu();
-        let mut selected = None;
-        if !menu.is_null() {
-            let complete = rows
-                .iter()
-                .enumerate()
-                .all(|(i, (action, label, enabled))| {
-                    let flags = if *action == Action::Separator {
-                        MF_SEPARATOR
-                    } else if *enabled {
-                        MF_STRING
-                    } else {
-                        MF_GRAYED
-                    };
-                    let wide: Vec<_> = label.encode_utf16().chain([0]).collect();
-                    AppendMenuW(menu, flags, i + 1, wide.as_ptr()) != 0
-                });
-            if complete && session.register(owner as isize) {
-                SetForegroundWindow(owner);
-                let id = TrackPopupMenu(
-                    menu,
-                    TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON,
-                    x,
-                    y,
-                    0,
-                    owner,
-                    ptr::null(),
-                );
-                // 通知区域菜单按 TrackPopupMenu 的约定补发空消息。
-                // 临时窗口没有外层消息循环，销毁前先取走这条消息。
-                PostMessageW(owner, WM_NULL, 0, 0);
-                let mut msg: MSG = std::mem::zeroed();
-                if PeekMessageW(&mut msg, owner, WM_NULL, WM_NULL, PM_REMOVE) != 0 {
-                    DispatchMessageW(&msg);
-                }
-                session.unregister();
-                selected = rows.get((id as usize).wrapping_sub(1)).map(|r| r.0);
-            }
-            DestroyMenu(menu);
-        }
-        DestroyWindow(owner);
-        selected
     }
 }

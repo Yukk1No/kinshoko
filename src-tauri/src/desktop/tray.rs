@@ -1,15 +1,14 @@
 //! 托盘图标与托盘菜单。
 use super::*;
 
+pub(super) mod look;
 mod model;
 pub(super) mod popup;
-pub(super) use model::Action;
+use model::Action;
 pub use model::ClipboardSource;
-#[cfg(windows)]
-pub(super) use model::Row;
 
 /// 右键松开时取当前状态。快捷键改绑可能持锁等主线程，退出时不能反过来等它。
-fn show(app: &AppHandle, session: &popup::Session, x: i32, y: i32) {
+fn show(app: &AppHandle, session: &popup::Session, icon: tray_menu::Rect) {
     let bindings = {
         let state = app.state::<shell::ShellState>();
         let shell = loop {
@@ -27,19 +26,25 @@ fn show(app: &AppHandle, session: &popup::Session, x: i32, y: i32) {
         shell.shortcuts.bindings(&shell.settings)
     };
     let pins = pins::open_pins(app);
-    let hidden = (!pins.is_empty()).then(|| {
+    let out = {
         let edge = lock(&state(app).edge);
-        pins.iter().all(|p| edge.is_hidden(&p.id))
-    });
+        pins.iter().filter(|p| !edge.is_hidden(&p.id)).count()
+    };
+    let hidden = (!pins.is_empty()).then_some(out == 0);
     let image = image_actions::has_image();
     let lang = kinshoko_core::interface_lang::current();
     let badge = *lock(&state(app).tray_news);
     // 安全模式变化后异步更新角标，旧数量不能显示在菜单里。
     let current = crate::library::effective_safe_mode(app, false).on;
-    let rows = model::rows(
+    let news = model::visible_news(badge, current);
+    let counts = look::Counts {
+        pins: if out == 0 { pins.len() } else { out } as u32,
+        news,
+    };
+    let menu = look::arrange(
         hidden,
         image,
-        model::visible_news(badge, current),
+        &counts,
         |key| crate::ui_text::in_lang(lang, key),
         |action| {
             let shortcut = match action {
@@ -55,13 +60,7 @@ fn show(app: &AppHandle, session: &popup::Session, x: i32, y: i32) {
                 .clone()
         },
     );
-    #[cfg(windows)]
-    let selected = win32::tray_popup(session, &rows, x, y);
-    #[cfg(not(windows))]
-    let selected: Option<Action> = {
-        let _ = (rows, x, y);
-        None
-    };
+    let selected = tray_menu::popup(&menu, icon, session);
     if let Some(action) = selected {
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
@@ -80,7 +79,6 @@ fn dispatch(app: &AppHandle, action: Action) {
         Action::Clipboard => pins::pin_clipboard_in_background(app, ClipboardSource::Tray),
         Action::Toggle => edge::toggle_in_background(app),
         Action::Quit => crate::backup::quit(app),
-        Action::Separator => {}
     }
 }
 
@@ -93,7 +91,7 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             if let TrayIconEvent::Click {
                 button,
                 button_state: MouseButtonState::Up,
-                position,
+                rect,
                 ..
             } = event
             {
@@ -101,12 +99,30 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
                     MouseButton::Left => shell::open_main_window(tray.app_handle()),
                     MouseButton::Right => {
                         let app = tray.app_handle().clone();
-                        if let Err(error) =
-                            state(tray.app_handle()).tray_popup.open(move |session| {
-                                show(&app, session, position.x as i32, position.y as i32)
-                            })
-                        {
-                            crate::run_log::warn("tray popup", error);
+                        // 取图标的位置，不取指针的：用菜单键打开时，指针停在别处。
+                        let (at, size) = (
+                            rect.position.to_physical::<i32>(1.0),
+                            rect.size.to_physical::<i32>(1.0),
+                        );
+                        let icon = tray_menu::Rect {
+                            left: at.x,
+                            top: at.y,
+                            right: at.x + size.width,
+                            bottom: at.y + size.height,
+                        };
+                        let opened = state(tray.app_handle()).tray_popup.open(move |session| {
+                            show(&app, session, icon);
+                            let handle = app.clone();
+                            // 只排队不等待：退出时界面线程正等着这个线程结束。
+                            let _ = app.run_on_main_thread(move || name_tray(&handle));
+                        });
+                        match opened {
+                            // 菜单开着时收起图标的名称提示，否则系统会把它盖在菜单上。
+                            Ok(true) => {
+                                let _ = tray.set_tooltip(None::<&str>);
+                            }
+                            Ok(false) => {}
+                            Err(error) => crate::run_log::warn("tray popup", error),
                         }
                     }
                     _ => {}
@@ -129,9 +145,20 @@ pub fn set_tray_badge<R: tauri::Runtime>(app: &AppHandle<R>, count: u32, safe: b
         return;
     };
     let _ = tray.set_icon(Some(crate::subscription::badge(icon, count)));
-    let tooltip = match count {
+    let _ = tray.set_tooltip(Some(tooltip(count)));
+}
+
+fn tooltip(count: u32) -> String {
+    match count {
         0 => "Kinshoko".to_owned(),
         n => format!("Kinshoko ({n})"),
-    };
-    let _ = tray.set_tooltip(Some(tooltip));
+    }
+}
+
+/// 菜单关上后恢复图标的名称提示。
+fn name_tray(app: &AppHandle) {
+    let (count, _) = *lock(&state(app).tray_news);
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_tooltip(Some(tooltip(count)));
+    }
 }
