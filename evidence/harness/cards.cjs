@@ -9,7 +9,7 @@ const PAGES = [["80-every-card", ""], ["81-every-card-night", "theme=dark"], ["8
   mkdirSync(out, { recursive: true });
   const b = await chromium.launch();
   await Promise.all(PAGES.map(async ([name, query]) => {
-    const p = await b.newPage({ viewport: { width: 1208, height: 900 }, deviceScaleFactor: 2 });
+    const p = await b.newPage({ viewport: { width: 1256, height: 900 }, deviceScaleFactor: 2 });
     await p.goto(`${base}evidence/harness/cards.html?${query}`);
     await p.waitForSelector(".guide-card"); await p.waitForTimeout(2000);
     const bad = await p.evaluate(() => [...document.querySelectorAll(".guide-card")].flatMap((card) => {

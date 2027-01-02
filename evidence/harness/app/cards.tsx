@@ -47,12 +47,12 @@ const scenes: [Scene, GuideState["note"]?][] = [
 ];
 const none = () => {};
 createRoot(document.getElementById("root")!).render(
-  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 376px)", gap: 20, padding: 20, background: "var(--bg, #ddd)", width: "max-content" }}>
+  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 392px)", gap: 20, padding: 20, background: "var(--bg, #ddd)", width: "max-content" }}>
     {scenes.map(([scene, note = null], at) => {
       const now = GUIDE_STEPS.indexOf(scene.step);
       return (
         // transform 让 position: fixed 的教程卡落在自己这一格里。
-        <div key={at} style={{ width: 376, height: scene.id === "stayAsk" ? 236 : 168, transform: "translate(0)" }}>
+        <div key={at} style={{ width: 392, height: scene.id === "stayAsk" ? 236 : lang === "en" ? 200 : 168, transform: "translate(0)" }}>
           <GuideCard
             state={{
               scene,
