@@ -45,6 +45,9 @@ pub(crate) fn mark(what: &str) {
     }
 }
 
+/// How often the menu looks for clicks elsewhere, in milliseconds.
+const LOOK: u32 = 30;
+
 const ENTER: f32 = 0.15;
 const LEAVE: f32 = 0.09;
 /// How far the panel travels from the taskbar's side as it appears.
@@ -305,6 +308,8 @@ impl<'a, A> Popup<'a, A> {
             self.with_tree(|t| t.focus(i));
         }
 
+        // Forget the click that opened the menu.
+        self.clicked_elsewhere();
         let mut last = Instant::now();
         loop {
             let busy = enter < 1.0 || self.warming();
@@ -331,7 +336,7 @@ impl<'a, A> Popup<'a, A> {
                     }
                 }
             }
-            if !self.focused && self.clicked_elsewhere() {
+            if self.clicked_elsewhere() {
                 self.fade(calm);
                 return Ok(None);
             }
@@ -355,9 +360,7 @@ impl<'a, A> Popup<'a, A> {
                     std::thread::sleep(Duration::from_millis(8));
                 }
             } else if self.inbox.queue.borrow().is_empty() {
-                // Without the foreground nobody tells the menu about clicks elsewhere, so it looks now and then.
-                let wait = if self.focused { u32::MAX } else { 30 };
-                MsgWaitForMultipleObjects(None, false, wait, QS_ALLINPUT);
+                MsgWaitForMultipleObjects(None, false, LOOK, QS_ALLINPUT);
             }
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
@@ -591,18 +594,35 @@ impl<'a, A> Popup<'a, A> {
         self.hide();
     }
 
-    fn clicked_elsewhere(&self) -> bool {
-        // SAFETY: plain calls; `at` is a local.
-        unsafe {
-            let down = [VK_LBUTTON, VK_RBUTTON, VK_ESCAPE]
-                .iter()
-                .any(|k| GetAsyncKeyState(k.0.into()) < 0);
+    /// Not every click elsewhere takes the focus away: pinned images never do. So the buttons are looked at as well.
+    fn clicked_elsewhere(&mut self) -> bool {
+        // SAFETY: plain calls; `at` is a local. The low bit says "pressed since the last look".
+        let (held, clicked, escape, at) = unsafe {
+            let buttons =
+                [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].map(|k| GetAsyncKeyState(k.0.into()));
+            let escape = GetAsyncKeyState(VK_ESCAPE.0.into()) != 0;
             let mut at = POINT::default();
-            let (w, h) = self.painter.panel.size;
-            let (x, y) = self.at;
-            down && GetCursorPos(&mut at).is_ok()
-                && !((x..x + w).contains(&at.x) && (y..y + h).contains(&at.y))
+            let known = GetCursorPos(&mut at).is_ok();
+            let held = buttons.iter().any(|s| *s < 0);
+            (
+                held,
+                buttons.iter().any(|s| *s != 0),
+                escape,
+                known.then_some(at),
+            )
+        };
+        if self.pressed.is_some() {
+            // Pressed on a row and dragged off: a change of mind, not a click elsewhere.
+            if !held {
+                self.pressed = None;
+                self.dirty = true;
+            }
+            return false;
         }
+        let (w, h) = self.painter.panel.size;
+        let (x, y) = self.at;
+        let outside = at.is_some_and(|p| !(x..x + w).contains(&p.x) || !(y..y + h).contains(&p.y));
+        (clicked && outside) || (escape && !self.focused)
     }
 }
 

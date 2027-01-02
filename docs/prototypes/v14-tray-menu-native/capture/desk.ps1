@@ -26,15 +26,16 @@ public static class Desk {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);
   [DllImport("shell32.dll")] public static extern int Shell_NotifyIconGetRect(ref IconId id, out Rect r);
   [DllImport("dwmapi.dll")] static extern int DwmFlush();
-  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct Mode {
-    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device; public short Spec, Driver, Size, Extra; public int Fields, X, Y, Orientation, Fixed;
-    public short Color, Duplex, YRes, TT, Collate; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Form; public short Log; public int Bits, Width, Height, Flags, Hz;
-    public int A, B, C, D, E, F, G, H; }
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string d, int i, ref Mode m);
-  public static string Modes() { var s = new StringBuilder(); var m = new Mode(); m.Size = (short)Marshal.SizeOf(m); for (int i = 0; EnumDisplaySettings(null, i, ref m); i++) if (m.Bits == 32) s.Append(m.Width + "x" + m.Height + " "); return s.ToString(); }
+  delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  // The build machine's own console would sit in the picture.
+  public static void HideConsoles() { EnumWindows((h, l) => { var s = new StringBuilder(128); GetClassName(h, s, 128); var c = s.ToString();
+    if (IsWindowVisible(h) && (c == "ConsoleWindowClass" || c == "CASCADIA_HOSTING_WINDOW_CLASS")) ShowWindow(h, 0); return true; }, IntPtr.Zero); }
   public static void Aware() { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
   public static void Click(bool right) { mouse_event(right ? 8u : 2u, 0, 0, 0, IntPtr.Zero); Thread.Sleep(40); mouse_event(right ? 16u : 4u, 0, 0, 0, IntPtr.Zero); }
   public static void Key(byte k) { keybd_event(k, 0, 0, IntPtr.Zero); Thread.Sleep(20); keybd_event(k, 0, 2, IntPtr.Zero); }
+  public static void Chord(byte a, byte b) { keybd_event(a, 0, 0, IntPtr.Zero); Key(b); keybd_event(a, 0, 2, IntPtr.Zero); }
   // Steps away from the recommended scale of this screen.
   public static bool Scale(int steps) { return SystemParametersInfo(0x9F, steps, IntPtr.Zero, 1); }
   public static void ThemeChanged() { IntPtr r; SendMessageTimeout(new IntPtr(0xffff), 0x1A, IntPtr.Zero, "ImmersiveColorSet", 2, 2000, out r); }
@@ -61,6 +62,28 @@ public static class Desk {
     if (!GetCursorInfo(ref c) || c.Flags == 0 || !GetIconInfo(c.Cursor, out i)) return;
     IntPtr dc = g.GetHdc(); DrawIconEx(dc, c.X - i.HotX - x, c.Y - i.HotY - y, c.Cursor, 0, 0, 0, IntPtr.Zero, 3); g.ReleaseHdc(dc);
   }
+  // Frames and their times; put together into a film elsewhere.
+  static volatile bool rolling; static Thread reel;
+  public static void Roll(string dir, int x, int y, int w, int h, int fps) {
+    System.IO.Directory.CreateDirectory(dir); rolling = true;
+    reel = new Thread(() => {
+      var t = System.Diagnostics.Stopwatch.StartNew(); var times = new StringBuilder(); int n = 0; int busy = 0;
+      var codec = Array.Find(ImageCodecInfo.GetImageEncoders(), c => c.MimeType == "image/jpeg");
+      while (rolling) {
+        long due = n * 1000L / fps; while (t.ElapsedMilliseconds < due) Thread.Sleep(1);
+        while (busy > 40) Thread.Sleep(2);
+        var b = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+        using (var g = Graphics.FromImage(b)) { g.CopyFromScreen(x, y, 0, 0, b.Size); Pointer(g, x, y); }
+        times.AppendLine(t.ElapsedMilliseconds.ToString()); string f = System.IO.Path.Combine(dir, n.ToString("D4") + ".jpg"); n++;
+        Interlocked.Increment(ref busy);
+        ThreadPool.QueueUserWorkItem(o => { var q = new EncoderParameters(1); q.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 95L); b.Save(f, codec, q); b.Dispose(); Interlocked.Decrement(ref busy); });
+      }
+      while (busy > 0) Thread.Sleep(5);
+      System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "times.txt"), times.ToString());
+    });
+    reel.Start();
+  }
+  public static void Cut() { rolling = false; reel.Join(); }
   public static void Shot(string file, int x, int y, int w, int h) {
     DwmFlush();
     using (var b = new Bitmap(w, h, PixelFormat.Format24bppRgb)) {
@@ -71,6 +94,7 @@ public static class Desk {
 }
 '@
 [Desk]::Aware()
+[Desk]::HideConsoles()
 
 function Set-Night([bool]$night) {
   $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'

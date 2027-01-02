@@ -25,6 +25,7 @@ function Start-App([string]$lang = 'zh-CN', [int]$news = 0) {
   $env:KINSHOKO_TRAY_NEWS = "$news"
   $script:app = Start-Process $exe -ArgumentList '--autostart' -PassThru -RedirectStandardOutput "$Out/stdout-$lang-$news.txt" -RedirectStandardError "$Out/stderr-$lang-$news.txt"
   $script:tray = Wait-Icon
+  [Desk]::HideConsoles()
   Say "icon $($tray.L),$($tray.T) $($tray.R - $tray.L)x$($tray.B - $tray.T)"
 }
 function Stop-App { if (-not $app.HasExited) { $app.Kill(); [void]$app.WaitForExit(5000) }; Start-Sleep -Milliseconds 500 }
@@ -104,6 +105,10 @@ try {
   # No pins, no image
   $r = Open-Menu; Say (Get-Spoken); Shoot 'empty' $r; Mem 'menu open'; Close-Menu
   Start-Sleep 1; Mem 'after the first menu'
+  1..20 | ForEach-Object { [void](Open-Menu); Close-Menu }
+  Start-Sleep 1; Mem 'after 20 more, still no pins'
+  1..20 | ForEach-Object { [void](Open-Menu); Close-Menu }
+  Start-Sleep 1; Mem 'after 40 more'
   # Keyboard: the same menu from the arrow keys
   $r = Open-Menu; 1..3 | ForEach-Object { [Desk]::Key(0x28); Start-Sleep -Milliseconds 60 }; Start-Sleep -Milliseconds 300; Shoot 'keyboard' $r; Close-Menu
   # Pin three pictures from the menu itself
@@ -123,11 +128,26 @@ try {
   Set-Night $true
   $r = Open-Menu; Point-At -1; Shoot 'night' $r
   [Desk]::Click($false); Start-Sleep 2
-  # Clicking anywhere else closes it
-  [void](Open-Menu); [Desk]::SetCursorPos(300, 300); [Desk]::Click($false); Start-Sleep -Milliseconds 400
-  Say "closed by a click elsewhere: $(-not (Get-Panel))"
+  # Clicking anywhere else closes it: on a pinned image, which never takes the focus, and on the desktop
+  foreach ($spot in @(@('pin', 300, 300), @('desktop', 1850, 500))) {
+    [void](Open-Menu); [void][Desk]::SetCursorPos($spot[1], $spot[2]); [Desk]::Click($false); Start-Sleep -Milliseconds 400
+    Say "closed by a click on the $($spot[0]): $(-not (Get-Panel))"
+  }
+  # A second right click on the icon opens it afresh, once
+  [void](Open-Menu); [Desk]::Click($true); Start-Sleep -Milliseconds 700
+  Say "open after a second right click: $([bool](Get-Panel))"; Close-Menu
+  Say "closed again: $(-not (Get-Panel))"
+  # From the keyboard alone: Win+B goes to the notification area, the menu key opens the menu
+  [void][Desk]::SetCursorPos(600, 500)
+  [Desk]::Chord(0x5B, 0x42); Start-Sleep -Milliseconds 500
+  foreach ($try in 1..5) {
+    [Desk]::Key(0x5D); Start-Sleep -Milliseconds 600
+    if (Get-Panel) { break }
+    [Desk]::Key(0x1B); Start-Sleep -Milliseconds 200; [Desk]::Key(0x27); Start-Sleep -Milliseconds 200
+  }
+  if (Get-Panel) { Say "keyboard only, try $try"; Say (Get-Spoken); Shoot 'keyboard-only' (Get-Panel); Close-Menu } else { Say 'keyboard only: not opened' }
   # Scales
-  foreach ($step in 1, 2, 3, 4) {
+  foreach ($step in 1, 2, 3) {
     if (-not [Desk]::Scale($step)) { Say "scale step $step refused"; continue }
     Start-Sleep 3
     $r = Open-Menu
@@ -135,9 +155,23 @@ try {
     Point-At -2; Shoot "night-$scale" $r; Close-Menu
     Set-Night $false; $r = Open-Menu; Shoot "day-$scale" $r; Close-Menu; Set-Night $true
   }
+  # Film at 150%: open, look around, hide the pins, bring them back, close by clicking elsewhere
+  [void][Desk]::Scale(2); Start-Sleep 2; Set-Night $false
+  Start-Sleep 1
+  [void][Desk]::SetCursorPos(1150, 700)
+  [Desk]::Roll("$Out/film", 640, 360, 1280, 720, 30)
+  Start-Sleep -Milliseconds 500
+  function Film-Open { $t = Find-Icon; [Desk]::Glide([int](($t.L + $t.R) / 2), [int](($t.T + $t.B) / 2), 700); Start-Sleep -Milliseconds 250; [Desk]::Click($true); [void](Wait-Panel); Start-Sleep -Milliseconds 700 }
+  function Film-Point($row) { $b = (Get-Rows)[$row]; [Desk]::Glide([int]($b.X + $b.Width * 0.5), [int]($b.Y + $b.Height * 0.55), 300); Start-Sleep -Milliseconds 350 }
+  Film-Open; 4, 3, 2, 0, 1, 2, 3, 4 | ForEach-Object { Film-Point $_ }
+  [Desk]::Click($false); Start-Sleep -Milliseconds 1300
+  Film-Open; Film-Point 4; [Desk]::Click($false); Start-Sleep -Milliseconds 1300
+  Film-Open; Film-Point 3; [Desk]::Glide(1000, 640, 500); Start-Sleep -Milliseconds 200; [Desk]::Click($false); Start-Sleep -Milliseconds 900
+  [Desk]::Cut()
+  # Choosing the screenshot must not put the menu into the screenshot
   [void][Desk]::Scale(0); Start-Sleep 2
-  1..20 | ForEach-Object { [void](Open-Menu); Close-Menu }
-  Mem 'after 20 more'
+  $r = Open-Menu; Point-At -3; [Desk]::Click($false); Start-Sleep -Milliseconds 1500
+  [Desk]::Shot("$Out/after-capture.png", 0, 0, 1920, 1080); [Desk]::Key(0x1B); Start-Sleep 1
   Stop-App
   Set-Night $false
   Start-App 'zh-CN' 12

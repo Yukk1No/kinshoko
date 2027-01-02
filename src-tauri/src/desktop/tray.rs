@@ -47,6 +47,8 @@ fn show(app: &AppHandle, icon: tray_menu::Rect, since: std::time::Instant) {
                 .clone()
         },
     );
+    #[cfg(debug_assertions)]
+    println!("tray menu: state read in {:?}", since.elapsed());
     let counts = look::Counts {
         pins: if out == 0 { pins.len() } else { out } as u32,
         news,

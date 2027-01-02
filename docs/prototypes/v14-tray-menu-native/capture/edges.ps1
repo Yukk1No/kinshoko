@@ -12,6 +12,7 @@ public static class Child { [DllImport("user32.dll", CharSet = CharSet.Unicode)]
 Get-Process ServerManager -ErrorAction SilentlyContinue | Stop-Process -Force
 try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { Say "resolution: $_" }
 [Desk]::Wallpaper((Resolve-Path "$PSScriptRoot/art/desk.jpg").Path)
+Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' HideIcons 1 -Type DWord
 $exe = (Resolve-Path 'target/debug/examples/states.exe').Path
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3'
 foreach ($edge in @(@('left', 0), @('top', 1), @('right', 2), @('bottom', 3))) {

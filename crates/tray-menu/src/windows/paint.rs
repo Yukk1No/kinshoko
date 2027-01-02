@@ -28,6 +28,7 @@ const PILL: f32 = 18.0;
 const PILL_PAD: f32 = 7.0;
 /// Room around the panel for the shadow.
 pub const SPILL: f32 = 40.0;
+const GRAIN: f32 = 2.0;
 
 fn v(x: f32, y: f32) -> Vector2 {
     Vector2 { X: x, Y: y }
@@ -391,10 +392,8 @@ impl Painter {
         let px = |d: f32| (d * self.scale).round() as i32;
         let spill = px(SPILL);
         let surface = Surface::new(self.panel.size.0 + 2 * spill, self.panel.size.1 + 2 * spill)?;
-        let (w, h) = (
-            (self.layout.width + 2.0 * SPILL) as usize,
-            (self.layout.height + 2.0 * SPILL).ceil() as usize,
-        );
+        let cells = |d: f32| ((d + 2.0 * SPILL) / GRAIN).ceil() as usize;
+        let (w, h) = (cells(self.layout.width), cells(self.layout.height));
         let pixels = shade(w, h, (self.layout.width, self.layout.height), layers);
         // SAFETY: the bitmap copies `pixels`, which holds `w * h` BGRA pixels; the target draws only between
         // BeginDraw and EndDraw.
@@ -429,8 +428,8 @@ impl Painter {
             let all = D2D_RECT_F {
                 left: 0.0,
                 top: 0.0,
-                right: w as f32,
-                bottom: h as f32,
+                right: w as f32 * GRAIN,
+                bottom: h as f32 * GRAIN,
             };
             self.target.DrawBitmap(
                 &bitmap,
@@ -697,7 +696,7 @@ fn outline(factory: &ID2D1Factory, icon: Icon) -> Result<(f32, Vec<Shape>)> {
     Ok((grid, shapes))
 }
 
-/// Premultiplied BGRA at one pixel per DIP; a shadow is soft enough to be stretched to any scale.
+/// Premultiplied BGRA, one pixel per `GRAIN` DIPs: a shadow is soft enough to be stretched to any scale.
 fn shade(w: usize, h: usize, panel: (f32, f32), layers: &[Layer; 2]) -> Vec<[u8; 4]> {
     let mut sum = vec![[0.0f32; 4]; w * h];
     for layer in layers {
@@ -709,17 +708,20 @@ fn shade(w: usize, h: usize, panel: (f32, f32), layers: &[Layer; 2]) -> Vec<[u8;
         let r = layout::RADIUS + layer.spread;
         let mut mask = vec![0.0f32; w * h];
         for (i, m) in mask.iter_mut().enumerate() {
-            let (x, y) = ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
+            let (x, y) = (
+                ((i % w) as f32 + 0.5) * GRAIN,
+                ((i / w) as f32 + 0.5) * GRAIN,
+            );
             // Signed distance to the rounded rectangle.
             let (qx, qy) = (
                 (x - (x0 + x1) / 2.0).abs() - (x1 - x0) / 2.0 + r,
                 (y - (y0 + y1) / 2.0).abs() - (y1 - y0) / 2.0 + r,
             );
             let d = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r;
-            *m = (0.5 - d).clamp(0.0, 1.0);
+            *m = (0.5 - d / GRAIN).clamp(0.0, 1.0);
         }
         // Three box blurs come close to a Gaussian with sigma = blur / 2.
-        let radius = (layer.blur * 0.43).round().max(1.0) as usize;
+        let radius = (layer.blur * 0.43 / GRAIN).round().max(1.0) as usize;
         for _ in 0..3 {
             blur(&mut mask, w, h, radius, true);
             blur(&mut mask, w, h, radius, false);
