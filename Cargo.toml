@@ -42,6 +42,8 @@ gif = { opt-level = 3 }
 jpeg-encoder = { opt-level = 3 }
 fdeflate = { opt-level = 3 }
 miniz_oxide = { opt-level = 3 }
+# 托盘菜单右键就要出来：阴影逐像素算，未优化时多等三四十毫秒。
+tray-menu = { opt-level = 3 }
 
 [patch.crates-io]
 # Keep Windows staging directories scoped to the install attempt (see vendor/tauri-plugin-updater/PATCH.md).

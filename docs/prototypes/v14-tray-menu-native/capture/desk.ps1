@@ -26,6 +26,12 @@ public static class Desk {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);
   [DllImport("shell32.dll")] public static extern int Shell_NotifyIconGetRect(ref IconId id, out Rect r);
   [DllImport("dwmapi.dll")] static extern int DwmFlush();
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct Mode {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device; public short Spec, Driver, Size, Extra; public int Fields, X, Y, Orientation, Fixed;
+    public short Color, Duplex, YRes, TT, Collate; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Form; public short Log; public int Bits, Width, Height, Flags, Hz;
+    public int A, B, C, D, E, F, G, H; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string d, int i, ref Mode m);
+  public static string Modes() { var s = new StringBuilder(); var m = new Mode(); m.Size = (short)Marshal.SizeOf(m); for (int i = 0; EnumDisplaySettings(null, i, ref m); i++) if (m.Bits == 32) s.Append(m.Width + "x" + m.Height + " "); return s.ToString(); }
   public static void Aware() { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
   public static void Click(bool right) { mouse_event(right ? 8u : 2u, 0, 0, 0, IntPtr.Zero); Thread.Sleep(40); mouse_event(right ? 16u : 4u, 0, 0, 0, IntPtr.Zero); }
   public static void Key(byte k) { keybd_event(k, 0, 0, IntPtr.Zero); Thread.Sleep(20); keybd_event(k, 0, 2, IntPtr.Zero); }

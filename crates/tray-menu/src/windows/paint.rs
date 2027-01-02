@@ -579,7 +579,7 @@ impl Painter {
                         p.accent,
                     );
                     for part in parts {
-                        let (dx, dy) = part.motion.at(heat, view.clock[i]);
+                        let (dx, dy) = part.motion.at(view.clock[i]);
                         t.SetTransform(&Matrix3x2 {
                             M11: k,
                             M12: 0.0,

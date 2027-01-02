@@ -7,18 +7,15 @@ use crate::Icon;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Motion {
     Still,
-    /// Goes there and stays while the row is lit.
-    Hold(f32, f32),
-    /// Goes there and comes back once.
+    /// Goes there and comes back once, when the pointer arrives.
     Nudge(f32, f32),
 }
 
 impl Motion {
-    /// Offset when the row is lit by `heat` and its hover began `clock` ago, both 0 to 1.
-    pub fn at(self, heat: f32, clock: f32) -> (f32, f32) {
+    /// Offset at `clock` (0 to 1) of the motion.
+    pub fn at(self, clock: f32) -> (f32, f32) {
         match self {
             Motion::Still => (0.0, 0.0),
-            Motion::Hold(x, y) => (x * heat, y * heat),
             Motion::Nudge(x, y) => {
                 let k = (clock * std::f32::consts::PI).sin();
                 (x * k, y * k)
@@ -49,7 +46,7 @@ const fn solid(path: &'static str, motion: Motion) -> Part {
     }
 }
 
-use Motion::{Hold, Nudge, Still};
+use Motion::{Nudge, Still};
 
 const PANEL: &str = "M2 9.85C2 7.435 2 5.904 2.952 4.952C3.904 4 5.435 4 7.85 4L16.15 4C18.565 4 20.096 4 21.048 4.952C22 5.904 22 7.435 22 9.85L22 14.15C22 16.565 22 18.096 21.048 19.048C20.096 20 18.565 20 16.15 20L7.85 20C5.435 20 3.904 20 2.952 19.048C2 18.096 2 16.565 2 14.15Z";
 const DOOR: &str = "M15 5L15 19";
@@ -70,13 +67,13 @@ pub fn parts(icon: Icon) -> (f32, &'static [Part]) {
             24.0,
             const {
                 &[
-                    line("M3 9L3 7C3 4.791 4.791 3 7 3L9 3", Hold(1.0, 1.0)),
-                    line("M15 3L17 3C19.209 3 21 4.791 21 7L21 9", Hold(-1.0, 1.0)),
+                    line("M3 9L3 7C3 4.791 4.791 3 7 3L9 3", Nudge(1.6, 1.6)),
+                    line("M15 3L17 3C19.209 3 21 4.791 21 7L21 9", Nudge(-1.6, 1.6)),
                     line(
                         "M21 15L21 17C21 19.209 19.209 21 17 21L15 21",
-                        Hold(-1.0, -1.0),
+                        Nudge(-1.6, -1.6),
                     ),
-                    line("M9 21L7 21C4.791 21 3 19.209 3 17L3 15", Hold(1.0, -1.0)),
+                    line("M9 21L7 21C4.791 21 3 19.209 3 17L3 15", Nudge(1.6, -1.6)),
                     line(
                         "M8 8.8C8 8.057 8 7.586 8.293 7.293C8.586 7 9.057 7 9.8 7L14.2 7C14.943 7 15.414 7 15.707 7.293C16 7.586 16 8.057 16 8.8L16 15.2C16 15.943 16 16.414 15.707 16.707C15.414 17 14.943 17 14.2 17L9.8 17C9.057 17 8.586 17 8.293 16.707C8 16.414 8 15.943 8 15.2Z",
                         Still,
@@ -175,9 +172,13 @@ fn every_icon_parses_and_rests_where_it_was_drawn() {
     ] {
         for part in parts(icon).1 {
             assert!(matches!(segments(part.path)[0], Seg::Move(_)));
-            assert_eq!(part.motion.at(0.0, 1.0).0.round(), 0.0);
+            for t in [0.0, 1.0] {
+                let (x, y) = part.motion.at(t);
+                assert!(
+                    x.abs() < 1e-5 && y.abs() < 1e-5,
+                    "{icon:?} ends where it began"
+                );
+            }
         }
     }
-    let (x, y) = Nudge(2.0, 0.0).at(1.0, 1.0);
-    assert!(x.abs() < 1e-5 && y == 0.0, "a nudge ends where it began");
 }

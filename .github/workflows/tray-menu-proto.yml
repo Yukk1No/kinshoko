@@ -28,6 +28,22 @@ jobs:
         with:
           name: quick
           path: quick
+  edges:
+    if: contains(github.event.head_commit.message, '[edges]')
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: cargo build --locked -p tray-menu --example states
+      - shell: powershell
+        run: ./docs/prototypes/v14-tray-menu-native/capture/edges.ps1 -Out edges
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: edges
+          path: edges
   # 整个应用要编十几分钟，提交说明里写 [app] 才跑。
   app:
     if: contains(github.event.head_commit.message, '[app]')

@@ -51,3 +51,12 @@ Set-Night $true
 Take night 'zh news' 0.5
 foreach ($step in 2, 3) { Say "scale step $step $([Desk]::Scale($step))"; Start-Sleep 2; Say "dpi $([Windows.Forms.Screen]::PrimaryScreen.WorkingArea)"; Take "night-step$step" 'zh' 0.6 }
 [void][Desk]::Scale(0)
+Say "ffmpeg: $((Get-Command ffmpeg -ErrorAction SilentlyContinue).Source)"
+Say "modes: $([Desk]::Modes())"
+foreach ($size in @(3840, 2160), @(2560, 1600), @(2560, 1440)) {
+  try { Set-DisplayResolution -Width $size[0] -Height $size[1] -Force | Out-Null } catch { Say "$size $_"; continue }
+  Start-Sleep 2
+  $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+  Say "asked $size got $($b.Width)x$($b.Height)"
+  if ($b.Width -ge 2048) { foreach ($step in 1..6) { Say "step $step $([Desk]::Scale($step))" }; Start-Sleep 2; Take "large" 'zh' 0.6; break }
+}
