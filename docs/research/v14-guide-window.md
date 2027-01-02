@@ -116,3 +116,52 @@ capture over a known pattern, cancel/retry, and close/reopen with pins.
 Compare memory and reopen-to-ready latency for main separately before
 reconsidering ADR 0004. Use debug only with a different identifier and
 temporary KINSHOKO_DATA_DIR. Record screenshots and a video before merge.
+
+## Integration on the guide branch
+
+The [debug integration run](https://github.com/Yukk1No/kinshoko/actions/runs/53240227053/job/164873526704)
+checked out [c3b6bd31](https://github.com/Yukk1No/kinshoko/commit/c3b6bd313c83aa3d8b8a1a277acb976d027c0bed).
+Spike [0b464af3](https://github.com/Yukk1No/kinshoko/commit/0b464af323df7e8ab985de281f1cf508acc14878)
+injected the driver only into the runner checkout, built the real app
+with debug assertions, dev.kinshoko.guidevalidation and a fresh GUID
+directory under RUNNER_TEMP for KINSHOKO_DATA_DIR. Windows Server 2025,
+one 1024 × 768 display at 100%. The placeholder has no controls or copy.
+The two marker colors belong only to this test.
+
+- Before opening the strip, an actual create_library and start_import
+  added a temporary PNG. Importing was false after publication, added true
+  and imports_finished one. There was no strip until explicitly requested.
+- Main stayed foreground (HWND 197086). The unowned strip had EXSTYLE
+  0x08000198, dimensions 640 × 108, and was seen by 121 ms with 60 ms
+  polling. A second request used the same HWND. An unexpected strip
+  resize was corrected. Moving main to (75,35) placed the strip at
+  (75,554), 10 px below main's bottom at 544.
+- The guide read the earlier import via IPC and set a magenta marker.
+  At (175,596) the actual frozen capture contained the original desktop
+  RGB (12,12,12) with the strip hidden. The later overlay screenshot
+  showed (9,9,9) after dimming. Cancel restored the marker without
+  activation. A guide-activity invalidation and reread turned it cyan.
+- Closing main destroyed its WebView. The strip remained visible in
+  place. A second capture while main was gone ignored the first token's
+  cancellation, pinned the new selection and restored the strip. Reopening
+  through open_main_window recorded stay. On the live wall a filename
+  search matched, Space selected the card, P opened a reference, and
+  mouse messages to that reference's own native window moved it from
+  x = 391 to 464. All five actions were credited despite the order.
+  Dismissing the strip removed it. The process exited 0 with the same
+  WebView2 unregister message as the earlier probe.
+- The [review ZIP](https://github.com/Yukk1No/kinshoko/actions/runs/53240227053/artifacts/18443195011)
+  expires 2027-01-16 UTC. [Artifact verification](https://github.com/Yukk1No/kinshoko/actions/runs/53241202818/job/164876663926)
+  decoded all 15 PNGs and 46 GIF frames (900 × 675). Four frames had
+  the magenta marker and three had cyan. The original pixel returned on
+  dismissal. This is a sampled recording, unsuitable for timing.
+
+A separate sweep of the production placement functions covered 64,800
+synthetic layouts. For each scale, eight work sizes, six origins
+(including left and above), six vertical positions, five horizontal
+positions and five main heights exercised normal, maximized and initial
+reserved placement. All stayed in the work area. Of 21,600 initial
+placements, 14,400 fit the full gap and 7,200 required clamping because
+even the minimum main height would not leave enough room. Physical
+multi-monitor movement, Explorer UI and the maintainer's latency and
+memory measurements remain open as described above.
