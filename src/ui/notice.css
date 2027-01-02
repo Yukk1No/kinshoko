@@ -26,9 +26,6 @@
 .k-toasts[data-expanded] ~ .k-notice-lane {
   --notice-y: calc(var(--k-notice-bottom, 18px) + var(--k-toast-stack-open, 0px));
 }
-.k-notice-lane:not(:has(.k-notice)) {
-  display: none;
-}
 .k-notice-lane > .k-scrollbar {
   pointer-events: auto;
 }

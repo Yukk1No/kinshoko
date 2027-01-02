@@ -48,7 +48,10 @@ const script = (ts: string) => ts.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[
 
 function rules(css: string): [string, string][] {
   return [...code(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [
-    selector.slice(selector.lastIndexOf(";") + 1).trim().replace(/\s+/g, " "),
+    selector
+      .slice(selector.lastIndexOf(";") + 1)
+      .trim()
+      .replace(/\s+/g, " "),
     body,
   ]);
 }
@@ -135,9 +138,9 @@ describe("右下角通知只有一套", () => {
   });
 
   it("扫描认得出另画的一套", () => {
-    expect(fixedRules(".a { position: fixed; right: 18px } /* .b { position: fixed } */ .c { position: sticky }")).toEqual([
-      ".a",
-    ]);
+    expect(
+      fixedRules(".a { position: fixed; right: 18px } /* .b { position: fixed } */ .c { position: sticky }"),
+    ).toEqual([".a"]);
     expect(fixedRules("@media (width > 1px) { .in { color: red; position: fixed; } }")).toHaveLength(1);
     expect(fixedInline('<div style={{ position: "fixed", right: 18 }} />')).toBe(true);
     expect(fixedInline("el.style.cssText = `position:fixed;bottom:0`")).toBe(true);

@@ -4,7 +4,7 @@ import { flatCss } from "../test/flatCss";
 import dialogs from "../ui/dialogs.css?raw";
 import dialogsTasks from "../ui/dialogs-tasks.css?raw";
 import empty from "../ui/empty-state.css?raw";
-import toast from "../ui/toast.css?raw";
+import notice from "../ui/notice.css?raw";
 import desk from "../desktop/desk-groups.css?raw";
 import smartFolders from "../library/smart-folders.css?raw";
 import directory from "../pixiv/artist-directory.css?raw";
@@ -63,7 +63,7 @@ describe("左边线对齐", () => {
 
   it("设置行下方的文字链接不带句子里的那段左空，窄行里也与名称对齐", () => {
     expect(rule(ui, ".k-link")["margin-left"]).toBeUndefined();
-    expect(rule(dialogsTasks, ".k-task-sub > button")["margin-left"]).toBe("10px");
+    expect(rule(notice, ".k-notice-line > button")["margin-left"]).toBe("10px");
     expect(flatCss(settings)).toMatch(
       /@container settings-row \(min-width: 280px\) and \(max-width: 440px\)\s*\{.*?\.k-set-row-main:has\(> \.k-list-icon\) \+ \.k-set-row-below[^{]*\{\s*padding-left: calc\(12px \+ var\(--h-sm\) \+ 12px\)/,
     );
@@ -112,7 +112,7 @@ describe("最小窗口放大后仍够得到", () => {
 
 describe("放得下就不折、不挤", () => {
   it("轻提示的标题折行时两行差不多长", () => {
-    expect(rule(toast, ".k-toast-title")["text-wrap"]).toBe("balance");
+    expect(rule(notice, ".k-notice-title")["text-wrap"]).toBe("balance");
   });
 
   it("显示名的筛选项自成一行，“对应”的字段与按钮之间留空", () => {

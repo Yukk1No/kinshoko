@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useLayoutEffect,
-  useState,
   type MouseEvent,
   type ReactNode,
 } from "react";
@@ -16,11 +15,10 @@ import { escapeKey } from "../keymap/escape";
 import {
   closeIcon,
   noticeActionClass,
-  NoticeLane,
-  NoticeLaneProvider,
   type NoticeProgress,
   type NoticeTone,
   undoIcon,
+  useNoticeLane,
 } from "./NoticeCard";
 import { Progress } from "./Progress";
 import { Tip } from "./Tip";
@@ -254,17 +252,15 @@ function Stack() {
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation("shell");
-  const [lane, setLane] = useState<HTMLElement | null>(null);
+  const { provide, lane } = useNoticeLane();
   return (
     <Toast.Provider limit={4}>
-      <NoticeLaneProvider value={lane}>
-        <Bridge>{children}</Bridge>
-      </NoticeLaneProvider>
+      {provide(<Bridge>{children}</Bridge>)}
       <Toast.Portal>
         <Toast.Viewport className="k-toasts" aria-label={t("toast.label")}>
           <Stack />
         </Toast.Viewport>
-        <NoticeLane ref={setLane} />
+        {lane}
       </Toast.Portal>
     </Toast.Provider>
   );

@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, type Ref, useContext } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useLayoutEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Undo, XSmall } from "kubai-icons-react/line";
@@ -106,16 +106,27 @@ export function NoticeField({ label, children }: { label: string; children: Reac
   );
 }
 
-const Lane = createContext<HTMLElement | null>(null);
-export const NoticeLaneProvider = Lane.Provider;
+/** `join` 登记一张卡，返回的函数撤掉登记；有卡登记着，窗口角上才有这一列。 */
+type LaneHandle = { list: HTMLElement | null; join: () => () => void };
+const Lane = createContext<LaneHandle | null>(null);
 
-/** 通知卡停靠的一列，由 `ToastProvider` 在每个窗口放一次，紧跟在轻提示后面。 */
-export function NoticeLane({ ref }: { ref: Ref<HTMLDivElement> }) {
-  return (
-    <ScrollArea lane="menu" className="k-notice-lane">
-      <div ref={ref} className="k-notice-list" />
-    </ScrollArea>
-  );
+/** 每个窗口一次，由 `ToastProvider` 用：`provide` 包住内容，`lane` 放在轻提示后面。 */
+export function useNoticeLane(): { provide: (children: ReactNode) => ReactNode; lane: ReactNode } {
+  const [list, setList] = useState<HTMLElement | null>(null);
+  const [cards, setCards] = useState(0);
+  const join = useCallback(() => {
+    setCards((n) => n + 1);
+    return () => setCards((n) => n - 1);
+  }, []);
+  const handle = useMemo(() => ({ list, join }), [list, join]);
+  return {
+    provide: (children) => <Lane value={handle}>{children}</Lane>,
+    lane: cards > 0 && (
+      <ScrollArea lane="menu" className="k-notice-lane">
+        <div ref={setList} className="k-notice-list" />
+      </ScrollArea>
+    ),
+  };
 }
 
 /**
@@ -158,7 +169,9 @@ export function NoticeCard({
 }) {
   const { t } = useTranslation("shell");
   const lane = useContext(Lane);
-  if (!lane) return null;
+  const join = lane?.join;
+  useLayoutEffect(() => join?.(), [join]);
+  if (!lane?.list) return null;
   const buttons = actions.map((action) => (
     <Action key={action.kind === "undo" ? "undo" : action.label} action={action} />
   ));
@@ -194,6 +207,6 @@ export function NoticeCard({
         </Tip>
       )}
     </section>,
-    lane,
+    lane.list,
   );
 }
