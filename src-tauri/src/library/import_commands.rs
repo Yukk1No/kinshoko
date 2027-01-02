@@ -31,12 +31,13 @@ pub(super) async fn acknowledge_recovery<R: Runtime>(
     .await
 }
 
-/// 开始导入，立即返回任务 id；进度与结果经 `library-event` 推送。
+/// 开始导入，立即返回任务 id；进度与结果经 `library-event` 推送。`folders` 是重试时原来那次所选的文件夹。
 #[tauri::command]
 pub(super) async fn start_import<R: Runtime>(
     app: AppHandle<R>,
     library_id: String,
     source: ImportSource,
+    folders: Option<Vec<ImportFolder>>,
     options: Option<ImportOptions>,
     destination: Option<kinshoko_core::library::SaveDestination>,
 ) -> Result<String, CommandError> {
@@ -44,7 +45,13 @@ pub(super) async fn start_import<R: Runtime>(
     let destination = import_destination(library_id.clone(), destination)?;
     let worker = app.clone();
     let id = blocking::command(move || {
-        save_destination::begin(&worker, destination, source, options.unwrap_or_default())
+        save_destination::begin(
+            &worker,
+            destination,
+            source,
+            folders.unwrap_or_default(),
+            options.unwrap_or_default(),
+        )
     })
     .await?;
     crate::run_log::record(LogEvent::ImportStarted {

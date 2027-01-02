@@ -286,7 +286,7 @@ fn run_if_due(app: &AppHandle, exit: Option<&ExitRequest>) {
 }
 
 /// Read the preference on the close worker. The event loop must never wait for ShellState.
-pub fn on_main_window_closed(app: &AppHandle) {
+pub fn on_main_window_closed(app: &AppHandle, hint: crate::shell::TrayHint) {
     let app = app.clone();
     std::thread::spawn(move || {
         let stay = app
@@ -299,10 +299,16 @@ pub fn on_main_window_closed(app: &AppHandle) {
             quit(&app);
             return;
         }
+        crate::shell::show_tray_hint_once(&app, hint);
         app.state::<BackupState>()
             .slot
             .on_window_closed(|| run_if_due(&app, None));
     });
+}
+
+/// 点过托盘“退出”，进程正要结束。
+pub fn quitting(app: &AppHandle) -> bool {
+    app.state::<BackupState>().slot.exiting()
 }
 
 /// 托盘“退出”：今天还没备份就先备份（或等正在进行的备份结束），再结束进程。

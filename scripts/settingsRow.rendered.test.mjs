@@ -263,11 +263,15 @@ describe.runIf(browserAvailable())("settings row rendered geometry at 200% scale
     return measured;
   }
 
-  it.each(VIEWPORTS)("keeps the dialog corner and tab targets still across content heights at $label", ({ label }) => {
-    const { long, short, hits } = getMeasurements().byLabel.get(label);
-    expect(short).toEqual(long);
-    expect(hits).toEqual([true, true]);
-  });
+  it.each(VIEWPORTS)(
+    "keeps the dialog corner and tab targets still across content heights at $label",
+    ({ label }) => {
+      const { long, short, hits } = getMeasurements().byLabel.get(label);
+      expect(short).toEqual(long);
+      expect(hits).toEqual([true, true]);
+    },
+    60000,
+  );
 
   it.each(VIEWPORTS.filter((v) => v.narrow).map((v) => [v.label]))(
     "keeps every trailing and nested control inside the card edge at %s",

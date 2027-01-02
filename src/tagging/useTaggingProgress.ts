@@ -8,11 +8,33 @@ import { useTaggingMemory } from "./useTaggingStatus";
 
 /** 估算用的最近几张。 */
 const SAMPLES = 8;
-/** 打完这么多张之后才估算：开头几张含加载，不准。 */
-const MIN_SAMPLES = 3;
+/** 打完这么多张之后才估算：开头几张含加载，不准。用 CPU 时一张要几十秒，差不了多少，打完一张就算。 */
+const MIN_SAMPLES = { directMl: 3, cpu: 1 } as const;
 
-/** 还剩几张与预计还要多久（毫秒）。 */
-export type TaggingProgress = { remaining: number | null; eta: number | null };
+/** 还剩几张与预计还要多久（毫秒）；`of` 是估算所按的那份状态，状态刚变、还没重算时不等于现在的状态。 */
+export type TaggingProgress = { remaining: number | null; eta: number | null; of: TaggingSnapshot | null };
+
+/** 用 CPU 时每张的用时（毫秒）：记在本机，下一轮一开始就能估算。换了模型不算数。 */
+const SPEED_KEY = "kinshoko.tagging.cpuSpeed";
+
+function readSpeed(model: string): number | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SPEED_KEY) ?? "null") as { model?: unknown; each?: unknown } | null;
+    return saved?.model === model && typeof saved.each === "number" && saved.each > 0 ? saved.each : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSpeed(model: string, each: number) {
+  try {
+    localStorage.setItem(SPEED_KEY, JSON.stringify({ model, each }));
+  } catch {
+    // 忽略失败：本机存储不可用时，下一轮等打完一张再估算。
+  }
+}
+
+const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 
 /** 这一轮里暂时没有图要打（#175）：等新图进来，或者静下来之后核对一遍全部图库。 */
 export function taggingGap(status: TaggingSnapshot): "waiting" | "checking" | null {
@@ -25,16 +47,16 @@ export function taggingGap(status: TaggingSnapshot): "waiting" | "checking" | nu
 export const taggingSettled = (status: TaggingSnapshot | null) => status?.state === "idle" && !status.feedback?.wave;
 
 /**
- * 剩余张数来自共享打标记忆。按最近几张的用时估算还要多久（#475）：打完几张之前没有估算。
+ * 剩余张数来自共享打标记忆。按最近几张的用时估算还要多久（#475）：打完几张之前没有估算，用 CPU 时先按上一次的速度。
  * 暂停、全屏让出、加载模型与轮次中间的空档（#175）都只断开计时，那段时间不算进用时；暂停时留着估算。
  * 换了一轮、打完或停住时清掉估算。
  */
 export function useTaggingProgress(status: TaggingSnapshot | null): TaggingProgress {
   const { remaining } = useTaggingMemory();
   const samples = useRef<number[]>([]);
-  const last = useRef<{ done: number; at: number } | null>(null);
+  const last = useRef<{ done: number; tagged: number; at: number } | null>(null);
   const wave = useRef<string | null>(null);
-  const [eta, setEta] = useState<number | null>(null);
+  const [{ eta, of }, setEstimate] = useState<Omit<TaggingProgress, "remaining">>({ eta: null, of: null });
   useEffect(() => {
     if (!status) return;
     const id = status.feedback?.wave?.id ?? null;
@@ -43,16 +65,19 @@ export function useTaggingProgress(status: TaggingSnapshot | null): TaggingProgr
       last.current = null;
     }
     if (id !== null) wave.current = id;
+    // 最后一张打完后直接进入空闲，没有下一条“打标中”：在这里记下它的用时，只有一张图的一轮也能记得速度。
+    if (status.state === "idle" && status.device === "cpu" && last.current && status.tagged > last.current.tagged)
+      writeSpeed(status.model, mean([...samples.current, performance.now() - last.current.at]));
     if (["paused", "yieldedToFullScreen", "starting", "preparing"].includes(status.state) || taggingGap(status)) {
       last.current = null;
-      if (taggingGap(status)) setEta(null);
+      if (taggingGap(status)) setEstimate({ eta: null, of: status });
       return;
     }
     if (status.state !== "running") {
       samples.current = [];
       last.current = null;
       wave.current = null;
-      setEta(null);
+      setEstimate({ eta: null, of: status });
       return;
     }
     const now = performance.now();
@@ -60,14 +85,20 @@ export function useTaggingProgress(status: TaggingSnapshot | null): TaggingProgr
     if (before && status.done > before.done) {
       const each = (now - before.at) / (status.done - before.done);
       samples.current = [...samples.current, each].slice(-SAMPLES);
+      if (status.device === "cpu") writeSpeed(status.model, mean(samples.current));
     }
-    last.current = { done: status.done, at: now };
+    // 张数没变的推送（如收完图）只是带来新的轮次信息：这一张还在打，起点不动。
+    if (before?.done !== status.done) last.current = { done: status.done, tagged: status.tagged, at: now };
     const known = samples.current;
-    const estimate =
-      known.length >= MIN_SAMPLES ? (known.reduce((a, b) => a + b, 0) / known.length) * status.remaining : null;
-    setEta(estimate);
+    const each =
+      known.length >= MIN_SAMPLES[status.device]
+        ? mean(known)
+        : status.device === "cpu"
+          ? readSpeed(status.model)
+          : null;
+    setEstimate({ eta: each === null ? null : each * status.remaining, of: status });
   }, [status]);
-  return { remaining, eta };
+  return { remaining, eta, of };
 }
 
 /** 外圈：弧（0 到 1，没有为 null）；`pending` 时现在的比例未知：已画的弧留着、慢慢明暗，没有弧时整圈明暗。 */
@@ -194,6 +225,8 @@ export type TaggingButtonView = {
   label: [string, string | null];
   /** 两段连成的一句，写进无障碍名称。 */
   text: string;
+  /** 大概还要多久；没有估算、或剩多少张还没数清时为 null。 */
+  eta: string | null;
   act: TaggingAct;
   /** 悬停时图标变成动作的样子；停住的状态点开设置，不变形。 */
   morph: boolean;
@@ -208,11 +241,17 @@ export type TaggingButtonView = {
 };
 
 /** 预计用时的说法：不到一分钟、几分钟或几小时。 */
-function etaText(ms: number): string {
+export function etaText(ms: number): string {
   const minutes = Math.ceil(ms / 60_000);
   if (minutes <= 1) return i18n.t("tagging:activity.etaUnderMinute");
   if (minutes < 60) return i18n.t("tagging:activity.etaMinutes", { count: minutes });
   return i18n.t("tagging:activity.etaHours", { count: Math.round(minutes / 60) });
+}
+
+/** 打标中与暂停时大概还要多久；还在收图或比例未知时不写。 */
+function knownEta({ state, feedback }: TaggingSnapshot, { eta }: TaggingProgress, ring: RingView): string | null {
+  if (eta === null || (state !== "running" && state !== "paused")) return null;
+  return feedback?.wave && taggingTotalPending(feedback.wave, ring) ? null : etaText(eta);
 }
 
 /** 没有完成的图分哪几类：“2 张无法读取，1 张出错”，没有的一类不写。 */
@@ -236,7 +275,7 @@ function activityLabel(
   const done = wave && i18n.t("tagging:activity.tagged", { count: wave.tagged });
   const gap = taggingGap(status);
   if (gap && done) return [i18n.t(`tagging:activity.${gap}`), done];
-  const eta = progress.eta === null ? null : etaText(progress.eta);
+  const eta = knownEta(status, progress, ring);
   switch (status.state) {
     case "downloading":
       return [i18n.t("tagging:activity.downloading", { percent: percentOf(status.downloaded, status.total) }), null];
@@ -315,6 +354,7 @@ export function taggingButtonView(
     status,
     label,
     text,
+    eta: knownEta(status, progress, ring),
     act,
     morph: act !== "settings" || taggingGap(status) !== null,
     activity: settled

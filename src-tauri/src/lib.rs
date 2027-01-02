@@ -108,6 +108,7 @@ pub fn run() {
         .manage(std::sync::Mutex::new(
             kinshoko_core::onboarding::activity::Activity::default(),
         ))
+        .manage(shell::CloseLesson::default())
         .manage(backup::OpenedFiles::default())
         .manage(fidelity_gate::GateState::default())
         .manage(AppNotices::new(vec![
@@ -251,6 +252,8 @@ pub fn run() {
             event: tauri::WindowEvent::Destroyed,
             ..
         } if label == shell::MAIN_WINDOW => {
+            // Publishing MainClosed can immediately advance the strip to a different cue.
+            let hint = app.state::<shell::CloseLesson>().at_close();
             onboarding::record(app, onboarding::Action::MainClosed);
             active_on_resize = false;
             run_log::record(kinshoko_core::diagnostics::LogEvent::WindowClosed {
@@ -259,7 +262,7 @@ pub fn run() {
             desktop::clear_viewer_reference(app);
             commands::resume_shortcuts(app);
             library::revoke_import_preview_context(app);
-            backup::on_main_window_closed(app);
+            backup::on_main_window_closed(app, hint);
         }
         _ => {}
     });

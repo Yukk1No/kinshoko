@@ -51,6 +51,7 @@ pub(super) fn untracked(inner: &Inner, destination: Option<SaveDestination>) -> 
         decoding: Mutex::new(()),
         cancel: None,
         placement: None,
+        subfolders: Arc::default(),
     }
 }
 
@@ -298,6 +299,7 @@ mod batch_recovery_tests {
             decoding: Mutex::new(()),
             cancel: None,
             placement: None,
+            subfolders: Arc::default(),
         };
         (0..3)
             .map(|i| {

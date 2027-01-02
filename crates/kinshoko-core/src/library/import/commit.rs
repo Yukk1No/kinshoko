@@ -70,6 +70,9 @@ pub(super) struct Record {
     /// 任务的取消标记：等发布锁时据此放弃。
     pub(super) cancel: Option<Arc<AtomicBool>>,
     pub(super) placement: Option<Arc<CollectPlacement>>,
+    /// 保存位置下面的哪一层（见 [`Subfolders`]）；直接放在保存位置时为空。
+    pub(super) subfolder: Vec<String>,
+    pub(super) subfolders: Arc<Subfolders>,
 }
 
 fn publication_gate(inner: &Inner) -> PublicationGate {
