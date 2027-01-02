@@ -9,6 +9,7 @@ const MACHINE =
 function wordsIn(name: string): Set<string> {
   const stem = name.replace(/\.[a-z0-9]{2,5}$/i, "");
   const words = new Set<string>();
+  // 不上界面：只用来切词，开头或结尾是这些字的一段不拿来教。
   const loose = /^[的了在和与是一]|[的了在和与是]$/;
   for (const [run] of stem.matchAll(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]{2,}/gu))
     for (let size = 2; size <= 4; size++)
