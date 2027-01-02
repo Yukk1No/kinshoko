@@ -30,7 +30,7 @@ const settings: Translation<typeof zh> = {
     allDone: "You've been through all five. Practice any of them again below.",
     start: "Start tutorial",
     resume: "Continue",
-    done: "Done before",
+    done: "Done",
     practise: "Practice",
     practiseStep: "Practice: {{step}}",
     stepsGroup: "The five steps",
