@@ -122,7 +122,7 @@ export function createGuideEngine({ credit, leave, remember }: Ports) {
     resume(before: Course) {
       if (course) return;
       // 钉图还在原处，就当放好了；接着教下一件。
-      course = { ...before, closed: true, placed: true };
+      course = { ...before, closed: true, placed: true, placing: false };
       run();
     },
     /** 开始一程；单独练一步时带上它。走着整套时不重来。 */
@@ -133,7 +133,7 @@ export function createGuideEngine({ credit, leave, remember }: Ports) {
     },
     say: (note: Note) => change({ note, noteScene: null }),
     /** 示例图正在放；没放成就撤回，别把后来自己导入的也算成示例。 */
-    samples: (on: boolean) => change({ samples: on }),
+    samples: (on: boolean) => change({ samples: on, placing: on }),
     act(action: Extract<GuideAction, "placed" | "asked" | "understood" | "finish">) {
       if (action === "finish") stop(false);
       else change({ [action]: true });

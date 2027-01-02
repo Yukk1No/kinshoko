@@ -16,7 +16,7 @@ import { useToast } from "../ui/Toast";
 import { createGuideEngine } from "./engine";
 import { type GuideAction, isQuiet, type Scene } from "./flow";
 import { GuideCard } from "./GuideCard";
-import { GuideEnd } from "./GuideEnd";
+import { type Ending, GuideEnd } from "./GuideEnd";
 import { createCloseLesson } from "./lesson";
 import { recallCourse, rememberCourse } from "./memory";
 import { type Box, Pencil } from "./Pencil";
@@ -279,7 +279,7 @@ export function GuideHost({ ready, hasLibrary, browsing, settings, onBrowse, onM
   if (ended)
     return (
       <GuideEnd
-        all={scene.id === "ended"}
+        how={scene.id as Ending}
         onDone={() => engine.act("finish")}
         onMore={() => {
           engine.act("finish");

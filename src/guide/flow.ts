@@ -101,6 +101,7 @@ export type SceneId =
   | "practiced"
   | "ended"
   | "endedPart"
+  | "endedSamples"
   /** 别的对话框开着：教程让开，等它关了再接着说。 */
   | "aside"
   /** 界面还没摆好，或图库正在关。 */
@@ -150,6 +151,10 @@ export type Course = {
   closed: boolean;
   /** 点过“用示例图”：图进来以后，放图这一步记成跳过，没有自己放过。 */
   samples: boolean;
+  /** 点了“用示例图”，那次导入还没完（或还没开始）。 */
+  placing: boolean;
+  /** 找图已经算做成，张数还没从主窗口传来。 */
+  countOwed: boolean;
   /** 画师说钉图放在这里就行。 */
   placed: boolean;
   /** 两项设置已经问过。 */
@@ -177,6 +182,8 @@ export function startCourse({ view, activity, sight }: GuideInput, practice: Gui
     pinnedAt: NO_ACTIVITY,
     closed: activity.closed,
     samples: false,
+    placing: false,
+    countOwed: false,
     placed: false,
     asked: false,
     understood: false,
@@ -257,11 +264,14 @@ const doneNote = (course: Course, { sight }: GuideInput, step: GuideStep): Note 
 export function advance(course: Course, input: GuideInput): { course: Course; credits: Credit[] } {
   const { view, activity } = input;
   const pinned = activity.pins > course.last.pins;
+  const settled =
+    !activity.importing && (course.last.importing || activity.importsFinished > course.last.importsFinished);
   const next: Course = {
     ...course,
     last: activity,
     closed: course.closed || activity.closed,
     ...(pinned && { pinnedAt: activity, placed: false }),
+    ...(settled && { placing: false }),
   };
   const credits: Credit[] = [];
   const waiting = course.practice ? (course.practiced ? [] : [course.practice]) : pendingSteps(view);
@@ -270,8 +280,24 @@ export function advance(course: Course, input: GuideInput): { course: Course; cr
     if (!achieved(next, input, step)) continue;
     credits.push({ kind: step === "add" && course.samples ? "skip" : "complete", step });
     if (course.practice) next.practiced = true;
-    next.note = doneNote(course, input, step) ?? next.note;
-    next.noteScene = null;
+    // 没话可说时不碰原来那句，换幕时它自己会收走。
+    const done = doneNote(course, input, step);
+    if (done) {
+      next.note = done;
+      next.noteScene = null;
+    }
+    if (step === "find") next.countOwed = !foundNow(course, input.sight);
+  }
+  // 示例图那次导入没放进来：以后自己放的，不算示例。
+  if (settled && course.placing && !activity.added) next.samples = false;
+  // 找到的消息比张数先到：还在挑图时补上那句，去做别的了就算了。
+  if (next.countOwed && credits.length === 0) {
+    if (at !== "pin" || input.sight.selected || pinned) next.countOwed = false;
+    else if (foundNow(course, input.sight)) {
+      next.countOwed = false;
+      next.note = doneNote(course, input, "find");
+      next.noteScene = null;
+    }
   }
   // 还没找图就先钉了一张：跟着画师走，不再回头催他找。
   if (!course.practice && pinned && waiting.includes("find") && !waiting.includes("add")) {
@@ -357,11 +383,20 @@ export function sceneOf(course: Course, input: GuideInput): Scene {
   if (activity.closed || sight.page === "loading") return { id: "waiting", step: step ?? "stay" };
   if (!step) {
     if (course.practice) return { id: "practiced", step: course.practice, actions: ["finish"], end: true };
-    const all = view.steps.every((one) => one.status === "Completed");
-    return { id: all ? "ended" : "endedPart", step: "stay", actions: ["finish"], end: true };
+    const left = view.steps.filter((one) => one.status !== "Completed");
+    // 图是用示例图放的：他没跳过什么，只差知道以后怎么放自己的。
+    const samplesOnly = course.samples && left.every((one) => one.step === "add");
+    return {
+      id: left.length === 0 ? "ended" : samplesOnly ? "endedSamples" : "endedPart",
+      step: "stay",
+      actions: ["finish"],
+      end: true,
+    };
   }
-  // 从确认到图出现之间，不再叫人导入一次。
-  if (step === "add" && activity.importing) return { id: "addBusy", step };
+  // 图正在放进来，或示例图刚点、还没开始放：都不再叫人放一次。后面几步缺图时也一样。
+  const filling = activity.importing || course.placing;
+  const lacking = step === "add" || ((step === "find" || step === "pin") && sight.page === "wall" && sight.empty);
+  if (filling && lacking) return { id: "addBusy", step };
   if (step === "add" && sight.confirming) return { id: "addStart", step, ring: "importStart" };
   if (sight.page === "dialog") return { id: "aside", step };
   return SCENES[step](course, input);

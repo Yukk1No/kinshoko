@@ -5,7 +5,11 @@ import { Painting } from "./Painting";
 
 const NEXT = ["folders", "tags", "subscriptions"] as const;
 
-export function GuideEnd({ all, onDone, onMore }: { all: boolean; onDone: () => void; onMore: () => void }) {
+const KINDS = { ended: "all", endedPart: "part", endedSamples: "samples" } as const;
+export type Ending = keyof typeof KINDS;
+
+export function GuideEnd({ how, onDone, onMore }: { how: Ending; onDone: () => void; onMore: () => void }) {
+  const kind = KINDS[how];
   const { t } = useTranslation("guide");
   const { t: feature } = useTranslation("settings", { keyPrefix: "guide.features" });
   return (
@@ -13,8 +17,8 @@ export function GuideEnd({ all, onDone, onMore }: { all: boolean; onDone: () => 
       open
       onOpenChange={(open) => !open && onDone()}
       purpose="info"
-      title={all ? t("end.all") : t("end.part")}
-      description={all ? t("end.allMore") : t("end.partMore")}
+      title={t(`end.${kind}`)}
+      description={t(`end.${kind}More`)}
       className="guide-end"
       footer={
         <>

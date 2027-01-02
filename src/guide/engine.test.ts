@@ -86,3 +86,11 @@ it("收起以后不再露面，记忆也清掉", () => {
   expect(engine.state()).toBeNull();
   expect(remember).toHaveBeenLastCalledWith(null);
 });
+
+it("点了示例图马上换成正在导入；没放成就能再点", () => {
+  const engine = begin();
+  engine.samples(true);
+  expect(engine.state()!.scene.id).toBe("addBusy");
+  engine.samples(false);
+  expect(engine.state()!.scene.actions).toEqual(["samples"]);
+});

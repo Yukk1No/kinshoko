@@ -237,4 +237,52 @@ describe("教程：回来接着做、单独练一步", () => {
     expect(run.see({ activity: { added: true, importsFinished: 1 } })).toMatchObject({ note: { id: "samplesAdded" } });
     expect([...run.skipped]).toEqual(["add"]);
   });
+
+  it("点了示例图，到图进来之前都不再叫人放图", () => {
+    const run = course();
+    expect(run.set({ samples: true, placing: true })).toMatchObject({ id: "addBusy" });
+    expect(run.see({ activity: { importing: true } }).id).toBe("addBusy");
+    expect(run.see({ activity: { importing: false, added: true, importsFinished: 1 } }).id).toBe("find");
+    // 后面几步缺图时点的也一样。
+    const later = course(["add"]);
+    later.see({ sight: { empty: true } });
+    expect(later.set({ samples: true, placing: true }).id).toBe("addBusy");
+    expect(later.see({ activity: { importing: true } }).id).toBe("addBusy");
+    expect(later.see({ activity: { importing: false, importsFinished: 1 }, sight: { empty: false } }).id).toBe("find");
+  });
+
+  it("示例图那次导入没成，又能再点；之后自己放的算自己放的", () => {
+    const run = course();
+    run.set({ samples: true, placing: true });
+    run.see({ activity: { importing: true } });
+    expect(run.see({ activity: { importing: false } })).toMatchObject({ id: "addMore", actions: ["samples"] });
+    run.see({ activity: { added: true, importsFinished: 1 } });
+    expect([...run.completed]).toEqual(["add"]);
+  });
+
+  it("用示例图、其余四步都做了的人，结尾不说他跳过了", () => {
+    const run = course(["find", "pin", "shot", "stay"]);
+    run.set({ samples: true, asked: true });
+    expect(run.see({ activity: { added: true, importsFinished: 1 } })).toMatchObject({ id: "endedSamples", end: true });
+    const skipped = course(["find", "pin", "stay"]);
+    skipped.set({ samples: true, asked: true });
+    skipped.skipped.add("shot");
+    expect(skipped.see({ activity: { added: true, importsFinished: 1 } }).id).toBe("endedPart");
+  });
+
+  it("找到的消息比张数先到，张数到了再补上那句", () => {
+    const run = course(["add"]);
+    run.see({});
+    expect(run.see({ activity: { found: true } })).toMatchObject({ id: "pinPick", note: null });
+    expect(run.see({ sight: { found: { stamp: 1, count: 3 } } })).toMatchObject({
+      id: "pinPick",
+      note: { id: "found", count: 3 },
+    });
+    // 已经去做别的了，就不再补。
+    const gone = course(["add"]);
+    gone.see({});
+    gone.see({ activity: { found: true } });
+    gone.see({ sight: { selected: true } });
+    expect(gone.see({ sight: { found: { stamp: 1, count: 3 } } }).note).toBeNull();
+  });
 });
