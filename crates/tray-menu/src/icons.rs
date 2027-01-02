@@ -1,5 +1,5 @@
 //! Line icons on a 24 grid (the bookmark on 32), as absolute M / L / C / Z paths. Shapes come from the app itself:
-//! Kubai Icons 0.31.1 (scan, pin, panel-right-close, panel-right-open), the rail's inbox tray
+//! Kubai Icons 0.31.1 (scan, pin, panel-right-close, panel-right-open, log-out), the rail's inbox tray
 //! (`src/shell/RailIcons.tsx`), and the logo kit's keyhole bookmark. Each part may move a little while its row is pointed at.
 
 use crate::Icon;
@@ -125,6 +125,18 @@ pub fn parts(icon: Icon) -> (f32, &'static [Part]) {
                 ]
             },
         ),
+        Icon::Exit => (
+            24.0,
+            const {
+                &[
+                    line(
+                        "M11 3L7.5 3C5.567 3 4 4.567 4 6.5L4 17.5C4 19.433 5.567 21 7.5 21L11 21",
+                        Still,
+                    ),
+                    line("M10 12L22 12M16.5 6.5L22 12L16.5 17.5", Nudge(1.6, 0.0)),
+                ]
+            },
+        ),
     }
 }
 
@@ -169,6 +181,7 @@ fn every_icon_parses_and_rests_where_it_was_drawn() {
         Icon::Tuck,
         Icon::Untuck,
         Icon::Inbox,
+        Icon::Exit,
     ] {
         for part in parts(icon).1 {
             assert!(matches!(segments(part.path)[0], Seg::Move(_)));

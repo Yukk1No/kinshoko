@@ -70,7 +70,7 @@ pub(super) fn arrange(
     };
     Menu {
         open: item(Open, Text::TrayOpen, Some(Icon::Mark), None, true),
-        quit: item(Quit, Text::TrayQuit, None, None, true),
+        quit: item(Quit, Text::TrayQuit, Some(Icon::Exit), None, true),
         places: if counts.news > 0 {
             vec![item(
                 News,

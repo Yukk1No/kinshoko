@@ -34,6 +34,8 @@ pub enum Icon {
     Tuck,
     Untuck,
     Inbox,
+    /// An arrow out of a door.
+    Exit,
 }
 
 /// A number after the label. `fresh` marks something new since the artist last looked.
@@ -59,7 +61,7 @@ pub struct Item<A> {
 pub struct Menu<A> {
     /// Opens the main window.
     pub open: Item<A>,
-    /// A quiet button at the end of the same row.
+    /// The last row of the block that is about the app itself, a shade quieter.
     pub quit: Item<A>,
     /// Places to go inside the app. Often empty.
     pub places: Vec<Item<A>>,

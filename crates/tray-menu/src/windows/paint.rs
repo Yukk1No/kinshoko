@@ -284,11 +284,7 @@ impl Painter {
             .chain((0..menu.tools.len()).map(Role::Tool));
         for role in roles {
             let item = role.item(menu);
-            let (size, weight) = match role {
-                Role::Quit => (13.0, DWRITE_FONT_WEIGHT_MEDIUM),
-                _ => (LABEL, DWRITE_FONT_WEIGHT_MEDIUM),
-            };
-            let (label, label_width) = fonts.lay(&item.label, size, weight)?;
+            let (label, label_width) = fonts.lay(&item.label, LABEL, DWRITE_FONT_WEIGHT_MEDIUM)?;
             let count = match item.count {
                 Some(c) if c.fresh => {
                     let (l, w) =
@@ -506,12 +502,7 @@ impl Painter {
                 let on = enabled(cell.role);
                 let heat = view.heat[i];
                 let rect = self.rect(cell.area);
-                let quit = cell.role == Role::Quit;
-                let radius = if quit {
-                    layout::ROW_RADIUS - layout::QUIT_INSET / 2.0
-                } else {
-                    layout::ROW_RADIUS
-                };
+                let radius = layout::ROW_RADIUS;
                 let back = D2D1_ROUNDED_RECT {
                     rect,
                     radiusX: radius,
@@ -555,15 +546,6 @@ impl Painter {
                         D2D1_DRAW_TEXT_OPTIONS_NONE,
                     );
                 };
-                if quit {
-                    put(
-                        a.x + layout::QUIT_PAD,
-                        13.0,
-                        &texts.label,
-                        tone(p.ink_2, p.hot_ink),
-                    );
-                    continue;
-                }
                 if let Some((_, grid, parts)) = self.shapes.iter().find(|s| s.0 == cell.role) {
                     let side = if *grid == 32.0 {
                         layout::ICON + 6.0
@@ -600,7 +582,13 @@ impl Painter {
                     t.SetTransform(&Matrix3x2::identity());
                 }
                 let label_x = a.x + layout::LABEL_LEFT;
-                put(label_x, LABEL, &texts.label, tone(p.ink, p.hot_ink));
+                // Quit stays a shade quieter than the rows the artist came for.
+                let words = if cell.role == Role::Quit {
+                    p.ink_2
+                } else {
+                    p.ink
+                };
+                put(label_x, LABEL, &texts.label, tone(words, p.hot_ink));
                 if let Some(count) = &texts.count {
                     let x = label_x + texts.widths.label + layout::COUNT_GAP;
                     if fresh(cell.role) {

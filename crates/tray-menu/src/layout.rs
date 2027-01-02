@@ -18,9 +18,6 @@ pub const KEYS_RIGHT: f32 = 14.0;
 /// Least room between a label and its shortcut, so the two columns never read as one line of text.
 const KEYS_GAP: f32 = 28.0;
 pub const COUNT_GAP: f32 = 8.0;
-/// The quit label ends on the same line as the shortcuts below it: `QUIT_PAD + QUIT_INSET == KEYS_RIGHT`.
-pub const QUIT_PAD: f32 = 10.0;
-pub const QUIT_INSET: f32 = 4.0;
 const MIN_WIDTH: f32 = 264.0;
 const MAX_WIDTH: f32 = 380.0;
 /// Windows 11 flyouts float this far from the taskbar and the screen edge.
@@ -98,12 +95,11 @@ pub fn arrange<A>(menu: &Menu<A>, tools_last: bool, measure: impl Fn(Role) -> Wi
         let keys = if w.keys > 0.0 { KEYS_GAP + w.keys } else { 0.0 };
         LABEL_LEFT + w.label + count + keys + KEYS_RIGHT
     };
-    let quit = measure(Role::Quit).label + 2.0 * QUIT_PAD;
-    let inner = places
-        .clone()
+    let inner = [Role::Open, Role::Quit]
+        .into_iter()
+        .chain(places.clone())
         .chain(tools.clone())
         .map(|r| row(measure(r)))
-        .chain([LABEL_LEFT + measure(Role::Open).label + KEYS_GAP + quit + QUIT_INSET])
         .fold(0.0, f32::max);
     let width = (inner + 2.0 * PAD).ceil().clamp(MIN_WIDTH, MAX_WIDTH);
 
@@ -122,22 +118,10 @@ pub fn arrange<A>(menu: &Menu<A>, tools_last: bool, measure: impl Fn(Role) -> Wi
         });
         *y += h;
     };
-    let title = |y: &mut f32, cells: &mut Vec<Cell>| {
-        let (top, right) = (*y, width - PAD);
-        line(Role::Open, TITLE, y, cells);
-        cells.push(Cell {
-            role: Role::Quit,
-            area: Area {
-                x: right - QUIT_INSET - quit,
-                y: top + QUIT_INSET,
-                w: quit,
-                h: TITLE - 2.0 * QUIT_INSET,
-            },
-        });
-    };
     if tools_last {
-        title(&mut y, &mut cells);
+        line(Role::Open, TITLE, &mut y, &mut cells);
         places.for_each(|r| line(r, ROW, &mut y, &mut cells));
+        line(Role::Quit, ROW, &mut y, &mut cells);
         dividers.push(y + DIVIDER / 2.0);
         y += DIVIDER;
         tools.for_each(|r| line(r, ROW, &mut y, &mut cells));
@@ -146,7 +130,8 @@ pub fn arrange<A>(menu: &Menu<A>, tools_last: bool, measure: impl Fn(Role) -> Wi
         dividers.push(y + DIVIDER / 2.0);
         y += DIVIDER;
         places.for_each(|r| line(r, ROW, &mut y, &mut cells));
-        title(&mut y, &mut cells);
+        line(Role::Open, TITLE, &mut y, &mut cells);
+        line(Role::Quit, ROW, &mut y, &mut cells);
     }
     Layout {
         width,
@@ -157,13 +142,8 @@ pub fn arrange<A>(menu: &Menu<A>, tools_last: bool, measure: impl Fn(Role) -> Wi
 }
 
 impl Layout {
-    /// The quit button lies on top of the open row, so it is asked first.
     pub fn hit(&self, x: f32, y: f32) -> Option<usize> {
-        let quit = self
-            .cells
-            .iter()
-            .position(|c| c.role == Role::Quit && c.area.holds(x, y));
-        quit.or_else(|| self.cells.iter().position(|c| c.area.holds(x, y)))
+        self.cells.iter().position(|c| c.area.holds(x, y))
     }
 
     /// The cell a key press moves to. Rows that cannot be used are still visited, as in any Windows menu, so the
@@ -320,7 +300,7 @@ mod tests {
     fn the_tools_face_the_taskbar_and_keep_their_reading_order() {
         assert_eq!(
             order(true, true),
-            ["open", "quit", "news", "capture", "clipboard", "toggle"]
+            ["open", "news", "quit", "capture", "clipboard", "toggle"]
         );
         assert_eq!(
             order(true, false),
@@ -354,15 +334,28 @@ mod tests {
     }
 
     #[test]
-    fn quit_wins_over_the_row_it_lies_on() {
-        let l = arrange(&menu(false), true, |_| Widths {
-            label: 28.0,
-            ..Default::default()
-        });
-        let quit = l.cells[1].area;
-        assert_eq!(l.hit(quit.x + 1.0, quit.y + 1.0), Some(1));
-        assert_eq!(l.hit(quit.x - 1.0, quit.y + 1.0), Some(0));
-        assert_eq!(l.hit(quit.x + 1.0, l.dividers[0]), None);
+    fn quit_has_a_row_of_its_own_behind_the_divider() {
+        for (tools_last, news, height) in [
+            (true, false, 229.0),
+            (false, false, 229.0),
+            (true, true, 269.0),
+        ] {
+            let l = arrange(&menu(news), tools_last, |_| Widths::default());
+            assert_eq!(l.height, height);
+            let at = |role| l.cells.iter().position(|c| c.role == role).unwrap();
+            let (open, quit) = (l.cells[at(Role::Open)].area, l.cells[at(Role::Quit)].area);
+            assert_eq!((quit.x, quit.w, quit.h), (open.x, open.w, ROW));
+            // Every row answers over its whole width, and no two overlap.
+            for (i, c) in l.cells.iter().enumerate() {
+                let a = c.area;
+                assert_eq!(l.hit(a.x, a.y), Some(i));
+                assert_eq!(l.hit(a.x + a.w - 1.0, a.y + a.h - 1.0), Some(i));
+            }
+            assert_eq!(l.hit(quit.x + 1.0, l.dividers[0]), None);
+            // The divider keeps it apart from what the artist does on the desktop.
+            let tool = l.cells[at(Role::Tool(0))].area;
+            assert_eq!(quit.y > l.dividers[0], tool.y < l.dividers[0]);
+        }
     }
 
     #[test]
@@ -377,13 +370,13 @@ mod tests {
     #[test]
     fn the_menu_floats_off_a_taskbar_on_any_edge() {
         let screen = rect(0, 0, 1920, 1080);
-        let size = (264, 190);
+        let size = (264, 229);
         for (icon, work, side, at) in [
             (
                 rect(1700, 1040, 1724, 1072),
                 rect(0, 0, 1920, 1032),
                 Edge::Bottom,
-                (1580, 830),
+                (1580, 791),
             ),
             (
                 rect(1700, 8, 1724, 40),
@@ -395,13 +388,13 @@ mod tests {
                 rect(8, 1000, 40, 1024),
                 rect(48, 0, 1920, 1080),
                 Edge::Left,
-                (60, 878),
+                (60, 839),
             ),
             (
                 rect(1880, 1000, 1912, 1024),
                 rect(0, 0, 1872, 1080),
                 Edge::Right,
-                (1596, 878),
+                (1596, 839),
             ),
         ] {
             assert_eq!(edge(icon, screen, work), side);
@@ -416,16 +409,16 @@ mod tests {
         let icon = rect(-60, 2080, -12, 2144);
         assert_eq!(edge(icon, screen, work), Edge::Bottom);
         assert_eq!(
-            place(icon, work, Edge::Bottom, (528, 380), 2.0),
-            (-552, 1660)
+            place(icon, work, Edge::Bottom, (528, 458), 2.0),
+            (-552, 1582)
         );
         // An icon in the overflow flyout: above the icon itself.
         let work = rect(0, 0, 1920, 1032);
         let icon = rect(1600, 940, 1640, 980);
         assert_eq!(edge(icon, rect(0, 0, 1920, 1080), work), Edge::Bottom);
         assert_eq!(
-            place(icon, work, Edge::Bottom, (264, 190), 1.0),
-            (1488, 742)
+            place(icon, work, Edge::Bottom, (264, 229), 1.0),
+            (1488, 703)
         );
         // Auto-hide leaves no strip.
         let all = rect(0, 0, 1920, 1080);
@@ -435,10 +428,10 @@ mod tests {
                 rect(1700, 1040, 1724, 1072),
                 all,
                 Edge::Bottom,
-                (264, 190),
+                (264, 229),
                 1.0
             ),
-            (1580, 842)
+            (1580, 803)
         );
     }
 }

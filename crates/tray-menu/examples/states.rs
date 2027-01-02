@@ -25,7 +25,7 @@ fn main() {
             None,
             true,
         ),
-        quit: item("quit", None, t("退出", "Quit"), None, true),
+        quit: item("quit", Some(Icon::Exit), t("退出", "Quit"), None, true),
         places: if has("news") {
             vec![Item {
                 count: Some(Count {
