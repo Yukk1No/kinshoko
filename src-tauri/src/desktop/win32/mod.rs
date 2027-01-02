@@ -301,9 +301,44 @@ pub fn disable_transitions(hwnd: isize) -> bool {
 }
 
 // Called only on the grab worker, never on the UI thread.
-pub(super) fn flush_desktop() {
+pub(crate) fn flush_desktop() -> bool {
     // SAFETY: DwmFlush has no arguments or pointer lifetime requirements.
-    unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() };
+    unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() >= 0 }
+}
+
+// Keep focus and Z order independent of Tao's show/hide style rebuild (#275).
+pub(crate) fn guide_visible(handle: isize, show: bool) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WS_EX_APPWINDOW,
+        WS_EX_NOACTIVATE,
+    };
+    let hwnd = handle as HWND;
+    // SAFETY: called on the owning UI thread with the live strip's HWND.
+    // No pointers to application data escape the call.
+    unsafe {
+        if IsWindow(hwnd) == 0 {
+            return false;
+        }
+        let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let wanted = (tool_style(style) | WS_EX_NOACTIVATE) & !WS_EX_APPWINDOW;
+        if style != wanted {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, wanted as i32);
+            if GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 != wanted {
+                return false;
+            }
+        }
+        let flags = SWP_NOMOVE
+            | SWP_NOSIZE
+            | SWP_NOOWNERZORDER
+            | SWP_NOACTIVATE
+            | if show {
+                SWP_SHOWWINDOW
+            } else {
+                SWP_HIDEWINDOW | SWP_NOZORDER
+            };
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags) != 0
+            && (IsWindowVisible(hwnd) != 0) == show
+    }
 }
 
 fn tool_style(style: u32) -> u32 {

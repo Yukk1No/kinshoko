@@ -19,6 +19,8 @@ pub(crate) enum AppNotice {
     PersonalApproxChanged,
     CatalogLabelsChanged(Option<VocabularyRevision>),
     MainWindowActivated,
+    GuideActivityChanged,
+    GuideProgressChanged,
     WorkspaceChanged(WorkspaceStatus),
     SafeModeCommitted(SafeMode),
     ApplicationSettingsRestored(SafeMode),

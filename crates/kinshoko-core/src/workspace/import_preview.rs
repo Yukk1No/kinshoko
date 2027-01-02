@@ -140,6 +140,20 @@ pub struct ImportPreviewSession {
 }
 
 impl Workspace {
+    /// A finishing owner needs just its own receipt, under the same visibility
+    /// rules as the list, without cloning every earlier import batch.
+    pub fn import_receipt(
+        &mut self,
+        device: &mut DeviceLibraries,
+        catalog: &mut TagCatalog,
+        safe: bool,
+        task_id: &str,
+    ) -> Result<Option<ImportTaskSnapshot>, CatalogError> {
+        let mut receipt = device.import_task(task_id);
+        self.project_receipts(device, catalog, safe, receipt.as_mut_slice())?;
+        Ok(receipt)
+    }
+
     /// Explicit consent for a completed, backend-owned receipt.
     pub fn open_import_preview(
         &mut self,
@@ -331,8 +345,19 @@ impl Workspace {
         safe: bool,
     ) -> Result<Vec<ImportTaskSnapshot>, CatalogError> {
         let mut receipts = device.import_tasks();
-        if !safe {
-            return Ok(receipts);
+        self.project_receipts(device, catalog, safe, &mut receipts)?;
+        Ok(receipts)
+    }
+
+    fn project_receipts(
+        &mut self,
+        device: &mut DeviceLibraries,
+        catalog: &mut TagCatalog,
+        safe: bool,
+        receipts: &mut [ImportTaskSnapshot],
+    ) -> Result<(), CatalogError> {
+        if !safe || receipts.is_empty() {
+            return Ok(());
         }
         let snapshot = self.snapshot(device, catalog)?;
         let available: HashMap<_, _> = snapshot
@@ -341,7 +366,7 @@ impl Workspace {
             .filter(|p| p.registration.unavailable.is_none())
             .map(|p| (p.registration.library.id.as_str(), &p.images))
             .collect();
-        for receipt in &mut receipts {
+        for receipt in receipts {
             let Some(report) = &mut receipt.report else {
                 continue;
             };
@@ -371,6 +396,6 @@ impl Workspace {
                 receipt.progress = Default::default();
             }
         }
-        Ok(receipts)
+        Ok(())
     }
 }

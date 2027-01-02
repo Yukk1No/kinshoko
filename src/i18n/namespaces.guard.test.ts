@@ -19,6 +19,7 @@ const files = new Map(Object.entries(sources).map(([key, source]) => [srcPath(ke
 /** 每种窗口的页面脚本。 */
 const ENTRY: { readonly [V in Exclude<WindowView, "fidelity-gate">]: string } = {
   main: "main.tsx",
+  guide: "entries/guide.tsx",
   capture: "entries/capture.tsx",
   "desktop-menu": "entries/desktop-menu.tsx",
 };

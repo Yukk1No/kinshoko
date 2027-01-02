@@ -75,6 +75,8 @@ pub(crate) fn on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice) {
         | AppNotice::TagGroupsChanged
         | AppNotice::PersonalApproxChanged
         | AppNotice::CatalogLabelsChanged(None)
+        | AppNotice::GuideActivityChanged
+        | AppNotice::GuideProgressChanged
         | AppNotice::MainWindowActivated
         | AppNotice::PaletteFillChanged => return,
     };
@@ -88,6 +90,8 @@ struct StateChanged {
 /// Topics of a state change. Keep in step with `StateTopic` in `src/ipc/stateEvents.ts`.
 fn state_topics(notice: &AppNotice) -> Vec<String> {
     match notice {
+        AppNotice::GuideActivityChanged => fixed(&["guide-activity"]),
+        AppNotice::GuideProgressChanged => fixed(&["guide"]),
         AppNotice::Library(event) => library_topics(event),
         AppNotice::CatalogLabelsChanged(Some(VocabularyRevision { library_id, .. })) => {
             scoped("vocabulary", library_id)

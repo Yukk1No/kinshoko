@@ -14,6 +14,7 @@ const renderSurfaces = [
   "window:main",
   "window:capture",
   "window:desktop-menu",
+  "window:guide",
   "window:fidelity-gate",
   "desktop-menu",
   "library-workspace",

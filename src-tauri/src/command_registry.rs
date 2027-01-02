@@ -9,6 +9,8 @@ macro_rules! command_registry {
             commands::app_info,
             commands::shell_settings,
             onboarding::read_guide,
+            onboarding::read_guide_activity,
+            onboarding::report_guide_workspace,
             onboarding::update_guide,
             commands::change_setting,
             commands::rebind_shortcut,

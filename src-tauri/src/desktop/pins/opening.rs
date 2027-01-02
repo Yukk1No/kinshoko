@@ -66,7 +66,7 @@ pub(super) fn pin_reference_here(
     crop: Option<Region>,
     shown: ScreenRect,
 ) -> Result<(), CommandError> {
-    kinshoko_core::VisibilityPermit::commit_image(
+    let added = kinshoko_core::VisibilityPermit::commit_image(
         crate::library::workspace_session(app),
         library_id,
         image_id,
@@ -76,6 +76,7 @@ pub(super) fn pin_reference_here(
         },
         |_, pin| add(app, pin),
     )?;
+    crate::onboarding::record(app, crate::onboarding::Action::ReferenceCreated(added.id));
     // Window placement and native dispatch can wait on the UI thread.
     super::alignment::submit(app, super::alignment::AlignIntent::Pin);
     Ok(())

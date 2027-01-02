@@ -124,7 +124,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let Some((pin, grab)) = self.group.drag.take() else {
             return;
         };
-        self.place_group(&grab, offset, 1.0, 0);
+        self.place_group(&grab, offset, 1.0, 0, SaveField::Drag);
         self.group.drag = Some((pin, grab));
     }
 
@@ -147,7 +147,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         };
         // 与单张的滚轮缩放同一个步长（`wheel_zoom_scale`）。
         let factor = grab.clamp_factor(factor * 1.12f64.powf(-delta_y / 100.0));
-        self.place_group(&grab, (0, 0), factor, ZOOM_MS);
+        self.place_group(&grab, (0, 0), factor, ZOOM_MS, SaveField::Placement);
         self.group.wheel = Some((at, grab, factor));
     }
 
@@ -159,7 +159,14 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             .map(|l| &l.pin)
     }
 
-    fn place_group(&mut self, grab: &GroupGrab, offset: (i32, i32), factor: f64, ms: u32) {
+    fn place_group(
+        &mut self,
+        grab: &GroupGrab,
+        offset: (i32, i32),
+        factor: f64,
+        ms: u32,
+        field: SaveField,
+    ) {
         let mut changed = Vec::new();
         for (&id, live) in &mut self.pins {
             if live.closing || live.tucked || !grab.place(&mut live.pin, offset, factor) {
@@ -169,7 +176,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             changed.push(id);
         }
         for id in changed {
-            self.changed(id, ms, SaveField::Placement);
+            self.changed(id, ms, field);
         }
     }
 

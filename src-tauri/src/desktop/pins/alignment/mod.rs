@@ -34,6 +34,7 @@ pub(in crate::desktop) enum AlignIntent {
 pub(in crate::desktop) struct PinSave {
     pub pin: String,
     pub placement: Option<Placement>,
+    pub dragged: bool,
     pub opacity: Option<f64>,
     pub trace: pin_shell::trace::Trace,
 }
@@ -42,6 +43,7 @@ impl PinSave {
     pub(in crate::desktop) fn placement(pin: &str, placement: Placement) -> PinSave {
         PinSave {
             pin: pin.to_owned(),
+            dragged: false,
             trace: Default::default(),
             placement: Some(placement),
             opacity: None,
@@ -51,6 +53,7 @@ impl PinSave {
     pub(in crate::desktop) fn opacity(pin: &str, opacity: f64) -> PinSave {
         PinSave {
             pin: pin.to_owned(),
+            dragged: false,
             trace: Default::default(),
             placement: None,
             opacity: Some(opacity),
@@ -377,12 +380,16 @@ fn perform(app: &AppHandle, action: AlignmentAction) {
     match action {
         AlignmentAction::Open(pin) => adapter.open(pin),
         AlignmentAction::Close(pin) => adapter.close(&pin),
-        AlignmentAction::Retire(pin) => super::closed(app, &pin),
+        AlignmentAction::Retire(pin) => {
+            crate::onboarding::record(app, crate::onboarding::Action::Removed(&pin));
+            super::closed(app, &pin);
+        }
         AlignmentAction::Recall(pin) => super::recall_open(app, &pin),
         AlignmentAction::Shown(pin) => {
             if let Some(record) = lock(&state(app).pins).get_mut(&pin) {
                 record.shown = true;
             }
+            crate::onboarding::record(app, crate::onboarding::Action::Shown(&pin));
             super::stop_waiting(app, &pin);
         }
         // Must finish inline: the exit barrier acknowledges preceding courier jobs.
@@ -397,6 +404,9 @@ fn writeback(app: &AppHandle, save: PinSave) {
         save.apply_to(pin);
         save.placement.map(|_| pin.rect())
     });
+    if save.dragged && rect.is_some() {
+        crate::onboarding::record(app, crate::onboarding::Action::Dragged(&pin));
+    }
     save.trace.mark(pin_shell::trace::Step::PlacementWriteback {
         accepted: rect.is_some(),
     });
