@@ -51,7 +51,7 @@ export function locate(target: GuideTarget, swatch?: string): HTMLElement | null
     case "swatch":
       return swatch ? first(`.ruler-panel .preset[data-hex="${CSS.escape(swatch)}"]`) : null;
     case "clear":
-      return first(".search-clear");
+      return named("button", i18n.t("workspace:empty.clearConditions")) ?? first(".search-clear");
     case "picture":
       return firstCard();
     case "pinWhole":

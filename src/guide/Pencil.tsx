@@ -65,7 +65,7 @@ function pointer(ring: Box): { side: Side; tail: Point; head: Point } | null {
     right: { side: "right", tail: [right + GAP + REACH, cy + 26], head: [right + GAP, cy] },
   };
   const order: Side[] =
-    ring.w > 220 && ring.h < 90 ? ["left", "right", "below", "above"] : ["below", "above", "left", "right"];
+    ring.w > 160 && ring.w > ring.h * 3.5 ? ["left", "right", "below", "above"] : ["below", "above", "left", "right"];
   const fits = ([x, y]: Point) => x > 12 && y > 12 && x < window.innerWidth - 12 && y < window.innerHeight - 12;
   return order.map((side) => sides[side]).find((one) => fits(one.tail)) ?? null;
 }

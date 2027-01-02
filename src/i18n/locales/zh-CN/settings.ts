@@ -34,7 +34,7 @@ export default {
     practiseStep: "练一次：{{step}}",
     stepsGroup: "教程里的五步",
     steps: {
-      add: { name: "导入图片", how: "点查找框左边的导入按钮，或者把图片、文件夹拖进窗口" },
+      add: { name: "导入图片", how: "点查找框右边的导入按钮，或者把图片、文件夹拖进窗口" },
       find: { name: "找图", how: "点调色盘按颜色找，或者在查找框里打图名、标签，按回车" },
       pin: { name: "钉图", how: "选中图片按 P。滚轮放大缩小，按 Esc 关掉" },
       shot: {
@@ -52,7 +52,7 @@ export default {
     },
     features: {
       viewer: { name: "看大图", how: "双击图片打开，滚轮放大，左右方向键换一张" },
-      part: { name: "钉住局部", how: "在图库里选中图片按 F1，只把框住的那块钉到桌面" },
+      part: { name: "钉住局部", how: "右键图片，选“钉住局部”，框住哪块就钉哪块" },
       gray: { name: "黑白预览和翻转", how: "看大图时，在上面的工具里" },
       back: { name: "后退", how: "按 Alt 和左方向键，回到刚才看的地方" },
       folders: { name: "文件夹", how: "把图片拖到左边的文件夹上。一张图能放进好几个" },

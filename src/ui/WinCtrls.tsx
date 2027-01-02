@@ -47,7 +47,10 @@ function useSnappedGlyphs(group: RefObject<HTMLDivElement | null>, maximized: bo
       }
       const size = glyphGrid(dpr).size;
       const buttons = controls.querySelectorAll<HTMLElement>(".k-win-btn");
-      const positions = Array.from(buttons, (button) => snapGlyph(button.getBoundingClientRect(), size, dpr));
+      const boxes = Array.from(buttons, (button) => button.getBoundingClientRect());
+      // 整块界面还藏着时（没有图库的开场）量不到位置，等它露出来再对齐。
+      if (!boxes.some((box) => box.width)) return;
+      const positions = boxes.map((box) => snapGlyph(box, size, dpr));
       for (const [i, at] of positions.entries()) {
         const svg = buttons[i].querySelector("svg")!;
         svg.style.left = `${at.left}px`;
@@ -59,6 +62,8 @@ function useSnappedGlyphs(group: RefObject<HTMLDivElement | null>, maximized: bo
     const scale = window.matchMedia(`(resolution: ${dpr}dppx)`);
     scale.addEventListener("change", snap);
     window.addEventListener("resize", snap);
+    const revealed = new ResizeObserver(snap);
+    revealed.observe(controls);
     const host = controls.closest<HTMLElement>(".inspector, .topbar-tools, .app-main") ?? controls.parentElement;
     const moved = (event: TransitionEvent) => {
       if (event.target === host && (event.propertyName === "translate" || event.propertyName === "transform")) snap();
@@ -67,6 +72,7 @@ function useSnappedGlyphs(group: RefObject<HTMLDivElement | null>, maximized: bo
     return () => {
       scale.removeEventListener("change", snap);
       window.removeEventListener("resize", snap);
+      revealed.disconnect();
       host?.removeEventListener("transitionend", moved);
     };
   }, [group, dpr, maximized]);

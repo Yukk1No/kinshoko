@@ -1,5 +1,6 @@
 // 教到关窗那一步时问的两项：关掉以后留不留在右下角，开机要不要自己启动。
 // 只有画师在这里拨了开关才写设置；跳过、收起教程都不动它们。
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Switch } from "../ui/Switch";
 import type { GuideSight } from "./flow";
@@ -13,6 +14,7 @@ export function StayChoices({
   onSetting: (change: GuideSetting) => void;
 }) {
   const { t } = useTranslation("guide");
+  const id = useId();
   const rows = [
     {
       kind: "closeToTray",
@@ -28,10 +30,10 @@ export function StayChoices({
     },
   ] as const;
   return rows.map(({ kind, on, name, note }) => (
-    <label key={kind} className="guide-choice">
-      <Switch checked={on} label={name} onCheckedChange={(next) => onSetting({ kind, on: next })} />
-      <b>{name}</b>
+    <div key={kind} className="guide-choice">
+      <Switch id={`${id}${kind}`} checked={on} label={name} onCheckedChange={(next) => onSetting({ kind, on: next })} />
+      <label htmlFor={`${id}${kind}`}>{name}</label>
       <small className="k-description">{note}</small>
-    </label>
+    </div>
   ));
 }

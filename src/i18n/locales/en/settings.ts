@@ -60,8 +60,8 @@ const settings: Translation<typeof zh> = {
     features: {
       viewer: { name: "Full view", how: "Double-click a picture. Scroll to zoom, left and right arrows to move on" },
       part: {
-        name: "Pin a part",
-        how: "Select a picture in the library and press F1 to pin only the area you frame on the desktop",
+        name: "Pin a region",
+        how: "Right-click a picture, choose “Pin a region” and frame the part you need",
       },
       gray: { name: "Grayscale and flip", how: "In the tools above a picture in full view" },
       back: { name: "Back", how: "Press Alt and the left arrow to return to where you were" },

@@ -100,7 +100,7 @@ export default {
   ask: {
     title: "这两项以后在设置里能改",
     stay: "关闭后留在右下角",
-    stayOn: "钉图留在桌面，截图快捷键照常用",
+    stayOn: "钉图和截图照常用",
     stayOff: "关掉就退出，钉图也收起",
     autostart: "开机启动",
     autostartOn: "开机后在右下角等着",

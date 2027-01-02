@@ -4,7 +4,7 @@ import type { Translation } from "../../translation";
 const guide: Translation<typeof zh> = {
   title: "Tutorial",
   open: {
-    title: "Keep reference images.\nPin them beside your canvas.",
+    title: "Keep reference images.\nPin them as you draw.",
     lead: "Five steps: import, find, pin, take a screenshot, close and reopen.",
     start: "Start tutorial",
     skip: "Skip",
@@ -103,8 +103,8 @@ const guide: Translation<typeof zh> = {
   ask: {
     title: "You can change these later in Settings",
     stay: "Keep running after closing",
-    stayOn: "Desktop pins and screenshots still work",
-    stayOff: "Closing quits and puts pins away",
+    stayOn: "Pins and screenshots work",
+    stayOff: "Quits and puts pins away",
     autostart: "Start at sign-in",
     autostartOn: "Waits near the clock",
     autostartOff: "Open it when you need it",

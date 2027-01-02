@@ -106,3 +106,26 @@ it("只在控件所在纸面位移结束时重测，先量完三个按钮再写�
   end(panel);
   expect(order).toEqual(["read", "read", "read", "write", "write", "write"]);
 });
+
+it("界面藏着时先不摆图标，露出来再对齐", () => {
+  serve();
+  let reveal = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(run: () => void) {
+        reveal = run;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const box = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 0, 0));
+  render(<WinCtrls />);
+  const glyph = screen.getByRole("button", { name: "关闭" }).querySelector("svg")!;
+  expect(glyph.style.top).not.toBe("-5px");
+  box.mockReturnValue(new DOMRect(100, 20, 32, 32));
+  act(() => reveal());
+  expect(glyph.style.top).toBe("11px");
+  vi.unstubAllGlobals();
+});
