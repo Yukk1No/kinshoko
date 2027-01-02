@@ -73,7 +73,7 @@ export function GuidePage({
           ))}
         </SettingsGroup>
       ))}
-      <section className="guide-credits">
+      <section className="guide-credits k-description">
         <h4 className="k-section-label">{t("credits")}</h4>
         <p>
           {t("paintingIs")}

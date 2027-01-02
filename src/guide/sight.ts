@@ -66,7 +66,7 @@ export function locate(target: GuideTarget, swatch?: string): HTMLElement | null
 /** 没有条件时为空，正在数时为 "…"。 */
 const resultCount = () => first(".result-count[data-short]")?.dataset.short ?? null;
 
-type Known = Pick<GuideSight, "closeToTray" | "captureKey"> & { away: boolean; minimized: boolean };
+type Known = Pick<GuideSight, "closeToTray" | "autostart" | "captureKey"> & { away: boolean; minimized: boolean };
 
 export function createSight() {
   let counted: string | null = null;

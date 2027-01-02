@@ -64,7 +64,7 @@ export default {
       hide: { name: "收起钉图", how: "把钉图全部收到屏幕边上，再按一次放回来。在“快捷键”页设按键" },
       clipboard: { name: "钉住剪贴板", how: "把刚复制的图钉到桌面。在“快捷键”页设按键" },
       subscriptions: { name: "订阅 pixiv", how: "在左边“订阅”里登录，画师的新作品会自己收进图库" },
-      safe: { name: "安全模式", how: "按 Ctrl+Shift+S，不想被看到的图会藏起来" },
+      safe: { name: "安全模式", how: "按 Ctrl Shift S，不想被看到的图会藏起来" },
       backup: { name: "备份", how: "在“备份”页存一份，换电脑时也用它" },
     },
     credits: "教程里的画",

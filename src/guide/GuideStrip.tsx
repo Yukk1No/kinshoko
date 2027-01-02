@@ -9,12 +9,15 @@ import { logFailure } from "../runLog";
 import { guideActivityMirror, onboardingMirror, updateGuide } from "../state/onboarding";
 import { createGuideEngine, type GuideState } from "./engine";
 import { GUIDE_STEPS, type GuideAction, type Scene } from "./flow";
-import { type GuideCue, onToStrip, tellWindow } from "./link";
+import { type GuideCue, type GuideSetting, onToStrip, tellWindow } from "./link";
 import { hideGuideStrip } from "./native";
 import { Painting } from "./Painting";
+import { StayChoices } from "./StayChoices";
 
 const PIN_SCENES = new Set<Scene["id"]>(["pinKey"]);
 const ASK_SCENES = new Set<Scene["id"]>(["stayAsk", "endAsk"]);
+
+const PRIMARY = new Set<GuideAction>(["finish", "understood", "asked"]);
 
 const cueOf = ({ scene }: GuideState): GuideCue => ({
   scene: scene.id,
@@ -22,7 +25,6 @@ const cueOf = ({ scene }: GuideState): GuideCue => ({
   tag: scene.tag,
   swatch: scene.swatch?.hex,
   key: PIN_SCENES.has(scene.id) ? "pin" : undefined,
-  ask: ASK_SCENES.has(scene.id),
 });
 
 /** 做完的步数，画就画到那一层。 */
@@ -64,7 +66,6 @@ export function GuideStrip() {
             const now = engine.state();
             if (now) tellWindow({ kind: "cue", cue: cueOf(now) });
           } else if (message.kind === "sight") engine.setSight(message.sight);
-          else if (message.kind === "asked") engine.asked();
           else engine.say({ id: message.kind, kind: "oops", ...(message.kind === "wrongKey" && { key: message.key }) });
         },
         () => tellWindow({ kind: "hello" }),
@@ -88,11 +89,13 @@ export function GuideStrip() {
         if (key === "pin") tellWindow({ kind: "pinSelected" });
         else void startCapture().catch((error) => logFailure("startCapture", error));
       }}
+      onSetting={(change) => tellWindow({ kind: "setting", change })}
       onAction={(action) => {
         if (action === "samples") {
           engine.samples(true);
           tellWindow({ kind: "samples" });
-        } else if (action === "back") tellWindow({ kind: "back" });
+        } else if (action === "asked") engine.asked();
+        else if (action === "back") tellWindow({ kind: "back" });
         else engine.act(action);
       }}
     />
@@ -103,12 +106,14 @@ export function GuideStrip() {
 export function GuideStripView({
   state,
   onAction,
+  onSetting,
   onKey,
   onSkip,
   onClose,
 }: {
   state: GuideState;
   onAction: (action: GuideAction) => void;
+  onSetting: (change: GuideSetting) => void;
   onKey: (key: NonNullable<Scene["key"]>) => void;
   onSkip: () => void;
   onClose: () => void;
@@ -125,7 +130,7 @@ export function GuideStripView({
     <section className="guide-strip" aria-label={t("title")}>
       <Painting className="guide-strip-art" done={practice ? 5 : doneCount(state)} />
       <div className="guide-strip-text">
-        <p className="guide-strip-top">
+        <p className="guide-strip-top k-description">
           {!scene.end && !practice && (
             <span
               className="guide-ticks"
@@ -146,8 +151,8 @@ export function GuideStripView({
               ))}
             </span>
           )}
-          {!scene.end && <b>{t(`step.${scene.step}`)}</b>}
-          {note && (
+          {!scene.end && <b>{ASK_SCENES.has(scene.id) ? t("ask.title") : t(`step.${scene.step}`)}</b>}
+          {note && !ASK_SCENES.has(scene.id) && (
             <span className="guide-note" data-kind={note.kind} key={`${note.id}-${note.key ?? ""}-${note.count ?? ""}`}>
               {note.id === "found"
                 ? t("note.found", { count: note.count ?? 0 })
@@ -156,11 +161,17 @@ export function GuideStripView({
           )}
         </p>
         <div className="guide-say" role="status" key={id}>
-          <h1>
-            {scene.swatch && <i className="guide-swatch" style={{ background: scene.swatch.hex }} />}
-            {say}
-          </h1>
-          <p>{more}</p>
+          {ASK_SCENES.has(scene.id) ? (
+            <StayChoices sight={sight} onSetting={onSetting} />
+          ) : (
+            <>
+              <h1>
+                {scene.swatch && <i className="guide-swatch" style={{ background: scene.swatch.hex }} />}
+                {say}
+              </h1>
+              <p>{more}</p>
+            </>
+          )}
         </div>
       </div>
       <div className="guide-strip-side">
@@ -203,7 +214,7 @@ export function GuideStripView({
             <button
               key={action}
               type="button"
-              className={action === "finish" || action === "understood" ? "k-btn is-primary" : "k-btn"}
+              className={PRIMARY.has(action) ? "k-btn is-primary" : "k-btn"}
               onClick={() => onAction(action)}
             >
               {t(`action.${action}`)}

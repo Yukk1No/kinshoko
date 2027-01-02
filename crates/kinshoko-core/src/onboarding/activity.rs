@@ -189,7 +189,10 @@ mod tests {
         let mut a = Activity::default();
         a.record(Action::ReferenceCreated("a".into()));
         a.record(Action::Shown("a"));
-        assert!(!a.record(Action::Shown("a")), "showing it again is not a new pin");
+        assert!(
+            !a.record(Action::Shown("a")),
+            "showing it again is not a new pin"
+        );
         a.record(Action::Dragged("a"));
         a.record(Action::ReferenceCreated("b".into()));
         a.record(Action::Shown("b"));

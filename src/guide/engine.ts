@@ -97,7 +97,13 @@ export function createGuideEngine({ credit, leave }: Ports) {
     setActivity(next: GuideActivity) {
       // 图库窗口关掉了，它最后报的样子就不算数了；设置和快捷键留着。
       if (next.closed && !activity?.closed)
-        sight = { ...NO_SIGHT, closeToTray: sight.closeToTray, captureKey: sight.captureKey, found: sight.found };
+        sight = {
+          ...NO_SIGHT,
+          closeToTray: sight.closeToTray,
+          autostart: sight.autostart,
+          captureKey: sight.captureKey,
+          found: sight.found,
+        };
       activity = next;
       run();
     },

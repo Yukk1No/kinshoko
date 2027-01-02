@@ -6,7 +6,7 @@ import { onBackendEvent, type Unlisten } from "../ipc/stateEvents";
 import { logFailure } from "../runLog";
 import type { GuideSight, GuideTarget, SceneId } from "./flow";
 
-/** 主窗口要照着画的：红圈圈哪里，旁边写什么，右上角要不要问那两项设置。 */
+/** 主窗口要照着画的：红圈圈哪里，旁边写什么。 */
 export type GuideCue = {
   scene: SceneId;
   ring?: GuideTarget;
@@ -15,16 +15,14 @@ export type GuideCue = {
   swatch?: string;
   /** 正等着画师按这个键；按错了告诉教程条。 */
   key?: "pin";
-  /** 问“关掉图库以后”那两项。 */
-  ask?: boolean;
 };
+
+export type GuideSetting = { kind: "closeToTray" | "autostart"; on: boolean };
 
 export type ToStrip =
   /** 主窗口挂上了（刚打开，或关掉后又打开）；要单独练一步时带着那一步。 */
   | { kind: "here"; practice?: GuideStep }
   | { kind: "sight"; sight: GuideSight }
-  /** 那两项设置选好了。 */
-  | { kind: "asked" }
   /** 该按 P 时按了别的键，或者被输入法拦下。 */
   | { kind: "wrongKey"; key: string }
   | { kind: "ime" };
@@ -32,6 +30,8 @@ export type ToStrip =
 export type ToWindow =
   | { kind: "cue"; cue: GuideCue }
   | { kind: "samples" }
+  /** 画师在教程条上拨了开关：设置仍由主窗口写，和设置页排同一个队。 */
+  | { kind: "setting"; change: GuideSetting }
   | { kind: "pinSelected" }
   | { kind: "back" }
   /** 教程条刚出来，请主窗口报一次。 */

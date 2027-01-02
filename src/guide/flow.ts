@@ -44,6 +44,7 @@ export type GuideSight = {
   found: { stamp: number; count: number } | null;
   selected: boolean;
   closeToTray: boolean;
+  autostart: boolean;
   /** 截图快捷键；没设或被别的程序占了时为 null。 */
   captureKey: string | null;
 };
@@ -60,6 +61,7 @@ export const NO_SIGHT: GuideSight = {
   found: null,
   selected: false,
   closeToTray: true,
+  autostart: false,
   captureKey: "F1",
 };
 
@@ -80,7 +82,7 @@ export type GuideTarget =
   | "settings";
 
 /** 教程条上的按钮。 */
-export type GuideAction = "samples" | "back" | "placed" | "understood" | "finish";
+export type GuideAction = "samples" | "back" | "placed" | "asked" | "understood" | "finish";
 
 export type SceneId =
   | "add"
@@ -380,7 +382,7 @@ const SCENES: Record<GuideStep, (course: Course, input: GuideInput) => Scene> = 
     if (activity.closed) return { id: "stayOpen", step: "stay" };
     const gone = summon(input, "stay");
     if (gone) return gone;
-    if (!course.asked) return away(sight, "stay") ?? { id: "stayAsk", step: "stay" };
+    if (!course.asked) return away(sight, "stay") ?? { id: "stayAsk", step: "stay", actions: ["asked"] };
     // 关窗就退出的人，不叫他点 ×：钉图和教程会一起没了。
     if (!sight.closeToTray) return { id: "stayQuit", step: "stay", actions: ["understood"] };
     return away(sight, "stay") ?? { id: "stayClose", step: "stay", ring: "close", tag: "closeKeepsPins" };
@@ -395,7 +397,7 @@ export function sceneOf(course: Course, input: GuideInput): Scene {
   // 自己先关过窗再打开的人，也要问到那两项。
   if (!course.asked) {
     const gone = summon(input, "stay");
-    return gone ?? away(input.sight, "stay") ?? { id: "endAsk", step: "stay" };
+    return gone ?? away(input.sight, "stay") ?? { id: "endAsk", step: "stay", actions: ["asked"] };
   }
   const all = input.view.steps.every((one) => one.status === "Completed");
   return { id: all ? "ended" : "endedPart", step: "stay", actions: ["finish"], end: true };

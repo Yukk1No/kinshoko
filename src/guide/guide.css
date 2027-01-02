@@ -218,64 +218,6 @@
   white-space: nowrap;
 }
 
-/* 关掉以后怎么办：挨着 × 放，问的就是它 */
-.guide-ask {
-  position: absolute;
-  top: 48px;
-  right: 16px;
-  width: min(348px, calc(100% - 32px));
-  padding: 16px;
-  border-radius: 12px;
-  color: var(--ink);
-  background: var(--surface);
-  box-shadow:
-    0 0 0 2px var(--guide-red),
-    0 14px 36px rgba(20, 14, 34, 0.28);
-  pointer-events: auto;
-  animation: guide-in var(--t) var(--ease);
-}
-@keyframes guide-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-}
-.guide-ask h2 {
-  margin: 0 0 6px;
-  font-size: 15px;
-  line-height: 24px;
-  font-weight: 600;
-}
-.guide-ask-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 8px 0;
-  cursor: pointer;
-}
-.guide-ask-row b,
-.guide-ask-row small {
-  display: block;
-}
-.guide-ask-row b {
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 600;
-}
-.guide-ask small {
-  color: var(--ink-2);
-  font-size: 12px;
-  line-height: 18px;
-}
-.guide-ask footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 8px;
-}
-
 /* 教程条：窗口就这么大（640 × 108），铺满 */
 .guide-strip {
   position: fixed;
@@ -315,8 +257,6 @@
   gap: 10px;
   height: 22px;
   margin: 0;
-  color: var(--ink-2);
-  font-size: 12px;
   white-space: nowrap;
 }
 .guide-strip-top b {
@@ -345,7 +285,6 @@
   overflow: hidden;
   color: var(--guide-red-text);
   font-weight: 600;
-  text-overflow: ellipsis;
 }
 .guide-note[data-kind="back"] {
   color: var(--ink);
@@ -370,7 +309,6 @@
 .guide-say p {
   margin: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .guide-say h1 {
@@ -408,6 +346,64 @@
 .guide-strip-do {
   gap: 8px;
 }
+/* 关掉以后怎么办：两项并排在教程条里问，不会被钉在桌面上的图挡住 */
+.guide-choice {
+  display: grid;
+  grid-template-columns: 34px max-content minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  height: 27px;
+  cursor: pointer;
+}
+.guide-choice b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.guide-choice small {
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* 屏幕矮时教程条只有 62 高（src-tauri/src/shell/guide/layout.rs）：收起进度那一行，刚出了岔子才让它替下第二句 */
+@media (height < 90px) {
+  .guide-strip {
+    grid-template-columns: 62px minmax(0, 1fr) auto;
+  }
+  .guide-strip-art {
+    width: 62px;
+    height: 62px;
+  }
+  .guide-strip-text {
+    justify-content: center;
+    padding: 0 8px 0 14px;
+  }
+  .guide-strip-top {
+    height: 18px;
+  }
+  .guide-strip-top :is(.guide-ticks, b),
+  .guide-strip-top:not(:has([data-kind="oops"])),
+  .guide-strip-top:has([data-kind="oops"]) + .guide-say p {
+    display: none;
+  }
+  .guide-say {
+    margin-top: 0;
+  }
+  .guide-say h1 {
+    font-size: 15px;
+    line-height: 23px;
+  }
+  .guide-say:has(.guide-choice) {
+    margin-block: -4px;
+  }
+  .guide-strip-side {
+    flex-direction: row-reverse;
+    align-items: center;
+    padding: 0 8px 0 4px;
+  }
+  .guide-key {
+    height: 34px;
+    font-size: 15px;
+  }
+}
 /* 键帽：点它和按键盘一样 */
 .guide-key {
   min-width: 46px;
@@ -434,8 +430,7 @@
     0 1px 0 #cbbfa9;
 }
 .guide-strip :focus-visible,
-.guide-open :focus-visible,
-.guide-ask :focus-visible {
+.guide-open :focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
@@ -459,8 +454,6 @@
   line-height: 1.6;
 }
 .guide-credits {
-  color: var(--ink-2);
-  font-size: 12px;
   line-height: 1.7;
 }
 .guide-credits :is(p, ul) {

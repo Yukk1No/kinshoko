@@ -1,4 +1,4 @@
-// 教程在主窗口里的那一半：报此刻的样子，按教程条说的圈红圈，问那两项设置，替画师做教程条上点的那几下。
+// 教程在主窗口里的那一半：报此刻的样子，按教程条说的圈红圈，替画师做教程条上点的那几下。
 // 教程条没开着时什么也不看、什么也不画。
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -9,17 +9,17 @@ import type { GuideStep } from "../bindings/GuideStep";
 import { errorText } from "../ipc";
 import { useBackendMirror } from "../ipc/useBackendMirror";
 import { isImeComposing } from "../keymap/KeymapRegistry";
+import { overlayOpen } from "../keymap/overlay";
 import { useSaveDestination } from "../library/SaveDestination";
 import type { ShellSettings } from "../shell/useShellSettings";
 import { logFailure } from "../runLog";
-import { onboardingMirror, updateGuide } from "../state/onboarding";
+import { confirmGuideSetting, onboardingMirror, updateGuide } from "../state/onboarding";
 import { useToast } from "../ui/Toast";
-import { type GuideCue, onToWindow, tellStrip } from "./link";
+import { type GuideCue, type GuideSetting, onToWindow, tellStrip } from "./link";
 import { showGuideStrip } from "./native";
 import { type Box, Pencil } from "./Pencil";
 import { importSamples } from "./samples";
 import { createSight, locate } from "./sight";
-import { StayCard } from "./StayCard";
 
 /** 教程要主窗口做的事里，只有这几件要问 App。 */
 export type GuideHostProps = {
@@ -57,7 +57,10 @@ function useMinimized(on: boolean) {
     read();
     return () => {
       stop.abort();
-      void off.then((unlisten) => unlisten()).catch(() => {});
+      void off.then(
+        (unlisten) => unlisten(),
+        (error) => logFailure("onResized", error),
+      );
     };
   }, [on]);
   return minimized;
@@ -98,9 +101,11 @@ export function GuideHost({ ready, hasLibrary, browsing, settings, onBrowse, pra
   }, [practice, here]);
 
   const back = useEffectEvent(() => {
-    // 先收最上面的对话框；没有对话框时从大图或别的页回到图片墙。
-    const close = Array.from(document.querySelectorAll<HTMLElement>(".k-dialog-x")).at(-1);
-    if (close) close.click();
+    // 先收最上面的对话框，和画师按 Esc 一样；没有对话框时从大图或别的页回到图片墙。
+    if (overlayOpen())
+      (document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }),
+      );
     else {
       locate("back")?.click();
       onBrowse();
@@ -110,6 +115,12 @@ export function GuideHost({ ready, hasLibrary, browsing, settings, onBrowse, pra
     const library = providers[0]?.registration.library.id;
     if (library)
       void importSamples(library).catch((error) => toast.error(t("samplesFailed", { error: errorText(error) })));
+  });
+  const set = useEffectEvent((change: GuideSetting) => {
+    void confirmGuideSetting(settings, change, "stay").then((saved) => {
+      const error = settings.state().error;
+      if (!saved && error) toast.error(t("ask.failed", { error }));
+    });
   });
   useEffect(
     () =>
@@ -123,6 +134,8 @@ export function GuideHost({ ready, hasLibrary, browsing, settings, onBrowse, pra
             return setCue(message.cue);
           case "samples":
             return samples();
+          case "setting":
+            return set(message.change);
           case "back":
             return back();
           case "pinSelected":
@@ -143,6 +156,7 @@ export function GuideHost({ ready, hasLibrary, browsing, settings, onBrowse, pra
     away: !browsing,
     minimized,
     closeToTray: view?.closeToTray ?? true,
+    autostart: view?.autostart ?? false,
     captureKey: shortcut && !shortcut.problem ? shortcut.accelerator : null,
   };
   const look = useEffectEvent((see: ReturnType<typeof createSight>, last: { sight: unknown }) => {
@@ -187,7 +201,7 @@ export function GuideHost({ ready, hasLibrary, browsing, settings, onBrowse, pra
     };
   }, [on]);
   // 换了要圈的，当场换过去，不等下一次界面变动。
-  const aim = `${minimized}:${cue?.ring ?? ""}:${cue?.swatch ?? ""}:${browsing}:${view?.closeToTray}:${shortcut?.accelerator}:${shortcut?.problem}`;
+  const aim = `${minimized}:${cue?.ring ?? ""}:${cue?.swatch ?? ""}:${browsing}:${view?.closeToTray}:${view?.autostart}:${shortcut?.accelerator}:${shortcut?.problem}`;
   useLayoutEffect(() => {
     // 触发一次观察：加减一个属性就够，量的事都在上面那一处。
     if (on) document.body.dataset.guide = aim;
@@ -222,7 +236,6 @@ export function GuideHost({ ready, hasLibrary, browsing, settings, onBrowse, pra
   if (!on && !left) return null;
   return createPortal(
     <div className="guide-over">
-      {cue?.ask && view && <StayCard settings={settings} view={view} onDone={() => tellStrip({ kind: "asked" })} />}
       {ring && <Pencil ring={ring} seed={seedOf(cue)} tag={cue?.tag && t(`tag.${cue.tag}`)} />}
       {settingsButton && <Pencil ring={boxOf(settingsButton)} seed={5} tag={t("tag.left")} />}
     </div>,

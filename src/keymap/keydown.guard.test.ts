@@ -35,6 +35,10 @@ const KEYDOWN_LISTENERS = new Map<string, string>([
   ],
   ["src/ui/dialogOrigin.ts", "对话框动画的组件内部键盘协议，捕获阶段"],
   ["src/ui/menu/cascade.ts", "菜单键盘导航的组件内部协议，捕获阶段"],
+  [
+    "src/guide/GuideHost.tsx",
+    "教程等画师按 P 时，认出按成了别的键或被输入法拦下，只告诉教程条、不处理按键；捕获阶段，只在那一幕存在",
+  ],
   ["src/App.fixtures.tsx", "测试夹具"],
 ]);
 
