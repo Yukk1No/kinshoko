@@ -72,6 +72,8 @@ fn a_blank_application_restores_the_explicit_default_name_and_shell_preferences(
     ApplicationSettingsBackup::export(&settings, &source, &package).unwrap();
     let mut target = TagCatalog::open(&dir.path().join("target")).unwrap();
     let mut target_settings = AppSettings::open(&dir.path().join("target-config")).unwrap();
+    target_settings.set_autostart(true).unwrap();
+    target_settings.set_close_to_tray(false).unwrap();
     let fingerprint = ApplicationSettingsBackup::inspect(&read(&package))
         .unwrap()
         .fingerprint;
@@ -99,6 +101,7 @@ fn a_blank_application_restores_the_explicit_default_name_and_shell_preferences(
         target_settings.autostart(),
         "starting with Windows belongs to this computer"
     );
+    assert!(!target_settings.close_to_tray());
     assert!(target_settings.show_approx_source());
 }
 

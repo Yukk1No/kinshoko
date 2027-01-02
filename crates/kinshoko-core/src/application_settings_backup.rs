@@ -494,6 +494,7 @@ mod tests {
         let root = dir.path();
         let mut settings = AppSettings::open(root).unwrap();
         let mut catalog = TagCatalog::open(root).unwrap();
+        settings.set_autostart(true).unwrap();
         settings.set_tagging_device(Some(Device::DirectMl)).unwrap();
         settings.set_show_approx_source(true).unwrap();
         let bytes = ApplicationSettingsBackup::export_bytes(&settings, &catalog).unwrap();

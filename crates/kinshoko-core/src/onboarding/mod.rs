@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use ts_rs::TS;
 
 mod store;
 pub use store::{GuideError, GuideLoad, GuideStore};
@@ -9,26 +10,23 @@ pub use store::{GuideError, GuideLoad, GuideStore};
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "lowercase")]
 pub enum GuideStep {
-    AddFirstLibrary,
-    BrowseOrFilterImages,
-    CreateSmartFolder,
-    TryColorOrVisualSearch,
-    PinReferenceImage,
+    Add,
+    Find,
+    Pin,
+    Shot,
+    Stay,
 }
 
 impl GuideStep {
-    pub const ALL: [Self; 5] = [
-        Self::AddFirstLibrary,
-        Self::BrowseOrFilterImages,
-        Self::CreateSmartFolder,
-        Self::TryColorOrVisualSearch,
-        Self::PinReferenceImage,
-    ];
+    pub const ALL: [Self; 5] = [Self::Add, Self::Find, Self::Pin, Self::Shot, Self::Stay];
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub enum StepStatus {
     Pending,
     Completed,
@@ -56,6 +54,8 @@ enum StoredStatus {
 pub struct GuideState {
     pub guide_version: u64,
     dismissed: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    first_run_offer: bool,
     steps: BTreeMap<StoredId, StoredStatus>,
     #[serde(flatten)]
     extra: BTreeMap<String, Value>,
@@ -66,6 +66,7 @@ impl Default for GuideState {
         Self {
             guide_version: 1,
             dismissed: false,
+            first_run_offer: false,
             steps: BTreeMap::new(),
             extra: BTreeMap::new(),
         }
@@ -98,17 +99,6 @@ impl GuideState {
         self
     }
 
-    pub fn with_existing_library(self) -> Self {
-        // Automatic migration must not replace a status written by a newer guide.
-        if matches!(
-            self.steps.get(&StoredId::Known(GuideStep::AddFirstLibrary)),
-            Some(StoredStatus::Unknown(_))
-        ) {
-            return self;
-        }
-        self.skip(GuideStep::AddFirstLibrary)
-    }
-
     pub fn dismiss(mut self) -> Self {
         self.dismissed = true;
         self
@@ -137,5 +127,47 @@ impl GuideState {
             .into_iter()
             .filter(|&step| self.status(step) == StepStatus::Completed)
             .count()
+    }
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum GuideAction {
+    Complete { step: GuideStep },
+    Skip { step: GuideStep },
+    Close,
+    Reopen,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct GuideItem {
+    pub step: GuideStep,
+    pub status: StepStatus,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GuideView {
+    pub should_open: bool,
+    pub dismissed: bool,
+    pub steps: Vec<GuideItem>,
+}
+
+impl GuideState {
+    fn view(&self, manually_opened: bool) -> GuideView {
+        GuideView {
+            should_open: (self.first_run_offer || manually_opened) && self.next_step().is_some(),
+            dismissed: self.is_dismissed(),
+            steps: GuideStep::ALL
+                .into_iter()
+                .map(|step| GuideItem {
+                    step,
+                    status: self.status(step),
+                })
+                .collect(),
+        }
     }
 }

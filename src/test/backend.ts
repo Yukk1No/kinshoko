@@ -47,6 +47,7 @@ function route(name: string, args: Args): { name: string; args: Args } {
 export function shellSettings(overrides: Partial<ShellSettingsView> = {}): ShellSettingsView {
   return {
     autostart: false,
+    closeToTray: true,
     shortcuts: [],
     showApproxSource: false,
     forceSrgb: false,

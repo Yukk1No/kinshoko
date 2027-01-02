@@ -22,6 +22,7 @@ const LEGACY_DIR_NAME: &str = "dev.kinshoko";
 
 /// 本进程的数据目录，以及首次启动迁移失败的原因（有的话本次运行用旧位置）。
 pub struct AppData {
+    pub first_run: bool,
     pub dirs: DataDirs,
     pub migration_problem: Option<String>,
     /// 安装目录的数据根：即使本次因迁移失败退回旧根，也能找到它旁边的迁移暂存目录。
@@ -35,6 +36,7 @@ impl AppData {
     #[cfg(test)]
     pub(crate) fn for_test(root: &Path) -> AppData {
         AppData {
+            first_run: false,
             dirs: DataDirs::resolve(Path::new("."), Some(root.to_path_buf())),
             migration_problem: None,
             install_data_root: root.to_path_buf(),
@@ -99,11 +101,13 @@ fn wait_for_startup(root: &Path, timeout: Duration) -> Result<std::fs::File, Str
 /// the legacy directories for this run (ADR-0009).
 pub fn prepare(dirs: DataDirs, migrate: bool) -> Result<AppData, String> {
     let install_data_root = dirs.root().to_path_buf();
-    std::fs::create_dir_all(dirs.root())
-        .and_then(|()| probe_writable(dirs.root()))
-        .map_err(|e| unwritable(dirs.root(), &e))?;
     let legacy_dirs = legacy_dirs();
+    let first_run =
+        kinshoko_core::data_dirs::create_install_root(dirs.root(), legacy_dirs.as_ref())
+            .map_err(|e| unwritable(dirs.root(), &e))?;
+    probe_writable(dirs.root()).map_err(|e| unwritable(dirs.root(), &e))?;
     let mut data = AppData {
+        first_run,
         dirs,
         migration_problem: None,
         install_data_root,
@@ -116,12 +120,14 @@ pub fn prepare(dirs: DataDirs, migrate: bool) -> Result<AppData, String> {
         return Ok(data);
     };
     match migrate_legacy(data.dirs.root(), &legacy) {
-        Ok(Migration::Migrated | Migration::NotNeeded) => {}
+        Ok(Migration::NotNeeded) => {}
+        Ok(Migration::Migrated) => data.first_run = false,
         Err(e) if e.legacy_intact => {
             eprintln!(
                 "把旧数据迁到 {} 失败，本次继续用旧位置：{e}",
                 data.dirs.root().display()
             );
+            data.first_run = false;
             data.dirs = DataDirs::legacy(&legacy);
             data.migration_problem = Some(e.to_string());
         }

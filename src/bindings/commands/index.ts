@@ -10,6 +10,7 @@ import { groups, type GroupsCommands } from "./groups";
 import { imports, type ImportsCommands } from "./imports";
 import { library, type LibraryCommands } from "./library";
 import { maintenance, type MaintenanceCommands } from "./maintenance";
+import { onboarding, type OnboardingCommands } from "./onboarding";
 import { organize, type OrganizeCommands } from "./organize";
 import { pins, type PinsCommands } from "./pins";
 import { settingsBackup, type SettingsBackupCommands } from "./settingsBackup";
@@ -33,6 +34,7 @@ export type CommandMap =
   ImportsCommands &
   LibraryCommands &
   MaintenanceCommands &
+  OnboardingCommands &
   OrganizeCommands &
   PinsCommands &
   SettingsBackupCommands &
@@ -44,4 +46,4 @@ export type CommandMap =
   UpdaterCommands &
   WorkspaceCommands;
 
-export const commands = { app, backup, capture, colors, desktop, diagnostics, fidelityGate, groups, imports, library, maintenance, organize, pins, settingsBackup, sharePackage, smartFolders, subscription, tagging, tags, updater, workspace };
+export const commands = { app, backup, capture, colors, desktop, diagnostics, fidelityGate, groups, imports, library, maintenance, onboarding, organize, pins, settingsBackup, sharePackage, smartFolders, subscription, tagging, tags, updater, workspace };

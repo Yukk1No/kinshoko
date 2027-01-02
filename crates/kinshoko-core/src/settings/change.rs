@@ -28,6 +28,7 @@ pub enum SettingChange {
     ForceSrgb { on: bool },
     PinEdgeContrast { on: bool },
     Autostart { on: bool },
+    CloseToTray { on: bool },
     TagDisplay { display: TagDisplay },
     ViewerBackground { background: ViewerBackground },
     InspectorWidth { width: u32 },
@@ -45,6 +46,7 @@ impl AppSettings {
             }
             SettingChange::ForceSrgb { on } => self.set_force_srgb(on),
             SettingChange::PinEdgeContrast { on } => self.set_pin_edge_contrast(on),
+            SettingChange::CloseToTray { on } => self.set_close_to_tray(on),
             SettingChange::Autostart { on } => self.set_autostart(on),
             SettingChange::TagDisplay { display } => self.set_tag_display(display),
             SettingChange::ViewerBackground { background } => {

@@ -312,6 +312,7 @@ export function backend(
     capture_history: () => [],
     shell_settings: () => ({
       autostart: true,
+      closeToTray: true,
       shortcuts: [],
       showApproxSource,
       keepSelectionOnSafeMode,

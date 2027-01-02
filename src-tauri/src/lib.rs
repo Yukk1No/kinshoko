@@ -1,7 +1,7 @@
 //! Tauri 应用壳。领域逻辑在 `kinshoko-core`，这里的命令只做转发。
 //!
-//! 进程常驻托盘（ADR-0004）：关闭主窗口只销毁它的 WebView，进程、托盘与全局快捷键
-//! 继续运行；从托盘重新打开时按配置重建主窗口。只有托盘菜单的“退出”结束进程。
+//! Main-window close stays resident by default (ADR 0004). Opting out routes
+//! the same event through tray Quit after backup (ADR 0028).
 
 #[macro_use]
 mod command_registry;
@@ -23,6 +23,7 @@ mod file_dialog;
 #[cfg(windows)]
 mod file_drop;
 mod library;
+mod onboarding;
 mod package;
 mod run_log;
 mod shell;
@@ -91,7 +92,13 @@ pub fn run() {
         .plugin(
             tauri::plugin::Builder::<_>::new("data-dirs")
                 .setup(move |app, _api| {
-                    app.manage(startup_or_exit(data_dirs::prepare(dirs, migrate)));
+                    let data = startup_or_exit(data_dirs::prepare(dirs, migrate));
+                    let guide = kinshoko_core::onboarding::GuideStore::for_launch(
+                        data.dirs.settings(),
+                        data.first_run,
+                    );
+                    app.manage(onboarding::Progress(std::sync::Mutex::new(guide)));
+                    app.manage(data);
                     Ok(())
                 })
                 .build(),

@@ -285,11 +285,20 @@ fn run_if_due(app: &AppHandle, exit: Option<&ExitRequest>) {
     }
 }
 
-/// 主窗口关闭（画师眼里的“退出”）：进程留在托盘，第一次时提示一声；今天还没备份就在后台备份。
+/// Read the preference on the close worker. The event loop must never wait for ShellState.
 pub fn on_main_window_closed(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
-        // 备份可能要几分钟，先提示。
+        let stay = app
+            .state::<crate::shell::ShellState>()
+            .0
+            .lock()
+            .map(|shell| shell.settings.close_to_tray())
+            .unwrap_or(true);
+        if !stay {
+            quit(&app);
+            return;
+        }
         crate::shell::show_tray_hint_once(&app);
         app.state::<BackupState>()
             .slot

@@ -144,6 +144,31 @@ const COPIED: &str = "copied";
 /// WebView2 在用户数据目录下建的子目录。
 const EBWEBVIEW: &str = "EBWebView";
 
+/// Only creating the root ourselves is positive first-run evidence. An empty
+/// pre-existing root, an interrupted migration or unknown legacy paths never qualify.
+pub fn create_install_root(root: &Path, legacy: Option<&LegacyDirs>) -> io::Result<bool> {
+    match fs::create_dir(root) {
+        Ok(()) => {}
+        Err(_) => {
+            fs::create_dir_all(root)?;
+            return Ok(false);
+        }
+    }
+    let Some(legacy) = legacy else {
+        return Ok(false);
+    };
+    let staging = migration_staging_dir(root);
+    Ok([&legacy.roaming, &legacy.local, &staging]
+        .into_iter()
+        .all(|path| {
+            path.is_absolute()
+                && path
+                    .parent()
+                    .is_some_and(|parent| fs::read_dir(parent).is_ok())
+                && fs::symlink_metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+        }))
+}
+
 /// Serialize startup before even probing the root. Keep the sibling lock until the
 /// single-instance receiver is ready, including when migration falls back to legacy.
 pub fn lock_startup(root: &Path, timeout: Duration) -> Result<fs::File, fs::TryLockError> {
@@ -487,5 +512,28 @@ mod tests {
         fs::create_dir(dir.path().join("data.lock")).unwrap();
         let error = lock_startup(&dir.path().join(DIR_NAME), Duration::ZERO).unwrap_err();
         assert!(matches!(error, fs::TryLockError::Error(_)));
+    }
+
+    #[test]
+    fn only_a_new_root_with_known_clean_legacy_locations_qualifies() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = |name: &str| temp.path().join(name);
+        let legacy = LegacyDirs {
+            roaming: path("roaming"),
+            local: path("local"),
+        };
+        let create = |name: &str| create_install_root(&path(name), Some(&legacy)).unwrap();
+        assert!(create("new"));
+        assert!(!create("new"));
+        assert!(!create_install_root(&path("unknown"), None).unwrap());
+        fs::create_dir(migration_staging_dir(&path("recover"))).unwrap();
+        assert!(!create("recover"));
+        fs::create_dir(&legacy.local).unwrap();
+        assert!(!create("upgrade"));
+        let inaccessible = LegacyDirs {
+            roaming: path("missing/legacy"),
+            local: path("absent"),
+        };
+        assert!(!create_install_root(&path("uncertain"), Some(&inaccessible)).unwrap());
     }
 }
