@@ -46,7 +46,7 @@ fn main() {
         tools: vec![
             item(
                 "capture",
-                Some(Icon::Viewfinder),
+                Some(Icon::Scan),
                 t("截图", "Screenshot"),
                 Some("F1"),
                 true,
@@ -97,15 +97,14 @@ fn main() {
             .find_map(|a| a.strip_prefix(k)?.strip_prefix('=')?.parse::<i32>().ok())
     };
     let (x, y) = (number("x").unwrap_or(900), number("y").unwrap_or(736));
-    let shown = tray_menu::popup(
-        &menu,
-        Rect {
-            left: x,
-            top: y,
-            right: x + 24,
-            bottom: y + 24,
-        },
-        std::time::Instant::now(),
-    );
-    println!("{shown:?}");
+    let icon = Rect {
+        left: x,
+        top: y,
+        right: x + 24,
+        bottom: y + 24,
+    };
+    for _ in 0..if has("twice") { 2 } else { 1 } {
+        let shown = tray_menu::popup(&menu, icon, std::time::Instant::now());
+        println!("{shown:?}");
+    }
 }

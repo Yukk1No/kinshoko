@@ -33,6 +33,18 @@ use paint::{Painter, View};
 const CLASS: PCWSTR = w!("KinshokoTrayMenu");
 const SHADOW_CLASS: PCWSTR = w!("KinshokoTrayMenuShadow");
 
+/// TEMP: where the opening time goes.
+pub(crate) fn mark(what: &str) {
+    thread_local!(static LAST: Flag<Option<Instant>> = const { Flag::new(None) });
+    if std::env::var_os("TRAY_TRACE").is_some() {
+        let now = Instant::now();
+        let ms = LAST
+            .replace(Some(now))
+            .map_or(0.0, |l| (now - l).as_secs_f32() * 1e3);
+        eprintln!("  {what} {ms:.1}");
+    }
+}
+
 const ENTER: f32 = 0.15;
 const LEAVE: f32 = 0.09;
 /// How far the panel travels from the taskbar's side as it appears.
@@ -186,8 +198,10 @@ impl<'a, A> Popup<'a, A> {
         let (screen, work) = (whole(info.rcMonitor), whole(info.rcWork));
         let edge = layout::edge(icon, screen, work);
         let scale = dpi as f32 / 96.0;
+        mark("begin");
         let painter = Painter::new(menu, palette::current(), edge != Edge::Top, scale)?;
         let shadow = painter.shadow()?;
+        mark("shadow");
         let at = layout::place(icon, work, edge, painter.panel.size, scale);
         let travel = TRAVEL * scale;
         let from = match edge {
@@ -224,6 +238,7 @@ impl<'a, A> Popup<'a, A> {
         };
         let back = create(SHADOW_CLASS, WS_EX_TRANSPARENT | WS_EX_NOACTIVATE, w!(""))?;
         let panel = create(CLASS, WINDOW_EX_STYLE(0), w!("Kinshoko"))?;
+        mark("windows");
         let cells = painter.layout.cells.len();
         *inbox.tree.borrow_mut() = Some(uia::Tree::new(menu, &painter.layout, at, scale, panel.0));
         // SAFETY: the box outlives the window: `panel` is dropped before `inbox`.
@@ -258,6 +273,7 @@ impl<'a, A> Popup<'a, A> {
         OPEN.store(self.panel.0.0 as isize, Ordering::Release);
         let _closed = Closed;
         self.draw()?;
+        mark("uia + draw");
         // The first frame is already readable; the entrance only settles it.
         let mut enter: f32 = if calm { 1.0 } else { 0.35 };
         self.present(enter)?;
@@ -276,6 +292,7 @@ impl<'a, A> Popup<'a, A> {
             let _ = BringWindowToTop(self.panel.0);
         }
         *first_frame = Some(since.elapsed());
+        mark("present");
         // SAFETY: as above.
         self.focused = unsafe {
             SetForegroundWindow(self.panel.0).as_bool() && GetForegroundWindow() == self.panel.0

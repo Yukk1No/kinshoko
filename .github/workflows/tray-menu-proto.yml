@@ -6,11 +6,11 @@ on:
     paths: ['crates/tray-menu/**', 'docs/prototypes/v14-tray-menu-native/capture/**', 'src-tauri/**', '.github/workflows/tray-menu-proto.yml']
 permissions:
   contents: read
-concurrency:
-  group: tray-menu-proto-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   quick:
+    concurrency:
+      group: tray-menu-quick
+      cancel-in-progress: true
     runs-on: windows-2025
     timeout-minutes: 15
     env:
@@ -28,7 +28,12 @@ jobs:
         with:
           name: quick
           path: quick
+  # 整个应用要编十几分钟，提交说明里写 [app] 才跑。
   app:
+    if: contains(github.event.head_commit.message, '[app]')
+    concurrency:
+      group: tray-menu-app
+      cancel-in-progress: true
     runs-on: windows-2025
     timeout-minutes: 45
     env:

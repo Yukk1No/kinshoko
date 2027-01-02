@@ -218,6 +218,19 @@ impl Fonts {
                 }
                 from = i + 1;
             }
+            // Every digit equally wide, so F1, F3 and F4 stand in a straight column.
+            let digits = self.factory.CreateTypography()?;
+            digits.AddFontFeature(DWRITE_FONT_FEATURE {
+                nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
+                parameter: 1,
+            })?;
+            layout.SetTypography(
+                &digits,
+                DWRITE_TEXT_RANGE {
+                    startPosition: 0,
+                    length: wide.len() as u32,
+                },
+            )?;
             let mut m = DWRITE_TEXT_METRICS::default();
             layout.GetMetrics(&mut m)?;
             Ok((layout, m.widthIncludingTrailingWhitespace))
@@ -256,6 +269,7 @@ impl Painter {
         scale: f32,
     ) -> Result<Painter> {
         let fonts = Fonts::load()?;
+        super::mark("fonts");
         let mut texts = Vec::new();
         let roles = [Role::Open, Role::Quit]
             .into_iter()
@@ -299,6 +313,7 @@ impl Painter {
                 },
             ));
         }
+        super::mark("texts");
         let layout = layout::arrange(menu, tools_last, |role| {
             texts
                 .iter()
@@ -333,6 +348,7 @@ impl Painter {
                 },
                 None,
             )?;
+            super::mark("d2d");
             let mut shapes = Vec::new();
             for (role, _) in &texts {
                 if let Some(icon) = role.item(menu).icon {
@@ -489,7 +505,7 @@ impl Painter {
                 let rect = self.rect(cell.area);
                 let quit = cell.role == Role::Quit;
                 let radius = if quit {
-                    layout::ROW_RADIUS - 2.0
+                    layout::ROW_RADIUS - layout::QUIT_INSET / 2.0
                 } else {
                     layout::ROW_RADIUS
                 };

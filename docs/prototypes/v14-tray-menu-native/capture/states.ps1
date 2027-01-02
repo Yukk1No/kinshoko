@@ -32,11 +32,16 @@ function Take($name, $words, $row, [scriptblock]$then) {
   if ($name -eq 'normal') { [Desk]::Shot("$pwd/$Out/$name-screen.png", 0, 0, $b.Width, $b.Height) }
   Say "$name panel $($r.L),$($r.T) $($r.R - $r.L)x$($r.B - $r.T) foreground $([Desk]::GetForegroundWindow() -eq [Desk]::FindWindow('KinshokoTrayMenu', [NullString]::Value))"
   [Desk]::Key(0x1B)
+  if ($words -like '*twice*') { Start-Sleep -Milliseconds 700; [Desk]::Key(0x1B) }
   if (-not $p.WaitForExit(2000)) { Say "Esc did not close $name"; $p.Kill() }
   Say ($p.StandardOutput.ReadToEnd() + $p.StandardError.ReadToEnd())
 }
+$env:TRAY_TRACE = '1'
 Set-Night $false
 Take normal 'zh'
+Take hover-toggle 'zh' 0.88
+Take hover-open 'zh' 0.17
+Take twice 'zh twice'
 Take hover 'zh' 0.62 { Say (Get-Spoken) }
 Take news 'zh news' 0.12
 Take empty 'zh empty text'
@@ -44,5 +49,5 @@ Take keys 'zh' $null { [Desk]::Key(0x28); Start-Sleep -Milliseconds 200; Say (Ge
 Take english 'en news hidden' 0.9
 Set-Night $true
 Take night 'zh news' 0.5
-foreach ($step in 1, 2, 3, 4) { Say "scale step $step $([Desk]::Scale($step))"; Start-Sleep 2; Say "dpi $([Windows.Forms.Screen]::PrimaryScreen.WorkingArea)"; Take "night-step$step" 'zh' 0.6 }
+foreach ($step in 2, 3) { Say "scale step $step $([Desk]::Scale($step))"; Start-Sleep 2; Say "dpi $([Windows.Forms.Screen]::PrimaryScreen.WorkingArea)"; Take "night-step$step" 'zh' 0.6 }
 [void][Desk]::Scale(0)

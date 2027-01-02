@@ -18,8 +18,9 @@ pub const KEYS_RIGHT: f32 = 14.0;
 /// Least room between a label and its shortcut, so the two columns never read as one line of text.
 const KEYS_GAP: f32 = 28.0;
 pub const COUNT_GAP: f32 = 8.0;
-pub const QUIT_PAD: f32 = 12.0;
-pub const QUIT_INSET: f32 = 6.0;
+/// The quit label ends on the same line as the shortcuts below it: `QUIT_PAD + QUIT_INSET == KEYS_RIGHT`.
+pub const QUIT_PAD: f32 = 10.0;
+pub const QUIT_INSET: f32 = 4.0;
 const MIN_WIDTH: f32 = 264.0;
 const MAX_WIDTH: f32 = 380.0;
 /// Windows 11 flyouts float this far from the taskbar and the screen edge.

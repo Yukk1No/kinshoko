@@ -27,8 +27,8 @@ pub struct Rect {
 pub enum Icon {
     /// The app's keyhole bookmark.
     Mark,
-    /// Viewfinder, the same as the screenshots entry of the main window.
-    Viewfinder,
+    /// Take a screenshot, the same as the button in the main window.
+    Scan,
     Pin,
     /// Pins slide to the screen edge, and back.
     Tuck,

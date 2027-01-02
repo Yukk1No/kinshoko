@@ -1,6 +1,6 @@
 //! Line icons on a 24 grid (the bookmark on 32), as absolute M / L / C / Z paths. Shapes come from the app itself:
-//! Kubai Icons 0.31.1 (pin, panel-right-close, panel-right-open, inbox tray of `src/shell/RailIcons.tsx`), the rail's
-//! viewfinder, and the logo kit's keyhole bookmark. Each part may move a little while its row is pointed at.
+//! Kubai Icons 0.31.1 (scan, pin, panel-right-close, panel-right-open), the rail's inbox tray
+//! (`src/shell/RailIcons.tsx`), and the logo kit's keyhole bookmark. Each part may move a little while its row is pointed at.
 
 use crate::Icon;
 
@@ -66,29 +66,19 @@ pub fn parts(icon: Icon) -> (f32, &'static [Part]) {
                 )]
             },
         ),
-        Icon::Viewfinder => (
+        Icon::Scan => (
             24.0,
             const {
                 &[
-                    line("M2 6.5L2 4C2 2.895 2.895 2 4 2L6.5 2", Hold(1.4, 1.4)),
+                    line("M3 9L3 7C3 4.791 4.791 3 7 3L9 3", Hold(1.0, 1.0)),
+                    line("M15 3L17 3C19.209 3 21 4.791 21 7L21 9", Hold(-1.0, 1.0)),
                     line(
-                        "M17.5 2L20 2C21.105 2 22 2.895 22 4L22 6.5",
-                        Hold(-1.4, 1.4),
+                        "M21 15L21 17C21 19.209 19.209 21 17 21L15 21",
+                        Hold(-1.0, -1.0),
                     ),
+                    line("M9 21L7 21C4.791 21 3 19.209 3 17L3 15", Hold(1.0, -1.0)),
                     line(
-                        "M22 17.5L22 20C22 21.105 21.105 22 20 22L17.5 22",
-                        Hold(-1.4, -1.4),
-                    ),
-                    line(
-                        "M6.5 22L4 22C2.895 22 2 21.105 2 20L2 17.5",
-                        Hold(1.4, -1.4),
-                    ),
-                    line(
-                        "M8.15 15.85L11.45 12.55L13.65 14.75L15.3 13.1L16.95 14.75",
-                        Still,
-                    ),
-                    solid(
-                        "M13.43 9.25C13.43 8.521 14.021 7.93 14.75 7.93C15.479 7.93 16.07 8.521 16.07 9.25C16.07 9.979 15.479 10.57 14.75 10.57C14.021 10.57 13.43 9.979 13.43 9.25Z",
+                        "M8 8.8C8 8.057 8 7.586 8.293 7.293C8.586 7 9.057 7 9.8 7L14.2 7C14.943 7 15.414 7 15.707 7.293C16 7.586 16 8.057 16 8.8L16 15.2C16 15.943 16 16.414 15.707 16.707C15.414 17 14.943 17 14.2 17L9.8 17C9.057 17 8.586 17 8.293 16.707C8 16.414 8 15.943 8 15.2Z",
                         Still,
                     ),
                 ]
@@ -177,7 +167,7 @@ pub fn segments(path: &str) -> Vec<Seg> {
 fn every_icon_parses_and_rests_where_it_was_drawn() {
     for icon in [
         Icon::Mark,
-        Icon::Viewfinder,
+        Icon::Scan,
         Icon::Pin,
         Icon::Tuck,
         Icon::Untuck,

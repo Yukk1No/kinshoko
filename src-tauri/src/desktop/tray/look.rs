@@ -39,7 +39,7 @@ fn arrange(rows: &[Row], hidden: bool, counts: &Counts) -> Option<Menu<Action>> 
         let (icon, count) = match action {
             Action::Open => (Some(Icon::Mark), None),
             Action::News => (Some(Icon::Inbox), count(counts.news, true)),
-            Action::Capture => (Some(Icon::Viewfinder), None),
+            Action::Capture => (Some(Icon::Scan), None),
             Action::Clipboard => (Some(Icon::Pin), None),
             Action::Toggle => (
                 Some(if hidden { Icon::Untuck } else { Icon::Tuck }),
