@@ -66,6 +66,7 @@ export function GuideStrip() {
             const now = engine.state();
             if (now) tellWindow({ kind: "cue", cue: cueOf(now) });
           } else if (message.kind === "sight") engine.setSight(message.sight);
+          else if (message.kind === "samplesFailed") engine.samples(false);
           else engine.say({ id: message.kind, kind: "oops", ...(message.kind === "wrongKey" && { key: message.key }) });
         },
         () => tellWindow({ kind: "hello" }),

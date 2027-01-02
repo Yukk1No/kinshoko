@@ -1,7 +1,6 @@
 // 主窗口此刻什么样、要圈的东西在哪：只在教程开着时，从界面上现读。
 // 页面各处不用知道有教程；这里认的类名由 sight.guard.test.ts 盯着，改名时会报出来。
 import { i18n } from "../i18n/instance";
-import { overlayOpen } from "../keymap/overlay";
 import type { GuideSight, GuideTarget } from "./flow";
 
 const shown = (element: Element | null | undefined): element is HTMLElement => {
@@ -11,9 +10,14 @@ const shown = (element: Element | null | undefined): element is HTMLElement => {
 };
 const first = (selector: string) => Array.from(document.querySelectorAll(selector)).find(shown) ?? null;
 const named = (selector: string, text: string) =>
-  Array.from(document.querySelectorAll(selector)).find((one) => shown(one) && one.textContent?.trim() === text) as
-    | HTMLElement
-    | undefined;
+  Array.from(document.querySelectorAll<HTMLElement>(selector)).find(
+    (one) => shown(one) && one.textContent?.trim() === text,
+  );
+/** 菜单行后面可能还写着快捷键，只认开头的名字。 */
+const menuItem = (text: string) =>
+  Array.from(document.querySelectorAll<HTMLElement>("[role=menuitem]")).find(
+    (one) => shown(one) && one.textContent?.trim().startsWith(text),
+  ) ?? null;
 
 const firstCard = () => {
   const top = first(".wall")?.getBoundingClientRect().top ?? 0;
@@ -39,7 +43,7 @@ export function locate(target: GuideTarget, swatch?: string): HTMLElement | null
     case "importEmpty":
       return named("button", i18n.t("workspace:empty.importFiles")) ?? first(".k-import");
     case "importFiles":
-      return named("[role=menuitem]", i18n.t("shell:import.files")) ?? null;
+      return menuItem(i18n.t("shell:import.files"));
     case "importStart":
       return named("button", i18n.t("importing:plan.start")) ?? null;
     case "palette":
@@ -51,7 +55,7 @@ export function locate(target: GuideTarget, swatch?: string): HTMLElement | null
     case "picture":
       return firstCard();
     case "pinWhole":
-      return named("[role=menuitem]", i18n.t("common:image.pinWhole")) ?? null;
+      return menuItem(i18n.t("common:image.pinWhole"));
     case "close":
       return first(".k-win-btn.is-close");
     case "back":
@@ -85,7 +89,7 @@ export function createSight() {
     const empty = !!named("button", i18n.t("workspace:empty.importFiles"));
     const page = first(".startup-splash")
       ? "loading"
-      : !importMenu && !pictureMenu && !first(".ruler-panel") && overlayOpen()
+      : first(".k-dialog")
         ? "dialog"
         : away
           ? "away"

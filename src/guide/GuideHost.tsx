@@ -9,7 +9,6 @@ import type { GuideStep } from "../bindings/GuideStep";
 import { errorText } from "../ipc";
 import { useBackendMirror } from "../ipc/useBackendMirror";
 import { isImeComposing } from "../keymap/KeymapRegistry";
-import { overlayOpen } from "../keymap/overlay";
 import { useSaveDestination } from "../library/SaveDestination";
 import type { ShellSettings } from "../shell/useShellSettings";
 import { logFailure } from "../runLog";
@@ -102,7 +101,7 @@ export function GuideHost({ ready, hasLibrary, browsing, settings, onBrowse, pra
 
   const back = useEffectEvent(() => {
     // 先收最上面的对话框，和画师按 Esc 一样；没有对话框时从大图或别的页回到图片墙。
-    if (overlayOpen())
+    if (document.querySelector(".k-dialog"))
       (document.activeElement ?? document.body).dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }),
       );
@@ -114,7 +113,10 @@ export function GuideHost({ ready, hasLibrary, browsing, settings, onBrowse, pra
   const samples = useEffectEvent(() => {
     const library = providers[0]?.registration.library.id;
     if (library)
-      void importSamples(library).catch((error) => toast.error(t("samplesFailed", { error: errorText(error) })));
+      void importSamples(library).catch((error) => {
+        toast.error(t("samplesFailed", { error: errorText(error) }));
+        tellStrip({ kind: "samplesFailed" });
+      });
   });
   const set = useEffectEvent((change: GuideSetting) => {
     void confirmGuideSetting(settings, change, "stay").then((saved) => {

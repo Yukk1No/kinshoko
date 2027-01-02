@@ -25,7 +25,9 @@ export type ToStrip =
   | { kind: "sight"; sight: GuideSight }
   /** 该按 P 时按了别的键，或者被输入法拦下。 */
   | { kind: "wrongKey"; key: string }
-  | { kind: "ime" };
+  | { kind: "ime" }
+  /** 示例图没放进去：之后自己导入的不算示例。 */
+  | { kind: "samplesFailed" };
 
 export type ToWindow =
   | { kind: "cue"; cue: GuideCue }
