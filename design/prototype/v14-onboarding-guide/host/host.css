@@ -26,9 +26,13 @@
 * {
   box-sizing: border-box;
 }
+/* clip 而不是 hidden：钉图拖出屏幕一半时，桌面不会被带着滑走。 */
+html,
+body {
+  overflow: clip;
+}
 body {
   margin: 0;
-  overflow: hidden;
   user-select: none;
 }
 button,
@@ -49,7 +53,7 @@ button {
 .d-desktop {
   position: fixed;
   inset: 0;
-  overflow: hidden;
+  overflow: clip;
 }
 .d-wall {
   position: absolute;

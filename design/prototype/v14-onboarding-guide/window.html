@@ -5,8 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Kinshoko</title>
     <style>
-      /* 藏在右边的详情栏不能把整页带着滚过去。 */
-      html {
+      /* 藏在右边的详情栏不能把整页带着滚过去。两层都要裁：只裁 html，body 会自己变成能滚的一层。 */
+      html,
+      html body {
         overflow: clip;
       }
     </style>
