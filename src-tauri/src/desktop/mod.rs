@@ -389,9 +389,11 @@ async fn edge_hide(app: AppHandle) {
 /// 耗时的工作（截图、读剪贴板）放到别的线程。
 pub fn on_shortcut(app: &AppHandle, action: ShortcutAction) {
     // 快捷键会改变菜单显示的状态，先关掉已打开的菜单。
-    tray_menu::dismiss();
+    if !matches!(action, ShortcutAction::Capture) {
+        tray_menu::dismiss();
+    }
     match action {
-        ShortcutAction::Capture => capture::start(app),
+        ShortcutAction::Capture => tray::capture_after_close(app),
         ShortcutAction::PinClipboard => {
             pins::pin_clipboard_in_background(app, ClipboardSource::Pointer)
         }

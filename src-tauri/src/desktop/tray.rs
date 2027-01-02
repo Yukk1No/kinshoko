@@ -62,13 +62,29 @@ fn show(app: &AppHandle, session: &popup::Session, icon: tray_menu::Rect) {
     );
     let selected = tray_menu::popup(&menu, icon, session);
     if let Some(action) = selected {
-        let handle = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            if !state(&handle).tray_popup.stopped() {
-                dispatch(&handle, action);
-            }
-        });
+        enqueue(app, action);
     }
+}
+
+/// 菜单还在淡出时按截图快捷键，也要等菜单和阴影消失。
+pub(super) fn capture_after_close(app: &AppHandle) {
+    let handle = app.clone();
+    state(app).tray_popup.after_close(
+        |_owner| {
+            #[cfg(windows)]
+            win32::cancel_tray_popup(_owner);
+        },
+        move || enqueue(&handle, Action::Capture),
+    );
+}
+
+fn enqueue(app: &AppHandle, action: Action) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if !state(&handle).tray_popup.stopped() {
+            dispatch(&handle, action);
+        }
+    });
 }
 
 fn dispatch(app: &AppHandle, action: Action) {
