@@ -1,71 +1,54 @@
-name: Guide first-close integration probe
+name: Verify guide evidence
 on:
   push:
     branches: [spike/v14-guide-window]
-    paths: [validation.rs, style.rs, .github/workflows/guide-validation.yml]
+    paths: [.github/workflows/guide-validation.yml]
 permissions:
+  actions: read
   contents: read
 jobs:
-  validate:
-    runs-on: windows-2025
-    timeout-minutes: 40
-    env:
-      TAURI_CONFIG: '{"identifier":"dev.kinshoko.guideclosetest"}'
-      CARGO_PROFILE_DEV_DEBUG: '0'
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          path: subject
-          ref: 8992c6ea5e0a1758b7116b2a64ddeb08501425c2
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: subject
-          save-if: false
-      - working-directory: subject
-        timeout-minutes: 35
+      - name: Fetch the disposable Windows desktop evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: timeout 90 gh run download 53246287937 --repo Yukk1No/kinshoko --name debug-guide-close --dir evidence
+      - name: Check original PNGs and every GIF frame
         run: |
-          $env:KINSHOKO_DATA_DIR = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
-          npm ci
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          npm run vite:build
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $src='src-tauri/src'
-          $cap='src-tauri/capabilities/guide.json'
-          Set-Content $cap ((Get-Content -Raw $cap).Replace('"core:event:allow-unlisten"', '"core:event:allow-unlisten","core:event:allow-emit"'))
-          $win="$src/desktop/win32/mod.rs"
-          $function='pub fn tray_notification(tray: isize, title: &str, text: &str) -> bool {'
-          $counter=' { use std::io::Write; let path = std::path::PathBuf::from(std::env::var_os("KINSHOKO_DATA_DIR").unwrap()); std::fs::OpenOptions::new().create(true).append(true).open(path.join("native-tray-attempts")).unwrap().write_all(b"x").unwrap(); }'
-          if (!(Get-Content -Raw $win).Contains($function)) { throw 'notification entry changed' }
-          Set-Content $win ((Get-Content -Raw $win).Replace($function, $function+$counter))
-          Add-Content "$src/desktop/win32/mod.rs" (Get-Content -Raw ../style.rs)
-          Add-Content "$src/desktop/capture/mod.rs" (Get-Content -Raw ../validation.rs)
-          Add-Content "$src/desktop/mod.rs" 'pub(crate) use capture::validate_guide;'
-          $entry=(Get-Content -Raw "$src/lib.rs").Replace('shell::yield_shortcuts_to_games(handle);','shell::yield_shortcuts_to_games(handle); desktop::validate_guide(handle.clone());')
-          Set-Content "$src/lib.rs" $entry
-          cargo build --locked -p kinshoko --features tauri/custom-protocol
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          mkdir evidence
-          $env:PROBE_OUTPUT = (Resolve-Path evidence).Path
-          foreach ($mode in @("choices","declined","dismissed","destroyed","early","guided")) {
-            $env:PROBE_CASE = $mode
-            $env:KINSHOKO_DATA_DIR = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
-            $p=Start-Process target/debug/kinshoko.exe -NoNewWindow -PassThru
-            if (!$p.WaitForExit(150000)) { $p.Kill(); throw "$mode timed out" }
-            if ($p.ExitCode -ne 0) { throw "$mode exited $($p.ExitCode)" }
-            $settings = Get-Content -Raw (Join-Path $env:KINSHOKO_DATA_DIR settings.json) | ConvertFrom-Json
-            $marker=Join-Path $env:KINSHOKO_DATA_DIR native-tray-attempts
-            $calls = if (Test-Path $marker) { (Get-Item $marker).Length } else { 0 }
-            Write-Host "PROBE $mode exit 0, closeToTray=$($settings.closeToTray), trayHintShown=$($settings.trayHintShown), Win32 notification calls=$calls"
-            $expected = if ($mode -in @("dismissed","destroyed","early")) { 1 } else { 0 }
-            if ($calls -ne $expected) { throw "$mode expected $expected calls, got $calls" }
-            if ($settings.closeToTray -ne ($mode -ne "declined")) { throw "residency mismatch" }
-            if ($settings.trayHintShown -ne ($mode -ne "declined")) { throw "hint persistence mismatch" }
-            if ($settings.autostart) { throw "unexpected autostart" }
-          }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: debug-guide-close
-          path: subject/evidence
-          retention-days: 14
+          python3 -c "from PIL import Image" || timeout 60 python3 -m pip install --user pillow
+          timeout 85 python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          root = Path("evidence")
+          files = sorted(root.glob("*.png"))
+          assert len(files) == 15
+          pixels = {}
+          x, y = 175, 596
+          for path in files:
+              with Image.open(path) as image:
+                  image.load()
+                  assert image.format == "PNG"
+                  width, height = image.size
+                  value = image.getpixel((x, y))[:3]
+                  print(path.name, image.size, value)
+                  pixels[path.stem] = value
+          magenta, cyan = (255, 0, 255), (0, 255, 255)
+          assert pixels["04-marker"] == pixels["06-restored"] == magenta
+          assert pixels["05-capture"] != magenta
+          assert pixels["06b-notified"] == cyan
+          assert pixels["03-moved"] == pixels["07-main-closed"] != pixels["01-before"]
+          assert pixels["09-dismissed"] == pixels["01-before"]
+          with Image.open(root / "guide.gif") as video:
+              assert video.format == "GIF" and video.n_frames == 46
+              marker = notified = 0
+              for i in range(video.n_frames):
+                  video.seek(i)
+                  frame = video.convert("RGB")
+                  r, g, b = frame.getpixel((x*frame.width//width, y*frame.height//height))
+                  marker += (r > 200 and b > 200 and g < 50)
+                  notified += (r < 50 and g > 200 and b > 200)
+              print("GIF", video.size, "decoded", video.n_frames, "magenta", marker, "cyan", notified)
+              assert marker and notified
+          PY
