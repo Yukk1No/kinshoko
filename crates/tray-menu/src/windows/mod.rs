@@ -876,6 +876,12 @@ fn rendering_failure_only_uses_the_rescue_menu_on_error() {
 
 #[test]
 fn posted_indices_must_belong_to_the_menu() {
+    for cells in [5, 6] {
+        for msg in [WM_SELECT, WM_INVOKE] {
+            assert!(automation(msg, cells - 1, cells).is_some());
+            assert!(automation(msg, cells, cells).is_none());
+        }
+    }
     assert!(matches!(
         automation(WM_SELECT, 1, 2),
         Some(Happened::Select(1))

@@ -426,3 +426,62 @@ fn a_client_holding_both_providers_cannot_use_a_closed_menu() {
         );
     }
 }
+
+#[test]
+fn screen_reader_and_arrow_keys_follow_the_visible_rows() {
+    use crate::layout::{self, Edge, Step, Widths};
+    // SAFETY: the test thread owns the STA until the providers are released.
+    unsafe {
+        super::CoInitializeEx(None, super::COINIT_APARTMENTTHREADED)
+            .ok()
+            .unwrap()
+    };
+    let _apartment = super::Apartment;
+    for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+        for news in [false, true] {
+            let menu = layout::tests::menu(news);
+            let layout = layout::arrange(&menu, edge != Edge::Top, |_| Widths::default());
+            let tree = Tree::new(&menu, &layout, (-600, 40), 1.5, HWND::default());
+            let root: IRawElementProviderFragmentRoot = tree.root.to_interface();
+            let fragment: IRawElementProviderFragment = tree.root.to_interface();
+            let name = |row: &IRawElementProviderFragment| {
+                let simple: IRawElementProviderSimple = row.cast().unwrap();
+                // SAFETY: this provider is owned by the live tree.
+                unsafe {
+                    simple
+                        .GetPropertyValue(UIA_NamePropertyId)
+                        .unwrap()
+                        .to_string()
+                }
+            };
+            // SAFETY: calls stay within this tree, with no posts to the dummy HWND.
+            unsafe {
+                let mut row = fragment.Navigate(NavigateDirection_FirstChild).unwrap();
+                let mut cursor = None;
+                for (i, cell) in layout.cells.iter().enumerate() {
+                    let expected = match cell.role.item(&menu).action {
+                        "news" => "news 12",
+                        label => label,
+                    };
+                    assert_eq!(name(&row), expected);
+                    let rect = row.BoundingRectangle().unwrap();
+                    let hit = root
+                        .ElementProviderFromPoint(rect.left + rect.width - 1., rect.top + 1.)
+                        .unwrap();
+                    assert_eq!(name(&hit), expected);
+                    assert_eq!(layout.step(cursor, Step::Next), i);
+                    cursor = Some(i);
+                    if i + 1 < layout.cells.len() {
+                        row = row.Navigate(NavigateDirection_NextSibling).unwrap();
+                    }
+                }
+                assert_eq!(layout.step(cursor, Step::Next), 0);
+                assert!(row.Navigate(NavigateDirection_NextSibling).is_err());
+                assert_eq!(
+                    name(&row),
+                    name(&fragment.Navigate(NavigateDirection_LastChild).unwrap())
+                );
+            }
+        }
+    }
+}

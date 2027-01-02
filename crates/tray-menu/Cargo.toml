@@ -34,3 +34,7 @@ windows = { version = "0.62", features = [
 # 工作区禁止 unsafe；只有 `src/windows/` 放开。
 [lints.rust]
 unsafe_code = "deny"
+
+# Read UI Automation names back from VARIANTs in the navigation test.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_System_Com_StructuredStorage"] }

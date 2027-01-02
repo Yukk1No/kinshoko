@@ -247,7 +247,7 @@ pub fn place(icon: Rect, work: Rect, edge: Edge, (w, h): (i32, i32), scale: f32)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::Count;
 
@@ -261,7 +261,7 @@ mod tests {
             enabled: true,
         }
     }
-    fn menu(news: bool) -> Menu<&'static str> {
+    pub(crate) fn menu(news: bool) -> Menu<&'static str> {
         Menu {
             open: item("open"),
             quit: item("quit"),
@@ -339,6 +339,7 @@ mod tests {
             (true, false, 229.0),
             (false, false, 229.0),
             (true, true, 269.0),
+            (false, true, 269.0),
         ] {
             let l = arrange(&menu(news), tools_last, |_| Widths::default());
             assert_eq!(l.height, height);
