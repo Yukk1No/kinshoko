@@ -256,7 +256,7 @@ try {
       "导入完成",
       () =>
         exec(
-          "return [...document.querySelectorAll('.k-toast')].some(t=>t.querySelector('.k-toast-title')?.textContent==='导入完成'&&t.querySelector('.k-toast-stats')?.textContent.includes('新增 '+arguments[0]));",
+          "return [...document.querySelectorAll('.k-toast')].some(t=>t.querySelector('.k-toast-title')?.textContent==='导入完成'&&t.querySelector('.k-notice-stats')?.textContent.includes('新增 '+arguments[0]));",
           [FIXTURES.length],
         ),
       180000,
