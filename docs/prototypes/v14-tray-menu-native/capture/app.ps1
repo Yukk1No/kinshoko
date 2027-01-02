@@ -129,13 +129,15 @@ try {
   # An ordinary right click on the desktop before that must not pass for the one that opens the menu.
   [void][Desk]::SetCursorPos(600, 500)
   [Desk]::Click($true); Start-Sleep -Milliseconds 600; [Desk]::Key(0x1B); Start-Sleep -Milliseconds 300
-  [Desk]::Chord(0x5B, 0x42); Start-Sleep -Milliseconds 500
-  foreach ($try in 1..5) {
-    [Desk]::Key(0x5D); Start-Sleep -Milliseconds 600
+  # Every try starts over from Win+B: an Esc in between can take the focus out of the notification area.
+  foreach ($right in 1, 0, 2, 1, 3, 1, 2) {
+    [Desk]::Chord(0x5B, 0x42); Start-Sleep -Milliseconds 600
+    for ($n = 0; $n -lt $right; $n++) { [Desk]::Key(0x27); Start-Sleep -Milliseconds 200 }
+    [Desk]::Key(0x5D); Start-Sleep -Milliseconds 800
     if (Get-Panel) { break }
-    [Desk]::Key(0x1B); Start-Sleep -Milliseconds 200; [Desk]::Key(0x27); Start-Sleep -Milliseconds 200
+    [Desk]::Key(0x1B); Start-Sleep -Milliseconds 300
   }
-  if (Get-Panel) { Say "keyboard only, try $try, pointer $([Windows.Forms.Cursor]::Position)"; Say (Get-Spoken); Shoot 'keyboard-only' (Get-Panel); Close-Menu } else { Say 'keyboard only: not opened' }
+  if (Get-Panel) { Say "keyboard only, $right to the right, pointer $([Windows.Forms.Cursor]::Position)"; Say (Get-Spoken); Shoot 'keyboard-only' (Get-Panel); Close-Menu } else { Say 'keyboard only: not opened'; [Desk]::Shot("$Out/keyboard-failed.png", 0, 0, 1920, 1080) }
   # Scales
   foreach ($step in 1, 2, 3) {
     if (-not [Desk]::Scale($step)) { Say "scale step $step refused"; continue }
