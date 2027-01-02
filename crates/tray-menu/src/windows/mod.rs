@@ -235,14 +235,7 @@ impl<'a, A> Popup<'a, A> {
         *inbox.tree.borrow_mut() = Some(uia::Tree::new(menu, &painter.layout, at, scale, panel.0));
         // SAFETY: the box outlives the window: `panel` is dropped before `inbox`.
         unsafe { SetWindowLongPtrW(panel.0, GWLP_USERDATA, &raw const *inbox as isize) };
-        // Opened from the keyboard (Win+B, then the menu key): the pointer is elsewhere, so start on a row.
-        let mut pointer = POINT::default();
-        // SAFETY: plain out-pointer.
-        let keyboard = unsafe { GetCursorPos(&mut pointer) }.is_ok() && {
-            let slack = icon.bottom - icon.top;
-            !(icon.left - slack..icon.right + slack).contains(&pointer.x)
-                || !(icon.top - slack..icon.bottom + slack).contains(&pointer.y)
-        };
+        let keyboard = by_keyboard(icon);
         Ok(Popup {
             menu,
             painter,
@@ -409,7 +402,7 @@ impl<'a, A> Popup<'a, A> {
             Happened::Invoke(i) => return self.pick(Some(i)),
             Happened::Lost => {
                 // SAFETY: no pointers.
-                self.again |= unsafe { GetAsyncKeyState(VK_RBUTTON.0.into()) } != 0;
+                self.again |= unsafe { GetAsyncKeyState(menu_button().0.into()) } != 0;
                 return Next::Leave;
             }
             Happened::Dismiss => return Next::Leave,
@@ -594,8 +587,9 @@ impl<'a, A> Popup<'a, A> {
     fn clicked_elsewhere(&mut self) -> bool {
         // SAFETY: plain calls; `at` is a local. The low bit says "pressed since the last look".
         let (held, clicked, right, escape, at) = unsafe {
-            let buttons =
-                [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].map(|k| GetAsyncKeyState(k.0.into()));
+            let keys = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON];
+            let buttons = keys.map(|k| GetAsyncKeyState(k.0.into()));
+            let menu = menu_button();
             let escape = GetAsyncKeyState(VK_ESCAPE.0.into()) != 0;
             let mut at = POINT::default();
             let known = GetCursorPos(&mut at).is_ok();
@@ -603,7 +597,7 @@ impl<'a, A> Popup<'a, A> {
             (
                 held,
                 buttons.iter().any(|s| *s != 0),
-                buttons[1] != 0,
+                keys.iter().zip(buttons).any(|(k, s)| *k == menu && s != 0),
                 escape,
                 known.then_some(at),
             )
@@ -622,6 +616,34 @@ impl<'a, A> Popup<'a, A> {
         self.again |= right && outside;
         (clicked && outside) || (escape && !self.focused)
     }
+}
+
+/// The button that opens menus, also for a left-handed mouse: `GetAsyncKeyState` knows only the physical ones.
+fn menu_button() -> VIRTUAL_KEY {
+    // SAFETY: no pointers.
+    if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 {
+        VK_LBUTTON
+    } else {
+        VK_RBUTTON
+    }
+}
+
+/// Opened with Win+B and the menu key or Shift F10, so start on a row. The notification area may move the pointer onto
+/// the icon first, so its place alone does not tell.
+fn by_keyboard(icon: Rect) -> bool {
+    let mut at = POINT::default();
+    let slack = icon.bottom - icon.top;
+    // SAFETY: `at` is a local, the rest are plain calls. Any bit means "held, or pressed since the last look".
+    let (known, used) = unsafe {
+        (
+            GetCursorPos(&mut at).is_ok(),
+            [menu_button(), VK_APPS, VK_F10].map(|k| GetAsyncKeyState(k.0.into()) != 0),
+        )
+    };
+    let away = known
+        && (!(icon.left - slack..icon.right + slack).contains(&at.x)
+            || !(icon.top - slack..icon.bottom + slack).contains(&at.y));
+    away || (!used[0] && (used[1] || used[2]))
 }
 
 enum Next {

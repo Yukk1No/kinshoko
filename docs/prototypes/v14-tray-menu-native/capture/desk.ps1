@@ -53,6 +53,7 @@ public static class Desk {
   public static void ThemeChanged() { IntPtr r; SendMessageTimeout(new IntPtr(0xffff), 0x1A, IntPtr.Zero, "ImmersiveColorSet", 2, 2000, out r); }
   [StructLayout(LayoutKind.Sequential)] struct CursorInfo { public int Size, Flags; public IntPtr Cursor; public int X, Y; }
   [StructLayout(LayoutKind.Sequential)] struct IconInfo { public bool Icon; public int HotX, HotY; public IntPtr Mask, Color; }
+  [DllImport("user32.dll")] static extern IntPtr LoadCursor(IntPtr m, IntPtr name);
   [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CursorInfo c);
   [DllImport("user32.dll")] static extern bool GetIconInfo(IntPtr c, out IconInfo i);
   [DllImport("user32.dll")] static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr icon, int w, int h, uint step, IntPtr brush, uint flags);
@@ -71,7 +72,9 @@ public static class Desk {
   }
   static void Pointer(Graphics g, int x, int y) {
     var c = new CursorInfo(); c.Size = Marshal.SizeOf(c); IconInfo i;
-    if (!GetCursorInfo(ref c) || c.Flags == 0 || !GetIconInfo(c.Cursor, out i)) return;
+    // The build machine has no mouse, so Windows keeps the pointer hidden: draw the arrow where it is.
+    GetCursorInfo(ref c); if (c.Flags != 1) { c.Cursor = LoadCursor(IntPtr.Zero, new IntPtr(32512)); var p = System.Windows.Forms.Cursor.Position; c.X = p.X; c.Y = p.Y; }
+    if (!GetIconInfo(c.Cursor, out i)) return;
     IntPtr dc = g.GetHdc(); DrawIconEx(dc, c.X - i.HotX - x, c.Y - i.HotY - y, c.Cursor, 0, 0, 0, IntPtr.Zero, 3); g.ReleaseHdc(dc);
   }
   // Frames and their times; put together into a film elsewhere.
