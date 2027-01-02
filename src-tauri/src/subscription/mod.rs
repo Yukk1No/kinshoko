@@ -276,12 +276,20 @@ pub(crate) fn on_notice(app: &AppHandle, notice: &AppNotice) {
 }
 
 fn status<R: Runtime>(app: &AppHandle<R>, state: &SubscriptionState) -> SubscriptionStatus {
+    status_with_mode(app, state).0
+}
+
+/// 把这次计算新图数用的开关一起交给托盘，不改变发给界面的状态。
+fn status_with_mode<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &SubscriptionState,
+) -> (SubscriptionStatus, bool) {
     #[expect(
         clippy::disallowed_methods,
         reason = "the tray count has no view lens, only the setting"
     )]
     let safe = crate::library::saved_safe_mode(app);
-    SubscriptionStatus {
+    let status = SubscriptionStatus {
         enabled: state.account.enabled(),
         login: state.account.state(),
         signing_in: state
@@ -298,7 +306,8 @@ fn status<R: Runtime>(app: &AppHandle<R>, state: &SubscriptionState) -> Subscrip
             .flatten()
             .map(|(until, _)| until)
             .filter(|until| *until > now_ms()),
-    }
+    };
+    (status, safe)
 }
 
 /// 把状态推给界面，并更新托盘上的数量。
@@ -306,9 +315,9 @@ fn publish<R: Runtime>(app: &AppHandle<R>) {
     let Some(state) = app.try_state::<SubscriptionState>() else {
         return;
     };
-    let status = status(app, &state);
+    let (status, safe) = status_with_mode(app, &state);
     let count = if status.enabled { status.new_count } else { 0 };
-    crate::desktop::set_tray_badge(app, count);
+    crate::desktop::set_tray_badge(app, count, safe);
     publish_notice(app, AppNotice::SubscriptionStatus(status));
     // 订阅名单不论从哪个入口改都会推订阅状态；目录按版本号决定要不要重读。
     if let Ok(epoch) = state.account.request_epoch() {

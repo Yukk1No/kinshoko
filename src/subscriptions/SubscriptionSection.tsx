@@ -57,7 +57,7 @@ export function useSubscriptionSection(
   /** 启动已经结束：空闲时把订阅页的代码先读好，第一次打开就不用等。 */
   started = false,
 ) {
-  const [status, setStatus] = useSubscriptionStatus();
+  const [status, setStatus, loading] = useSubscriptionStatus();
   const on = status?.enabled === true;
   /** 键盘快捷键（Ctrl+4）读它：监听只装一次。 */
   const onRef = useRef(on);
@@ -75,6 +75,7 @@ export function useSubscriptionSection(
     status,
     setStatus,
     onRef,
+    loading,
     /** 订阅页正显示时它的状态，否则为 null。 */
     page: section === "subscriptions" && on ? status : null,
     rail: on ? { newCount: status.newCount } : null,

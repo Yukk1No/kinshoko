@@ -12,7 +12,7 @@ export function acceptSubscriptionStatus(status: SubscriptionStatus) {
  * 或还没读到；这时图标轨不显示入口、设置里没有订阅分页。
  * 返回的写入函数只接受已经完成的后端改动交回的完整状态，让各挂载点看到同一份真相。
  */
-export function useSubscriptionStatus(): [SubscriptionStatus | null, (status: SubscriptionStatus) => void] {
-  const { value } = useBackendMirror(statusMirror, KEY);
-  return [value, acceptSubscriptionStatus];
+export function useSubscriptionStatus(): [SubscriptionStatus | null, (status: SubscriptionStatus) => void, boolean] {
+  const { value, loading } = useBackendMirror(statusMirror, KEY);
+  return [value, acceptSubscriptionStatus, loading];
 }

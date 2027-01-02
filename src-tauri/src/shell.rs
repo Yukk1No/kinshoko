@@ -173,7 +173,6 @@ pub fn choose_interface_language(choice: &str) -> &'static str {
 
 /// 告诉各窗口界面语言改了。
 pub fn announce_interface_language(app: &AppHandle, lang: &str) {
-    desktop::relabel_tray(app);
     publish(app, AppNotice::InterfaceLanguageChanged(lang.to_owned()));
 }
 

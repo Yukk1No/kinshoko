@@ -646,3 +646,21 @@ fn image_artist_reads_a_local_receipt_without_changing_the_directory() {
     assert!(events.try_recv().is_err());
     assert_eq!(f.store.list().unwrap().len(), 1);
 }
+
+#[test]
+fn tray_mode_matches_the_status_read_before_and_after_library_setup() {
+    let f = fixture();
+    let app = f.handle();
+    let state = app.state::<SubscriptionState>();
+    let cold = mock_builder().build(mock_context(noop_assets())).unwrap();
+    let (_, before) = status_with_mode(cold.handle(), &state);
+    assert!(before);
+    let (expected, after) = status_with_mode(&app, &state);
+    assert!(!after);
+    let events = subscription_status_events(&app);
+    publish(&app);
+    assert_eq!(
+        events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        serde_json::to_value(expected).unwrap()
+    );
+}
