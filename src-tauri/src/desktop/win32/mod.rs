@@ -385,3 +385,33 @@ fn visibility_rewrites_restore_only_the_tool_window_bit() {
         assert_eq!(tool_style(restored), restored);
     }
 }
+
+/// A short-lived owner keeps the popup independent of the main WebView, even
+/// when the app started in the tray. Tabs are display text only.
+pub(super) fn tray_popup(rows:&[super::tray::Row],x:i32,y:i32)->Option<super::tray::Action>{
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    use super::tray::Action;
+    // SAFETY: both handles belong to this thread and outlive TrackPopupMenu.
+    // AppendMenuW copies each terminated string during the call.
+    unsafe {
+        let owner=CreateWindowExW(WS_EX_TOOLWINDOW,windows_sys::w!("STATIC"),ptr::null(),WS_POPUP,0,0,0,0,ptr::null_mut(),ptr::null_mut(),ptr::null_mut(),ptr::null());
+        if owner.is_null(){return None;}
+        let menu=CreatePopupMenu();
+        let mut selected=None;
+        if !menu.is_null(){
+            let complete=rows.iter().enumerate().all(|(i,(action,label,enabled))|{
+                let flags=if *action==Action::Separator{MF_SEPARATOR}else if *enabled{MF_STRING}else{MF_GRAYED};
+                let wide:Vec<_>=label.encode_utf16().chain([0]).collect();
+                AppendMenuW(menu,flags,i+1,wide.as_ptr())!=0
+            });
+            if complete {
+                SetForegroundWindow(owner);
+                let id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_BOTTOMALIGN|TPM_RIGHTBUTTON,x,y,0,owner,ptr::null());
+                selected=rows.get((id as usize).wrapping_sub(1)).map(|r|r.0);
+            }
+            DestroyMenu(menu);
+        }
+        DestroyWindow(owner);
+        selected
+    }
+}

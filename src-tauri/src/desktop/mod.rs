@@ -48,7 +48,6 @@ use kinshoko_core::desktop::{
 };
 use kinshoko_core::reference_groups::{Desk, ReferenceGroups};
 use tauri::http::{Response, StatusCode, header};
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
@@ -385,7 +384,7 @@ async fn edge_hide(app: AppHandle) {
 pub fn on_shortcut(app: &AppHandle, action: ShortcutAction) {
     match action {
         ShortcutAction::Capture => capture::start(app),
-        ShortcutAction::PinClipboard => pins::pin_clipboard_in_background(app),
+        ShortcutAction::PinClipboard => pins::pin_clipboard_in_background(app, ClipboardSource::Pointer),
         ShortcutAction::HideAllPins => edge::toggle_in_background(app),
     }
 }

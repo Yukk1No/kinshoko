@@ -1,6 +1,7 @@
 //! 钉图的命令：钉剪贴板、钉截图与参考图，以及菜单动作共用的缩放、旋转与确认显示。
 
 use super::*;
+use crate::desktop::ClipboardSource;
 
 use crate::blocking;
 use crate::ui_text::{self, Text};
@@ -21,14 +22,31 @@ pub(super) fn at_cursor(
 }
 
 /// 把剪贴板里的图片存进截图历史并钉在光标旁。
-pub(super) fn pin_from_clipboard(app: &AppHandle) -> Result<(), CommandError> {
+pub(super) fn pin_from_clipboard(app: &AppHandle, source: ClipboardSource) -> Result<(), CommandError> {
     let image = super::super::image_actions::clipboard_image()?;
     // 剪贴板图片不带显示器配置文件，按 sRGB 解释。
     let prepared =
         kinshoko_core::desktop::CaptureHistory::prepare(&Screenshot { image, icc: None })?;
     let entry = lock(&state(app).history).add_prepared(prepared)?;
     history_changed(app);
-    open(app, &entry, at_cursor(app, entry.width, entry.height)?)?;
+    let at=at_cursor(app,entry.width,entry.height)?;
+    let screen=match source {
+        ClipboardSource::Pointer=>None,
+        ClipboardSource::Tray=>monitor_at(at.x,at.y).or_else(primary_monitor).map(|m| m.0),
+    };
+    let mut pin=capture_pin_at(&entry,at.x,at.y);
+    if let Some(m)=screen {
+        pin.placement.scale=initial_scale(entry.width,entry.height,m);
+    }
+    let (x,y)=source.origin((at.x,at.y),screen.map(|m|(m.x,m.y,m.width,m.height)),pin.window_size());
+    if screen.is_some(){
+        pin.placement.x=x;
+        pin.placement.y=y;
+        add_and_open(app,pin)?;
+        history_changed(app);
+    }else{
+        open(app,&entry,ScreenRect{x,y,..at})?;
+    }
     Ok(())
 }
 
@@ -41,10 +59,10 @@ pub(in crate::desktop) fn notice_at_cursor(app: &AppHandle, key: Text, fallback:
 }
 
 /// F3：在别的线程上读剪贴板并钉住。
-pub fn pin_clipboard_in_background(app: &AppHandle) {
+pub fn pin_clipboard_in_background(app: &AppHandle, source:ClipboardSource) {
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Err(e) = logged(PinSource::Clipboard, || pin_from_clipboard(&app)) {
+        if let Err(e) = logged(PinSource::Clipboard, || pin_from_clipboard(&app, source)) {
             if matches!(e.kind(), ErrorKind::ClipboardNoImage) {
                 notice_at_cursor(&app, Text::PinClipboardNoImage, (0, 0));
             }
@@ -63,7 +81,7 @@ pub(super) fn copy_to_clipboard(
 
 #[tauri::command]
 pub async fn pin_clipboard(app: AppHandle) -> Result<(), CommandError> {
-    blocking::command(move || logged(PinSource::Clipboard, || pin_from_clipboard(&app))).await
+    blocking::command(move || logged(PinSource::Clipboard, || pin_from_clipboard(&app, ClipboardSource::Pointer))).await
 }
 
 enum PinCaptureDecision {
