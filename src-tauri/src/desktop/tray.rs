@@ -80,3 +80,27 @@ pub fn set_tray_badge<R: tauri::Runtime>(app: &AppHandle<R>, count: u32) {
     };
     let _ = tray.set_tooltip(Some(tooltip));
 }
+
+/// 托盘图标的消息窗口句柄；要等主线程，不能在持锁时调用。
+#[cfg(windows)]
+pub fn tray_window(app: &AppHandle) -> Option<isize> {
+    app.tray_by_id("main")?
+        .with_inner_tray_icon(|tray| tray.window_handle() as isize)
+        .ok()
+}
+
+#[cfg(not(windows))]
+pub fn tray_window(_: &AppHandle) -> Option<isize> {
+    None
+}
+
+/// 从托盘图标弹出系统通知，说明软件还在托盘里；返回系统是否收下了它。
+pub fn show_tray_hint(tray: isize) -> bool {
+    #[cfg(windows)]
+    return win32::tray_notification(tray, text(Text::TrayHintTitle), text(Text::TrayHint));
+    #[cfg(not(windows))]
+    {
+        let _ = tray;
+        false
+    }
+}

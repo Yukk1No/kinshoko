@@ -80,6 +80,8 @@ pub struct SettingsSnapshot {
     update_channel: Option<UpdateChannel>,
     /// 订阅功能（#368）：关掉后不显示入口、不检查、不联网。新安装默认开。
     subscriptions: bool,
+    /// 第一次关主窗口时已经提示过软件还在托盘里；只属于这台电脑，不进偏好设置包。
+    tray_hint_shown: bool,
     /// 新版本写入、本版本不认识的字段。
     #[serde(flatten)]
     unknown: serde_json::Map<String, serde_json::Value>,
@@ -108,6 +110,7 @@ impl Default for SettingsSnapshot {
             wall_density: DEFAULT_WALL_DENSITY,
             update_channel: None,
             subscriptions: true,
+            tray_hint_shown: false,
             unknown: serde_json::Map::new(),
         }
     }
@@ -174,6 +177,7 @@ impl SettingsSnapshot {
             inspector_open: self.inspector_open,
             wall_density: self.wall_density,
             force_srgb: self.force_srgb,
+            tray_hint_shown: self.tray_hint_shown,
             shortcuts: package.shortcuts,
             safe_mode: package.safe_mode,
             safe_mode_scope: package.safe_mode_scope,
@@ -384,6 +388,18 @@ impl AppSettings {
 
     pub fn set_update_channel(&mut self, channel: UpdateChannel) -> Result<(), SettingsError> {
         self.update(|f| f.update_channel = Some(channel))
+    }
+
+    /// 关主窗口时调用：还没提示过就用 `show` 提示一次，以后不再提示。
+    /// `show` 返回是否显示出来了；没显示出来的不算，下次关窗再试。
+    pub fn show_tray_hint_once(
+        &mut self,
+        show: impl FnOnce() -> bool,
+    ) -> Result<(), SettingsError> {
+        if self.file.tray_hint_shown || !show() {
+            return Ok(());
+        }
+        self.update(|f| f.tray_hint_shown = true)
     }
 
     fn recovered_from_damage(&self) -> bool {

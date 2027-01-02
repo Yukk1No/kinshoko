@@ -16,6 +16,9 @@ pub enum Text {
     TrayBackingUp,
     /// 托盘提示：备份没有完成，后面接原因。
     TrayBackupFailed,
+    /// 第一次关主窗口时的系统通知：标题与正文。
+    TrayHintTitle,
+    TrayHint,
     /// 启动失败时系统对话框的标题。
     StartupFailed,
     FilterReferencePackage,
@@ -71,6 +74,16 @@ fn in_lang(lang: &str, key: Text) -> &'static str {
             en,
             "Kinshoko：备份没有完成，下次再试。",
             "Kinshoko: the backup didn't finish. It will try again next time.",
+        ),
+        Text::TrayHintTitle => pick(
+            en,
+            "Kinshoko 还在托盘里",
+            "Kinshoko is still in the system tray",
+        ),
+        Text::TrayHint => pick(
+            en,
+            "单击托盘图标重新打开，右键退出。图标可能收在任务栏右侧的“^”里。",
+            "Click the tray icon to reopen it, or right-click to quit. The icon may be under ^ on the taskbar.",
         ),
         Text::StartupFailed => pick(en, "Kinshoko 无法启动", "Kinshoko couldn't start"),
         Text::FilterReferencePackage => pick(en, "参考组包", "Reference group package"),

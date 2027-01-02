@@ -125,6 +125,25 @@ fn each_switch_has_its_fresh_install_default_and_a_change_is_remembered_after_re
 }
 
 #[test]
+fn the_tray_hint_shows_once_per_computer_and_a_failed_one_is_tried_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let close = |shown: bool| {
+        let mut asked = false;
+        AppSettings::open(dir.path())
+            .unwrap()
+            .show_tray_hint_once(|| {
+                asked = true;
+                shown
+            })
+            .unwrap();
+        asked
+    };
+    assert!(close(false), "第一次关窗要提示");
+    assert!(close(true), "上次没显示出来，再试一次");
+    assert!(!close(true), "提示过以后不再提示");
+}
+
+#[test]
 fn broken_settings_recover_only_confirmed_switches() {
     for (input, expected) in [
         (
