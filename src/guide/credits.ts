@@ -1,5 +1,5 @@
 // 教程里用到的画：作者、作品名、原页面。都是 CC BY 4.0，要在软件里看得到的地方署名（设置 › 通用 › 新手教程）。
-// 改动：《Lubov’ in Love》拆成了线稿到完成的几层并裁掉边缘；其余各张缩小并转成 WebP。
+// 改动：《Lubov’ in Love》拆成了线稿到完成的几层并裁掉边缘；其余各张缩小并转成 WebP。《Lubov’ in Love》的线稿在夜间换成浅色。
 // 作者的姓在她自己的页面上写法不同：2018 年 2 月前是 Majzhegisheva，之后是 Mayzhegisheva。
 const MAJZHEGISHEVA = "Anastasia Majzhegisheva";
 const MAYZHEGISHEVA = "Anastasia Mayzhegisheva";
@@ -10,7 +10,7 @@ const pepper = (name: string) => `https://www.peppercarrot.com/en/viewer/artwork
 export type Credit = { title: string; author: string; url: string };
 export const LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/";
 
-/** 开场和教程条上的那张。 */
+/** 开场和教程卡上的那张。 */
 export const PAINTING: Credit = {
   title: "Lubov’ in Love",
   author: MAJZHEGISHEVA,
@@ -18,7 +18,7 @@ export const PAINTING: Credit = {
 };
 
 /** “用示例图”放进图库的几张；`file` 是 ./samples 里的文件名。 */
-export const SAMPLES: readonly (Credit & { file: string })[] = [
+export const SAMPLES = [
   { file: "lubov", ...PAINTING },
   { file: "mechanic", title: "Mechanic", author: MAJZHEGISHEVA, url: morevna("2016/11/19/artwork-mechanic") },
   { file: "cold-autumn", title: "Cold autumn", author: MAJZHEGISHEVA, url: morevna("2016/11/20/cold-autumn") },
@@ -46,4 +46,4 @@ export const SAMPLES: readonly (Credit & { file: string })[] = [
   { file: "spooky-cute-house", title: "Spooky Cute House", author: REVOY, url: pepper("2021-05-19_Spooky-Cute-House") },
   { file: "rain-city", title: "Rain City", author: REVOY, url: pepper("2022-12-06_Rain-City") },
   { file: "cozy", title: "Cozy", author: REVOY, url: pepper("2023-11-22_Cozy") },
-];
+] as const satisfies readonly (Credit & { file: string })[];

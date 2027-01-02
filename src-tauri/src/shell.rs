@@ -22,6 +22,8 @@ use crate::command_error::CommandError;
 use crate::data_dirs::SharedWebview as _;
 use crate::desktop;
 
+mod close_lesson;
+pub(crate) use close_lesson::{CloseLesson, TrayHint};
 #[cfg(windows)]
 pub(crate) mod guide;
 pub mod window_pages;
@@ -292,6 +294,27 @@ pub fn observe_main_window(app: &AppHandle, save: bool) {
         && let Err(error) = placement.save(crate::data_dirs::app_data(app).settings())
     {
         crate::run_log::warn("save main window placement", error);
+    }
+}
+
+/// 第一次关主窗口：提示软件还在托盘里，以后不再提示。
+///
+/// 要等 [`ShellState`] 的锁，不能在主线程上调用。
+pub fn show_tray_hint_once(app: &AppHandle, hint: TrayHint) {
+    if crate::backup::quitting(app) {
+        return;
+    }
+    // 取托盘句柄要派发到主线程，先取好再拿锁。
+    let tray = match hint {
+        TrayHint::Windows => desktop::tray_window(app),
+        TrayHint::Guide => None,
+    };
+    let state = app.state::<ShellState>();
+    let saved = hint.explain(&mut crate::sync::lock(&state.0).settings, || {
+        tray.is_some_and(desktop::show_tray_hint)
+    });
+    if let Err(error) = saved {
+        crate::run_log::warn("save tray hint", error);
     }
 }
 

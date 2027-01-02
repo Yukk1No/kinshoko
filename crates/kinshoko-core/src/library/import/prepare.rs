@@ -102,6 +102,7 @@ pub(super) struct ImportContext {
     pub(super) cancel: Option<Arc<AtomicBool>>,
     /// 截图收藏（#149）：在提交事务里一起登记每项的放置。
     pub(super) placement: Option<Arc<CollectPlacement>>,
+    pub(super) subfolders: Arc<Subfolders>,
 }
 
 /// 合并项提交时若要重新暂存，从哪里取字节。普通文件与 Eagle 条目重读原文件，不在等待提交时占着内存；
@@ -344,6 +345,10 @@ pub(super) fn prepare(
     }
     let format = ext(probed.format);
     let rel_path = format!("{ORIGINALS_DIR}/{}/{sha}.{format}", &sha[..2]);
+    let subfolder = match (&origin.eagle, origin.path) {
+        (None, Some(path)) => context.subfolders.of(path),
+        _ => Vec::new(),
+    };
     let record = Record {
         id: uuid::Uuid::now_v7().simple().to_string(),
         sha,
@@ -364,6 +369,8 @@ pub(super) fn prepare(
         task_created_images: context.task_created_images.clone(),
         cancel: context.cancel.clone(),
         placement: context.placement.clone(),
+        subfolder,
+        subfolders: context.subfolders.clone(),
     };
 
     // 在暂存前快速跳过；事务提交时再次核对，覆盖导入与永久删除并发的情况。

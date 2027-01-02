@@ -39,7 +39,7 @@ const settings: Translation<typeof zh> = {
         name: "Import",
         how: "Click the import button by the search box, or drop pictures or folders on the window",
       },
-      find: { name: "Find", how: "Open the palette to find by color, or type a name or tag and press Enter" },
+      find: { name: "Find", how: "Type a name, tag or note in the search box and press Enter" },
       pin: { name: "Pin", how: "Select a picture and press P. Scroll to resize, Esc to close" },
       shot: {
         name: "Screenshot",
@@ -67,6 +67,7 @@ const settings: Translation<typeof zh> = {
       back: { name: "Back", how: "Press Alt and the left arrow to return to where you were" },
       folders: { name: "Folders", how: "Drag pictures onto a folder on the left. One picture can be in several" },
       smart: { name: "Smart folders", how: "Save a search, and every matching picture is listed there from then on" },
+      color: { name: "Find by color", how: "Click the palette in the search box and pick a color" },
       tags: { name: "Auto-tagging", how: "Download a model under Auto-tagging, then find pictures by what's in them" },
       eagle: { name: "Import from Eagle", how: "In the import menu. Folders and tags come along" },
       groups: {
@@ -93,11 +94,11 @@ const settings: Translation<typeof zh> = {
       backup: { name: "Backup", how: "Save a copy under Backup. Use it to move to another computer too" },
     },
     credits: "Art in the tutorial",
-    paintingIs: "On the first screen and the strip: ",
+    paintingIs: "On the first screen and the tutorial card: ",
     samplesAre: "Samples:",
     license: "All free to use under ",
     changes:
-      ". The tutorial painting is split into stages and cropped, and the samples are smaller than the originals.",
+      ". The tutorial painting is split into stages and cropped, with lighter lines in dark mode. The samples are smaller than the originals and renamed.",
   },
   general: {
     group: "General",

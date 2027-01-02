@@ -33,7 +33,7 @@ export function GuideOpening({ onCreated }: { onCreated: (library: LibraryInfo) 
     try {
       const library = await createLibrary(place.parent, t("open.libraryName"));
       place.remember();
-      // 先记下不看，再换到图片墙，教程条就不会跟出来。
+      // 先记下不看，再换到图片墙，教程卡就不会跟出来。
       if (skip) await updateGuide({ kind: "close" }).catch((failure) => logFailure("updateGuide", failure));
       onCreated(library);
     } catch (failure) {

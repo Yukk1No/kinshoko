@@ -164,9 +164,9 @@ pub use tags::{
 };
 pub use types::{
     BrowsePage, BrowseQuery, BrowseScope, DisplayFile, DisplayRoute, EagleDeletedContentChoice,
-    EagleLocationChoice, EagleRelocation, ImageCard, ImageSourceRecord, ImportFailure, ImportItem,
-    ImportOptions, ImportOutcome, ImportProgress, ImportReport, ImportSource, LibraryInfo,
-    RecoveryReport,
+    EagleLocationChoice, EagleRelocation, ImageCard, ImageSourceRecord, ImportFailure,
+    ImportFolder, ImportItem, ImportOptions, ImportOutcome, ImportProgress, ImportReport,
+    ImportSource, LibraryInfo, RecoveryReport,
 };
 
 use crate::approx::ApproxRelation;

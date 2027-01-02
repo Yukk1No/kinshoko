@@ -391,6 +391,7 @@ fn a_delete_after_preparation_still_blocks_recovery_at_commit() {
         decoding: Mutex::new(()),
         cancel: None,
         placement: None,
+        subfolders: Arc::default(),
     };
     let options = serde_json::from_str(r#"{"recoveryRetry":true}"#).unwrap();
     let item = prepare_file(&library.inner, &paths[1], options, &context);

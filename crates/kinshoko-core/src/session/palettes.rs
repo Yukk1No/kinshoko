@@ -512,13 +512,15 @@ impl WorkspaceSession {
         &self,
         destination: crate::library::SaveDestination,
         source: crate::library::ImportSource,
+        folders: Vec<crate::library::ImportFolder>,
         options: crate::library::ImportOptions,
     ) -> Result<(String, ImportPalettes), crate::DeviceLibraryError> {
         let grant = self.grant();
         let (tx, batches) = std::sync::mpsc::sync_channel(2);
         self.with_libraries(|device| {
             let registry = device.registration_version();
-            let id = device.start_publishing_import(destination, source, options, Some(tx))?;
+            let id =
+                device.start_publishing_import(destination, source, folders, options, Some(tx))?;
             Ok((
                 id,
                 ImportPalettes {

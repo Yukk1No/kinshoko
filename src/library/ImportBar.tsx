@@ -9,6 +9,7 @@ import { FileDragTracker } from "./fileDrag";
 import { ScrollArea } from "../ui/ScrollArea";
 import { Download } from "kubai-icons-react/line";
 import { SealLock } from "../ui/SealLock";
+import type { ImportFolder } from "../bindings/ImportFolder";
 import type { ImportOptions } from "../bindings/ImportOptions";
 import type { EagleLibraryCandidate } from "../bindings/EagleLibraryCandidate";
 import { EagleTagStep } from "./EagleTagStep";
@@ -27,7 +28,13 @@ import {
   type DropPrefill,
   type FileDrop,
 } from "../ipc";
-import { EagleLibrariesDialog, ImportPlanDialog, ImportResultCard, type ImportPlan } from "./ImportBarParts";
+import {
+  EagleLibrariesDialog,
+  ImportPlanDialog,
+  ImportResultCard,
+  importOwner,
+  type ImportPlan,
+} from "./ImportBarParts";
 import { BackupCards, RelocationCard } from "./ImportCards";
 import type { Props } from "./importBarTypes";
 export type { FinishedImport, ImportActions, RunningImport } from "./importBarTypes";
@@ -131,6 +138,7 @@ export function ImportBar({
     options?: ImportOptions,
     fixed?: SaveDestination,
     direct = false,
+    folders?: ImportFolder[],
   ) => {
     if (!latest.current?.enabled || !paths.length) return;
     try {
@@ -140,6 +148,7 @@ export function ImportBar({
         paths,
         options,
         fixed ?? destination ?? undefined,
+        folders,
       );
       if (!latest.current) return;
       if (options) optionsByTask.current.set(taskId, options);
@@ -153,7 +162,7 @@ export function ImportBar({
     }
   };
   // 手选、拖入、恢复中断与失败重试都经过同一只读预检；取消选择不会启动任务或写入来源。
-  // direct：松手时已指明文件夹。来源里有 Eagle 库或备份时仍要画师决定，照常打开对话框。
+  // folders：重试时原来那次所选的文件夹。direct：松手时已指明文件夹。来源里有 Eagle 库或备份时仍要画师决定，照常打开对话框。
   const begin = async (
     origin: "new" | "retry",
     paths: string[],
@@ -161,6 +170,7 @@ export function ImportBar({
     options?: ImportOptions,
     fixed?: SaveDestination,
     direct = false,
+    folders?: ImportFolder[],
   ) => {
     if (!paths.length || !(origin === "new" ? canRequest() : latest.current?.enabled)) return;
     // 中断提示的“重新导入”可以接手。旧预检返回后不能覆盖计划，也不能替它解除忙态。
@@ -174,9 +184,9 @@ export function ImportBar({
       if (!allowed()) return;
       // Kinshoko 文件（备份文件、图库文件）按根清单打开各自的对话框，不当散图导入；
       // 旧格式的备份文件夹与压缩包仍用询问卡。
-      const folders = await openPackages(found, reportInspectionError, allowed);
+      const oldBackups = await openPackages(found, reportInspectionError, allowed);
       if (!allowed()) return;
-      if (folders.length) setBackups((shown) => [...shown, ...folders.filter((path) => !shown.includes(path))]);
+      if (oldBackups.length) setBackups((shown) => [...shown, ...oldBackups.filter((path) => !shown.includes(path))]);
       const images = paths.filter((path) => !found.includes(path));
       if (!images.length) return;
       const isEagle = fromEagle || (await importContainsEagle(images));
@@ -185,9 +195,9 @@ export function ImportBar({
         await start(images, false, { eagleDeletedContent: "skipDeleted" }, fixed, true);
       } else if (isEagle || destination !== undefined) {
         if (fixed) onRetryDestination?.(fixed);
-        setPlan({ paths: images, options: options ?? { eagleDeletedContent: "skipDeleted" }, eagle: isEagle });
+        setPlan({ paths: images, options: options ?? { eagleDeletedContent: "skipDeleted" }, eagle: isEagle, folders });
       } else {
-        await start(images, false, options, fixed);
+        await start(images, false, options, fixed, false, folders);
       }
     } catch (error) {
       if (allowed()) reportInspectionError(error);
@@ -201,7 +211,7 @@ export function ImportBar({
   const startPlan = async () => {
     if (!plan || receiptsBusy || preparing || !destinationReady) return;
     setPreparing(true);
-    await start(plan.paths, plan.eagle, plan.options, destination ?? undefined);
+    await start(plan.paths, plan.eagle, plan.options, destination ?? undefined, false, plan.folders);
     if (latest.current) setPreparing(false);
   };
   /** 打开系统的选择窗口。打不开时报告；等待期间切走了就不报。 */
@@ -348,9 +358,9 @@ export function ImportBar({
   const owner =
     ownerLabel ??
     (finished?.libraryName
-      ? t("owner", { library: finished.libraryName, folder: finished.folderName ?? t("unassigned") })
+      ? importOwner({ libraryName: finished.libraryName, folderName: finished.folderName }, finished.report)
       : running?.libraryName
-        ? t("owner", { library: running.libraryName, folder: running.folderName ?? t("unassigned") })
+        ? importOwner({ libraryName: running.libraryName, folderName: running.folderName })
         : null);
   // 扫描阶段总数还是 0，进度条停在 0；数到的比总数多时也不超过 100%。
   const percent = percentOf(done, total);
@@ -437,7 +447,10 @@ export function ImportBar({
           taskSwitcher={taskSwitcher}
           cardNotes={cardNotes}
           busy={busy}
-          begin={(paths, eagle, options, fixed) => begin("retry", paths, eagle, options, fixed)}
+          begin={(paths, eagle, options, fixed) =>
+            // 失败的文件回到原来的子文件夹。
+            begin("retry", paths, eagle, options, fixed, false, report.folders)
+          }
           optionsByTask={optionsByTask}
           libraryId={libraryId}
           onOpenTrash={onOpenTrash}

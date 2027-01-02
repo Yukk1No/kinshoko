@@ -70,6 +70,21 @@ function pointer(ring: Box): { side: Side; tail: Point; head: Point } | null {
   return order.map((side) => sides[side]).find((one) => fits(one.tail)) ?? null;
 }
 
+/** 教程卡就在旁边时，箭头从卡片边上画过去；离得远了就用上面那种短箭头。 */
+function fromCard(ring: Box, card: Box): { tail: Point; head: Point } | null {
+  const hold = (value: number, from: number, to: number) => Math.max(from, Math.min(value, Math.max(from, to)));
+  const [cx, cy] = [ring.x + ring.w / 2, ring.y + ring.h / 2];
+  const beside = card.y < ring.y + ring.h && ring.y < card.y + card.h;
+  const tail: Point = beside
+    ? [card.x > cx ? card.x - 3 : card.x + card.w + 3, hold(cy + 12, card.y + 20, card.y + card.h - 20)]
+    : [hold(cx, card.x + 28, card.x + card.w - 28), card.y > cy ? card.y - 3 : card.y + card.h + 3];
+  const head: Point = beside
+    ? [card.x > cx ? ring.x + ring.w + GAP : ring.x - GAP, hold(tail[1], ring.y + 4, ring.y + ring.h - 4)]
+    : [hold(tail[0], ring.x + 6, ring.x + ring.w - 6), card.y > cy ? ring.y + ring.h + GAP : ring.y - GAP];
+  const length = Math.hypot(head[0] - tail[0], head[1] - tail[1]);
+  return length > 14 && length < 150 ? { tail, head } : null;
+}
+
 /** 写在箭头尾巴旁边的短句。 */
 function tagPlace({ side, tail: [x, y] }: { side: Side; tail: Point }) {
   const inset = window.innerWidth - x;
@@ -82,12 +97,13 @@ function tagPlace({ side, tail: [x, y] }: { side: Side; tail: Point }) {
   };
 }
 
-export function Pencil({ ring, seed, tag }: { ring: Box; seed: number; tag?: string }) {
+export function Pencil({ ring, seed, tag, card }: { ring: Box; seed: number; tag?: string; card?: Box | null }) {
   const grain = useId();
   const { x, y, w, h } = ring;
   const round = useMemo(() => loop({ x, y, w, h }, seed), [x, y, w, h, seed]);
   const ends = pointer(ring);
-  const point = ends && arrow(ends.tail, ends.head);
+  const line = (card && fromCard(ring, card)) ?? ends;
+  const point = line && arrow(line.tail, line.head);
   return (
     <>
       <svg className="guide-pencil" aria-hidden="true">

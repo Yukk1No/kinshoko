@@ -4,7 +4,8 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Switch } from "../ui/Switch";
 import type { GuideSight } from "./flow";
-import type { GuideSetting } from "./link";
+
+export type GuideSetting = { kind: "closeToTray" | "autostart"; on: boolean };
 
 export function StayChoices({
   sight,

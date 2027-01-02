@@ -30,13 +30,7 @@ const firstCard = () => {
   );
 };
 
-/** 第一种图库里有的颜色；点它一定找得到图。 */
-const firstSwatch = () =>
-  Array.from(document.querySelectorAll<HTMLElement>(".ruler-panel .preset[data-hex]")).find(
-    (one) => shown(one) && !one.hasAttribute("data-none") && one.getAttribute("aria-pressed") !== "true",
-  );
-
-export function locate(target: GuideTarget, swatch?: string): HTMLElement | null {
+export function locate(target: GuideTarget): HTMLElement | null {
   switch (target) {
     case "import":
       return first(".k-import");
@@ -46,10 +40,8 @@ export function locate(target: GuideTarget, swatch?: string): HTMLElement | null
       return menuItem(i18n.t("shell:import.files"));
     case "importStart":
       return named("button", i18n.t("importing:plan.start")) ?? null;
-    case "palette":
-      return first(".color-btn") ?? first(".search-find.is-color");
-    case "swatch":
-      return swatch ? first(`.ruler-panel .preset[data-hex="${CSS.escape(swatch)}"]`) : null;
+    case "search":
+      return first(".topbar > .search") ?? first(".search-find");
     case "clear":
       return named("button", i18n.t("workspace:empty.clearConditions")) ?? first(".search-clear");
     case "picture":
@@ -67,22 +59,30 @@ export function locate(target: GuideTarget, swatch?: string): HTMLElement | null
   }
 }
 
+/** 开着的菜单、下拉和浮层：教程卡要让开它们。 */
+export const popups = () => Array.from(document.querySelectorAll(".k-popup")).filter(shown);
+/** 墙上看得见的头几张图。 */
+export const wallImageIds = () =>
+  Array.from(document.querySelectorAll<HTMLElement>(".wall .card[data-id]"))
+    .filter(shown)
+    .slice(0, 16)
+    .map((card) => card.dataset.id!);
+
 /** 没有条件时为空，正在数时为 "…"。 */
 const resultCount = () => first(".result-count[data-short]")?.dataset.short ?? null;
 
-type Known = Pick<GuideSight, "closeToTray" | "autostart" | "captureKey"> & { away: boolean; minimized: boolean };
+type Known = Pick<GuideSight, "closeToTray" | "autostart" | "captureKey"> & { away: boolean };
 
 export function createSight() {
   let counted: string | null = null;
   let found: GuideSight["found"] = null;
-  return ({ away, minimized, ...known }: Known): GuideSight => {
+  return ({ away, ...known }: Known): GuideSight => {
     const count = resultCount();
     if (count === null) found = null;
     // 换了条件会先变成“…”再出数；用当时的时间作标记，窗口关掉重来也还是往后数。
     else if (count !== "…" && count !== counted)
       found = { stamp: Date.now(), count: Number.parseInt(count.replace(/\D/g, ""), 10) || 0 };
     counted = count;
-    const swatch = firstSwatch();
     const importMenu = !!locate("importFiles");
     const pictureMenu = !!locate("pinWhole");
     const confirming = !!locate("importStart");
@@ -100,15 +100,11 @@ export function createSight() {
               : "loading";
     return {
       ...known,
-      page: minimized ? "minimized" : page,
+      page,
       empty,
       pictures: !!first(".wall .card[data-id]"),
       menu: importMenu ? "import" : pictureMenu ? "picture" : null,
       confirming,
-      palette: !!first(".ruler-panel"),
-      swatch: swatch
-        ? { hex: swatch.dataset.hex!, name: swatch.querySelector(".preset-name")?.textContent?.trim() ?? "" }
-        : null,
       typing: !!(first(".search-field input") as HTMLInputElement | null)?.value.trim(),
       found: found && count !== "…" ? found : null,
       selected: !!first('.wall .card[aria-selected="true"]'),

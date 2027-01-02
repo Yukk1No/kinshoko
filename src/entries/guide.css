@@ -1,4 +1,4 @@
-/* 教程条窗口的样式入口：同 src/styles.css 一样先声明层叠骨架，只导入教程条用到的样式表，次序与归层相同。 */
+/* 桌面小提示的样式入口：同 src/styles.css 一样先声明层叠骨架，只导入它用到的样式表，次序与归层相同。 */
 @layer tokens, base, ui, layout, feature;
 
 @import "../styles/tokens.css" layer(tokens);

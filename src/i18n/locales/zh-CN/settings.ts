@@ -35,7 +35,7 @@ export default {
     stepsGroup: "教程里的五步",
     steps: {
       add: { name: "导入图片", how: "点查找框右边的导入按钮，或者把图片、文件夹拖进窗口" },
-      find: { name: "找图", how: "点调色盘按颜色找，或者在查找框里打图名、标签，按回车" },
+      find: { name: "找图", how: "在查找框里打图名、标签或备注，按回车" },
       pin: { name: "钉图", how: "选中图片按 P。滚轮放大缩小，按 Esc 关掉" },
       shot: {
         name: "截图",
@@ -57,6 +57,7 @@ export default {
       back: { name: "后退", how: "按 Alt 和左方向键，回到刚才看的地方" },
       folders: { name: "文件夹", how: "把图片拖到左边的文件夹上。一张图能放进好几个" },
       smart: { name: "智能文件夹", how: "把查找条件存下来，以后符合的图都会列在里面" },
+      color: { name: "按颜色找", how: "点查找框里的调色盘，选一种颜色" },
       tags: { name: "自动标签", how: "在“自动标签”页下载模型，之后能按画面内容找图" },
       eagle: { name: "从 Eagle 导入", how: "在导入菜单里，文件夹和标签一起带过来" },
       groups: { name: "参考组", how: "一起钉过的图存成一组，在左边“参考组”里再摆出来" },
@@ -68,10 +69,10 @@ export default {
       backup: { name: "备份", how: "在“备份”页存一份，换电脑时也用它" },
     },
     credits: "教程里的画",
-    paintingIs: "开场和教程条上的画：",
+    paintingIs: "开场和教程卡上的画：",
     samplesAre: "示例图：",
     license: "都可以自由使用，许可是 ",
-    changes: "。教程里的那张拆开了画的步骤并裁过边，示例图缩小过。",
+    changes: "。教程里的那张拆开了画的步骤、裁过边，夜间把线稿换成浅色。示例图缩小过，图名是另起的。",
   },
   general: {
     group: "通用",

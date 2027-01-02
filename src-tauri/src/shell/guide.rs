@@ -2,7 +2,7 @@
 mod layout;
 
 use std::{sync::mpsc, time::Duration};
-use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Listener, Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use super::{MAIN_WINDOW, window_pages::GUIDE, window_seed};
 use crate::{
@@ -69,7 +69,7 @@ fn visible(strip: &WebviewWindow, on: bool) -> bool {
         .is_ok_and(|hwnd| win32::guide_visible(hwnd.0 as isize, on))
 }
 
-/// Reached through `show_guide`: the first run, an unfinished guide, or 设置 → 新手教程.
+/// Future guide entry. No startup, tray or IPC route invokes this.
 pub fn open_guide(app: &AppHandle) -> tauri::Result<()> {
     let handle = app.clone();
     app.run_on_main_thread(move || {
@@ -100,6 +100,15 @@ pub fn open_guide(app: &AppHandle) -> tauri::Result<()> {
                 return;
             }
         };
+        // Tauri removes a WebviewWindow listener when that window is destroyed.
+        let lesson = handle.state::<super::CloseLesson>().inner().clone();
+        let cue = lesson.clone();
+        strip.listen("guide-to-window", move |event| cue.receive(event.payload()));
+        strip.on_window_event(move |event| {
+            if matches!(event, WindowEvent::Destroyed) {
+                lesson.dismiss();
+            }
+        });
         if let Ok(hwnd) = strip.hwnd() {
             win32::disable_transitions(hwnd.0 as isize);
         }

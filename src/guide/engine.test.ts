@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { GuideStep } from "../bindings/GuideStep";
 import type { GuideView } from "../bindings/GuideView";
 import { createGuideEngine } from "./engine";
-import { GUIDE_STEPS, NO_ACTIVITY, NO_SIGHT } from "./flow";
+import { type Course, GUIDE_STEPS, NO_ACTIVITY, NO_SIGHT } from "./flow";
 
 const view = (done: GuideStep[] = []): GuideView => ({
   shouldOpen: true,
@@ -11,11 +11,12 @@ const view = (done: GuideStep[] = []): GuideView => ({
 });
 const credit = vi.fn();
 const leave = vi.fn();
+const remember = vi.fn();
 const wall = { ...NO_SIGHT, page: "wall" as const };
 beforeEach(() => vi.clearAllMocks());
 
 function begin(done: GuideStep[] = [], practice: GuideStep | null = null) {
-  const engine = createGuideEngine({ credit, leave });
+  const engine = createGuideEngine({ credit, leave, remember });
   engine.start(practice);
   expect(engine.state()).toBeNull();
   engine.setView(view(done));
@@ -63,15 +64,33 @@ it("单独练一步时收起或跳过，都不碰整套的进度", () => {
   expect(credit).not.toHaveBeenCalled();
 });
 
-it("图库窗口关掉后，它最后报的样子作废，两项设置留着", () => {
-  const engine = begin(["add", "find", "pin", "shot"]);
-  engine.setSight({ ...wall, selected: true, closeToTray: false, autostart: true, captureKey: "F2" });
-  engine.setActivity({ ...NO_ACTIVITY, closed: true });
-  expect(engine.state()!.sight).toMatchObject({
-    page: NO_SIGHT.page,
-    selected: false,
-    closeToTray: false,
-    autostart: true,
-    captureKey: "F2",
-  });
+it("图库关掉又打开：新的页面拿着记忆接着走，不从头问", () => {
+  const before = begin(["add", "find", "pin", "shot"]);
+  before.act("asked");
+  before.setActivity({ ...NO_ACTIVITY, closed: true });
+  const kept = JSON.parse(JSON.stringify(remember.mock.lastCall![0])) as Course;
+
+  const after = createGuideEngine({ credit, leave, remember });
+  after.resume(kept);
+  after.start(null);
+  after.setView(view(["add", "find", "pin", "shot"]));
+  after.setSight(wall);
+  after.setActivity({ ...NO_ACTIVITY, reopened: true });
+  expect(credit.mock.calls).toEqual([[{ kind: "complete", step: "stay" }]]);
+  expect(after.state()!.scene.id).toBe("ended");
+});
+
+it("收起以后不再露面，记忆也清掉", () => {
+  const engine = begin();
+  engine.close();
+  expect(engine.state()).toBeNull();
+  expect(remember).toHaveBeenLastCalledWith(null);
+});
+
+it("点了示例图马上换成正在导入；没放成就能再点", () => {
+  const engine = begin();
+  engine.samples(true);
+  expect(engine.state()!.scene.id).toBe("addBusy");
+  engine.samples(false);
+  expect(engine.state()!.scene.actions).toEqual(["samples"]);
 });

@@ -32,16 +32,7 @@ pub fn report_guide_workspace<R: Runtime>(app: AppHandle<R>, workspace: GuideWor
     record(&app, Action::Workspace(workspace));
 }
 
-/// Opens the strip under the main window; one that is already open stays as it is.
-#[tauri::command]
-pub async fn show_guide(app: AppHandle) -> Result<(), CommandError> {
-    #[cfg(windows)]
-    crate::shell::guide::open_guide(&app).map_err(CommandError::system)?;
-    #[cfg(not(windows))]
-    let _ = app;
-    Ok(())
-}
-
+/// Lets the desktop hint close itself; the guide inside main never opens this window.
 #[tauri::command]
 pub async fn hide_guide(app: AppHandle) -> Result<(), CommandError> {
     #[cfg(windows)]

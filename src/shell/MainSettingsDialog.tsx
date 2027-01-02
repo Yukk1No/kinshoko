@@ -17,6 +17,7 @@ export function MainSettingsDialog({
   hasLibrary,
   initialTab,
   initialTagFocus,
+  initialSubpage,
   safe,
   lensSafe,
   onSafeMode,
@@ -33,6 +34,7 @@ export function MainSettingsDialog({
   hasLibrary: boolean;
   initialTab: SettingsTab;
   initialTagFocus?: string;
+  initialSubpage?: "guide";
   safe: boolean;
   lensSafe: boolean;
   onSafeMode: () => void;
@@ -62,6 +64,7 @@ export function MainSettingsDialog({
           hasLibrary={hasLibrary}
           initialTab={initialTab}
           initialTagFocus={initialTagFocus}
+          initialSubpage={initialSubpage}
           safe={safe}
           lensSafe={lensSafe}
           onSafeMode={onSafeMode}

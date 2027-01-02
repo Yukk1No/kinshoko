@@ -222,6 +222,8 @@ try {
   session = await Session.start();
   await session.rect({ width: 1440, height: 900 });
   await until("welcome", () => session.exec("return Boolean(document.querySelector('#welcome-title'));"));
+  // 全新的安装先出新手教程的开场整页，让开它才到欢迎页。
+  await session.click("//button[normalize-space()='打开已有的图库']");
   await settle();
 
   // 欢迎页，再进新建图库页（小按钮与还不能点的主按钮）。

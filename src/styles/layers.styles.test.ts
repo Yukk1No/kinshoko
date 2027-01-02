@@ -3,7 +3,7 @@ import { cssRule } from "../ui/cssRule";
 
 // 样式入口显式建立 cascade layers（#740）。新样式表必须在这里归位：先决定它属于令牌/基础、共用件、窗口框架还是功能定制，
 // 再写进用到它的样式入口与本表；层优先级高于选择器特异性，不能只按迁移前的文件次序判断。
-// 每个页面一份样式入口（#147）：主窗口 src/styles.css，截图框选与钉图菜单窗口共用 src/entries/desktop.css，教程条用 src/entries/guide.css。
+// 每个页面一份样式入口（#147）：主窗口 src/styles.css，截图框选与钉图菜单窗口共用 src/entries/desktop.css，教程的桌面小提示用 src/entries/guide.css。
 // 各入口写同一行层声明，导入的样式表按本表的次序与层取一段子序列。
 const LAYERS = "@layer tokens, base, ui, layout, feature;";
 const EXPECTED: Record<string, string> = {

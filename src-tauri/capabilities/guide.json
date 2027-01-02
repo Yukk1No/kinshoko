@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "guide",
-  "description": "教程条：听状态变化，和主窗口互相发事件，替画师开始截图。它不打开、不关闭别的窗口",
+  "description": "The guide only needs state change notifications.",
   "windows": ["guide"],
-  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:event:allow-emit", "desktop:allow-start-capture"]
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }
