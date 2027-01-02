@@ -22,6 +22,8 @@ const settings: Translation<typeof zh> = {
     group: "General",
     autostart: "Start at sign-in",
     autostartHint: "Wait in the tray",
+    closeToTray: "Keep running when closed",
+    closeToTrayHint: "Pins and screenshots keep working. When off, × quits Kinshoko",
     language: "Language",
     languageHint: "Follow system: Simplified Chinese on Chinese systems, English on others",
     languages: {

@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { SettingsLoading } from "../settings/SettingsLoading";
+import type { Plan } from "../guide/flow";
 import type { SettingsTab } from "../settings/settingsTabs";
 import { DialogShell } from "../ui/DialogShell";
 import type { ShellSettings } from "./useShellSettings";
@@ -24,6 +25,7 @@ export function MainSettingsDialog({
   onUiScale,
   subscriptions,
   onShowUnfinishedTagging,
+  onGuide,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -39,6 +41,7 @@ export function MainSettingsDialog({
   onUiScale: (percent: number) => void;
   subscriptions: { status: SubscriptionStatus; onStatus: (status: SubscriptionStatus) => void } | null;
   onShowUnfinishedTagging: () => void;
+  onGuide: (plan: Plan) => void;
 }) {
   const { t } = useTranslation("shell");
   const [busy, setBusy] = useState(false);
@@ -67,6 +70,7 @@ export function MainSettingsDialog({
           onUiScale={onUiScale}
           subscriptions={subscriptions}
           onShowUnfinishedTagging={onShowUnfinishedTagging}
+          onGuide={onGuide}
           onBusyChange={setBusy}
         />
       </Suspense>

@@ -44,6 +44,7 @@ export function WallEmptyAction({
       <button
         type="button"
         className="k-btn is-primary"
+        data-guide="import-empty"
         onClick={() => importControl.current?.files()}
         data-kubai-trigger
       >

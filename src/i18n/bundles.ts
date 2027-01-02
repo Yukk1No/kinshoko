@@ -19,6 +19,7 @@ export const GROUP_OF: { readonly [N in Namespace]: TextGroup } = {
   shell: "desk",
   desktop: "desk",
   pins: "desk",
+  guide: "desk",
   common: "main",
   wall: "main",
   viewer: "main",

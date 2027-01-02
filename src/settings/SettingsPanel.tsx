@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { useTranslation } from "react-i18next";
-import { MessageCircle, Pin, Power, Scaling, Tags } from "kubai-icons-react/line";
+import { BookOpen, MessageCircle, PanelBottomClose, Pin, Power, Scaling, Tags } from "kubai-icons-react/line";
 import type { SettingsSource } from "../bindings/SettingsSource";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { ShortcutAction } from "../bindings/ShortcutAction";
@@ -23,6 +23,8 @@ import { BackupFileSettings } from "./BackupFileSettings";
 import { AutoTaggingSettings } from "./AutoTaggingSettings";
 import { UpdateSection } from "../Update";
 import { useDiagnosticsReport } from "../RuntimeSupport";
+import type { Plan } from "../guide/flow";
+import { GuidePage } from "../guide/GuidePage";
 import { Segmented } from "../ui/Segmented";
 import { DialogSwap } from "../ui/DialogHeight";
 import { ScrollArea } from "../ui/ScrollArea";
@@ -45,7 +47,7 @@ const FEEDBACK_URL = "https://github.com/Yukk1No/kinshoko/issues/new/choose";
 
 type TagView = "names" | "groups" | "approx" | "mapping" | "appearance";
 /** 从某一页的一行点进去的二级页，占住右栏；不在设置窗上再叠对话框。值同入口按钮的 `data-subpage-entry`。 */
-type Subpage = "legacyNames" | "eagleReport";
+type Subpage = "legacyNames" | "eagleReport" | "guide";
 const TAG_VIEWS: TagView[] = ["names", "groups", "approx", "mapping", "appearance"];
 
 type Props = {
@@ -74,6 +76,8 @@ type Props = {
   subscriptions?: { status: SubscriptionStatus; onStatus: (status: SubscriptionStatus) => void } | null;
   /** 自动标签里“查看”没有完成的图（#475）：关掉设置，回到图片墙筛出这些图。 */
   onShowUnfinishedTagging?: () => void;
+  /** 开始新手教程（接着做、从头做或单练一步）；没有时通用分页不显示这一项。 */
+  onGuide?: (plan: Plan) => void;
   /** 正在从备份文件恢复或写入旧名称：这时不能关设置、不能切页。 */
   onBusyChange?: (busy: boolean) => void;
 };
@@ -97,9 +101,10 @@ export function SettingsPanel({
   onUiScale,
   subscriptions,
   onShowUnfinishedTagging,
+  onGuide,
   onBusyChange,
 }: Props) {
-  const { t } = useTranslation("settings");
+  const { t } = useTranslation(["settings", "guide"]);
   const settings = useShellSettings(shared, onChange);
   const { view, loadError, error, generation: settingsGeneration } = settings;
   const setError = settings.showError;
@@ -215,49 +220,76 @@ export function SettingsPanel({
         <DialogSwap step={tabsWith(true).findIndex((entry) => entry.value === tab) + (deeper ? 0.5 : 0)} axis="y">
           {subpage === "eagleReport"
             ? panel("general", <EagleSmartFolderReportPage key={visit.current} safe={lensSafe} onBack={leaveSubpage} />)
-            : page(
-                "general",
-                <>
-                  <SettingsGroup label={t("general.group")}>
-                    {toggle("autostart", Power, t("general.autostart"), t("general.autostartHint"))}
-                    <InterfaceLanguageSetting onError={setError} />
-                    {uiScale !== undefined && onUiScale && (
-                      <SettingsRow
-                        icon={<Scaling size={16} strokeWidth={1.75} trigger="none" />}
-                        title={t("general.uiScale")}
-                        hint={t("general.uiScaleHint")}
-                      >
-                        <Select
-                          label={t("general.uiScale")}
-                          value={String(uiScale)}
-                          onChange={(value) => onUiScale(Number(value))}
-                          options={UI_SCALE_LEVELS.map((percent) => ({ value: String(percent), label: `${percent}%` }))}
-                          fit
-                        />
-                      </SettingsRow>
+            : subpage === "guide" && onGuide
+              ? panel(
+                  "general",
+                  <GuidePage key={visit.current} hasLibrary={hasLibrary} onStart={onGuide} onBack={leaveSubpage} />,
+                )
+              : page(
+                  "general",
+                  <>
+                    {onGuide && (
+                      <SettingsGroup label={t("guide:name")}>
+                        <SettingsRow
+                          icon={<BookOpen size={16} strokeWidth={1.75} trigger="none" />}
+                          title={t("guide:name")}
+                          hint={t("guide:page.hint")}
+                        >
+                          <button
+                            type="button"
+                            className="k-btn is-sm"
+                            data-subpage-entry="guide"
+                            onClick={() => enterSubpage("guide")}
+                          >
+                            <span className="k-label">{t("guide:page.open")}</span>
+                          </button>
+                        </SettingsRow>
+                      </SettingsGroup>
                     )}
-                  </SettingsGroup>
-                  <SettingsGroup label={t("general.pinsGroup")}>
-                    {toggle("pinEdgeContrast", Pin, t("general.pinEdge"), t("general.pinEdgeHint"))}
-                  </SettingsGroup>
-                  <EagleSmartFolderEntry safe={lensSafe} onOpen={() => enterSubpage("eagleReport")} />
-                  <SettingsGroup label={t("general.feedbackGroup")}>
-                    <SettingsRow
-                      icon={<MessageCircle size={16} strokeWidth={1.75} trigger="none" />}
-                      title={t("general.feedback")}
-                      hint={t("general.feedbackHint")}
-                    >
-                      <button
-                        type="button"
-                        className="k-btn is-sm"
-                        onClick={() => window.open(FEEDBACK_URL, "_blank", "noreferrer")}
+                    <SettingsGroup label={t("general.group")}>
+                      {toggle("autostart", Power, t("general.autostart"), t("general.autostartHint"))}
+                      {toggle("closeToTray", PanelBottomClose, t("general.closeToTray"), t("general.closeToTrayHint"))}
+                      <InterfaceLanguageSetting onError={setError} />
+                      {uiScale !== undefined && onUiScale && (
+                        <SettingsRow
+                          icon={<Scaling size={16} strokeWidth={1.75} trigger="none" />}
+                          title={t("general.uiScale")}
+                          hint={t("general.uiScaleHint")}
+                        >
+                          <Select
+                            label={t("general.uiScale")}
+                            value={String(uiScale)}
+                            onChange={(value) => onUiScale(Number(value))}
+                            options={UI_SCALE_LEVELS.map((percent) => ({
+                              value: String(percent),
+                              label: `${percent}%`,
+                            }))}
+                            fit
+                          />
+                        </SettingsRow>
+                      )}
+                    </SettingsGroup>
+                    <SettingsGroup label={t("general.pinsGroup")}>
+                      {toggle("pinEdgeContrast", Pin, t("general.pinEdge"), t("general.pinEdgeHint"))}
+                    </SettingsGroup>
+                    <EagleSmartFolderEntry safe={lensSafe} onOpen={() => enterSubpage("eagleReport")} />
+                    <SettingsGroup label={t("general.feedbackGroup")}>
+                      <SettingsRow
+                        icon={<MessageCircle size={16} strokeWidth={1.75} trigger="none" />}
+                        title={t("general.feedback")}
+                        hint={t("general.feedbackHint")}
                       >
-                        <span className="k-label">{t("general.feedbackOpen")}</span>
-                      </button>
-                    </SettingsRow>
-                  </SettingsGroup>
-                </>,
-              )}
+                        <button
+                          type="button"
+                          className="k-btn is-sm"
+                          onClick={() => window.open(FEEDBACK_URL, "_blank", "noreferrer")}
+                        >
+                          <span className="k-label">{t("general.feedbackOpen")}</span>
+                        </button>
+                      </SettingsRow>
+                    </SettingsGroup>
+                  </>,
+                )}
           {page(
             "keys",
             <KeysPage

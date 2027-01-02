@@ -63,6 +63,7 @@ export function ImportButton({
         <MenuItem
           icon={<FileImage size={14} trigger="parent" strokeWidth={1.75} />}
           kbd="Ctrl O"
+          data-guide="import-files"
           disabled={busy || !canStart}
           onClick={onFiles}
         >

@@ -436,6 +436,7 @@ export function ImportPlanDialog({
             <button
               type="button"
               className="k-btn is-primary"
+              data-guide="import-start"
               disabled={preparing || receiptsBusy || !destinationReady}
               onClick={() => void startPlan()}
             >

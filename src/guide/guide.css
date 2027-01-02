@@ -1,0 +1,360 @@
+/* 新手教程：开场页、教程条、红铅笔，和设置里的“新手教程”。
+   字、按钮、纸面都用正式界面的令牌；只有红铅笔（--guide-red）是教程自己的颜色。 */
+
+/* —— 教程条：640 × 108 的独立小窗口 —— */
+.guide-strip {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--r-group);
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.guide-face {
+  position: relative;
+  flex: none;
+  aspect-ratio: 1;
+  height: 100%;
+}
+.guide-face img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity var(--t-progress) var(--ease);
+}
+.guide-face img[data-on] {
+  opacity: 1;
+}
+.guide-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 8px 12px 16px;
+}
+.guide-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.guide-progress {
+  flex: none;
+  display: flex;
+  gap: 4px;
+}
+.guide-progress path {
+  fill: none;
+  stroke: var(--ink-3);
+}
+.guide-progress [data-state="now"] path {
+  fill: var(--ink);
+  stroke: var(--ink);
+}
+.guide-progress [data-state="done"] path {
+  fill: var(--guide-red);
+  stroke: var(--guide-red);
+}
+.guide-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.guide-step-name {
+  color: var(--ink-2);
+}
+.guide-note {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--guide-red-text);
+  animation: guide-rise var(--t) var(--ease);
+}
+.guide-note.is-problem {
+  color: var(--warn-strong);
+}
+.guide-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 8px;
+  animation: guide-rise var(--t) var(--ease);
+}
+@keyframes guide-rise {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+.guide-say {
+  flex: 1;
+  min-width: 0;
+}
+.guide-say h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.guide-say p {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.guide-main > .k-btn {
+  flex: none;
+}
+.guide-swatch {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-s);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.guide-tray {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-s);
+  color: var(--ink);
+  background: var(--surface-2);
+}
+.guide-ask {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.guide-ask-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+.guide-ask-item + .guide-ask-item {
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+.guide-ask-item :is(b, small) {
+  display: block;
+}
+.guide-ask-item b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.guide-ask-item small {
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+/* —— 红铅笔 —— */
+.guide-pencil {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-guide);
+  pointer-events: none;
+}
+.guide-pencil svg {
+  display: block;
+  overflow: visible;
+}
+.guide-stroke {
+  fill: none;
+  stroke: var(--guide-red);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  animation: guide-draw var(--t-slow) var(--ease) backwards;
+}
+.guide-stroke:is(.is-line, .is-head) {
+  animation-duration: var(--t-fast);
+  animation-delay: var(--t);
+}
+.guide-stroke.is-head {
+  animation-delay: var(--t-slow);
+}
+@keyframes guide-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.guide-mark {
+  position: absolute;
+  padding: 3px 9px;
+  border-radius: var(--r-ctl-in);
+  color: var(--guide-red-text);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  translate: -50% 2px;
+}
+.guide-mark[data-side="above"] {
+  translate: -50% calc(-100% - 2px);
+}
+.guide-mark[data-side="left"] {
+  translate: calc(-100% - 2px) -50%;
+}
+.guide-mark[data-side="right"] {
+  translate: 2px -50%;
+}
+
+/* —— 第一次打开 —— */
+.guide-opening {
+  container: guide-opening / inline-size;
+  width: min(1040px, 100%);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 56px;
+  animation: welcome-in var(--t) var(--spring);
+}
+.guide-opening-text h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 650;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.guide-opening-lead {
+  margin: 8px 0 0;
+  color: var(--ink-2);
+  font-size: 16px;
+}
+.guide-opening-steps {
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: guide;
+}
+.guide-opening-steps li {
+  counter-increment: guide;
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  padding: 9px 0;
+  line-height: 1.5;
+}
+.guide-opening-steps li + li {
+  border-top: 1px solid var(--line);
+}
+.guide-opening-steps li::before {
+  content: counter(guide);
+  grid-row: span 2;
+  color: var(--guide-red-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.guide-opening-steps b {
+  font-weight: 600;
+}
+.guide-opening-steps span {
+  grid-column: 2;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.guide-opening-go {
+  display: flex;
+  gap: 8px;
+  margin-top: 28px;
+}
+.guide-opening-place {
+  margin: 24px 0 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.guide-opening-place > div {
+  display: flex;
+  gap: 8px;
+}
+.guide-opening-place > div + div {
+  margin-top: 4px;
+}
+.guide-opening-place dt {
+  flex: none;
+}
+.guide-opening-place dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+.guide-link {
+  padding: 0;
+  color: var(--ink);
+  font-size: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+.guide-link:hover:not(:disabled) {
+  text-decoration-color: currentColor;
+}
+.guide-opening-art {
+  margin: 0;
+}
+.guide-opening-art img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 5 / 6;
+  object-fit: cover;
+  border-radius: var(--r-l);
+}
+.guide-opening-art figcaption {
+  margin-top: 8px;
+  color: var(--ink-2);
+  font-size: 12px;
+  text-align: right;
+}
+
+/* —— 设置 › 新手教程 —— */
+.guide-page-number {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.guide-credits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.guide-credits li {
+  display: flex;
+  gap: 8px;
+  padding: 3px 0;
+}
+.guide-credits cite {
+  font-style: normal;
+}
+.guide-credits span {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-2);
+}
+.guide-credits a {
+  color: var(--ink);
+}

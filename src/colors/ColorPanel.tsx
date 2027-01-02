@@ -217,6 +217,7 @@ function Presets({
             style={{ "--i": i } as CSSProperties}
             data-hex={hex}
             data-none={count === 0 || undefined}
+            data-count={count}
             aria-pressed={search.list.some((c) => c.hex === hex)}
             aria-label={
               count === undefined

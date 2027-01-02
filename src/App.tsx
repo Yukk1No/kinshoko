@@ -64,6 +64,7 @@ import { StartupSplash } from "./shell/StartupSplash";
 import { TaggingFeedbackProvider } from "./tagging/TaggingFeedbackProvider";
 import { LoginExpiredNotice, SubscriptionSection, useSubscriptionSection } from "./subscriptions/SubscriptionSection";
 import { OpenCollectedContext, useOpenCollected } from "./pixiv/openCollected";
+import { GuideHost, type GuideRequest } from "./guide/GuideHost";
 import { usePageSwap } from "./shell/usePageSwap";
 import { useMainPageKeymap } from "./shell/useMainPageKeymap";
 import { PaneOpenContext } from "./shell/paneFit";
@@ -86,16 +87,22 @@ const Workspace = memo(RecoverableWorkspace);
 function LibraryPresence({
   safe,
   setHasProviders,
+  setFirstLibrary,
 }: {
   safe: boolean;
+  /** 教程的示例图放进第一个图库。 */
+  setFirstLibrary: Dispatch<SetStateAction<string | null>>;
   setHasProviders: Dispatch<SetStateAction<boolean | undefined>>;
 }) {
   const { value, error } = useBackendMirror(workspaceStatusMirror, workspaceStatusKey(safe));
   useEffect(() => {
-    if (value !== null) setHasProviders(value.libraries.length > 0);
+    if (value !== null) {
+      setHasProviders(value.libraries.length > 0);
+      setFirstLibrary(value.libraries[0]?.library.id ?? null);
+    }
     // 读不到时进工作区，由它显示读取错误。
     else if (error !== null) setHasProviders((known) => known ?? true);
-  }, [value, error, setHasProviders]);
+  }, [value, error, setHasProviders, setFirstLibrary]);
   return null;
 }
 
@@ -146,6 +153,9 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
   const [creating, setCreating] = useState(false);
   /** undefined：还没读到登记。 */
   const [hasProviders, setHasProviders] = useState<boolean | undefined>(undefined);
+  const [firstLibrary, setFirstLibrary] = useState<string | null>(null);
+  /** 设置里点的新手教程；真正开始由 GuideHost 处理。 */
+  const [guideRequest, setGuideRequest] = useState<GuideRequest | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const [inspectorWidth, setInspectorWidthState] = useState<number | undefined>(undefined);
   const [inspectorShown, setInspectorShownState] = useState(false);
@@ -296,7 +306,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
             enabled={opened || showSettings || showCreate || section !== "browse"}
           >
             <div className="app app-shell">
-              <LibraryPresence safe={lensSafe} setHasProviders={setHasProviders} />
+              <LibraryPresence safe={lensSafe} setHasProviders={setHasProviders} setFirstLibrary={setFirstLibrary} />
               <div className="rail-slot">
                 <Rail
                   section={section}
@@ -444,6 +454,10 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                       setShowSettings(false);
                       setUnfinishedRequest((n) => n + 1);
                     }}
+                    onGuide={(plan) => {
+                      setShowSettings(false);
+                      setGuideRequest((last) => ({ plan, stamp: (last?.stamp ?? 0) + 1 }));
+                    }}
                   />
                 </ErrorBoundary>
                 <ErrorBoundary
@@ -467,6 +481,9 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                     />
                     <EagleSmartFolderReports safe={lensSafe} hidden={showSettings || nameWizard} />
                     <LoginExpiredNotice subscriptions={subscriptions} hidden={showSettings} />
+                    <ErrorBoundary surface="guide" resetKey={guideRequest?.stamp} fallback={() => null}>
+                      <GuideHost ready={ready && !empty} libraryId={firstLibrary} request={guideRequest} />
+                    </ErrorBoundary>
                     <UpdateNotice />
                     <BackupReminder />
                   </>

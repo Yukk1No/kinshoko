@@ -70,6 +70,7 @@ const EXPECTED: Record<string, string> = {
   "./search/search-lead.css": "feature",
   "./colors/colors.css": "feature",
   "./subscriptions/subscriptions.css": "feature",
+  "./guide/guide.css": "feature",
 };
 
 /** 样式入口（相对 src/）与导入它的页面脚本。 */

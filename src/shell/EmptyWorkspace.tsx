@@ -1,4 +1,9 @@
-import { useContext, useRef } from "react";
+import { useContext, useRef, useState } from "react";
+import { ChevronLeft } from "kubai-icons-react/line";
+import { GuideOpening } from "../guide/GuideOpening";
+import { useBackendMirror } from "../ipc/useBackendMirror";
+import { logFailure } from "../runLog";
+import { onboardingMirror, updateGuide } from "../state/onboarding";
 import { PaneOpenContext } from "./paneFit";
 import { useWallHost } from "../workspace/useWallHost";
 import { TaggingActivity } from "../tagging/TaggingActivity";
@@ -53,12 +58,24 @@ export function EmptyWorkspace({
   setShowCreate,
   creating,
 }: Props) {
-  const { t } = useTranslation("shell");
+  const { t } = useTranslation(["shell", "guide"]);
   const paneOpen = useContext(PaneOpenContext);
   const { setAppBody, attach, preview } = useWallHost(!hasProviders && section === "captures", setPaneOpen);
   const toast = useToast();
   // 换电脑后第一步常是把备份文件拖进来。
   usePackageDrop(opened && !createPage, (error) => toast.error(errorText(error)));
+  const guide = useBackendMirror(onboardingMirror, "guide");
+  /** 开场里点了“打开已有图库”：换成原来的欢迎页，能再回开场。 */
+  const [elsewhere, setElsewhere] = useState(false);
+  const firstRun = guide.value?.shouldOpen === true;
+  /** 打开的是以前的图库：用过 Kinshoko 的人，不再自动出教程，设置里随时能开。 */
+  const openedExisting = (library: LibraryInfo | null) => {
+    if (library && firstRun)
+      void updateGuide({ kind: "close" })
+        .catch((error) => logFailure("close guide", error))
+        .finally(() => changed(library));
+    else changed(library);
+  };
   const tagging = useTaggingButtonShown().solo;
   const collapse = (
     <Tip label={t("emptyPane.collapse")} keys="Ctrl+B">
@@ -112,14 +129,28 @@ export function EmptyWorkspace({
                   onBack={() => setShowCreate(false)}
                   backLabel={t("back")}
                 />
-              ) : (
-                <LibraryPicker
-                  layout="inline"
-                  ready={opened}
-                  onChanged={changed}
-                  onCreate={() => setShowCreate(true)}
-                  blocked={creating}
+              ) : firstRun && !elsewhere ? (
+                <GuideOpening
+                  onCreated={changed}
+                  onBusyChange={setCreating}
+                  onOpenExisting={() => setElsewhere(true)}
                 />
+              ) : guide.value === null && guide.error === null ? null : (
+                <>
+                  <LibraryPicker
+                    layout="inline"
+                    ready={opened}
+                    onChanged={openedExisting}
+                    onCreate={() => setShowCreate(true)}
+                    blocked={creating}
+                  />
+                  {firstRun && (
+                    <button type="button" className="k-btn is-quiet" onClick={() => setElsewhere(false)}>
+                      <ChevronLeft size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+                      <span className="k-label">{t("guide:opening.back")}</span>
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </ScrollArea>

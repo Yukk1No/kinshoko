@@ -48,6 +48,9 @@
   --accent-strong: light-dark(#a63a55, #e9c26e); /* accent as text */
   --accent-soft: light-dark(rgba(224, 118, 143, 0.14), rgba(227, 179, 79, 0.16));
   /* 焦点环只有一种（#489）：2 px 实线，日间加深樱色，夜间沿用金色。外移 2 px；只有贴边或会被裁切的地方用 --focus-inset（负偏移，画在元素里面）。 */
+  /* 新手教程的红铅笔，只用来圈和指；文字用 -text */
+  --guide-red: light-dark(#d8392b, #ff7361);
+  --guide-red-text: light-dark(#a92b1f, #ffa294);
   --focus-ring-color: light-dark(#c95373, #e3b34f);
   --focus-ring: 2px solid var(--focus-ring-color);
   --focus-offset: 2px;
@@ -283,6 +286,8 @@
   /* 轻提示盖得住对话框，盖不住正在点选的菜单与浮层 */
   --z-toast: 93;
   --z-popup: 95;
+  /* 教程的红铅笔：圈得到菜单与对话框里的按钮，不接收点按 */
+  --z-guide: 96;
   /* 左栏拖文件夹（#636）：落点线与手里那一张，盖过一切浮层。 */
   --z-drag-line: 299;
   --z-drag: 300;

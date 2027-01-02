@@ -2,6 +2,7 @@ import type { Translation } from "./translation";
 import update from "./locales/zh-CN/update";
 import errors from "./locales/zh-CN/errors";
 import pins from "./locales/zh-CN/pins";
+import guide from "./locales/zh-CN/guide";
 import common from "./locales/zh-CN/common";
 import shell from "./locales/zh-CN/shell";
 import wall from "./locales/zh-CN/wall";
@@ -25,6 +26,7 @@ import fidelity from "./locales/zh-CN/fidelity";
 import enUpdate from "./locales/en/update";
 import enErrors from "./locales/en/errors";
 import enPins from "./locales/en/pins";
+import enGuide from "./locales/en/guide";
 import enCommon from "./locales/en/common";
 import enShell from "./locales/en/shell";
 import enWall from "./locales/en/wall";
@@ -54,6 +56,7 @@ export const zhCN = {
   update,
   errors,
   pins,
+  guide,
   common,
   shell,
   wall,
@@ -82,6 +85,7 @@ export const resources = {
     update: enUpdate,
     errors: enErrors,
     pins: enPins,
+    guide: enGuide,
     common: enCommon,
     shell: enShell,
     wall: enWall,

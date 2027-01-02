@@ -4,5 +4,6 @@ import errors from "../locales/en/errors";
 import shell from "../locales/en/shell";
 import desktop from "../locales/en/desktop";
 import pins from "../locales/en/pins";
+import guide from "../locales/en/guide";
 
-export default { update, errors, shell, desktop, pins };
+export default { update, errors, shell, desktop, pins, guide };

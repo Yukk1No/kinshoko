@@ -176,6 +176,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
                 role="status"
                 aria-label={t("results")}
                 // 查找框很窄时只画数字（search-bar.css），带单位的全文仍给读屏。
+                data-count={resultCount ?? undefined}
                 data-short={resultCount === null ? "…" : formatNumber(resultCount)}
               >
                 <span>{resultCount === null ? "…" : t("resultCount", { count: resultCount })}</span>

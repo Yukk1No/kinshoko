@@ -4,5 +4,6 @@ import errors from "../locales/zh-CN/errors";
 import shell from "../locales/zh-CN/shell";
 import desktop from "../locales/zh-CN/desktop";
 import pins from "../locales/zh-CN/pins";
+import guide from "../locales/zh-CN/guide";
 
-export default { update, errors, shell, desktop, pins };
+export default { update, errors, shell, desktop, pins, guide };
