@@ -6,6 +6,9 @@ permissions:
   contents: read
 jobs:
   baseline:
+    strategy:
+      matrix:
+        mode: [observe, retry]
     runs-on: windows-2025
     timeout-minutes: 40
     env:
@@ -45,22 +48,37 @@ jobs:
               $clock=[Diagnostics.Stopwatch]::StartNew()
               $max=0
               $clicked=$false
+              $popupAt=-1
+              $firstTimeout=-1
+              $lastTimeout=-1
+              $miss=0
               while($clock.ElapsedMilliseconds -lt 45000){
                 $start=$clock.ElapsedMilliseconds
                 [UIntPtr]$result=[UIntPtr]::Zero
-                [void][Ping]::SendMessageTimeout($h,0,[UIntPtr]::Zero,[IntPtr]::Zero,2,100,[ref]$result)
+                $ok=[Ping]::SendMessageTimeout($h,0,[UIntPtr]::Zero,[IntPtr]::Zero,2,100,[ref]$result)
+                if(!$ok.ToInt64()){
+                  if(!$miss){$firstTimeout=$start}
+                  $lastTimeout=$start
+                  $miss++
+                }
+                if($clicked){
+                  $hw=[Desk]::FindWindow('#32768',[NullString]::Value)
+                  [uint32]$owner=0
+                  [void][Desk]::GetWindowThreadProcessId($hw,[ref]$owner)
+                  if($owner -eq $app.Id){$popupAt=$start; break}
+                }
                 $max=[Math]::Max([long]$max,($clock.ElapsedMilliseconds-$start))
                 $log=Get-Content $env:KINSHOKO_CAPTURE_TIMING_LOG -ErrorAction SilentlyContinue
                 if ($log -match 'timing shown'){break}
-                if (!$clicked -and $start -gt 7000) {
-                  [Desk]::Key(0x1B)
-                  Start-Sleep 1
+                if ('${{ matrix.mode }}' -eq 'retry' -and !$clicked -and $start -gt 7000) {
+                  [void][Desk]::SetCursorPos([int](($t.L+$t.R)/2),[int](($t.T+$t.B)/2))
+                  $clickAt=$clock.ElapsedMilliseconds
                   [Desk]::Click($true)
                   $clicked=$true
                 }
                 Start-Sleep -Milliseconds 25
               }
-              Write-Host "F1 round $i first shown after $($clock.ElapsedMilliseconds) ms, longest WM_NULL $max ms, clicked after timeout $clicked"
+              Write-Host "F1 round $i observation ended after $($clock.ElapsedMilliseconds) ms, longest WM_NULL $max ms, clicked after timeout $clicked at $clickAt, popup $popupAt, misses $miss ($firstTimeout to $lastTimeout), alive $(!$app.HasExited)"
               Get-Content $env:KINSHOKO_CAPTURE_TIMING_LOG -ErrorAction Continue
             } finally { if(!$app.HasExited){$app.Kill();[void]$app.WaitForExit(5000)} }
           }
