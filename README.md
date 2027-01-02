@@ -90,7 +90,7 @@
 | --- | --- |
 | ![](after/question-moved-light.png) | ![](after/question-moved-dark.png) |
 
-## 封印项重复的询问
+## 封印项重复的提示
 
 | 日间 | 夜间 |
 | --- | --- |
@@ -107,4 +107,46 @@
 | 日间 | 夜间 |
 | --- | --- |
 | ![](after/dialog-light.png) | ![](after/dialog-dark.png) |
+
+## 选中图片、多选悬浮栏出现时
+
+| 日间 | 夜间 |
+| --- | --- |
+| ![](after/selection-light.png) | ![](after/selection-dark.png) |
+
+## 认出图库备份
+
+| 日间 | 夜间 |
+| --- | --- |
+| ![](after/backup-ask-light.png) | ![](after/backup-ask-dark.png) |
+
+## 有几份日期时选一份恢复
+
+| 日间 | 夜间 |
+| --- | --- |
+| ![](after/backup-dates-light.png) | ![](after/backup-dates-dark.png) |
+
+## 正在恢复备份
+
+| 日间 | 夜间 |
+| --- | --- |
+| ![](after/backup-restoring-light.png) | ![](after/backup-restoring-dark.png) |
+
+## 两个导入任务，带切换和一条警告
+
+| 日间 | 夜间 |
+| --- | --- |
+| ![](after/tasks-light.png) | ![](after/tasks-dark.png) |
+
+## 从菜单打开的导入结果，带封印项重复的询问
+
+| 日间 | 夜间 |
+| --- | --- |
+| ![](after/sealed-card-light.png) | ![](after/sealed-card-dark.png) |
+
+## 卡片多到放不下时，这一列自己滚动，停在最新一张
+
+| 日间 | 夜间 |
+| --- | --- |
+| ![](after/many-light.png) | ![](after/many-dark.png) |
 
