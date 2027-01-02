@@ -6,6 +6,7 @@ $Out = (Resolve-Path $Out).Path
 function Say($t) { $t | Out-File "$Out/log.txt" -Append -Encoding utf8; $t | Out-String | Write-Host }
 Get-Process kinshoko -ErrorAction SilentlyContinue | Stop-Process -Force
 $exe = (Resolve-Path 'target/debug/kinshoko.exe').Path
+try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { Say "resolution: $_" }
 function Wait-For([int]$ms, [scriptblock]$what) {
   $c = [Diagnostics.Stopwatch]::StartNew()
   while ($c.ElapsedMilliseconds -lt $ms) { if (& $what) { return $c.ElapsedMilliseconds }; Start-Sleep -Milliseconds 30 }
@@ -27,7 +28,6 @@ foreach ($n in 1..$Rounds) {
   Say "$n $by`: overlay after $shown ms, responding $((Get-Process -Id $app.Id).Responding), $([Desk]::Titles($app.Id))"
   if ($shown -lt 0) { [Desk]::Shot("$Out/stuck-$n.png", 0, 0, 1920, 1080) }
   if (Test-Path "$Out/timing-$n.txt") { Say (Get-Content "$Out/timing-$n.txt") }
-  Get-ChildItem "$env:KINSHOKO_DATA_DIR" -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { Say (Get-Content $_.FullName -Tail 12 -Encoding utf8) }
   [Desk]::Key(0x1B); Start-Sleep -Milliseconds 500
   $app.Kill(); [void]$app.WaitForExit(5000); Start-Sleep 1
 }
