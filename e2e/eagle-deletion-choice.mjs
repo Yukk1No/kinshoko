@@ -280,6 +280,7 @@ async function stopSession() {
 }
 try {
   await startSession();
+  await click("打开已有的图库"); // 全新的安装先出新手教程的开场整页，让开它才到欢迎页
   await wd(
     "POST",
     `${base}/element/${await until("欢迎页", () => find("//button[@aria-labelledby='welcome-create']"))}/click`,
