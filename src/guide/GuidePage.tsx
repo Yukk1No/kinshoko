@@ -11,7 +11,7 @@ import { Painting } from "./Painting";
 /** 教程没讲到的，按在哪里用分组。 */
 const MORE = {
   look: ["viewer", "part", "gray", "back"],
-  sort: ["folders", "smart", "tags", "eagle"],
+  sort: ["folders", "smart", "color", "tags", "eagle"],
   desk: ["groups", "captures", "hide", "clipboard"],
   rest: ["subscriptions", "safe", "backup"],
 } as const;

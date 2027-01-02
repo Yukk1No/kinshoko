@@ -1,4 +1,4 @@
-// 教程条的状态：把进度、信号和主窗口此刻的样子合起来，算出现在这一幕，并把做成的事写进后端。
+// 教程的状态：把进度、信号和主窗口此刻的样子合起来，算出现在这一幕，并把做成的事写进后端。
 import type { GuideActivity } from "../bindings/GuideActivity";
 import type { GuideStep } from "../bindings/GuideStep";
 import type { GuideView } from "../bindings/GuideView";
@@ -27,11 +27,13 @@ export type GuideState = {
 
 type Ports = {
   credit: (credit: Credit) => void;
-  /** 收起教程条。`early`：没做完就收的。 */
+  /** 收起教程。`early`：没做完就收的。 */
   leave: (early: boolean, practice: boolean) => void;
+  /** 每走一格交出这一程的记忆；收起时为 null。 */
+  remember: (course: Course | null) => void;
 };
 
-export function createGuideEngine({ credit, leave }: Ports) {
+export function createGuideEngine({ credit, leave, remember }: Ports) {
   let view: GuideView | null = null;
   let activity: GuideActivity | null = null;
   let sight = NO_SIGHT;
@@ -59,6 +61,19 @@ export function createGuideEngine({ credit, leave }: Ports) {
     }
   };
 
+  const tell = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  const stop = (early: boolean) => {
+    const practice = course?.practice != null;
+    course = null;
+    state = null;
+    wanted = null;
+    remember(null);
+    tell();
+    leave(early, practice);
+  };
+
   function run() {
     if (!view || !activity) return;
     if (wanted) {
@@ -75,7 +90,8 @@ export function createGuideEngine({ credit, leave }: Ports) {
     // 页面正在换（刚重开、遮罩还在）时，接着显示上一句，不闪一条空的。
     const shown = scene.id === "waiting" && state ? state.scene : scene;
     state = { scene: shown, note: course.note, view: input.view, practice: course.practice, sight };
-    for (const listener of [...listeners]) listener();
+    remember(course);
+    tell();
   }
 
   const change = (patch: Partial<Course>) => {
@@ -95,20 +111,18 @@ export function createGuideEngine({ credit, leave }: Ports) {
       run();
     },
     setActivity(next: GuideActivity) {
-      // 图库窗口关掉了，它最后报的样子就不算数了；设置和快捷键留着。
-      if (next.closed && !activity?.closed)
-        sight = {
-          ...NO_SIGHT,
-          closeToTray: sight.closeToTray,
-          autostart: sight.autostart,
-          captureKey: sight.captureKey,
-          found: sight.found,
-        };
       activity = next;
       run();
     },
     setSight(next: GuideSight) {
       sight = next;
+      run();
+    },
+    /** 图库关掉又打开了：接着走关掉之前的那一程。 */
+    resume(before: Course) {
+      if (course) return;
+      // 钉图还在原处，就当放好了；接着教下一件。
+      course = { ...before, closed: true, placed: true };
       run();
     },
     /** 开始一程；单独练一步时带上它。走着整套时不重来。 */
@@ -117,23 +131,21 @@ export function createGuideEngine({ credit, leave }: Ports) {
       wanted = { practice };
       run();
     },
-    asked: () => change({ asked: true }),
     say: (note: Note) => change({ note, noteScene: null }),
     /** 示例图正在放；没放成就撤回，别把后来自己导入的也算成示例。 */
     samples: (on: boolean) => change({ samples: on }),
-    act(action: Extract<GuideAction, "placed" | "understood" | "finish">) {
-      if (action === "finish") leave(false, course?.practice != null);
-      else change(action === "placed" ? { placed: true } : { understood: true });
+    act(action: Extract<GuideAction, "placed" | "asked" | "understood" | "finish">) {
+      if (action === "finish") stop(false);
+      else change({ [action]: true });
     },
     skip() {
       if (!course || !view || !activity) return;
-      if (course.practice) return leave(false, true);
+      if (course.practice) return stop(false);
       const step = currentStep(course, { view: merged(view), activity, sight });
       if (step) write([{ kind: "skip", step }]);
-      // 跳过的是最后一步，就不再追问那两项。
-      change({ note: null, noteScene: null, ...(step === "stay" && { asked: true }) });
+      change({ note: null, noteScene: null });
     },
-    close: () => leave(!state?.scene.end, course?.practice != null),
+    close: () => stop(!state?.scene.end),
   };
 }
 export type GuideEngine = ReturnType<typeof createGuideEngine>;

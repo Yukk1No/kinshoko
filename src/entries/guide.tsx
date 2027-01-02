@@ -1,8 +1,8 @@
-// 教程条窗口的页面入口（guide.html，docs/adr/0029-guide-window.md）。
+// 桌面小提示的页面入口（guide.html，docs/adr/0029-guide-window.md）：图库关着时说怎么再打开。
 import { mount, startWindow } from "./bootstrap";
-import { GuideStrip } from "../guide/GuideStrip";
+import { GuideHint } from "../guide/GuideHint";
 import "./guide.css";
 
 startWindow();
-// 教程条坏了就让它空着：主窗口照常能用，教程在设置里能重开。
-mount(<GuideStrip />, () => null);
+// 提示坏了就让它空着：关掉图库之前教程已经说过怎么打开。
+mount(<GuideHint />, () => null);

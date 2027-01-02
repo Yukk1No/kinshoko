@@ -112,9 +112,11 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
   /** 设置打开时先显示的分页：状态栏打开通用，打标图标打开自动标签（#144）。 */
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [settingsTagFocus, setSettingsTagFocus] = useState<string | undefined>(undefined);
-  const openSettings = useCallback((tab: SettingsTab, tagFocus?: string) => {
+  const [settingsPage, setSettingsPage] = useState<"guide">();
+  const openSettings = useCallback((tab: SettingsTab, tagFocus?: string, page?: "guide") => {
     setSettingsTab(tab);
     setSettingsTagFocus(tagFocus);
+    setSettingsPage(page);
     setShowSettings(true);
   }, []);
   const openTagNameSettings = useCallback((catalogId: string) => openSettings("tags", catalogId), [openSettings]);
@@ -280,7 +282,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
   useEffect(() => {
     if (opened && empty) releaseStartup();
   }, [opened, empty]);
-  // 新手教程：还没有图库时是开场整页，有了图库以后由教程条接着（src/guide/）。
+  // 新手教程：还没有图库时是开场整页，有了图库以后由主窗口里的教程卡接着（src/guide/）。
   const { value: guide } = useBackendMirror(onboardingMirror, "guide");
   const [practice, setPractice] = useState<{ step: GuideStep | null } | null>(null);
   const practise = useCallback((step: GuideStep | null) => {
@@ -448,6 +450,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                     hasLibrary={!!hasProviders}
                     initialTab={settingsTab}
                     initialTagFocus={settingsTagFocus}
+                    initialSubpage={settingsPage}
                     safe={safe}
                     lensSafe={lensSafe}
                     onSafeMode={toggleSafe}
@@ -495,6 +498,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                     browsing={section === "browse"}
                     settings={shellSettingsStore}
                     onBrowse={browseForGuide}
+                    onMore={() => openSettings("general", undefined, "guide")}
                     practice={practice}
                   />
                 </ErrorBoundary>

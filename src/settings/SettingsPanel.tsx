@@ -62,6 +62,8 @@ type Props = {
   initialTab?: SettingsTab;
   /** 打开时在 标签 › 显示名 里定位并展开的统一标签（#182）。 */
   initialTagFocus?: string;
+  /** 打开时直接进哪个二级页；教程走完后点“更多功能”用。 */
+  initialSubpage?: "guide";
   /** 导航底部的版本，例如“Kinshoko 0.1.2”。 */
   version?: string | null;
   /** 安全模式（主窗口持有）；没有时安全分页只说明行为。 */
@@ -76,7 +78,7 @@ type Props = {
   subscriptions?: { status: SubscriptionStatus; onStatus: (status: SubscriptionStatus) => void } | null;
   /** 自动标签里“查看”没有完成的图（#475）：关掉设置，回到图片墙筛出这些图。 */
   onShowUnfinishedTagging?: () => void;
-  /** 新手教程里“练一次”“接着做”：关掉设置，叫出教程条。没有时不显示教程入口。 */
+  /** 新手教程里“练一次”“接着做”：关掉设置，开始教程。没有时不显示教程入口。 */
   onPractise?: (step: GuideStep | null) => void;
   /** 正在从备份文件恢复或写入旧名称：这时不能关设置、不能切页。 */
   onBusyChange?: (busy: boolean) => void;
@@ -93,6 +95,7 @@ export function SettingsPanel({
   hasLibrary = false,
   initialTab = "general",
   initialTagFocus,
+  initialSubpage,
   version,
   safe,
   lensSafe = true,
@@ -116,7 +119,7 @@ export function SettingsPanel({
 
   // 从备份页选的备份文件在右栏里恢复；关掉设置或切到别的页就算放弃。
   const restoring = usePackageRequest("settings");
-  const [subpage, setSubpage] = useState<Subpage | null>(null);
+  const [subpage, setSubpage] = useState<Subpage | null>(initialSubpage ?? null);
   // 每次进入都是新的一页：退场的旧页还没淡完就又进来时，也不接着用上次的草稿。
   const visit = useRef(0);
   const enterSubpage = (page: Subpage) => {

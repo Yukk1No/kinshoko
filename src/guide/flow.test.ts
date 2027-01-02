@@ -63,13 +63,9 @@ describe("教程：五步主线", () => {
     expect(run.see({ sight: { confirming: true, page: "dialog" } })).toMatchObject({ id: "addStart" });
     expect(run.see({ activity: { importing: true }, sight: { confirming: false, page: "wall" } }).id).toBe("addBusy");
     const added = run.see({ activity: { importing: false, added: true, importsFinished: 1 }, sight: { empty: false } });
-    expect(added).toMatchObject({ id: "find", ring: "palette", note: { id: "added" } });
-    expect(run.see({ sight: { palette: true, swatch: { name: "草绿", hex: "#0a0" } } })).toMatchObject({
-      id: "findColor",
-      ring: "swatch",
-      note: null,
-    });
-    expect(run.see({ sight: { found: { stamp: 1, count: 2 } } })).toMatchObject({
+    expect(added).toMatchObject({ id: "find", ring: "search", note: { id: "added" } });
+    expect(run.see({ sight: { typing: true } })).toMatchObject({ id: "findEnter", ring: "search", note: null });
+    expect(run.see({ sight: { typing: false, found: { stamp: 1, count: 2 } } })).toMatchObject({
       id: "pinPick",
       note: { id: "found", count: 2 },
     });
@@ -79,13 +75,13 @@ describe("教程：五步主线", () => {
     expect(run.see({ activity: { shot: true, capture: "pinned", capturesFinished: 1 } })).toMatchObject({
       id: "stayAsk",
     });
-    expect(run.set({ asked: true })).toMatchObject({ id: "stayClose", ring: "close", tag: "closeKeepsPins" });
-    expect(run.see({ activity: { closed: true } })).not.toHaveProperty("ring");
+    expect(run.set({ asked: true })).toMatchObject({ id: "stayClose", ring: "close" });
+    expect(run.see({ activity: { closed: true } }).id).toBe("waiting");
     expect(run.see({ activity: { closed: false, reopened: true } })).toMatchObject({ id: "ended", end: true });
     expect([...run.completed]).toEqual([...GUIDE_STEPS]);
   });
 
-  it("图正在导入时不叫人再导入一次，窗口关着、对话框没收完也一样", () => {
+  it("图正在导入时不叫人再导入一次，对话框没收完也一样", () => {
     const run = course();
     for (const sight of [{ empty: true }, { confirming: true, page: "dialog" as const }, { menu: "import" as const }]) {
       const scene = run.see({ activity: { importing: true }, sight });
@@ -93,7 +89,6 @@ describe("教程：五步主线", () => {
       expect(scene.ring).toBeUndefined();
       expect(scene.actions).toBeUndefined();
     }
-    expect(run.see({ activity: { closed: true } }).id).toBe("addBusy");
   });
 });
 
@@ -132,12 +127,19 @@ describe("教程：抢先做、换个做法", () => {
     expect(run.completed.has("pin")).toBe(true);
   });
 
-  it("自己先关过窗又打开：最后仍然问那两项设置", () => {
-    const run = course(["add", "find", "pin"]);
-    run.see({ activity: { reopened: true } });
+  it("自己先关过图库又打开：当场问那两项设置，选好就算做过，再接着原来的一步", () => {
+    const run = course(["add", "find"]);
+    run.see({ activity: { closed: true } });
+    expect(run.see({ activity: { closed: false, reopened: true } })).toMatchObject({ id: "stayAsk", step: "stay" });
+    expect(run.completed.has("stay")).toBe(false);
+    expect(run.set({ asked: true }).id).toBe("pinPick");
     expect(run.completed.has("stay")).toBe(true);
-    expect(run.see({ activity: { shot: true, capture: "pinned", capturesFinished: 1 } }).id).toBe("endAsk");
-    expect(run.set({ asked: true })).toMatchObject({ id: "ended" });
+  });
+
+  it("按颜色、按标签找到的一样算；调色盘不单独教", () => {
+    const run = course(["add"]);
+    expect(run.see({ sight: { found: { stamp: 1, count: 3 } } }).id).toBe("pinPick");
+    expect(run.completed.has("find")).toBe(true);
   });
 });
 
@@ -167,10 +169,17 @@ describe("教程：走错、离开、不留在右下角", () => {
     expect(run.set({ understood: true }).id).toBe("ended");
   });
 
-  it("窗口关着或收着时，先说怎么打开", () => {
+  it("别的对话框开着就让开，关了接着说；刚才那句话不因此收走", () => {
     const run = course(["add"]);
-    expect(run.see({ activity: { closed: true } }).id).toBe("windowClosed");
-    expect(run.see({ activity: { closed: false }, sight: { page: "minimized" } }).id).toBe("windowMinimized");
+    expect(run.see({}).note).toMatchObject({ id: "resumed" });
+    expect(run.see({ sight: { page: "dialog" } })).toMatchObject({ id: "aside", note: { id: "resumed" } });
+    expect(run.see({ sight: { page: "wall" } })).toMatchObject({ id: "find", note: { id: "resumed" } });
+  });
+
+  it("找图、钉图要在图片页；截图和关图库在哪一页都行", () => {
+    expect(course(["add"]).see({ sight: { page: "away" } })).toMatchObject({ id: "awayPage", ring: "browse" });
+    expect(course(["add", "find", "pin"]).see({ sight: { page: "away" } }).id).toBe("shot");
+    expect(course(["add", "find", "pin", "shot"]).see({ sight: { page: "away" } }).id).toBe("stayAsk");
   });
 
   it("图库空着时，找图和钉图只说要先有图", () => {
@@ -212,7 +221,7 @@ describe("教程：回来接着做、单独练一步", () => {
     const stay = course([...GUIDE_STEPS], "stay", before);
     expect(stay.see({}).id).toBe("stayAsk");
     stay.set({ asked: true });
-    expect(stay.see({ activity: { closed: true } }).id).toBe("stayOpen");
+    expect(stay.see({ activity: { closed: true } }).id).toBe("waiting");
     expect(stay.see({ activity: { closed: false } }).id).toBe("practiced");
   });
 

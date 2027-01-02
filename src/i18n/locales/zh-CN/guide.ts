@@ -1,4 +1,4 @@
-/** 新手教程：开场、教程条、主窗口里的红铅笔旁注，以及设置里的“新手教程”页。 */
+/** 新手教程：开场、主窗口里的教程卡和红铅笔旁注、走完的对话框，以及图库关着时桌面上的小提示。 */
 export default {
   title: "新手教程",
   open: {
@@ -23,7 +23,7 @@ export default {
     shot: "截图",
     stay: "关掉再打开",
   },
-  progress: "第 {{now}} 步，共 {{total}} 步",
+  progress: "{{step}}，第 {{now}} 步，共 {{total}} 步",
   skip: "跳过这步",
   close: "收起教程",
   action: {
@@ -33,43 +33,37 @@ export default {
     asked: "选好了",
     understood: "知道了",
     finish: "完成",
-    capture: "框选屏幕",
+    capture: "开始截图",
   },
-  /** 教程条上的两行：`say` 是现在做什么，`more` 是另一种做法或要放心的事。 */
+  /** 教程卡上的两句：`say` 是现在做什么，`more` 是另一种做法或要放心的事。 */
   scene: {
     add: { say: "先放几张图进来", more: "点“导入图片”，或者把图拖进窗口" },
-    addMore: { say: "先放几张图进来", more: "点上面的导入按钮，或者把图拖进窗口" },
+    addMore: { say: "先放几张图进来", more: "点导入按钮，或者把图拖进窗口" },
     addMenu: { say: "选“图片”", more: "要导入整个文件夹，就选“文件夹”" },
-    addStart: { say: "点“开始导入”", more: "图会复制一份进图库，原来的文件不动" },
-    addBusy: { say: "正在导入", more: "已经开始了，不用再点" },
-    find: { say: "点调色盘，按颜色找图", more: "记得图名的话，在查找框里打字也行" },
-    findColor: { say: "点“{{name}}”试试", more: "点别的也行，留下的都是有这种颜色的图" },
-    findAny: { say: "选一种颜色", more: "留下的都是有这种颜色的图" },
-    findEnter: { say: "按回车开始找", more: "也可以点下面列出来的词" },
-    findNone: { say: "没有找到图", more: "去掉条件，换一个再试" },
-    pinPick: { say: "选一张画画时要看的图", more: "点一下就选中了" },
-    pinKey: { say: "按 P，把它钉在桌面上", more: "右键图片，选“钉住整图”也一样" },
-    pinMenu: { say: "选“钉住整图”", more: "图会一直在别的窗口前面" },
-    pinMove: { say: "把它拖到画旁边", more: "滚轮放大缩小，按 Esc 关掉" },
-    shot: { say: "按 {{key}}，框一块屏幕", more: "松手后点图钉。按键没反应，就点右边的 {{key}}" },
-    shotNoKey: { say: "从屏幕上截一块下来", more: "点右边开始，框好后点图钉" },
-    stayAsk: { say: "", more: "" },
-    endAsk: { say: "", more: "" },
-    stayClose: { say: "点右上角的 ×，关掉图库", more: "钉在桌面上的图不会跟着关" },
-    stayOpen: { say: "再把图库打开", more: "点任务栏右边的 Kinshoko 图标。没看到就先点 ^" },
+    addStart: { say: "点这里开始导入", more: "" },
+    addBusy: { say: "正在导入", more: "图会复制一份进图库，原来的文件不动" },
+    find: { say: "在这里打几个字，按回车", more: "图名、标签、备注都能找" },
+    findWord: { say: "在这里打“{{word}}”，按回车", more: "图名、标签、备注都能找" },
+    findEnter: { say: "打好了就按回车", more: "点下面列出来的词也行" },
+    findNone: { say: "没有找到图", more: "去掉条件，换个词再试" },
+    pinPick: { say: "点一下想照着画的那张", more: "双击能看大图" },
+    pinKey: { say: "按 P，钉到桌面上", more: "右键图片，选“钉住整图”也一样" },
+    pinMenu: { say: "选“钉住整图”", more: "图会一直在画图软件前面" },
+    pinMove: { say: "把钉图拖到画旁边", more: "滚轮放大缩小，按 Esc 关掉" },
+    shot: { say: "按 {{key}}，框一块屏幕", more: "框好后点图钉。网页、视频里的画面都能截" },
+    shotNoKey: { say: "从屏幕上截一块下来", more: "点“开始截图”，框好后点图钉" },
+    stayAsk: { say: "图库关掉以后", more: "" },
+    stayClose: { say: "点右上角的 ×，关掉图库", more: "钉图还留在桌面上。点任务栏右边的 Kinshoko 图标，图库就回来" },
     stayQuit: { say: "以后点 × 就会退出", more: "钉图一起收起，下次打开再放回来" },
     noPictures: { say: "这一步要先有图", more: "拿示例图来练，或者导入你自己的" },
-    windowClosed: { say: "先把图库打开", more: "点任务栏右边的 Kinshoko 图标。没看到就先点 ^" },
-    windowMinimized: { say: "先把图库打开", more: "点任务栏上的 Kinshoko" },
-    awayViewer: { say: "看完大图，回来接着做", more: "点左上角的返回" },
-    awayDialog: { say: "关掉这个窗口，接着做", more: "点它右上角的 ×，或者按 Esc" },
-    awayPage: { say: "回到图片页，接着做", more: "点左边第一个图标" },
-    ended: { say: "五步都会了", more: "别的功能写在设置的“新手教程”里" },
-    endedPart: { say: "教程到这里", more: "跳过的几步，能在设置的“新手教程”里单独练" },
+    awayPage: { say: "回到图片页，接着做", more: "" },
     practiced: { say: "这步会了", more: "" },
+    ended: { say: "", more: "" },
+    endedPart: { say: "", more: "" },
+    aside: { say: "", more: "" },
     waiting: { say: "", more: "" },
   },
-  /** 单独练完一步，教程条第二行。 */
+  /** 单独练完一步，教程卡第二句。 */
   after: {
     add: "以后点导入按钮，或者把图拖进窗口",
     find: "点查找框里的 ×，图就都回来了",
@@ -77,10 +71,10 @@ export default {
     shot: "截过的图都在左边的“截图”里",
     stay: "要完全退出，右键任务栏右边的图标",
   },
-  /** 刚做成了什么、刚出了什么岔子，写在教程条最上面一行。 */
+  /** 刚做成了什么、刚出了什么岔子，写在教程卡第一行。 */
   note: {
     added: "图进来了",
-    samplesAdded: "示例图放好了，自己的图以后点导入放",
+    samplesAdded: "示例图放好了",
     found_other: "找到 {{count, number}} 张",
     pinned: "钉好了",
     pinnedEarly: "钉上了，找图先跳过",
@@ -94,11 +88,9 @@ export default {
     ime: "输入法拦下了这个键，按 Shift 切到英文",
   },
   tag: {
-    closeKeepsPins: "图库会收到右下角",
     left: "教程收起来了，在设置里能再打开",
   },
   ask: {
-    title: "这两项以后在设置里能改",
     stay: "关闭后留在右下角",
     stayOn: "钉图和截图照常用",
     stayOff: "关掉就退出，钉图也收起",
@@ -106,6 +98,35 @@ export default {
     autostartOn: "开机后在右下角等着",
     autostartOff: "要用的时候自己打开",
     failed: "无法保存设置：{{error}}",
+  },
+  /** 五步走完后的对话框。 */
+  end: {
+    all: "五步都会了",
+    allMore: "接下来用自己的图就行。这几样以后也会常用：",
+    part: "教程到这里",
+    partMore: "跳过的几步，在设置里能单独练。这几样以后也会常用：",
+    more: "看其他功能",
+  },
+  /** 图库关着时，桌面上的小提示。 */
+  hint: {
+    say: "再把图库打开",
+    more: "点任务栏右边的 Kinshoko 图标。没看到就先点 ^",
+    close: "关掉提示",
+  },
+  /** 示例图的图名：找图那一步会拿其中反复出现的词来教。 */
+  sample: {
+    lubov: "粉色长发",
+    mechanic: "机械师",
+    "cold-autumn": "毛线帽",
+    eleanora: "绿宝石斗篷",
+    neko: "猫耳男孩",
+    raven: "骑乌鸦的男孩",
+    adventure: "女巫赶路",
+    "flight-of-spring": "女巫骑扫帚",
+    "winter-fairies": "女巫看雪",
+    "spooky-cute-house": "夜里的小屋",
+    "rain-city": "雨中的城市",
+    cozy: "女巫看书",
   },
   samplesFailed: "无法放入示例图：{{error}}",
 };
