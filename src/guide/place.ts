@@ -7,6 +7,9 @@ type Size = { w: number; h: number };
 export type Spot = { x: number; y: number };
 
 const EDGE = 12;
+/** 左边的图标栏和顶栏这么宽、这么高：都是要点的按钮，卡片不压上去。 */
+const RAIL = 64;
+const TOPBAR = 64;
 /** 卡片和红圈之间留这么宽，正好画一道短箭头。 */
 const GAP = 54;
 /** 左下角的老位置：图标栏右边，和右下角的通知、图片大小浮岛错开。 */
@@ -39,15 +42,15 @@ export function placeCard({
   last?: Spot | null;
 }): Spot {
   const inside = ({ x, y }: Spot) =>
-    x >= EDGE && y >= EDGE && x + card.w <= view.w - EDGE && y + card.h <= view.h - EDGE;
+    x >= RAIL && y >= TOPBAR && x + card.w <= view.w - EDGE && y + card.h <= view.h - EDGE;
   const clear = (spot: Spot) => {
     const box = { ...spot, ...card };
     return !(ring && overlaps(box, ring, 14)) && !avoid.some((one) => overlaps(box, one, 8));
   };
   const fits = (spot: Spot) => inside(spot) && clear(spot);
   const within = (spot: Spot) => ({
-    x: clamp(spot.x, EDGE, view.w - card.w - EDGE),
-    y: clamp(spot.y, EDGE, view.h - card.h - EDGE),
+    x: clamp(spot.x, RAIL, view.w - card.w - EDGE),
+    y: clamp(spot.y, TOPBAR, view.h - card.h - EDGE),
   });
   const roomy = view.w >= ROOMY.w && view.h >= ROOMY.h;
   if (roomy && last && fits(last)) return last;
@@ -57,8 +60,8 @@ export function placeCard({
   if (ring && near && roomy) {
     const [cx, cy] = [ring.x + ring.w / 2, ring.y + ring.h / 2];
     // 靠着窗口哪一边，就往窗口里面多放一点，箭头斜着过去。
-    const x = clamp(cx - card.w * (cx > view.w / 2 ? 0.72 : 0.28), EDGE, view.w - card.w - EDGE);
-    const y = clamp(cy - card.h / 2, EDGE, view.h - card.h - EDGE);
+    const x = clamp(cx - card.w * (cx > view.w / 2 ? 0.72 : 0.28), RAIL, view.w - card.w - EDGE);
+    const y = clamp(cy - card.h / 2, TOPBAR, view.h - card.h - EDGE);
     beside.push(
       { x, y: ring.y + ring.h + GAP },
       { x, y: ring.y - GAP - card.h },
@@ -69,8 +72,8 @@ export function placeCard({
   const corners = [
     home,
     within({ x: view.w, y: view.h - HOME.bottom - card.h }),
-    within({ x: HOME.left, y: 64 }),
-    within({ x: view.w, y: 64 }),
+    within({ x: HOME.left, y: TOPBAR }),
+    within({ x: view.w, y: TOPBAR }),
   ];
   return [...beside, ...corners].find(fits) ?? home;
 }

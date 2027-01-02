@@ -308,6 +308,7 @@
   color: var(--ink-2);
   font-size: 13px;
   line-height: 20px;
+  text-wrap: balance;
 }
 /* 刚做成了什么、刚出了什么岔子 */
 .guide-note {

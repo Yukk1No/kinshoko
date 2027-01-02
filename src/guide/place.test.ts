@@ -28,6 +28,16 @@ it("不盖住要点的东西，也不盖住刚打开的菜单", () => {
   expect(hits(spot, menu)).toBe(false);
 });
 
+it("不压到顶栏和左边的图标栏", () => {
+  // 导入菜单开着，卡片挪到菜单左边；圈着图标栏里的按钮，卡片放在它下面。
+  const menu = { x: 734, y: 64, w: 218, h: 152 };
+  const item = { x: 740, y: 71, w: 206, h: 32 };
+  const spot = placeCard({ card, view: { w: 1130, h: 800 }, ring: item, avoid: [menu] });
+  expect(hits(spot, menu)).toBe(false);
+  expect(spot.y).toBeGreaterThanOrEqual(64);
+  expect(placeCard({ card, view, ring: { x: 8, y: 56, w: 40, h: 40 } }).x).toBeGreaterThanOrEqual(64);
+});
+
 it("没有要圈的、或圈的是墙上的图，就待在左下角", () => {
   expect(placeCard({ card, view, ring: null })).toEqual({ x: 76, y: 640 });
   expect(placeCard({ card, view, ring: { x: 320, y: 80, w: 200, h: 260 }, near: false })).toEqual({ x: 76, y: 640 });
@@ -54,8 +64,8 @@ it("最小的窗口里也整张看得见", () => {
   const small = { w: 640, h: 480 };
   for (const ring of [null, { x: 596, y: 8, w: 32, h: 32 }, { x: 240, y: 200, w: 160, h: 40 }]) {
     const spot = placeCard({ card: { w: 340, h: 170 }, view: small, ring });
-    expect(spot.x).toBeGreaterThanOrEqual(12);
-    expect(spot.y).toBeGreaterThanOrEqual(12);
+    expect(spot.x).toBeGreaterThanOrEqual(64);
+    expect(spot.y).toBeGreaterThanOrEqual(64);
     expect(spot.x + 340).toBeLessThanOrEqual(628);
     expect(spot.y + 170).toBeLessThanOrEqual(468);
   }
