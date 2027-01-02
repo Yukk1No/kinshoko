@@ -56,7 +56,6 @@ const guide: Translation<typeof zh> = {
       more: "Then click the pin. No response? Click {{key}} here",
     },
     shotNoKey: { say: "Capture part of the screen", more: "Start here, frame an area, then click the pin" },
-    shotSelecting: { say: "Frame what you need", more: "Then click the pin" },
     stayAsk: { say: "Last one: close and reopen", more: "First choose what closing does, at the top right" },
     endAsk: { say: "Two choices left", more: "They're at the top right. Then you're done" },
     stayClose: { say: "Click × to close the library", more: "Pictures on your desktop stay there" },
@@ -81,8 +80,7 @@ const guide: Translation<typeof zh> = {
     stay: "To quit, right-click the icon near the clock",
   },
   note: {
-    added_one: "{{count, number}} picture added",
-    added_other: "{{count, number}} pictures added",
+    added: "Pictures added",
     samplesAdded: "Samples are in. Import your own later",
     found_one: "{{count, number}} picture found",
     found_other: "{{count, number}} pictures found",

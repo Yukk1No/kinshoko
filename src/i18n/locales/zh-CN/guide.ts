@@ -52,7 +52,6 @@ export default {
     pinMove: { say: "把它拖到画旁边", more: "滚轮放大缩小，按 Esc 关掉" },
     shot: { say: "按 {{key}}，框一块屏幕", more: "松手后点图钉。按键没反应，就点右边的 {{key}}" },
     shotNoKey: { say: "从屏幕上截一块下来", more: "点右边开始，框好后点图钉" },
-    shotSelecting: { say: "框住要看的那一块", more: "松手后点图钉" },
     stayAsk: { say: "最后一步：关掉再打开", more: "先在右上角选好，关掉以后要怎样" },
     endAsk: { say: "还有两项要你选", more: "在右上角，选好就结束了" },
     stayClose: { say: "点右上角的 ×，关掉图库", more: "钉在桌面上的图不会跟着关" },
@@ -79,7 +78,7 @@ export default {
   },
   /** 刚做成了什么、刚出了什么岔子，写在教程条最上面一行。 */
   note: {
-    added_other: "新增 {{count, number}} 张",
+    added: "图进来了",
     samplesAdded: "示例图放好了，自己的图以后点导入放",
     found_other: "找到 {{count, number}} 张",
     pinned: "钉好了",

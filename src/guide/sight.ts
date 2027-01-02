@@ -66,12 +66,12 @@ export function locate(target: GuideTarget, swatch?: string): HTMLElement | null
 /** 没有条件时为空，正在数时为 "…"。 */
 const resultCount = () => first(".result-count[data-short]")?.dataset.short ?? null;
 
-type Known = Pick<GuideSight, "closeToTray" | "captureKey"> & { away: boolean };
+type Known = Pick<GuideSight, "closeToTray" | "captureKey"> & { away: boolean; minimized: boolean };
 
 export function createSight() {
   let counted: string | null = null;
   let found: GuideSight["found"] = null;
-  return ({ away, ...known }: Known): GuideSight => {
+  return ({ away, minimized, ...known }: Known): GuideSight => {
     const count = resultCount();
     if (count === null) found = null;
     // 换了条件会先变成“…”再出数；用当时的时间作标记，窗口关掉重来也还是往后数。
@@ -96,8 +96,9 @@ export function createSight() {
               : "loading";
     return {
       ...known,
-      page,
+      page: minimized ? "minimized" : page,
       empty,
+      pictures: !!first(".wall .card[data-id]"),
       menu: importMenu ? "import" : pictureMenu ? "picture" : null,
       confirming,
       palette: !!first(".ruler-panel"),

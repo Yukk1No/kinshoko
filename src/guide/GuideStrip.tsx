@@ -6,11 +6,11 @@ import { useTranslation } from "react-i18next";
 import { startCapture } from "../ipc/desktop";
 import { useBackendMirror } from "../ipc/useBackendMirror";
 import { logFailure } from "../runLog";
-import { onboardingMirror, updateGuide } from "../state/onboarding";
+import { guideActivityMirror, onboardingMirror, updateGuide } from "../state/onboarding";
 import { createGuideEngine, type GuideState } from "./engine";
 import { GUIDE_STEPS, type GuideAction, type Scene } from "./flow";
 import { type GuideCue, onToStrip, tellWindow } from "./link";
-import { hideGuideStrip, watchGuideSignals } from "./native";
+import { hideGuideStrip } from "./native";
 import { Painting } from "./Painting";
 
 const PIN_SCENES = new Set<Scene["id"]>(["pinKey"]);
@@ -34,8 +34,8 @@ const createEngine = () =>
     leave(early, practice) {
       // 没做完就收：记成“先不看了”，下次打开软件不再自己出来，进度留着。
       if (early && !practice) void updateGuide({ kind: "close" }).catch((error) => logFailure("updateGuide", error));
-      tellWindow({ kind: "gone", early: early && !practice });
-      hideGuideStrip();
+      // 窗口一关，没送出去的话就没了：先送到，再关。
+      void tellWindow({ kind: "gone", early: early && !practice }).then(hideGuideStrip);
     },
   });
 
@@ -43,34 +43,34 @@ export function GuideStrip() {
   const [engine] = useState(createEngine);
   const state = useSyncExternalStore(engine.subscribe, engine.state);
   const { value: view } = useBackendMirror(onboardingMirror, "guide");
+  const { value: activity } = useBackendMirror(guideActivityMirror, "guide");
 
   useEffect(() => {
     if (view) engine.setView(view);
   }, [engine, view]);
   useEffect(() => {
-    const offSignals = watchGuideSignals((signals) => {
-      engine.setSignals(signals);
-      // 平时等主窗口报到再开始，好知道是走整套还是只练一步；它关着时不等。
-      if (signals.window === "closed" && !engine.state()) engine.start(null);
-    });
-    const offWindow = onToStrip(
-      (message) => {
-        if (message.kind === "here") {
-          // 主窗口重开时也会报到：走着的那一程不重来。
-          if (message.practice || !engine.state()) engine.start(message.practice ?? null);
-          const now = engine.state();
-          if (now) tellWindow({ kind: "cue", cue: cueOf(now) });
-        } else if (message.kind === "sight") engine.setSight(message.sight);
-        else if (message.kind === "asked") engine.asked();
-        else engine.say({ id: message.kind, kind: "oops", ...(message.kind === "wrongKey" && { key: message.key }) });
-      },
-      () => tellWindow({ kind: "hello" }),
-    );
-    return () => {
-      offSignals();
-      offWindow();
-    };
-  }, [engine]);
+    if (!activity) return;
+    engine.setActivity(activity);
+    // 平时等主窗口报到再开始，好知道是走整套还是只练一步；它关着时不等。
+    if (activity.closed && !engine.state()) engine.start(null);
+  }, [engine, activity]);
+  useEffect(
+    () =>
+      onToStrip(
+        (message) => {
+          if (message.kind === "here") {
+            // 主窗口重开时也会报到：走着的那一程不重来。
+            if (message.practice || !engine.state()) engine.start(message.practice ?? null);
+            const now = engine.state();
+            if (now) tellWindow({ kind: "cue", cue: cueOf(now) });
+          } else if (message.kind === "sight") engine.setSight(message.sight);
+          else if (message.kind === "asked") engine.asked();
+          else engine.say({ id: message.kind, kind: "oops", ...(message.kind === "wrongKey" && { key: message.key }) });
+        },
+        () => tellWindow({ kind: "hello" }),
+      ),
+    [engine],
+  );
 
   // 换了一幕，或者要圈的颜色变了，才告诉主窗口。
   const cue = state ? JSON.stringify(cueOf(state)) : null;
@@ -78,7 +78,7 @@ export function GuideStrip() {
     if (cue) tellWindow({ kind: "cue", cue: JSON.parse(cue) });
   }, [cue]);
 
-  if (!state) return <div className="guide-strip" data-tauri-drag-region="deep" />;
+  if (!state) return <div className="guide-strip" />;
   return (
     <GuideStripView
       state={state}
@@ -122,7 +122,7 @@ export function GuideStripView({
   const more = id === "practiced" ? t(`after.${scene.step}`) : t(`scene.${id}.more`, words);
   const now = GUIDE_STEPS.indexOf(scene.step);
   return (
-    <section className="guide-strip" aria-label={t("title")} data-tauri-drag-region="deep">
+    <section className="guide-strip" aria-label={t("title")}>
       <Painting className="guide-strip-art" done={practice ? 5 : doneCount(state)} />
       <div className="guide-strip-text">
         <p className="guide-strip-top">
@@ -149,8 +149,8 @@ export function GuideStripView({
           {!scene.end && <b>{t(`step.${scene.step}`)}</b>}
           {note && (
             <span className="guide-note" data-kind={note.kind} key={`${note.id}-${note.key ?? ""}-${note.count ?? ""}`}>
-              {note.id === "added" || note.id === "found"
-                ? t(`note.${note.id}`, { count: note.count ?? 0 })
+              {note.id === "found"
+                ? t("note.found", { count: note.count ?? 0 })
                 : t(`note.${note.id}`, { key: note.key ?? "" })}
             </span>
           )}

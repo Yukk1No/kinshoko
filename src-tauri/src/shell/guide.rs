@@ -69,7 +69,7 @@ fn visible(strip: &WebviewWindow, on: bool) -> bool {
         .is_ok_and(|hwnd| win32::guide_visible(hwnd.0 as isize, on))
 }
 
-/// Future guide entry. No startup, tray or IPC route invokes this.
+/// Reached through `show_guide`: the first run, an unfinished guide, or 设置 → 新手教程.
 pub fn open_guide(app: &AppHandle) -> tauri::Result<()> {
     let handle = app.clone();
     app.run_on_main_thread(move || {

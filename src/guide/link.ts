@@ -42,10 +42,9 @@ export type ToWindow =
 const TO_STRIP = "guide-to-strip";
 const TO_WINDOW = "guide-to-window";
 
-const send = (name: string, message: unknown) => {
-  void emit(name, message).catch((error) => logFailure(name, error));
-};
-export const tellStrip = (message: ToStrip) => send(TO_STRIP, message);
+const send = (name: string, message: unknown) => emit(name, message).catch((error) => logFailure(name, error));
+export const tellStrip = (message: ToStrip) => void send(TO_STRIP, message);
+/** 送到以后兑现：教程条要先说完“收走了”再关自己。 */
 export const tellWindow = (message: ToWindow) => send(TO_WINDOW, message);
 
 function hear<Message>(name: string, handler: (message: Message) => void, ready?: () => void): Unlisten {

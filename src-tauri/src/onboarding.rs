@@ -32,6 +32,25 @@ pub fn report_guide_workspace<R: Runtime>(app: AppHandle<R>, workspace: GuideWor
     record(&app, Action::Workspace(workspace));
 }
 
+/// Opens the strip under the main window; one that is already open stays as it is.
+#[tauri::command]
+pub async fn show_guide(app: AppHandle) -> Result<(), CommandError> {
+    #[cfg(windows)]
+    crate::shell::guide::open_guide(&app).map_err(CommandError::system)?;
+    #[cfg(not(windows))]
+    let _ = app;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn hide_guide(app: AppHandle) -> Result<(), CommandError> {
+    #[cfg(windows)]
+    crate::shell::guide::close_guide(&app).map_err(CommandError::system)?;
+    #[cfg(not(windows))]
+    let _ = app;
+    Ok(())
+}
+
 // Hold one lock across the entire read-modify-replace, including manual reopen.
 pub(crate) struct Progress(pub Mutex<GuideStore>);
 

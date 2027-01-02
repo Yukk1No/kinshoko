@@ -12,6 +12,8 @@ macro_rules! command_registry {
             onboarding::read_guide_activity,
             onboarding::report_guide_workspace,
             onboarding::update_guide,
+            onboarding::show_guide,
+            onboarding::hide_guide,
             commands::change_setting,
             commands::rebind_shortcut,
             commands::set_shortcuts_paused,

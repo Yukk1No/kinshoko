@@ -65,7 +65,7 @@ export const NAMESPACES = Object.keys(GROUP_OF) as Namespace[];
  */
 export const WINDOW_NAMESPACES: { readonly [V in WindowView]: readonly Namespace[] } = {
   main: NAMESPACES.filter((ns) => ns !== "fidelity" && ns !== "pins"),
-  guide: [],
+  guide: ["update", "errors", "guide"],
   capture: ["update", "errors", "shell", "desktop"],
   "desktop-menu": ["update", "errors", "desktop", "pins"],
   "fidelity-gate": NAMESPACES,

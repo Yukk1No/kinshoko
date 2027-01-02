@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { GuideActivity } from "../bindings/GuideActivity";
 import type { GuideStep } from "../bindings/GuideStep";
 import type { GuideView } from "../bindings/GuideView";
 import {
@@ -7,9 +8,8 @@ import {
   GUIDE_STEPS,
   type GuideInput,
   type GuideSight,
-  type GuideSignals,
   NO_SIGHT,
-  NO_SIGNALS,
+  NO_ACTIVITY,
   sceneOf,
   settleNote,
   startCourse,
@@ -26,15 +26,15 @@ const view = (done: GuideStep[] = [], skipped: GuideStep[] = []): GuideView => (
 const wall: GuideSight = { ...NO_SIGHT, page: "wall" };
 
 /** 一程教程：每次给出变了的信号与界面，进度照后端的规则记下来。 */
-function course(done: GuideStep[] = [], practice: GuideStep | null = null, signals: Partial<GuideSignals> = {}) {
-  let input: GuideInput = { view: view(done), signals: { ...NO_SIGNALS, ...signals }, sight: wall };
+function course(done: GuideStep[] = [], practice: GuideStep | null = null, activity: Partial<GuideActivity> = {}) {
+  let input: GuideInput = { view: view(done), activity: { ...NO_ACTIVITY, ...activity }, sight: wall };
   let at: Course = startCourse(input, practice);
   const completed = new Set(done);
   const skipped = new Set<GuideStep>();
-  const see = (next: { signals?: Partial<GuideSignals>; sight?: Partial<GuideSight> }) => {
+  const see = (next: { activity?: Partial<GuideActivity>; sight?: Partial<GuideSight> }) => {
     input = {
       view: view([...completed], [...skipped]),
-      signals: { ...input.signals, ...next.signals },
+      activity: { ...input.activity, ...next.activity },
       sight: { ...input.sight, ...next.sight },
     };
     const moved = advance(at, input);
@@ -61,9 +61,9 @@ describe("教程：五步主线", () => {
     const run = course();
     expect(run.see({ sight: { empty: true } })).toMatchObject({ id: "add", ring: "importEmpty" });
     expect(run.see({ sight: { confirming: true, page: "dialog" } })).toMatchObject({ id: "addStart" });
-    expect(run.see({ signals: { importing: true }, sight: { confirming: false, page: "wall" } }).id).toBe("addBusy");
-    const added = run.see({ signals: { importing: false, imports: 1, imported: 3 }, sight: { empty: false } });
-    expect(added).toMatchObject({ id: "find", ring: "palette", note: { id: "added", count: 3 } });
+    expect(run.see({ activity: { importing: true }, sight: { confirming: false, page: "wall" } }).id).toBe("addBusy");
+    const added = run.see({ activity: { importing: false, added: true, importsFinished: 1 }, sight: { empty: false } });
+    expect(added).toMatchObject({ id: "find", ring: "palette", note: { id: "added" } });
     expect(run.see({ sight: { palette: true, swatch: { name: "草绿", hex: "#0a0" } } })).toMatchObject({
       id: "findColor",
       ring: "swatch",
@@ -74,25 +74,26 @@ describe("教程：五步主线", () => {
       note: { id: "found", count: 2 },
     });
     expect(run.see({ sight: { selected: true } })).toMatchObject({ id: "pinKey", key: "pin" });
-    expect(run.see({ signals: { pins: 1, pinOpen: true } }).id).toBe("pinMove");
-    expect(run.see({ signals: { moves: 1 } })).toMatchObject({ id: "shot", note: { id: "pinned" } });
-    expect(run.see({ signals: { capturing: true } }).id).toBe("shotSelecting");
-    expect(run.see({ signals: { capturing: false, shots: 1 } })).toMatchObject({ id: "stayAsk" });
+    expect(run.see({ activity: { pins: 1, pinned: true } }).id).toBe("pinMove");
+    expect(run.see({ activity: { moved: true, moves: 1 } })).toMatchObject({ id: "shot", note: { id: "pinned" } });
+    expect(run.see({ activity: { shot: true, capture: "pinned", capturesFinished: 1 } })).toMatchObject({
+      id: "stayAsk",
+    });
     expect(run.set({ asked: true })).toMatchObject({ id: "stayClose", ring: "close", tag: "closeKeepsPins" });
-    expect(run.see({ signals: { window: "closed", closes: 1 } })).not.toHaveProperty("ring");
-    expect(run.see({ signals: { window: "open", reopens: 1 } })).toMatchObject({ id: "ended", end: true });
+    expect(run.see({ activity: { closed: true } })).not.toHaveProperty("ring");
+    expect(run.see({ activity: { closed: false, reopened: true } })).toMatchObject({ id: "ended", end: true });
     expect([...run.completed]).toEqual([...GUIDE_STEPS]);
   });
 
   it("图正在导入时不叫人再导入一次，窗口关着、对话框没收完也一样", () => {
     const run = course();
     for (const sight of [{ empty: true }, { confirming: true, page: "dialog" as const }, { menu: "import" as const }]) {
-      const scene = run.see({ signals: { importing: true }, sight });
+      const scene = run.see({ activity: { importing: true }, sight });
       expect(scene.id).toBe("addBusy");
       expect(scene.ring).toBeUndefined();
       expect(scene.actions).toBeUndefined();
     }
-    expect(run.see({ signals: { window: "closed" } }).id).toBe("addBusy");
+    expect(run.see({ activity: { closed: true } }).id).toBe("addBusy");
   });
 });
 
@@ -100,12 +101,20 @@ describe("教程：抢先做、换个做法", () => {
   it("没找图就选了一张，直接教钉；钉下去找图就先放一放", () => {
     const run = course(["add"]);
     expect(run.see({ sight: { selected: true } })).toMatchObject({ id: "pinKey", step: "pin" });
-    expect(run.see({ signals: { pins: 1, pinOpen: true } })).toMatchObject({
+    expect(run.see({ activity: { pins: 1, pinned: true } })).toMatchObject({
       id: "pinMove",
       note: { id: "pinnedEarly" },
     });
     expect([...run.skipped]).toEqual(["find"]);
-    expect(run.see({ signals: { moves: 1 } }).id).toBe("shot");
+    expect(run.see({ activity: { moved: true, moves: 1 } }).id).toBe("shot");
+  });
+
+  it("打开的图库里已经有图，就不叫人导入，从找图教起", () => {
+    const run = course();
+    expect(run.see({ sight: { page: "loading" } }).id).toBe("waiting");
+    expect(run.see({ sight: { page: "wall", pictures: true } })).toMatchObject({ id: "find" });
+    expect([...run.skipped]).toEqual(["add"]);
+    expect(course([...GUIDE_STEPS], "add").see({})).toMatchObject({ id: "addMore", ring: "import" });
   });
 
   it("打字找到、右键钉住、点开大图再钉都算数", () => {
@@ -118,16 +127,16 @@ describe("教程：抢先做、换个做法", () => {
 
   it("钉好没挪就去截图，两步一起算", () => {
     const run = course(["add", "find"]);
-    run.see({ signals: { pins: 1, pinOpen: true } });
-    expect(run.see({ signals: { shots: 1 } }).id).toBe("stayAsk");
+    run.see({ activity: { pins: 1, pinned: true } });
+    expect(run.see({ activity: { shot: true, capture: "pinned", capturesFinished: 1 } }).id).toBe("stayAsk");
     expect(run.completed.has("pin")).toBe(true);
   });
 
   it("自己先关过窗又打开：最后仍然问那两项设置", () => {
     const run = course(["add", "find", "pin"]);
-    run.see({ signals: { closes: 1, reopens: 1 } });
+    run.see({ activity: { reopened: true } });
     expect(run.completed.has("stay")).toBe(true);
-    expect(run.see({ signals: { shots: 1 } }).id).toBe("endAsk");
+    expect(run.see({ activity: { shot: true, capture: "pinned", capturesFinished: 1 } }).id).toBe("endAsk");
     expect(run.set({ asked: true })).toMatchObject({ id: "ended" });
   });
 });
@@ -135,11 +144,17 @@ describe("教程：抢先做、换个做法", () => {
 describe("教程：走错、离开、不留在右下角", () => {
   it("取消截图、点成复制、关错钉图，说出刚才发生的事，步骤不动", () => {
     const run = course(["add", "find"]);
-    run.see({ signals: { pins: 1, pinOpen: true } });
-    expect(run.see({ signals: { pinOpen: false } })).toMatchObject({ id: "pinPick", note: { id: "pinClosed" } });
+    run.see({ activity: { pins: 1, pinned: true } });
+    expect(run.see({ activity: { pinned: false } })).toMatchObject({ id: "pinPick", note: { id: "pinClosed" } });
     const shot = course(["add", "find", "pin"]);
-    expect(shot.see({ signals: { cancels: 1 } })).toMatchObject({ id: "shot", note: { id: "cancelled" } });
-    expect(shot.see({ signals: { copies: 1 } })).toMatchObject({ id: "shot", note: { id: "copied" } });
+    expect(shot.see({ activity: { capture: "cancelled", capturesFinished: 1 } })).toMatchObject({
+      id: "shot",
+      note: { id: "cancelled" },
+    });
+    expect(shot.see({ activity: { capture: "copied", capturesFinished: 2 } })).toMatchObject({
+      id: "shot",
+      note: { id: "copied" },
+    });
   });
 
   it("关窗就退出的人，不叫他点 ×", () => {
@@ -154,8 +169,8 @@ describe("教程：走错、离开、不留在右下角", () => {
 
   it("窗口关着或收着时，先说怎么打开", () => {
     const run = course(["add"]);
-    expect(run.see({ signals: { window: "closed" } }).id).toBe("windowClosed");
-    expect(run.see({ signals: { window: "minimized" } }).id).toBe("windowMinimized");
+    expect(run.see({ activity: { closed: true } }).id).toBe("windowClosed");
+    expect(run.see({ activity: { closed: false }, sight: { page: "minimized" } }).id).toBe("windowMinimized");
   });
 
   it("图库空着时，找图和钉图只说要先有图", () => {
@@ -178,15 +193,39 @@ describe("教程：回来接着做、单独练一步", () => {
   });
 
   it("单独练只认从现在起做的，做成就停", () => {
-    const run = course([...GUIDE_STEPS], "shot", { shots: 4, closes: 2, reopens: 2 });
+    const run = course([...GUIDE_STEPS], "shot", {
+      shot: true,
+      capture: "pinned",
+      capturesFinished: 4,
+      reopened: true,
+    });
     expect(run.see({}).id).toBe("shot");
-    expect(run.see({ signals: { shots: 5 } })).toMatchObject({ id: "practiced", end: true });
+    expect(run.see({ activity: { capturesFinished: 5 } })).toMatchObject({ id: "practiced", end: true });
+  });
+
+  it("单独练钉图和关窗：以前做过的不算，再做一次才算", () => {
+    const before = { pinned: true, pins: 2, moved: true, moves: 2, reopened: true };
+    const pin = course([...GUIDE_STEPS], "pin", before);
+    expect(pin.see({}).id).toBe("pinPick");
+    expect(pin.see({ activity: { pins: 3 } }).id).toBe("pinMove");
+    expect(pin.see({ activity: { moves: 3 } }).id).toBe("practiced");
+    const stay = course([...GUIDE_STEPS], "stay", before);
+    expect(stay.see({}).id).toBe("stayAsk");
+    stay.set({ asked: true });
+    expect(stay.see({ activity: { closed: true } }).id).toBe("stayOpen");
+    expect(stay.see({ activity: { closed: false } }).id).toBe("practiced");
+  });
+
+  it("先截过图再钉图，仍然教他把图摆好", () => {
+    const run = course(["add", "find"]);
+    run.see({ activity: { shot: true, capture: "pinned", capturesFinished: 1 } });
+    expect(run.see({ activity: { pinned: true, pins: 1 } }).id).toBe("pinMove");
   });
 
   it("用示例图放进来的，放图这一步记成跳过", () => {
     const run = course();
     run.set({ samples: true });
-    expect(run.see({ signals: { imports: 1, imported: 12 } })).toMatchObject({ note: { id: "samplesAdded" } });
+    expect(run.see({ activity: { added: true, importsFinished: 1 } })).toMatchObject({ note: { id: "samplesAdded" } });
     expect([...run.skipped]).toEqual(["add"]);
   });
 });

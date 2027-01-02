@@ -1,5 +1,7 @@
 // 教程在主窗口里的那一半：报此刻的样子，按教程条说的圈红圈，问那两项设置，替画师做教程条上点的那几下。
 // 教程条没开着时什么也不看、什么也不画。
+import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -39,6 +41,28 @@ const boxOf = (element: HTMLElement): Box => {
 };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** 图库窗口是不是最小化了。只在教程开着时问。 */
+function useMinimized(on: boolean) {
+  const [minimized, setMinimized] = useState(false);
+  useEffect(() => {
+    if (!on || !isTauri()) return;
+    const win = getCurrentWindow();
+    const stop = new AbortController();
+    const read = () =>
+      void win.isMinimized().then(
+        (value) => stop.signal.aborted || setMinimized(value),
+        (error) => logFailure("isMinimized", error),
+      );
+    const off = win.onResized(read);
+    read();
+    return () => {
+      stop.abort();
+      void off.then((unlisten) => unlisten()).catch(() => {});
+    };
+  }, [on]);
+  return minimized;
+}
+
 export function GuideHost({ ready, hasLibrary, browsing, settings, onBrowse, practice }: GuideHostProps) {
   const { t } = useTranslation("guide");
   const toast = useToast();
@@ -66,7 +90,7 @@ export function GuideHost({ ready, hasLibrary, browsing, settings, onBrowse, pra
     if (!practice) return;
     asked.current = practice.step;
     setLeft(false);
-    // 接着做：撤回“先不看了”，没做完就退出软件的话，下次还会接着。
+    // 接着做：撤回“先不看了”。
     if (!practice.step) void updateGuide({ kind: "reopen" }).catch((error) => logFailure("updateGuide", error));
     showGuideStrip();
     // 教程条已经开着就直接换成这一步；刚叫出来的，等它打招呼再说。
@@ -114,8 +138,10 @@ export function GuideHost({ ready, hasLibrary, browsing, settings, onBrowse, pra
 
   const on = cue !== null;
   const shortcut = view?.shortcuts.find((one) => one.action === "capture");
+  const minimized = useMinimized(on);
   const known = {
     away: !browsing,
+    minimized,
     closeToTray: view?.closeToTray ?? true,
     captureKey: shortcut && !shortcut.problem ? shortcut.accelerator : null,
   };
@@ -161,7 +187,7 @@ export function GuideHost({ ready, hasLibrary, browsing, settings, onBrowse, pra
     };
   }, [on]);
   // 换了要圈的，当场换过去，不等下一次界面变动。
-  const aim = `${cue?.ring ?? ""}:${cue?.swatch ?? ""}:${browsing}:${view?.closeToTray}:${shortcut?.accelerator}:${shortcut?.problem}`;
+  const aim = `${minimized}:${cue?.ring ?? ""}:${cue?.swatch ?? ""}:${browsing}:${view?.closeToTray}:${shortcut?.accelerator}:${shortcut?.problem}`;
   useLayoutEffect(() => {
     // 触发一次观察：加减一个属性就够，量的事都在上面那一处。
     if (on) document.body.dataset.guide = aim;

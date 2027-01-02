@@ -1,4 +1,5 @@
 // 教程条的状态：把进度、信号和主窗口此刻的样子合起来，算出现在这一幕，并把做成的事写进后端。
+import type { GuideActivity } from "../bindings/GuideActivity";
 import type { GuideStep } from "../bindings/GuideStep";
 import type { GuideView } from "../bindings/GuideView";
 import {
@@ -8,7 +9,6 @@ import {
   currentStep,
   type GuideAction,
   type GuideSight,
-  type GuideSignals,
   NO_SIGHT,
   type Note,
   type Scene,
@@ -33,7 +33,7 @@ type Ports = {
 
 export function createGuideEngine({ credit, leave }: Ports) {
   let view: GuideView | null = null;
-  let signals: GuideSignals | null = null;
+  let activity: GuideActivity | null = null;
   let sight = NO_SIGHT;
   let course: Course | null = null;
   let state: GuideState | null = null;
@@ -60,16 +60,16 @@ export function createGuideEngine({ credit, leave }: Ports) {
   };
 
   function run() {
-    if (!view || !signals) return;
+    if (!view || !activity) return;
     if (wanted) {
       written = [];
-      course = startCourse({ view, signals, sight }, wanted.practice);
+      course = startCourse({ view, activity, sight }, wanted.practice);
       wanted = null;
     }
     if (!course) return;
-    const step = advance(course, { view: merged(view), signals, sight });
+    const step = advance(course, { view: merged(view), activity, sight });
     write(step.credits);
-    const input = { view: merged(view), signals, sight };
+    const input = { view: merged(view), activity, sight };
     const scene = sceneOf(step.course, input);
     course = settleNote(step.course, scene);
     // 页面正在换（刚重开、遮罩还在）时，接着显示上一句，不闪一条空的。
@@ -94,11 +94,11 @@ export function createGuideEngine({ credit, leave }: Ports) {
       view = next;
       run();
     },
-    setSignals(next: GuideSignals) {
+    setActivity(next: GuideActivity) {
       // 图库窗口关掉了，它最后报的样子就不算数了；设置和快捷键留着。
-      if (next.window === "closed" && signals?.window !== "closed")
+      if (next.closed && !activity?.closed)
         sight = { ...NO_SIGHT, closeToTray: sight.closeToTray, captureKey: sight.captureKey, found: sight.found };
-      signals = next;
+      activity = next;
       run();
     },
     setSight(next: GuideSight) {
@@ -120,9 +120,9 @@ export function createGuideEngine({ credit, leave }: Ports) {
       else change(action === "placed" ? { placed: true } : { understood: true });
     },
     skip() {
-      if (!course || !view || !signals) return;
+      if (!course || !view || !activity) return;
       if (course.practice) return leave(false, true);
-      const step = currentStep(course, { view: merged(view), signals, sight });
+      const step = currentStep(course, { view: merged(view), activity, sight });
       if (step) write([{ kind: "skip", step }]);
       // 跳过的是最后一步，就不再追问那两项。
       change({ note: null, noteScene: null, ...(step === "stay" && { asked: true }) });
