@@ -492,18 +492,16 @@ button.g-key:active {
   height: 100%;
 }
 .g-page-art i {
-  background: light-dark(#3a3458, #b9aed6);
-  opacity: light-dark(0.9, 0.75);
+  background: #3a3458;
+  opacity: 0.9;
 }
-:root[data-theme="dark"] .g-page-art[data-stage="0"] img:nth-of-type(1) {
-  /* 夜里线稿反白像底片，垫一层暗的素描。 */
-  opacity: 0.55 !important;
+/* 夜里像灯下的色纸：纸比夜色亮、比白纸暗，线还是深的，脸、手和书页分得开。 */
+:root[data-theme="dark"] .g-page-art {
+  background: radial-gradient(70% 62% at 50% 40%, #b3a6c4, #8d81a6 48%, #5b5279 78%, #3a3454);
 }
-:root[data-theme="dark"] .g-page-art[data-stage="0"] i {
-  background: #0f0d1c;
-}
-:root[data-theme="dark"] .g-page-art img {
-  filter: brightness(0.84);
+:root[data-theme="dark"] .g-page-art i {
+  background: #17122c;
+  opacity: 1;
 }
 .g-page-x {
   position: absolute;

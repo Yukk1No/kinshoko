@@ -1,5 +1,5 @@
 // 主窗口的外框：无边框窗口，标题栏由界面自己画；这里只管位置、缩放边和阴影。
-import { type PointerEvent, useEffect, useRef } from "react";
+import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { change, fact, useWorld } from "../world/store";
 import { focusApp } from "./desk";
 import { barShown } from "../guide/flow";
@@ -14,6 +14,9 @@ export function AppWindow() {
   const frame = frameOf();
   const grip = useRef<{ edge: string; x: number; y: number; from: ReturnType<typeof frameOf> } | null>(null);
   const page = useRef<HTMLIFrameElement>(null);
+  /** 拖边时窗框跟着手走，里面的页面等手停一下再排：调色盘开着时重排一次要几百毫秒。 */
+  const [held, setHeld] = useState<{ w: number; h: number } | null>(null);
+  const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // 主界面画出来之后，教程才上场。
   useEffect(() => {
     // 新开的窗口没有查找条件，上次找到一半的记号作废，不然一打开就算“清掉了”。
@@ -52,35 +55,46 @@ export function AppWindow() {
       next.y = from.y + from.h - next.h;
     }
     change((draft) => void (draft.frame = next));
+    clearTimeout(settle.current);
+    settle.current = setTimeout(() => grip.current && setHeld({ w: next.w, h: next.h }), 140);
   };
   return (
+    <>
     <section
       className="d-app"
       aria-label="Kinshoko"
       data-front={ui.front === "app" || undefined}
       data-max={world.maximized || undefined}
       data-hidden={world.window !== "open" || undefined}
+      data-sizing={held !== null || undefined}
       style={{ left: frame.x, top: frame.y, width: frame.w, height: frame.h }}
     >
-      <iframe title="Kinshoko" src="./window.html" className="d-app-page" ref={page} />
-      {!world.maximized &&
-        EDGES.map((edge) => (
+      <iframe title="Kinshoko" src="./window.html" className="d-app-page" ref={page} style={held ? { width: held.w, height: held.h } : undefined} />
+    </section>
+    {/* 缩放边另成一层：教程的整页盖住窗口时，照样能拖大小。 */}
+    {!world.maximized && world.window === "open" && (
+      <div className="d-edges" data-nosnap="" data-front={ui.front === "app" || undefined} style={{ left: frame.x, top: frame.y, width: frame.w, height: frame.h }}>
+        {EDGES.map((edge) => (
           <i
             key={edge}
             className="d-edge"
             data-edge={edge}
-            data-nosnap=""
             onPointerDown={(event) => {
               event.currentTarget.setPointerCapture(event.pointerId);
               grip.current = { edge, x: event.clientX, y: event.clientY, from: frameOf() };
+              setHeld({ w: frame.w, h: frame.h });
               setUi({ front: "app" });
             }}
             onPointerMove={size}
             onPointerUp={() => {
               grip.current = null;
+              clearTimeout(settle.current);
+              setHeld(null);
             }}
           />
         ))}
-    </section>
+      </div>
+    )}
+    </>
   );
 }

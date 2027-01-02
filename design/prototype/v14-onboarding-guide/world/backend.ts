@@ -35,7 +35,7 @@ export type Desk = {
     args: CommandMap[K]["args"],
   ) => CommandMap[K]["reply"];
   /** 教程要知道画师做了什么。 */
-  saw: (what: "colored" | "cleared" | "imported" | "typed") => void;
+  saw: (what: "colored" | "cleared" | "importing" | "imported" | "typed") => void;
   stageFile: (bytes: Uint8Array, name: string) => Promise<string>;
   takeOpen: () => CommandMap["take_open_request"]["reply"];
 };
@@ -226,6 +226,7 @@ export function createBackend(desk: Desk) {
       desk.saw("imported");
       if (world.tagging.state !== "needsDownload") advanceTagging();
     };
+    desk.saw("importing");
     void step();
     return taskId;
   }

@@ -220,7 +220,9 @@ function backToWall() {
 signals.saw = (what, id) => {
   const { step, facts } = world.guide;
   passing.oops = null;
-  if (what === "imported") {
+  if (what === "importing") importing = true;
+  else if (what === "imported") {
+    importing = false;
     const pictures = world.pictures.filter((one) => !one.deletedAt);
     if (pictures.some((one) => !one.sample)) finish("add", `${pictures.length} 张图进来了，以后点上面的“导入”放图`);
     else if (guideOn()) {
@@ -324,7 +326,9 @@ function elsewhere(): Scene | null {
 /** 界面正在换，先保持原来那句话。 */
 export const HOLD: Scene = { id: "hold", say: "" };
 
-const busy = () => seen(".k-task-cards [role=progressbar]") !== null;
+/** 从按下“开始导入”算起：进度条要过一会儿才出来，中间别又叫人去导入一次。 */
+let importing = false;
+const busy = () => importing || seen(".k-task-cards [role=progressbar]") !== null;
 function add(): Scene {
   if (!inView()) return callBack("先把图库打开");
   const confirm = seen("[role=dialog] button", says("开始导入"));

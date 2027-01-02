@@ -16,30 +16,17 @@
 .k-import > .k-import-chev {
   order: 2;
 }
-/* 二、自动标签还没下载时，圆钮不用向下箭头，直接写出会下载什么。 */
+/* 二、自动标签还没下载时，右下角不放按钮：它压着图，样子又像导入。要下载就去设置的“自动标签”。下载和识别时照旧出现。
+   它的外框单独画底色，要连外框一起收掉。 */
+.k-wall-badge:has(.k-tagging-activity[data-plan-download]),
 .k-tagging-activity[data-plan-download] {
-  display: inline-flex;
-  align-items: center;
-  width: auto;
-  gap: 6px;
-  padding-inline: 14px;
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.k-tagging-activity[data-plan-download] > * {
   display: none !important;
 }
-.k-tagging-activity[data-plan-download]::before {
-  content: "";
-  width: 16px;
-  height: 16px;
-  background: currentColor;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath d='M6.5 3.2 7.8 6.7 11.3 8 7.8 9.3 6.5 12.8 5.2 9.3 1.7 8 5.2 6.7zM12.3 1.8l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-}
-.k-tagging-activity[data-plan-download]::after {
-  content: "下载自动标签";
+/* 窗口窄的时候，调图片大小的圆钮也不压在图上。 */
+@media (width < 820px) {
+  .k-wall-corner .k-density-slot {
+    display: none;
+  }
 }
 
 /* 三、查找框右边的拖窗空白收掉，刚搜的短词能写出来，不缩成“+1”。顶栏其他空处照样能拖。 */

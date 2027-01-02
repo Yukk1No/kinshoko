@@ -174,9 +174,24 @@ button {
   border: 0;
   border-radius: inherit;
 }
+.d-app[data-sizing] {
+  overflow: hidden;
+}
+.d-app[data-sizing] .d-app-page {
+  pointer-events: none;
+}
+.d-edges {
+  position: absolute;
+  z-index: 9;
+  pointer-events: none;
+}
+.d-edges[data-front] {
+  z-index: 22;
+}
 .d-edge {
   position: absolute;
-  z-index: 1;
+  pointer-events: auto;
+  touch-action: none;
 }
 .d-edge[data-edge="n"],
 .d-edge[data-edge="s"] {
