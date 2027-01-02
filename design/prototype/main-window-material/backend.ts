@@ -36,7 +36,7 @@ const sidebars: Record<string, { all: number; trash: number; folders: Folder[] }
   L2: { all: 356, trash: 0, folders: [folder("G1", "色彩", 120), folder("G2", "质感", 77)] },
 };
 
-/** `?import=running|finished|clean|failed|backup`：导入任务停在哪一步，看进度卡、结果与询问（src/ui/NoticeCard.tsx）。 */
+/** `?import=running|finished|failed`：导入任务停在哪一步，看进度卡与结果卡。 */
 type ImportTask = import("../../../src/bindings/ImportTaskSnapshot").ImportTaskSnapshot;
 type ImportItem = import("../../../src/bindings/ImportItem").ImportItem;
 const importTask = (state: string | null): ImportTask[] => {
@@ -44,7 +44,7 @@ const importTask = (state: string | null): ImportTask[] => {
   const imported: ImportItem[] = Array.from({ length: 6 }, (_, i) => ({ path: `D:\\新图\\${i}.png`, outcome: { kind: "imported", imageId: `p${i + 1}` } }));
   const rest: ImportItem[] = state === "failed" ? [
     { path: "D:\\新图\\草稿-终版.psd", outcome: { kind: "unsupported" } },
-    { path: "D:\\新图\\逆光.png", outcome: { kind: "readFailed", reason: { code: "importFileMissing" } as never } },
+    { path: "D:\\新图\\逆光.png", outcome: { kind: "readFailed", reason: { code: "importUndecodable" } } },
   ] : state === "finished" ? [{ path: "D:\\新图\\旧图.png", outcome: { kind: "merged", imageId: "p9" } }] : [];
   const running = state === "running";
   return [{
@@ -199,6 +199,9 @@ export const replies: Record<string, Reply> = {
   import_tasks: () => importing,
   dismiss_import: () => { importing = []; return null; },
   cancel_import: () => null,
+  copy_reference_image: () => null,
+  workspace_edit_sources: () => [],
+  workspace_selection_mutate: () => ({ handle: "undo", count: 1 }),
   import_contains_eagle: () => false,
   save_memory: () => ({ importDestination: null, newLibraryParent: null }),
   recovery: () => ({ interrupted: [], orphans: [], discardedStaging: 0 }),
