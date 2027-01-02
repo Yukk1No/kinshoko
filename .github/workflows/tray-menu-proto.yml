@@ -1,0 +1,30 @@
+# 原型专用：在 Windows 上编译并拍下托盘菜单，只认这一个分支，合并前删掉。
+name: Tray menu prototype
+on:
+  push:
+    branches: [proto/v14-tray-menu-native]
+    paths: ['crates/tray-menu/**', 'docs/prototypes/v14-tray-menu-native/capture/**', 'src-tauri/**', '.github/workflows/tray-menu-proto.yml']
+permissions:
+  contents: read
+concurrency:
+  group: tray-menu-proto-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  quick:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: tray-menu-quick
+      - run: cargo build --locked -p tray-menu --example states
+      - shell: powershell
+        run: ./docs/prototypes/v14-tray-menu-native/capture/states.ps1 -Out quick
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: quick
+          path: quick

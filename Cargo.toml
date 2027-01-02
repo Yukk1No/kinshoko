@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/kinshoko-core", "crates/kinshoko-dpapi", "crates/kinshoko-tagger", "crates/pin-render", "crates/pin-shell", "src-tauri"]
+members = ["crates/kinshoko-core", "crates/kinshoko-dpapi", "crates/kinshoko-tagger", "crates/pin-render", "crates/pin-shell", "crates/tray-menu", "src-tauri"]
 # 探测工具与原型各自带 Cargo.lock，不并入工作区。
 exclude = ["tools", "prototype"]
 
@@ -17,6 +17,7 @@ kinshoko-dpapi = { path = "crates/kinshoko-dpapi" }
 kinshoko-tagger = { path = "crates/kinshoko-tagger" }
 pin-render = { path = "crates/pin-render" }
 pin-shell = { path = "crates/pin-shell" }
+tray-menu = { path = "crates/tray-menu" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ts-rs = "12"

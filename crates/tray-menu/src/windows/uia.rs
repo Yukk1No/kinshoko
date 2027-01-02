@@ -1,0 +1,361 @@
+//! What a screen reader sees: a menu whose items say their name, shortcut, place and whether they can be used.
+//!
+//! Providers hold plain facts and the window handle only. UI Automation calls them from its own threads, and doing
+//! something (invoke, set focus) goes back to the popup as a posted message.
+
+#![allow(
+    non_upper_case_globals,
+    reason = "UI Automation's own constant names, used as patterns"
+)]
+
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::{Arc, Weak};
+
+use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::Com::SAFEARRAY;
+use windows::Win32::System::Ole::{SafeArrayCreateVector, SafeArrayPutElement};
+use windows::Win32::System::Variant::{VARIANT, VT_I4};
+use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+use windows::core::{BSTR, ComObject, IUnknown, IUnknownImpl, Interface, Result, implement};
+
+use super::{WM_INVOKE, WM_SELECT};
+use crate::Menu;
+use crate::layout::Layout;
+
+struct Row {
+    name: String,
+    keys: Option<String>,
+    enabled: bool,
+    /// left, top, width, height in screen pixels
+    area: [f64; 4],
+}
+
+struct Facts {
+    window: isize,
+    area: [f64; 4],
+    rows: Vec<Row>,
+    /// -1: the menu itself.
+    focus: AtomicIsize,
+}
+
+impl Facts {
+    fn hwnd(&self) -> HWND {
+        HWND(self.window as _)
+    }
+    fn post(&self, msg: u32, row: usize) -> Result<()> {
+        // SAFETY: no pointers; a closed window makes the call fail.
+        unsafe { PostMessageW(Some(self.hwnd()), msg, WPARAM(row), LPARAM(0)) }
+    }
+}
+
+pub struct Tree {
+    facts: Arc<Facts>,
+    root: ComObject<Root>,
+}
+
+impl Tree {
+    pub fn new<A>(
+        menu: &Menu<A>,
+        layout: &Layout,
+        at: (i32, i32),
+        scale: f32,
+        window: HWND,
+    ) -> Tree {
+        let px = |d: f32| f64::from((d * scale).round());
+        let rows = layout
+            .cells
+            .iter()
+            .map(|c| {
+                let item = c.role.item(menu);
+                let a = c.area;
+                Row {
+                    name: match item.count {
+                        Some(count) => format!("{} {}", item.label, count.value),
+                        None => item.label.clone(),
+                    },
+                    keys: item.keys.clone(),
+                    enabled: item.enabled,
+                    area: [
+                        f64::from(at.0) + px(a.x),
+                        f64::from(at.1) + px(a.y),
+                        px(a.w),
+                        px(a.h),
+                    ],
+                }
+            })
+            .collect();
+        let facts = Arc::new(Facts {
+            window: window.0 as isize,
+            area: [
+                at.0.into(),
+                at.1.into(),
+                px(layout.width),
+                px(layout.height),
+            ],
+            rows,
+            focus: AtomicIsize::new(-1),
+        });
+        Tree {
+            root: ComObject::new(Root {
+                facts: facts.clone(),
+            }),
+            facts,
+        }
+    }
+
+    pub fn answer(&self, window: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+        if lparam.0 as i32 != UiaRootObjectId {
+            return None;
+        }
+        let root: IRawElementProviderSimple = self.root.to_interface();
+        // SAFETY: forwards the WM_GETOBJECT arguments with a live provider.
+        Some(unsafe { UiaReturnRawElementProvider(window, wparam, lparam, &root) })
+    }
+
+    pub fn opened(&self) {
+        raise(&self.root.to_interface(), UIA_MenuOpenedEventId);
+    }
+
+    pub fn focus(&self, row: usize) {
+        self.facts.focus.store(row as isize, Ordering::Release);
+        raise(
+            &item(&self.facts, row).to_interface(),
+            UIA_AutomationFocusChangedEventId,
+        );
+    }
+}
+
+impl Drop for Tree {
+    fn drop(&mut self) {
+        let root: IRawElementProviderSimple = self.root.to_interface();
+        raise(&root, UIA_MenuClosedEventId);
+        // SAFETY: tells UI Automation to let go of every provider of this window.
+        unsafe {
+            let _ = UiaDisconnectProvider(&root);
+        }
+    }
+}
+
+fn raise(from: &IRawElementProviderSimple, event: UIA_EVENT_ID) {
+    // SAFETY: plain calls with a live provider. Nobody listening is the usual case.
+    unsafe {
+        if UiaClientsAreListening().as_bool() {
+            let _ = UiaRaiseAutomationEvent(from, event);
+        }
+    }
+}
+
+fn item(facts: &Arc<Facts>, row: usize) -> ComObject<Entry> {
+    ComObject::new(Entry {
+        facts: Arc::downgrade(facts),
+        row,
+    })
+}
+
+fn rect(a: [f64; 4]) -> UiaRect {
+    UiaRect {
+        left: a[0],
+        top: a[1],
+        width: a[2],
+        height: a[3],
+    }
+}
+
+fn none<T>() -> Result<T> {
+    // A null out-pointer with S_OK is how a provider says "there is none".
+    Err(windows::core::Error::empty())
+}
+
+#[implement(
+    IRawElementProviderSimple,
+    IRawElementProviderFragment,
+    IRawElementProviderFragmentRoot
+)]
+struct Root {
+    facts: Arc<Facts>,
+}
+
+impl IRawElementProviderSimple_Impl for Root_Impl {
+    fn ProviderOptions(&self) -> Result<ProviderOptions> {
+        Ok(ProviderOptions_ServerSideProvider)
+    }
+    fn GetPatternProvider(&self, _: UIA_PATTERN_ID) -> Result<IUnknown> {
+        none()
+    }
+    fn GetPropertyValue(&self, id: UIA_PROPERTY_ID) -> Result<VARIANT> {
+        Ok(match id {
+            UIA_ControlTypePropertyId => UIA_MenuControlTypeId.0.into(),
+            UIA_NamePropertyId => BSTR::from("Kinshoko").into(),
+            UIA_IsKeyboardFocusablePropertyId => true.into(),
+            _ => VARIANT::default(),
+        })
+    }
+    fn HostRawElementProvider(&self) -> Result<IRawElementProviderSimple> {
+        // SAFETY: no pointers.
+        unsafe { UiaHostProviderFromHwnd(self.facts.hwnd()) }
+    }
+}
+
+impl IRawElementProviderFragment_Impl for Root_Impl {
+    fn Navigate(&self, direction: NavigateDirection) -> Result<IRawElementProviderFragment> {
+        match direction {
+            NavigateDirection_FirstChild => Ok(item(&self.facts, 0).to_interface()),
+            NavigateDirection_LastChild => {
+                Ok(item(&self.facts, self.facts.rows.len() - 1).to_interface())
+            }
+            _ => none(),
+        }
+    }
+    fn GetRuntimeId(&self) -> Result<*mut SAFEARRAY> {
+        Ok(std::ptr::null_mut())
+    }
+    fn BoundingRectangle(&self) -> Result<UiaRect> {
+        Ok(rect(self.facts.area))
+    }
+    fn GetEmbeddedFragmentRoots(&self) -> Result<*mut SAFEARRAY> {
+        Ok(std::ptr::null_mut())
+    }
+    fn SetFocus(&self) -> Result<()> {
+        Ok(())
+    }
+    fn FragmentRoot(&self) -> Result<IRawElementProviderFragmentRoot> {
+        Ok(self.to_interface())
+    }
+}
+
+impl IRawElementProviderFragmentRoot_Impl for Root_Impl {
+    fn ElementProviderFromPoint(&self, x: f64, y: f64) -> Result<IRawElementProviderFragment> {
+        let inside = |a: [f64; 4]| x >= a[0] && x < a[0] + a[2] && y >= a[1] && y < a[1] + a[3];
+        // The quit button lies on the wider open row: the smallest match is the one on top.
+        let hit = (0..self.facts.rows.len())
+            .filter(|i| inside(self.facts.rows[*i].area))
+            .min_by(|a, b| self.facts.rows[*a].area[2].total_cmp(&self.facts.rows[*b].area[2]));
+        match hit {
+            Some(i) => Ok(item(&self.facts, i).to_interface()),
+            None => Ok(self.to_interface()),
+        }
+    }
+    fn GetFocus(&self) -> Result<IRawElementProviderFragment> {
+        match usize::try_from(self.facts.focus.load(Ordering::Acquire)) {
+            Ok(i) => Ok(item(&self.facts, i).to_interface()),
+            Err(_) => none(),
+        }
+    }
+}
+
+#[implement(
+    IRawElementProviderSimple,
+    IRawElementProviderFragment,
+    IInvokeProvider
+)]
+struct Entry {
+    facts: Weak<Facts>,
+    row: usize,
+}
+
+impl Entry {
+    fn facts(&self) -> Result<Arc<Facts>> {
+        self.facts
+            .upgrade()
+            .ok_or_else(|| UIA_E_ELEMENTNOTAVAILABLE_ERROR.into())
+    }
+}
+
+/// UIA_E_ELEMENTNOTAVAILABLE
+const UIA_E_ELEMENTNOTAVAILABLE_ERROR: windows::core::HRESULT =
+    windows::core::HRESULT(0x8004_0201_u32 as i32);
+
+impl IRawElementProviderSimple_Impl for Entry_Impl {
+    fn ProviderOptions(&self) -> Result<ProviderOptions> {
+        Ok(ProviderOptions_ServerSideProvider)
+    }
+    fn GetPatternProvider(&self, id: UIA_PATTERN_ID) -> Result<IUnknown> {
+        if id != UIA_InvokePatternId {
+            return none();
+        }
+        let invoke: IInvokeProvider = self.to_interface();
+        invoke.cast()
+    }
+    fn GetPropertyValue(&self, id: UIA_PROPERTY_ID) -> Result<VARIANT> {
+        let facts = self.facts()?;
+        let row = &facts.rows[self.row];
+        Ok(match id {
+            UIA_ControlTypePropertyId => UIA_MenuItemControlTypeId.0.into(),
+            UIA_NamePropertyId => BSTR::from(&row.name).into(),
+            UIA_AcceleratorKeyPropertyId => match &row.keys {
+                Some(keys) => BSTR::from(keys).into(),
+                None => VARIANT::default(),
+            },
+            UIA_IsEnabledPropertyId => row.enabled.into(),
+            UIA_IsKeyboardFocusablePropertyId => true.into(),
+            UIA_HasKeyboardFocusPropertyId => {
+                (facts.focus.load(Ordering::Acquire) == self.row as isize).into()
+            }
+            UIA_IsContentElementPropertyId | UIA_IsControlElementPropertyId => true.into(),
+            UIA_PositionInSetPropertyId => (self.row as i32 + 1).into(),
+            UIA_SizeOfSetPropertyId => (facts.rows.len() as i32).into(),
+            _ => VARIANT::default(),
+        })
+    }
+    fn HostRawElementProvider(&self) -> Result<IRawElementProviderSimple> {
+        none()
+    }
+}
+
+impl IRawElementProviderFragment_Impl for Entry_Impl {
+    fn Navigate(&self, direction: NavigateDirection) -> Result<IRawElementProviderFragment> {
+        let facts = self.facts()?;
+        let to = match direction {
+            NavigateDirection_Parent => return Ok(ComObject::new(Root { facts }).to_interface()),
+            NavigateDirection_NextSibling => Some(self.row + 1),
+            NavigateDirection_PreviousSibling => self.row.checked_sub(1),
+            _ => None,
+        };
+        match to.filter(|i| *i < facts.rows.len()) {
+            Some(i) => Ok(item(&facts, i).to_interface()),
+            None => none(),
+        }
+    }
+    fn GetRuntimeId(&self) -> Result<*mut SAFEARRAY> {
+        // SAFETY: a two-element VT_I4 vector, filled in order; UI Automation frees it.
+        unsafe {
+            let array = SafeArrayCreateVector(VT_I4, 0, 2);
+            if array.is_null() {
+                return Err(E_FAIL.into());
+            }
+            for (i, v) in [UiaAppendRuntimeId as i32, self.row as i32 + 1]
+                .iter()
+                .enumerate()
+            {
+                SafeArrayPutElement(array, &(i as i32), std::ptr::from_ref(v).cast())?;
+            }
+            Ok(array)
+        }
+    }
+    fn BoundingRectangle(&self) -> Result<UiaRect> {
+        Ok(rect(self.facts()?.rows[self.row].area))
+    }
+    fn GetEmbeddedFragmentRoots(&self) -> Result<*mut SAFEARRAY> {
+        Ok(std::ptr::null_mut())
+    }
+    fn SetFocus(&self) -> Result<()> {
+        self.facts()?.post(WM_SELECT, self.row)
+    }
+    fn FragmentRoot(&self) -> Result<IRawElementProviderFragmentRoot> {
+        Ok(ComObject::new(Root {
+            facts: self.facts()?,
+        })
+        .to_interface())
+    }
+}
+
+impl IInvokeProvider_Impl for Entry_Impl {
+    fn Invoke(&self) -> Result<()> {
+        let facts = self.facts()?;
+        if !facts.rows[self.row].enabled {
+            return Err(E_INVALIDARG.into());
+        }
+        facts.post(WM_INVOKE, self.row)
+    }
+}

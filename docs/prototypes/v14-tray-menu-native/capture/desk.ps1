@@ -1,0 +1,80 @@
+# Shared by the capture scripts: screen size and scale, day and night, mouse and keys, screenshots.
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -ReferencedAssemblies System.Drawing, System.Windows.Forms @'
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+public static class Desk {
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] public struct IconId { public int Size; public IntPtr Window; public uint Id; public Guid Guid; }
+  [StructLayout(LayoutKind.Sequential)] public struct Input { public uint Type; public int X, Y; public uint Data, Flags, Time; public IntPtr Extra; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c);
+  [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
+  [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
+  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, int p, IntPtr v, uint f);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);
+  [DllImport("shell32.dll")] public static extern int Shell_NotifyIconGetRect(ref IconId id, out Rect r);
+  [DllImport("dwmapi.dll")] static extern int DwmFlush();
+  public static void Aware() { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
+  public static void Click(bool right) { mouse_event(right ? 8u : 2u, 0, 0, 0, IntPtr.Zero); Thread.Sleep(40); mouse_event(right ? 16u : 4u, 0, 0, 0, IntPtr.Zero); }
+  public static void Key(byte k) { keybd_event(k, 0, 0, IntPtr.Zero); Thread.Sleep(20); keybd_event(k, 0, 2, IntPtr.Zero); }
+  // Steps away from the recommended scale of this screen.
+  public static bool Scale(int steps) { return SystemParametersInfo(0x9F, steps, IntPtr.Zero, 1); }
+  public static void ThemeChanged() { IntPtr r; SendMessageTimeout(new IntPtr(0xffff), 0x1A, IntPtr.Zero, "ImmersiveColorSet", 2, 2000, out r); }
+  public static void Shot(string file, int x, int y, int w, int h) {
+    DwmFlush();
+    using (var b = new Bitmap(w, h, PixelFormat.Format24bppRgb)) {
+      using (var g = Graphics.FromImage(b)) g.CopyFromScreen(x, y, 0, 0, b.Size);
+      b.Save(file, ImageFormat.Png);
+    }
+  }
+}
+'@
+[Desk]::Aware()
+
+function Set-Night([bool]$night) {
+  $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+  foreach ($name in 'AppsUseLightTheme', 'SystemUsesLightTheme') {
+    Set-ItemProperty $key $name ([int](-not $night)) -Type DWord
+  }
+  [Desk]::ThemeChanged()
+  Start-Sleep -Milliseconds 1500
+}
+function Get-Panel {
+  $h = [Desk]::FindWindow('KinshokoTrayMenu', $null)
+  if ($h -eq [IntPtr]::Zero -or -not [Desk]::IsWindowVisible($h)) { return $null }
+  $r = New-Object Desk+Rect
+  [void][Desk]::GetWindowRect($h, [ref]$r)
+  $r
+}
+function Wait-Panel([int]$ms = 5000) {
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  while ($clock.ElapsedMilliseconds -lt $ms) {
+    $r = Get-Panel
+    if ($r) { return $r }
+    Start-Sleep -Milliseconds 10
+  }
+  throw 'the menu did not open'
+}
+# Everything a screen reader gets from the open menu.
+function Get-Spoken {
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  $h = [Desk]::FindWindow('KinshokoTrayMenu', $null)
+  $root = [Windows.Automation.AutomationElement]::FromHandle($h)
+  "$($root.Current.ControlType.ProgrammaticName) '$($root.Current.Name)' $($root.Current.BoundingRectangle)"
+  foreach ($e in $root.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) {
+    $c = $e.Current
+    "  $($c.ControlType.ProgrammaticName) '$($c.Name)' keys='$($c.AcceleratorKey)' enabled=$($c.IsEnabled) focus=$($c.HasKeyboardFocus) $($c.BoundingRectangle)"
+  }
+}
