@@ -3,8 +3,10 @@
 import { i18n } from "../i18n/instance";
 import type { GuideSight, GuideTarget } from "./flow";
 
+// 菜单开着时，Base UI 给后面的整个界面标上 aria-hidden 和 data-base-ui-inert：画面还在，照样算看得见。
+const AWAY = '[hidden], [inert], [aria-hidden="true"]:not([data-base-ui-inert])';
 const shown = (element: Element | null | undefined): element is HTMLElement => {
-  if (!(element instanceof HTMLElement) || element.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+  if (!(element instanceof HTMLElement) || element.closest(AWAY)) return false;
   const box = element.getBoundingClientRect();
   return box.width > 0 && box.height > 0;
 };

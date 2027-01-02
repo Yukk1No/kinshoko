@@ -238,11 +238,11 @@
   visibility: hidden;
   user-select: none;
 }
-/* 窗口很窄（或界面放得很大）时收起那张画，也不压到左边的图标栏。 */
-@media (width < 560px) {
+/* 窗口窄（或界面放得很大）时收起那张画：不压到左边的图标栏，也给右下角的通知留出地方。 */
+@media (width < 720px) {
   .guide-card {
     grid-template-columns: minmax(0, 1fr);
-    width: min(376px, calc(100vw - 88px));
+    width: min(280px, calc(100vw - 88px));
     min-height: 0;
   }
   .guide-card > .guide-card-art {

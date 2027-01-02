@@ -16,7 +16,7 @@ const GAP = 54;
 const HOME = { left: 76, bottom: 20 };
 
 /** 比这还小的窗口里，卡片不贴过去。 */
-const ROOMY = { w: 560, h: 520 };
+const ROOMY = { w: 720, h: 520 };
 
 const overlaps = (a: Box, b: Box, gap = 0) =>
   a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
