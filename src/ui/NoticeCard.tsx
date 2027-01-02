@@ -118,6 +118,11 @@ export function useNoticeLane(): { provide: (children: ReactNode) => ReactNode; 
     setCards((n) => n + 1);
     return () => setCards((n) => n - 1);
   }, []);
+  // 多到要滚动时停在最下面：新出现的那张总在眼前。
+  // biome-ignore lint/correctness/useExhaustiveDependencies(cards): 每多或少一张都重新停到最下面
+  useLayoutEffect(() => {
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [list, cards]);
   const handle = useMemo(() => ({ list, join }), [list, join]);
   return {
     provide: (children) => <Lane value={handle}>{children}</Lane>,
@@ -172,41 +177,43 @@ export function NoticeCard({
   const join = lane?.join;
   useLayoutEffect(() => join?.(), [join]);
   if (!lane?.list) return null;
-  const buttons = actions.map((action) => (
-    <Action key={action.kind === "undo" ? "undo" : action.label} action={action} />
-  ));
+  // 两份备份的时间可能写成同一行，所以不拿文字当 key。
+  const buttons = actions.map((action, index) => <Action key={index} action={action} />);
   const inline = !children && !progress;
   return createPortal(
-    <section className="k-notice k-task" role={role} aria-label={label} data-tone={tone}>
-      <div className="k-notice-row">
-        <span className="k-notice-icon" aria-hidden="true">
-          {icon}
-        </span>
-        <div className="k-notice-text">
-          <div className="k-notice-head">
-            <b className="k-notice-title">{title}</b>
-            {meta && <span className="k-notice-meta">{meta}</span>}
+    // 外面这层让卡片不是相邻的 section：设置页 section + section 的间距不会加到卡片之间。
+    <div className="k-notice-slot">
+      <section className="k-notice k-task" role={role} aria-label={label} data-tone={tone}>
+        <div className="k-notice-row">
+          <span className="k-notice-icon" aria-hidden="true">
+            {icon}
+          </span>
+          <div className="k-notice-text">
+            <div className="k-notice-head">
+              <b className="k-notice-title">{title}</b>
+              {meta && <span className="k-notice-meta">{meta}</span>}
+            </div>
+            {children}
+            {progress && <Progress {...progress} />}
+            {!inline && buttons.length > 0 && <div className="k-notice-actions">{buttons}</div>}
           </div>
-          {children}
-          {progress && <Progress {...progress} />}
-          {!inline && buttons.length > 0 && <div className="k-notice-actions">{buttons}</div>}
+          {inline && buttons}
         </div>
-        {inline && buttons}
-      </div>
-      {onClose && (
-        <Tip label={closeLabel ?? t("toast.dismiss")} side="top">
-          <button
-            type="button"
-            className="k-notice-close"
-            aria-label={closeLabel ?? t("toast.dismissLabel")}
-            onClick={onClose}
-            data-kubai-trigger
-          >
-            {closeIcon}
-          </button>
-        </Tip>
-      )}
-    </section>,
+        {onClose && (
+          <Tip label={closeLabel ?? t("toast.dismiss")} side="top">
+            <button
+              type="button"
+              className="k-notice-close"
+              aria-label={closeLabel ?? t("toast.dismissLabel")}
+              onClick={onClose}
+              data-kubai-trigger
+            >
+              {closeIcon}
+            </button>
+          </Tip>
+        )}
+      </section>
+    </div>,
     lane.list,
   );
 }

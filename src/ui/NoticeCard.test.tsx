@@ -53,6 +53,17 @@ describe("通知卡", () => {
     expect(cards().map((card) => card.getAttribute("aria-label"))).toEqual(["先出现", "后出现"]);
   });
 
+  it("卡片不是相邻的 section，设置页的段距不会加到卡片之间", async () => {
+    await render(
+      <ToastProvider>
+        <NoticeCard label="甲" icon={icon} title="甲" />
+        <NoticeCard label="乙" icon={icon} title="乙" />
+      </ToastProvider>,
+    );
+    expect(cards()).toHaveLength(2);
+    expect(document.querySelector("section + section")).toBeNull();
+  });
+
   it("只有标题时操作与标题同一行，有正文或进度时放到最下面一行", async () => {
     const actions = [{ label: "打开", kind: "main" as const, onClick: () => {} }];
     await render(

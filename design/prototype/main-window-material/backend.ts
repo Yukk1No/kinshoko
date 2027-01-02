@@ -53,7 +53,15 @@ const importTask = (state: string | null): ImportTask[] => {
     report: running ? null : { sealedDuplicates: state === "sealed", privateSummary: false, trashDuplicates: false, cancelled: false, fromEagle: state === "moved", eagleMissing: 0, eagleRelocations: state === "moved" ? [{ sourceId: "E1", from: "D:\\素材\\参考.library", to: "E:\\备份\\素材\\参考.library", overlapPercent: 92 }] : [], items: [...imported, ...rest] },
   }];
 };
-let importing = importTask(params.get("import"));
+// `?import=tasks`：两个任务、一条警告，看切换和正文。
+let importing = params.get("import") === "tasks"
+  ? [...importTask("finished"), { ...importTask("running")[0], warnings: [{ code: "importUndecodable" as const }] }]
+  : params.get("import") === "backup" ? [] : importTask(params.get("import"));
+/** `?import=backup`：从导入菜单选图片，选中的是两份旧备份。`backups=8` 换成八份，看那一列滚动。 */
+const backupPaths = params.get("import") === "backup"
+  ? Array.from({ length: Number(params.get("backups") ?? 2) }, (_, i) => `D:\\备份\\Kinshoko 备份 ${i + 1}`) : [];
+let restoringBackup = false;
+const backupDay = (day: number) => ({ id: `s${day}`, createdAt: { unixMs: Date.UTC(2026, 11, day, 2, 30), offsetMinutes: 480 }, libraries: [], groups: [], skipped: [] });
 
 const language = {
   choice: "system",
@@ -203,6 +211,12 @@ export const replies: Record<string, Reply> = {
   workspace_edit_sources: () => [],
   workspace_selection_mutate: () => ({ handle: "undo", count: 1 }),
   import_contains_eagle: () => false,
+  pick_files: () => backupPaths,
+  pick_folder: () => "D:\\恢复",
+  import_backups: () => backupPaths,
+  open_package: () => { throw { code: "notAKinshokoFile" }; },
+  backup_source_snapshots: () => ({ snapshots: [30, 23, 16].map(backupDay), unreadable: [] }),
+  restore_backup_source: () => { restoringBackup = true; void emit("backup-status", replies.backup_status({})); return new Promise(() => {}); },
   save_memory: () => ({ importDestination: null, newLibraryParent: null }),
   recovery: () => ({ interrupted: [], orphans: [], discardedStaging: 0 }),
   // ?notices：模型待下载、有新版本，看通知停在哪（#609）。
@@ -227,7 +241,7 @@ export const replies: Record<string, Reply> = {
   double_click: () => null,
   plan_legacy_names: () => ({ plan: { libraries: [], entries: [], groups: [] }, libraries: registrations }),
   update_status: () => (notices ? { state: "available", version: "1.2.0" } : { state: "upToDate" }),
-  backup_status: () => ({ plan: { target: null, selection: { kind: "all" }, lastSuccess: null, lastSnapshot: null, lastFailure: null, due: false }, running: null, lastReport: null }),
+  backup_status: () => ({ plan: { target: null, selection: { kind: "all" }, lastSuccess: null, lastSnapshot: null, lastFailure: null, due: false }, running: null, lastReport: null, restoring: restoringBackup ? { doneBytes: 1_240_000_000, totalBytes: 3_900_000_000 } : null }),
   log_timing: () => null,
   log_frontend: () => null,
   runtime_status: () => null,

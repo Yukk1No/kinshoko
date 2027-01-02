@@ -41,8 +41,14 @@
 .k-notice-lane.k-scroll[data-lane="menu"] {
   --k-bar-reach: 0px;
 }
+/* 在滚动时底边不再往外多留：滚出去的卡片不盖住下面的圆钮。 */
 .k-notice-lane.k-scroll[data-lane="menu"][data-overflow] > .k-notice-list {
+  margin-bottom: 0;
   padding-right: 48px;
+  padding-bottom: 0;
+}
+.k-notice-slot {
+  flex: none;
 }
 
 /* ---- 一张通知 ---- */
@@ -56,10 +62,9 @@
   color: var(--ink);
   pointer-events: auto;
 }
-/* 通知卡：在滚动的一列里排，不缩；新出现的从下面浮上来。 */
+/* 通知卡：新出现的从下面浮上来。 */
 .k-task {
   position: relative;
-  flex: none;
   transition:
     opacity var(--motion-standard),
     translate var(--motion-toast);
