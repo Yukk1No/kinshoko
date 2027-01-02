@@ -39,6 +39,8 @@ export function createGuideEngine({ credit, leave }: Ports) {
   let state: GuideState | null = null;
   /** 已经写出去、后端还没读回来的进度：先算作做完，免得那句“做成了”被旧的一幕收走。 */
   let written: Credit[] = [];
+  /** 该开始了，只等进度和信号读回来。 */
+  let wanted: { practice: GuideStep | null } | null = null;
   const listeners = new Set<() => void>();
 
   const merged = (base: GuideView): GuideView => ({
@@ -58,7 +60,13 @@ export function createGuideEngine({ credit, leave }: Ports) {
   };
 
   function run() {
-    if (!view || !signals || !course) return;
+    if (!view || !signals) return;
+    if (wanted) {
+      written = [];
+      course = startCourse({ view, signals, sight }, wanted.practice);
+      wanted = null;
+    }
+    if (!course) return;
     const step = advance(course, { view: merged(view), signals, sight });
     write(step.credits);
     const input = { view: merged(view), signals, sight };
@@ -82,7 +90,6 @@ export function createGuideEngine({ credit, leave }: Ports) {
       return () => void listeners.delete(listener);
     },
     state: () => state,
-    started: () => course !== null,
     setView(next: GuideView) {
       view = next;
       run();
@@ -100,9 +107,8 @@ export function createGuideEngine({ credit, leave }: Ports) {
     },
     /** 开始一程；单独练一步时带上它。走着整套时不重来。 */
     start(practice: GuideStep | null) {
-      if (!view || !signals || (course && practice === null && course.practice === null)) return;
-      written = [];
-      course = startCourse({ view, signals, sight }, practice);
+      if (course && practice === null && course.practice === null) return;
+      wanted = { practice };
       run();
     },
     asked: () => change({ asked: true }),

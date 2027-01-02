@@ -48,20 +48,16 @@ export function GuideStrip() {
     if (view) engine.setView(view);
   }, [engine, view]);
   useEffect(() => {
-    let begun = false;
-    /** 主窗口报到之后才开始；它关着时不等。 */
-    const begin = (practice: Parameters<typeof engine.start>[0]) => {
-      begun = true;
-      engine.start(practice);
-    };
     const offSignals = watchGuideSignals((signals) => {
       engine.setSignals(signals);
-      if (begun || signals.window === "closed") begin(null);
+      // 平时等主窗口报到再开始，好知道是走整套还是只练一步；它关着时不等。
+      if (signals.window === "closed" && !engine.state()) engine.start(null);
     });
     const offWindow = onToStrip(
       (message) => {
         if (message.kind === "here") {
-          begin(message.practice ?? null);
+          // 主窗口重开时也会报到：走着的那一程不重来。
+          if (message.practice || !engine.state()) engine.start(message.practice ?? null);
           const now = engine.state();
           if (now) tellWindow({ kind: "cue", cue: cueOf(now) });
         } else if (message.kind === "sight") engine.setSight(message.sight);

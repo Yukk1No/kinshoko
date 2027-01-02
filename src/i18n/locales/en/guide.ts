@@ -4,7 +4,7 @@ import type { Translation } from "../../translation";
 const guide: Translation<typeof zh> = {
   title: "Tutorial",
   open: {
-    title: "Keep your references, pin them beside your canvas",
+    title: "Keep your references.\nPin them beside your canvas.",
     lead: "Five things to try: import, find, pin, capture, close and reopen.",
     start: "Start tutorial",
     skip: "Skip",

@@ -2,7 +2,7 @@
 export default {
   title: "新手教程",
   open: {
-    title: "收好参考图，画的时候钉在旁边",
+    title: "收好参考图，\n画的时候钉在旁边",
     lead: "跟着做五步：导入、找图、钉图、截图、关掉再打开。",
     start: "开始教程",
     skip: "跳过教程",
