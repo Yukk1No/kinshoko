@@ -91,10 +91,10 @@ const guide: Translation<typeof zh> = {
     reopened: "The library is back",
     resumed: "Picking up where you left off",
     pinClosed: "That closed the pin",
-    copied: "That was Copy. The pin is next to it",
+    copied: "That was Copy. Click the pin",
     cancelled: "That canceled the screenshot",
     wrongKey: "You pressed {{key}}",
-    ime: "Your input method is on. Switch to English",
+    ime: "Input method is on. Press Shift first",
   },
   tag: {
     closeKeepsPins: "The library keeps running near the clock",
