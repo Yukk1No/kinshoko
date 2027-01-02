@@ -36,7 +36,6 @@ function Take($name, $words, $row, [scriptblock]$then) {
   if (-not $p.WaitForExit(2000)) { Say "Esc did not close $name"; $p.Kill() }
   Say ($p.StandardOutput.ReadToEnd() + $p.StandardError.ReadToEnd())
 }
-$env:TRAY_TRACE = '1'
 Set-Night $false
 Take normal 'zh'
 Take hover-toggle 'zh' 0.88

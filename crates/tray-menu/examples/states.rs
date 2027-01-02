@@ -104,7 +104,7 @@ fn main() {
         bottom: y + 24,
     };
     for _ in 0..if has("twice") { 2 } else { 1 } {
-        let shown = tray_menu::popup(&menu, icon, std::time::Instant::now());
+        let shown = tray_menu::popup(&menu, icon, std::time::Instant::now(), &());
         println!("{shown:?}");
     }
 }

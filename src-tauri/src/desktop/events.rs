@@ -156,7 +156,7 @@ pub(super) fn history_changed(app: &AppHandle) {
     publish(app, AppNotice::CaptureHistoryChanged);
 }
 
-/// 钉图菜单“在 Kinshoko 中打开”（#106）：打开主窗口，请它显示参考图（查看器）或截图历史。
+/// 钉图菜单（#106）和托盘：请主窗口显示参考图、截图历史或订阅页。
 /// 主窗口可能还没建好，请求先留着，由它用 `take_open_request` 取走。
 pub(super) fn request_open(app: &AppHandle, request: OpenInKinshoko) {
     *lock(&state(app).pending_open) = Some(request);
@@ -240,6 +240,19 @@ mod tests {
     use image::RgbaImage;
     use kinshoko_core::desktop::{CaptureEntry, CaptureHistory, Screenshot};
     use kinshoko_core::reference_groups::{Desk, ReferenceGroups};
+
+    #[test]
+    fn refreshing_the_tray_badge_preserves_a_pending_open_request() {
+        let (_dir, app, _) = capture_fixture(4, 4);
+        let desktop = state(app.handle());
+        *lock(&desktop.pending_open) = Some(OpenInKinshoko::Subscriptions);
+        crate::desktop::set_tray_badge(app.handle(), 7, true);
+        assert_eq!(*lock(&desktop.tray_news), (7, true));
+        assert_eq!(
+            lock(&desktop.pending_open).take(),
+            Some(OpenInKinshoko::Subscriptions)
+        );
+    }
 
     fn capture_fixture(
         width: u32,

@@ -131,18 +131,21 @@ pub struct PinMenuOpen {
 }
 
 /// 钉图菜单“在 Kinshoko 中打开”请主窗口打开什么：资料库钉图的参考图（查看器，参考视图），
-/// 或截图钉图所在的截图历史。
+/// 截图钉图所在的截图历史，或托盘请求的订阅页。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(export)]
 pub enum OpenInKinshoko {
+    Subscriptions,
     #[serde(rename_all = "camelCase")]
     Reference {
         library_id: String,
         image_id: String,
     },
     #[serde(rename_all = "camelCase")]
-    Capture { capture_id: String },
+    Capture {
+        capture_id: String,
+    },
 }
 
 impl OpenInKinshoko {

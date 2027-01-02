@@ -21,7 +21,7 @@ pub(super) fn at_cursor(
     })
 }
 
-/// Store the clipboard image in capture history before placing the pin.
+/// 把剪贴板里的图片存进截图历史。托盘居中，快捷键和命令仍在光标旁钉住。
 pub(super) fn pin_from_clipboard(
     app: &AppHandle,
     source: ClipboardSource,
@@ -61,7 +61,7 @@ pub(in crate::desktop) fn notice_at_cursor(app: &AppHandle, key: Text, fallback:
     native::notice_at(app, at, ui_text::text(key));
 }
 
-/// Read the clipboard off the UI thread for both F3 and the tray.
+/// F3 和托盘共用：在别的线程上读剪贴板并钉住。
 pub fn pin_clipboard_in_background(app: &AppHandle, source: ClipboardSource) {
     let app = app.clone();
     std::thread::spawn(move || {

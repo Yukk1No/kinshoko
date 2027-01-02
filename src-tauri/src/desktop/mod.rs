@@ -88,8 +88,11 @@ pub struct DesktopState {
     history: Mutex<CaptureHistory>,
     thumb_cache: CaptureThumbCache,
     pending_collection: Mutex<Option<String>>,
-    /// 钉图菜单“在 Kinshoko 中打开”留给主窗口的请求（#106）。
+    /// 托盘角标的订阅新图数量与计算时的安全模式开关。
     tray_news: Mutex<(u32, bool)>,
+    /// 同一时间只显示一个托盘菜单，退出时关闭。
+    tray_popup: tray::popup::Popup,
+    /// 钉图菜单（#106）与托盘留给主窗口的打开请求。
     pending_open: Mutex<Option<OpenInKinshoko>>,
     /// 钉图的菜单窗口（#106）。
     menu: Mutex<menu::MenuState>,
@@ -127,6 +130,7 @@ impl DesktopState {
             history: Mutex::new(history),
             pending_collection: Mutex::new(None),
             tray_news: Mutex::new((0, true)),
+            tray_popup: Default::default(),
             pending_open: Mutex::new(None),
             menu: Mutex::default(),
             game_in_front: Default::default(),

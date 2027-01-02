@@ -32,6 +32,18 @@ public static class Desk {
   // The build machine's own console would sit in the picture.
   public static void HideConsoles() { EnumWindows((h, l) => { var s = new StringBuilder(128); GetClassName(h, s, 128); var c = s.ToString();
     if (IsWindowVisible(h) && (c == "ConsoleWindowClass" || c == "CASCADIA_HOSTING_WINDOW_CLASS")) ShowWindow(h, 0); return true; }, IntPtr.Zero); }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr after, string cls, string title);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  // A notice of the build machine about its paging file.
+  public static void CloseNotices() { EnumWindows((h, l) => { var s = new StringBuilder(128); GetWindowText(h, s, 128);
+    if (IsWindowVisible(h) && s.ToString() == "System Properties") PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); return true; }, IntPtr.Zero); }
+  // What "Show desktop icons" in the desktop's own menu does.
+  public static void ToggleIcons() { EnumWindows((h, l) => { var v = FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null);
+    if (v == IntPtr.Zero) return true; PostMessage(v, 0x111, new IntPtr(0x7402), IntPtr.Zero); return false; }, IntPtr.Zero); }
+  // Visible windows of one process, by title.
+  public static string Titles(int pid) { var all = new StringBuilder(); EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p);
+    if (p == pid && IsWindowVisible(h)) { var s = new StringBuilder(128); GetWindowText(h, s, 128); Rect r; GetWindowRect(h, out r); all.Append("[" + s + " " + (r.R - r.L) + "x" + (r.B - r.T) + "] "); } return true; }, IntPtr.Zero); return all.ToString(); }
   public static void Aware() { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
   public static void Click(bool right) { mouse_event(right ? 8u : 2u, 0, 0, 0, IntPtr.Zero); Thread.Sleep(40); mouse_event(right ? 16u : 4u, 0, 0, 0, IntPtr.Zero); }
   public static void Key(byte k) { keybd_event(k, 0, 0, IntPtr.Zero); Thread.Sleep(20); keybd_event(k, 0, 2, IntPtr.Zero); }

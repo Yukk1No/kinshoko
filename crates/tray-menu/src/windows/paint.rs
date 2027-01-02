@@ -270,7 +270,6 @@ impl Painter {
         scale: f32,
     ) -> Result<Painter> {
         let fonts = Fonts::load()?;
-        super::mark("fonts");
         let mut texts = Vec::new();
         let roles = [Role::Open, Role::Quit]
             .into_iter()
@@ -314,7 +313,6 @@ impl Painter {
                 },
             ));
         }
-        super::mark("texts");
         let layout = layout::arrange(menu, tools_last, |role| {
             texts
                 .iter()
@@ -349,7 +347,6 @@ impl Painter {
                 },
                 None,
             )?;
-            super::mark("d2d");
             let mut shapes = Vec::new();
             for (role, _) in &texts {
                 if let Some(icon) = role.item(menu).icon {

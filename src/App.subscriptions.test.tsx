@@ -19,7 +19,7 @@ const push = (next: SubscriptionStatus) => act(() => emit("subscription-status",
 /** 订阅功能（#368）：`subscription_status` 回什么，主窗口就按什么显示；订阅记录打不开时命令 reject。 */
 let openRequest: unknown = null;
 
-function withSubscriptions(initial: SubscriptionStatus | "unavailable") {
+function withSubscriptions(initial: SubscriptionStatus | Promise<SubscriptionStatus> | "unavailable") {
   openRequest = null;
   backend(library, undefined, {
     take_open_request: () => {
@@ -34,6 +34,36 @@ function withSubscriptions(initial: SubscriptionStatus | "unavailable") {
 }
 
 describe("订阅入口", () => {
+  it("托盘冷启动时等订阅状态读完再打开订阅页", async () => {
+    const first = Promise.withResolvers<SubscriptionStatus>();
+    withSubscriptions(first.promise);
+    openRequest = { kind: "subscriptions" };
+    render(<App />);
+    await waitFor(() => expect(openRequest).toBeNull());
+    await act(async () => first.resolve(status()));
+    expect(await screen.findByRole("main", { name: "订阅" })).toBeTruthy();
+  });
+
+  it("主窗口开着时接住托盘的订阅请求", async () => {
+    withSubscriptions(status());
+    render(<App />);
+    await waitFor(() => expect(entry()).toBeTruthy());
+    openRequest = { kind: "subscriptions" };
+    await act(() => emit("open-in-kinshoko"));
+    expect(await screen.findByRole("main", { name: "订阅" })).toBeTruthy();
+  });
+
+  it("关闭订阅时丢弃托盘请求，重新启用也不跳页", async () => {
+    withSubscriptions(status({ enabled: false }));
+    render(<App />);
+    await screen.findByRole("button", { name: "参考组" });
+    openRequest = { kind: "subscriptions" };
+    await act(() => emit("open-in-kinshoko"));
+    expect(openRequest).toBeNull();
+    await push(status());
+    expect(screen.queryByRole("main", { name: "订阅" })).toBeNull();
+  });
+
   it("订阅记录打不开时图标轨不显示入口，Ctrl+4 也不打开", async () => {
     withSubscriptions("unavailable");
     render(<App />);

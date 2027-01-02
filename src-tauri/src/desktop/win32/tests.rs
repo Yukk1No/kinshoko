@@ -289,3 +289,30 @@ fn a_foreground_change_ends_the_wait_at_once() {
     changes.wait(Duration::from_secs(20));
     assert!(started.elapsed() < Duration::from_secs(5));
 }
+
+#[test]
+fn shutdown_cancels_the_native_tray_menu_and_destroys_its_owner() {
+    use crate::desktop::tray::{look, popup::Popup};
+    use std::time::{Duration, Instant};
+
+    let popup = Popup::default();
+    assert!(
+        popup
+            .open(|session| {
+                look::open_for_test(session);
+            })
+            .unwrap()
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let owner = loop {
+        if let Some(hwnd) = popup.owner() {
+            break hwnd;
+        }
+        assert!(Instant::now() < deadline, "tray window did not open");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(!popup.open(|_| panic!()).unwrap());
+    popup.shutdown(cancel_tray_popup);
+    // SAFETY: IsWindow 只检查句柄是否还指向窗口。
+    assert_eq!(unsafe { IsWindow(owner as HWND) }, 0);
+}

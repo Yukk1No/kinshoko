@@ -5,7 +5,6 @@
 //! [`popup`] owns the state and is the one place that changes it.
 
 use std::cell::{Cell as Flag, RefCell};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -27,23 +26,11 @@ mod palette;
 mod uia;
 
 use crate::layout::{self, Edge, Role, Step};
-use crate::{Menu, Rect, Shown};
+use crate::{Menu, Owner, Rect, Shown};
 use paint::{Painter, View};
 
 const CLASS: PCWSTR = w!("KinshokoTrayMenu");
 const SHADOW_CLASS: PCWSTR = w!("KinshokoTrayMenuShadow");
-
-/// TEMP: where the opening time goes.
-pub(crate) fn mark(what: &str) {
-    thread_local!(static LAST: Flag<Option<Instant>> = const { Flag::new(None) });
-    if std::env::var_os("TRAY_TRACE").is_some() {
-        let now = Instant::now();
-        let ms = LAST
-            .replace(Some(now))
-            .map_or(0.0, |l| (now - l).as_secs_f32() * 1e3);
-        eprintln!("  {what} {ms:.1}");
-    }
-}
 
 /// How often the menu looks for clicks elsewhere, in milliseconds.
 const LOOK: u32 = 30;
@@ -58,8 +45,6 @@ const ICON_PLAY: f32 = 0.42;
 
 /// The open panel, for `dismiss` from any thread.
 static OPEN: AtomicIsize = AtomicIsize::new(0);
-/// One menu at a time.
-static TURN: Mutex<()> = Mutex::new(());
 /// Posted by `dismiss` and by the screen reader's "invoke".
 const WM_DISMISS: u32 = WM_APP + 1;
 const WM_INVOKE: u32 = WM_APP + 2;
@@ -75,13 +60,18 @@ pub fn dismiss() {
     }
 }
 
-pub fn popup<A: Copy>(menu: &Menu<A>, icon: Rect, since: Instant) -> Shown<A> {
-    dismiss();
-    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+pub fn popup<A: Copy>(menu: &Menu<A>, icon: Rect, since: Instant, owner: &impl Owner) -> Shown<A> {
     // SAFETY: balanced below on the same thread. UI Automation needs COM here.
     let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let mut first_frame = None;
-    let picked = Popup::open(menu, icon).and_then(|mut p| p.run(since, &mut first_frame));
+    let picked = Popup::open(menu, icon).and_then(|mut p| {
+        if !owner.opening(p.panel.0.0 as isize) {
+            return Ok(None);
+        }
+        let picked = p.run(since, &mut first_frame);
+        owner.closing();
+        picked
+    });
     if com.is_ok() {
         // SAFETY: matches the successful CoInitializeEx above; the popup and its COM objects are gone.
         unsafe { CoUninitialize() };
@@ -151,6 +141,8 @@ struct Popup<'a, A> {
     /// Something changed that is not an animation.
     dirty: bool,
     focused: bool,
+    /// Closed by the right button: most likely on the tray icon again, and the menu has to be gone to open afresh.
+    again: bool,
 }
 
 fn register(instance: HINSTANCE) {
@@ -201,10 +193,8 @@ impl<'a, A> Popup<'a, A> {
         let (screen, work) = (whole(info.rcMonitor), whole(info.rcWork));
         let edge = layout::edge(icon, screen, work);
         let scale = dpi as f32 / 96.0;
-        mark("begin");
         let painter = Painter::new(menu, palette::current(), edge != Edge::Top, scale)?;
         let shadow = painter.shadow()?;
-        mark("shadow");
         let at = layout::place(icon, work, edge, painter.panel.size, scale);
         let travel = TRAVEL * scale;
         let from = match edge {
@@ -241,7 +231,6 @@ impl<'a, A> Popup<'a, A> {
         };
         let back = create(SHADOW_CLASS, WS_EX_TRANSPARENT | WS_EX_NOACTIVATE, w!(""))?;
         let panel = create(CLASS, WINDOW_EX_STYLE(0), w!("Kinshoko"))?;
-        mark("windows");
         let cells = painter.layout.cells.len();
         *inbox.tree.borrow_mut() = Some(uia::Tree::new(menu, &painter.layout, at, scale, panel.0));
         // SAFETY: the box outlives the window: `panel` is dropped before `inbox`.
@@ -249,9 +238,11 @@ impl<'a, A> Popup<'a, A> {
         // Opened from the keyboard (Win+B, then the menu key): the pointer is elsewhere, so start on a row.
         let mut pointer = POINT::default();
         // SAFETY: plain out-pointer.
-        let keyboard = unsafe { GetCursorPos(&mut pointer) }.is_ok()
-            && !(icon.left..=icon.right).contains(&pointer.x)
-            && !(icon.top..=icon.bottom).contains(&pointer.y);
+        let keyboard = unsafe { GetCursorPos(&mut pointer) }.is_ok() && {
+            let slack = icon.bottom - icon.top;
+            !(icon.left - slack..icon.right + slack).contains(&pointer.x)
+                || !(icon.top - slack..icon.bottom + slack).contains(&pointer.y)
+        };
         Ok(Popup {
             menu,
             painter,
@@ -268,6 +259,7 @@ impl<'a, A> Popup<'a, A> {
             clock: vec![1.0; cells],
             dirty: false,
             focused: false,
+            again: false,
         })
     }
 
@@ -276,7 +268,6 @@ impl<'a, A> Popup<'a, A> {
         OPEN.store(self.panel.0.0 as isize, Ordering::Release);
         let _closed = Closed;
         self.draw()?;
-        mark("uia + draw");
         // The first frame is already readable; the entrance only settles it.
         let mut enter: f32 = if calm { 1.0 } else { 0.35 };
         self.present(enter)?;
@@ -295,7 +286,6 @@ impl<'a, A> Popup<'a, A> {
             let _ = BringWindowToTop(self.panel.0);
         }
         *first_frame = Some(since.elapsed());
-        mark("present");
         // SAFETY: as above.
         self.focused = unsafe {
             SetForegroundWindow(self.panel.0).as_bool() && GetForegroundWindow() == self.panel.0
@@ -310,6 +300,7 @@ impl<'a, A> Popup<'a, A> {
 
         // Forget the click that opened the menu.
         self.clicked_elsewhere();
+        self.again = false;
         let mut last = Instant::now();
         loop {
             let busy = enter < 1.0 || self.warming();
@@ -416,7 +407,12 @@ impl<'a, A> Popup<'a, A> {
             }
             Happened::Select(i) => self.walk(i),
             Happened::Invoke(i) => return self.pick(Some(i)),
-            Happened::Lost | Happened::Dismiss => return Next::Leave,
+            Happened::Lost => {
+                // SAFETY: no pointers.
+                self.again |= unsafe { GetAsyncKeyState(VK_RBUTTON.0.into()) } != 0;
+                return Next::Leave;
+            }
+            Happened::Dismiss => return Next::Leave,
         }
         Next::Stay
     }
@@ -568,7 +564,7 @@ impl<'a, A> Popup<'a, A> {
         OPEN.store(0, Ordering::Release);
         let start = Instant::now();
         loop {
-            let left = if calm {
+            let left = if calm || self.again {
                 0.0
             } else {
                 1.0 - start.elapsed().as_secs_f32() / LEAVE
@@ -597,7 +593,7 @@ impl<'a, A> Popup<'a, A> {
     /// Not every click elsewhere takes the focus away: pinned images never do. So the buttons are looked at as well.
     fn clicked_elsewhere(&mut self) -> bool {
         // SAFETY: plain calls; `at` is a local. The low bit says "pressed since the last look".
-        let (held, clicked, escape, at) = unsafe {
+        let (held, clicked, right, escape, at) = unsafe {
             let buttons =
                 [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].map(|k| GetAsyncKeyState(k.0.into()));
             let escape = GetAsyncKeyState(VK_ESCAPE.0.into()) != 0;
@@ -607,6 +603,7 @@ impl<'a, A> Popup<'a, A> {
             (
                 held,
                 buttons.iter().any(|s| *s != 0),
+                buttons[1] != 0,
                 escape,
                 known.then_some(at),
             )
@@ -622,6 +619,7 @@ impl<'a, A> Popup<'a, A> {
         let (w, h) = self.painter.panel.size;
         let (x, y) = self.at;
         let outside = at.is_some_and(|p| !(x..x + w).contains(&p.x) || !(y..y + h).contains(&p.y));
+        self.again |= right && outside;
         (clicked && outside) || (escape && !self.focused)
     }
 }
@@ -705,7 +703,9 @@ unsafe extern "system" fn procedure(
             }
         }
         WM_ACTIVATE if wparam.0 & 0xffff == WA_INACTIVE as usize => put(Happened::Lost),
-        WM_DISMISS | WM_CLOSE | WM_DISPLAYCHANGE | WM_DPICHANGED => put(Happened::Dismiss),
+        WM_DISMISS | WM_CLOSE | WM_CANCELMODE | WM_DISPLAYCHANGE | WM_DPICHANGED => {
+            put(Happened::Dismiss)
+        }
         WM_INVOKE => put(Happened::Invoke(wparam.0)),
         WM_SELECT => put(Happened::Select(wparam.0)),
         WM_GETOBJECT => {

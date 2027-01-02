@@ -13,7 +13,7 @@ pub(in crate::desktop) enum Action {
 
 pub(in crate::desktop) type Row = (Action, String, bool);
 
-// None means no pins. Mixed desktops tuck the remaining visible pins, like F4.
+// 没有钉图时传 None；只收起一部分时，和 F4 一样收起剩下的钉图。
 pub(super) fn rows(
     hidden: Option<bool>,
     image: bool,

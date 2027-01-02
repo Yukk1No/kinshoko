@@ -62,8 +62,8 @@ jobs:
           shared-key: tray-menu-app
           cache-on-failure: true
       - run: |
-          mkdir dist
-          '<body></body>' | Set-Content dist/index.html
+          npm ci --no-audit --no-fund
+          npm run vite:build
           cargo build --locked -p kinshoko --features tauri/custom-protocol
       - shell: powershell
         run: ./docs/prototypes/v14-tray-menu-native/capture/app.ps1 -Out app
@@ -72,3 +72,22 @@ jobs:
         with:
           name: app
           path: app
+  # 只在 Windows 上编译的托盘测试。
+  tests:
+    if: contains(github.event.head_commit.message, '[app]')
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: tray-menu-tests
+          cache-on-failure: true
+      - run: |
+          mkdir dist
+          '<body></body>' | Set-Content dist/index.html
+          cargo test --locked -p tray-menu
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked -p kinshoko --lib tray

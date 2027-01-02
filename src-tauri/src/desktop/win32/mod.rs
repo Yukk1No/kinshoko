@@ -385,3 +385,12 @@ fn visibility_rewrites_restore_only_the_tool_window_bit() {
         assert_eq!(tool_style(restored), restored);
     }
 }
+
+/// 退出时通知菜单所在的线程取消跟踪。调用方持登记锁，窗口不会同时销毁。
+pub(super) fn cancel_tray_popup(owner: isize) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CANCELMODE};
+    // SAFETY: 句柄来自菜单登记的窗口，消息不携带指针。
+    unsafe {
+        PostMessageW(owner as HWND, WM_CANCELMODE, 0, 0);
+    }
+}

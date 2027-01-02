@@ -5,6 +5,12 @@ use tauri::{AppHandle, Manager};
 
 /// 界面线程退出前保存钉图，在线程局部变量与后台线程仍可用时释放原生窗口。
 pub fn on_exit(app: &AppHandle) {
+    if let Some(desktop) = app.try_state::<super::DesktopState>() {
+        desktop.tray_popup.shutdown(|_owner| {
+            #[cfg(windows)]
+            super::win32::cancel_tray_popup(_owner);
+        });
+    }
     super::capture::shutdown(app);
     super::DesktopState::finish_pins(app);
 }

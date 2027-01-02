@@ -1,6 +1,7 @@
 //! The tray rows as the native menu shows them: which icon, which block, and how a shortcut and a number are written.
 //! Drawing, keyboard, screen reader and placement live in the `tray-menu` crate.
 use super::model::{Action, Row};
+use super::popup::Session;
 use std::time::Instant;
 use tray_menu::{Count, Icon, Item, Menu, Rect};
 
@@ -12,16 +13,46 @@ pub(super) struct Counts {
 
 /// Open the menu and wait for a choice. Blocks; never call it on the UI thread.
 pub(super) fn popup(
+    session: &Session,
     rows: &[Row],
     hidden: bool,
     counts: &Counts,
     icon: Rect,
     since: Instant,
 ) -> Option<Action> {
-    let shown = tray_menu::popup(&arrange(rows, hidden, counts)?, icon, since);
+    let menu = arrange(rows, hidden, counts)?;
+    let shown = tray_menu::popup(&menu, icon, since, session);
     #[cfg(debug_assertions)]
     println!("tray menu: first frame {:?}", shown.first_frame);
     shown.picked
+}
+
+/// The shutdown path closes the menu through the window registered here.
+impl tray_menu::Owner for Session {
+    fn opening(&self, window: isize) -> bool {
+        self.register(window)
+    }
+
+    fn closing(&self) {
+        self.unregister();
+    }
+}
+
+/// A plain menu for the native shutdown test.
+#[cfg(all(test, windows))]
+pub(in crate::desktop) fn open_for_test(session: &Session) {
+    let rows = [
+        (Action::Open, "Open".into(), true),
+        (Action::Quit, "Quit".into(), true),
+    ];
+    let icon = Rect {
+        left: 100,
+        top: 100,
+        right: 124,
+        bottom: 124,
+    };
+    let counts = Counts { pins: 0, news: 0 };
+    let _ = popup(session, &rows, false, &counts, icon, Instant::now());
 }
 
 fn arrange(rows: &[Row], hidden: bool, counts: &Counts) -> Option<Menu<Action>> {

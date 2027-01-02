@@ -75,13 +75,34 @@ pub struct Shown<A> {
     pub first_frame: Option<std::time::Duration>,
 }
 
+/// Who keeps track of the open window, so that the app can close it when it shuts down.
+pub trait Owner {
+    /// The window exists and is about to show. `false` keeps it from showing.
+    /// `WM_CANCELMODE` or `WM_CLOSE` posted to `window` closes the menu without a choice.
+    fn opening(&self, window: isize) -> bool;
+    /// The window is about to be destroyed.
+    fn closing(&self);
+}
+
+/// Nobody has to close it from outside.
+impl Owner for () {
+    fn opening(&self, _: isize) -> bool {
+        true
+    }
+    fn closing(&self) {}
+}
+
 /// Show the menu next to the tray icon `icon` and wait until it closes. Call it on a thread of its own, since it runs
-/// a message loop. A menu that is already open closes first, without a choice.
-///
-/// `instant` names choices for which the menu must be off the screen before this returns, such as a screenshot.
+/// a message loop, and open one menu at a time. The menu is off the screen before this returns, so a screenshot
+/// taken next never shows it.
 #[cfg(windows)]
-pub fn popup<A: Copy>(menu: &Menu<A>, icon: Rect, since: std::time::Instant) -> Shown<A> {
-    windows::popup(menu, icon, since)
+pub fn popup<A: Copy>(
+    menu: &Menu<A>,
+    icon: Rect,
+    since: std::time::Instant,
+    owner: &impl Owner,
+) -> Shown<A> {
+    windows::popup(menu, icon, since, owner)
 }
 
 /// Close the open menu, if any: a global shortcut did something and the menu's words may no longer be true.
@@ -91,7 +112,7 @@ pub fn dismiss() {
 }
 
 #[cfg(not(windows))]
-pub fn popup<A: Copy>(_: &Menu<A>, _: Rect, _: std::time::Instant) -> Shown<A> {
+pub fn popup<A: Copy>(_: &Menu<A>, _: Rect, _: std::time::Instant, _: &impl Owner) -> Shown<A> {
     Shown {
         picked: None,
         first_frame: None,
